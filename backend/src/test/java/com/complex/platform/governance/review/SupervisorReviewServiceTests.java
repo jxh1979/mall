@@ -1,4 +1,4 @@
-// 文件版本：V0.32
+// 文件版本：V0.33
 package com.complex.platform.governance.review;
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -114,6 +114,7 @@ class SupervisorReviewServiceTests {
 
     @Test
     void deliveryAndSalesContractCannotSkipRequiredParallelReviewsEvenForZeroAmount() {
+        TestSecurityActors.asSupervisorLevel(1);
         for (String action : List.of("dealer.delivery_resolution", "inventory.quarantine_disposition", "ticket.reward.sales_contract",
                 "inventory.supply_contract", "inventory.purchase_return", "inventory.purchase_prepayment_resolution",
                 "staff.payroll.scheme.change", "staff.payroll.period.confirm", "staff.payroll.calendar.publish")) {

@@ -15,7 +15,7 @@ import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 import { PASSED_VOID, reviewTimingText } from "./effectiveTiming";
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
@@ -44,6 +44,7 @@ const TEXT = {
   noPending: "当前没有待复核记录",
   chain: "审批链节点",
   noChain: "该单据尚未生成审批链（发起人的直接上级未维护）",
+  noHrChain: "该单据尚未生成审批链：直接上级、人力会签人或该店所属经营域公司的审批人没有配齐，补齐后重新生成（薪资方案、计薪依据须重新起草提交）；仍缺什么会在下方写明",
   unselected: "请先在待复核单据中选择一张单据",
   line: "审批线",
   seq: "序号",
@@ -305,6 +306,9 @@ export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, 
   const effectiveTiming = reviewTimingText(selectedReview?.effectiveTiming, selectedReview?.effectiveFrom,
     nodes.some((node) => currentNodeIds.has(node.nodeId) && node.approverKind === "master"));
 
+  // 第 830 条（规矩 74「再加域公司审批」）：人事单主线上的角色节点，由该店所属经营域的公司审批。
+  const hrReview = selectedReview?.approvalLevel === "hr_three_levels_up";
+
   return (
     <section data-testid="approval-chain-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
@@ -337,7 +341,7 @@ export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, 
         {originalError ? <p role="alert" className="admin-inline-error">{originalError}</p> : null}
         {reviewId && chainLoaded && nodes.length === 0 ? (
           <div className="admin-inline-form" data-testid="approval-chain-unresolved">
-            <span>{TEXT.noChain}</span>
+            <span>{hrReview ? TEXT.noHrChain : TEXT.noChain}</span>
             <PermissionButton permissionsState={effectivePermissions} permissions={[MANAGE_PERMISSION]} disabled={busyAction !== ""} data-testid="approval-chain-regenerate" onClick={() => void regenerate()}>{TEXT.regenerate}</PermissionButton>
           </div>
         ) : null}
@@ -349,8 +353,8 @@ export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, 
                 <tr key={node.nodeId} data-testid={`approval-chain-node-${node.lineCode}-${node.seq}`} className={currentNodeIds.has(node.nodeId) ? "admin-row-selected" : undefined}>
                   <td>{node.lineCode === "main" ? "主线" : (LINE_LABELS[node.lineCode] ?? node.lineCode)}</td>
                   <td>{node.seq}</td>
-                  <td>{KIND_ZH[node.approverKind] ?? node.approverKind}</td>
-                  <td>{node.approverId ?? (node.approverKind === "master" ? "最高权限本人" : "按角色解析")}</td>
+                  <td>{hrReview && node.approverKind === "role" ? "域公司审批" : (KIND_ZH[node.approverKind] ?? node.approverKind)}</td>
+                  <td>{node.approverId ?? (node.approverKind === "master" ? "最高权限本人" : hrReview ? "该店所属经营域公司的审批人" : "按角色解析")}</td>
                   <td>{(node.status === "cancelled" && selectedReview?.reviewStatus === "withdrawn" ? "已撤回" : (STATUS_ZH[node.status] ?? node.status)) + (currentNodeIds.has(node.nodeId) ? "（当前）" : "")}</td>
                   <td>{node.forwardedTo ?? "-"}</td>
                   <td>{node.escalationCount ?? 0}</td>

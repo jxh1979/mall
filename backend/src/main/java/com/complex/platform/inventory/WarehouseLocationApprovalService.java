@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
@@ -166,6 +166,7 @@ public class WarehouseLocationApprovalService {
         checkTarget(warehouse, location, scope);
         WarehouseLocationRequestResult result = idem.execute("inventoryLocationRequest:" + actor.id(), request.idempotencyKey(), request,
                 () -> submit(source, actor, scope, warehouse, location, request.idempotencyKey()), WarehouseLocationRequestResult.class);
+        if (result.reviewId() == null) return result;
         String status = jdbc.queryForObject("SELECT review_status FROM supervisor_review_decisions WHERE review_id=?",
                 String.class, result.reviewId());
         return new WarehouseLocationRequestResult(result.reviewId(), status, warehouse, location);
@@ -190,6 +191,14 @@ public class WarehouseLocationApprovalService {
                 return new WarehouseLocationRequestResult((String) row.get("review_id"), "pending_review", warehouse, location);
             }
             throw ApiException.conflict("WAREHOUSE_LOCATION_REQUEST_PENDING", "该库位已有待审申请，请等待审批结果");
+        }
+        if (auth.isMasterAuthority(actor)) {
+            // 规矩 3：最高权限不需任何人批准，提交即登记，不建复核单。
+            register(warehouse, location);
+            audit.recordSuccess("inventory.warehouse_location.registration_approved", source.permission(), "warehouse_location", location,
+                    null, key, Map.of("warehouse_id", warehouse, "source_type", source.type(), "source_id", source.id(),
+                            "master_self_initiated", true));
+            return new WarehouseLocationRequestResult(null, "approved", warehouse, location);
         }
         var policy = jdbc.queryForList("""
                 SELECT approval_level,required_level FROM supervisor_review_policies
@@ -223,6 +232,45 @@ public class WarehouseLocationApprovalService {
         return new WarehouseLocationRequestResult(review.reviewId(), "pending_review", warehouse, location);
     }
 
+    private void register(String warehouse, String location) {
+        if (!inventory.saveWarehouseLocation(new WarehouseLocationRecord(location, warehouse, Instant.now()))
+                && !inventory.isWarehouseLocation(warehouse, location)) {
+            throw ApiException.conflict("WAREHOUSE_LOCATION_TAKEN", "库位编号已被占用");
+        }
+    }
+
+    /** 规矩 48：没批的申请由申请人本人或最高权限撤回，复核单一并撤掉，编号随之放开。 */
+    @Transactional
+    public WarehouseLocationRequestResult withdraw(String reviewId) {
+        String permission = permissionFor(null);
+        try {
+            // 锁复核单再读状态，与审批排队。
+            var row = jdbc.queryForList("""
+                    SELECT r.*,d.initiated_by,d.review_status FROM warehouse_location_requests r
+                    JOIN supervisor_review_decisions d ON d.review_id=r.review_id WHERE r.review_id=? FOR UPDATE OF d
+                    """, reviewId).stream().findFirst()
+                    .orElseThrow(() -> ApiException.notFound("WAREHOUSE_LOCATION_REQUEST_NOT_FOUND", "库位申请不存在"));
+            Source source = source((String) row.get("source_type"), (String) row.get("source_id"), (String) row.get("from_location_id"));
+            permission = source.permission();
+            AccessActor actor = auth.currentActor();
+            if (!actor.id().equals(row.get("initiated_by")) && !auth.isMasterAuthority(actor)) {
+                throw ApiException.forbidden("WAREHOUSE_LOCATION_REQUEST_NOT_REQUESTER", "只有申请人本人或最高权限能撤回这条申请");
+            }
+            if (!"pending_review".equals(row.get("review_status"))) {
+                throw ApiException.conflict("WAREHOUSE_LOCATION_REQUEST_NOT_WITHDRAWABLE", "只有待审批的申请可以撤回");
+            }
+            reviews.cancelPendingReview(reviewId, actor.id(), "库位登记申请已撤回", true);
+            String warehouse = (String) row.get("warehouse_id"), location = (String) row.get("location_id");
+            audit.recordSuccess("inventory.warehouse_location.request_withdrawn", permission, "warehouse_location", location,
+                    null, null, Map.of("warehouse_id", warehouse, "review_id", reviewId));
+            return new WarehouseLocationRequestResult(reviewId, "withdrawn", warehouse, location);
+        } catch (RuntimeException ex) {
+            audit.recordFailure("inventory.warehouse_location.request_withdraw_failed", permission, "supervisor_review",
+                    auditId(reviewId), null, null, ex instanceof ApiException api ? api.code() : "INTERNAL_ERROR");
+            throw ex;
+        }
+    }
+
     /** 只取实际业务单或出库余额上的归属，不能由请求指定项目、商户或审核层级。 */
     private Scope scope(Source source, AccessActor actor) {
         List<Map<String, Object>> rows = switch (source.type()) {
@@ -237,7 +285,7 @@ public class WarehouseLocationApprovalService {
                         OR (transfer_type='lending' AND lending_mode='purchase' AND status='shipped')) FOR SHARE
                     """, source.id());
             case "movement" -> jdbc.queryForList("""
-                    SELECT b.project_id,b.merchant_id,b.warehouse_id FROM inventory_stock_balances b
+                    SELECT b.project_id,b.merchant_id FROM inventory_stock_balances b
                     JOIN inventory_items i ON i.id=b.item_id AND i.merchant_id IS NOT DISTINCT FROM b.merchant_id
                     WHERE b.item_id=? AND b.location_id=? AND b.available_quantity>0 AND i.status='active' FOR SHARE
                     """, source.id(), source.from());
@@ -258,9 +306,6 @@ public class WarehouseLocationApprovalService {
                 throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "只可为本店收货申请库位");
             }
         }
-        if (source.from() != null) {
-            checkFreeze(source.from(), (String) row.get("warehouse_id"));
-        }
         return scope;
     }
 
@@ -270,7 +315,6 @@ public class WarehouseLocationApprovalService {
                 || !Objects.equals(scope.merchant(), target.get(0).get("merchant_id"))) {
             throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "请选择所属项目和货权一致的在用接收库房");
         }
-        checkFreeze(warehouse, location);
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM warehouses WHERE id=?
                     UNION ALL SELECT 1 FROM warehouse_locations WHERE id=? AND warehouse_id<>?
@@ -278,13 +322,6 @@ public class WarehouseLocationApprovalService {
                        (warehouse_id IS DISTINCT FROM ? OR merchant_id IS DISTINCT FROM ? OR project_id IS DISTINCT FROM ?))
                 """, Boolean.class, location, location, warehouse, location, warehouse, scope.merchant(), scope.project()))) {
             throw ApiException.conflict("WAREHOUSE_LOCATION_TAKEN", "该编号已被库房、其他库位或其他货权的库存占用");
-        }
-    }
-
-    private void checkFreeze(String first, String second) {
-        if (inventory.hasActiveStocktakeForWarehouse(first)
-                || second != null && inventory.hasActiveStocktakeForWarehouse(second)) {
-            throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "库房正在盘点，请结束盘点后再办理");
         }
     }
 
@@ -315,10 +352,7 @@ public class WarehouseLocationApprovalService {
         }
         String warehouse = (String) r.get("warehouse_id"), location = (String) r.get("location_id");
         checkTarget(warehouse, location, current);
-        if (!inventory.saveWarehouseLocation(new WarehouseLocationRecord(location, warehouse, Instant.now()))
-                && !inventory.isWarehouseLocation(warehouse, location)) {
-            throw ApiException.conflict("WAREHOUSE_LOCATION_TAKEN", "库位编号已被占用");
-        }
+        register(warehouse, location);
         jdbc.update("UPDATE warehouse_location_requests SET registered_at=now() WHERE id=?", d.objectId());
         audit.recordSuccess("inventory.warehouse_location.registration_approved", "governance.supervisor_review.approve",
                 "warehouse_location", location, null, null, Map.of("warehouse_id", warehouse, "review_id", d.reviewId(),

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.53
+// 文件版本：V0.54
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -1344,8 +1344,10 @@ public class AccessService {
             repository.saveHighRiskHolds(userId, codes, "岗位模板内高危权限待审批（PGM-1.10.1）", actorId); // M002-F02：挂起行与员工显式拒绝分行
             GrantReviewPolicy policy = grantReviewPolicy(codes, false);
             boolean moneyRelated = highRisk.stream().anyMatch(AccessService::isMoneyPermission);
-            reviewId = blockGrantRequest(policy,
-                    moneyRelated ? "access.grant_request.money" : "access.grant_request", draftId, userId, null).reviewId();
+            // 第 831 条：定岗人没有上级时不拦定岗，普通权限照常生效，这张释放单挂起待审。
+            reviewId = requireSupervisorReviewService().blockForAdmission(policy.policyCode(),
+                    moneyRelated ? "access.grant_request.money" : "access.grant_request", "access_grant_request", draftId,
+                    policy.approvalLevel(), policy.requiredLevel(), userId, null, false).reviewId();
         }
         AccessGrantRequestRecord release = new AccessGrantRequestRecord(
                 draftId, REQUEST_POSITION_HIGH_RISK_RELEASE, userId, context.role().id(), context.template().id(),

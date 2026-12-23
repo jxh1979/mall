@@ -1,4 +1,4 @@
-// 文件版本：V0.93
+// 文件版本：V0.94
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1384,6 +1384,7 @@ export const FIELD_LABELS: Record<string, string> = {
   marked_at: "标注时间",
   cost_cent: "成本",
   count: "数量",
+  counted_at: "清点时刻",
   counted_qty: "盘点数量",
   counted_total: "盘点合计",
   cover_shift_id: "顶班班次",

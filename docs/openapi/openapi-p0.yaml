@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.67
+  version: V1.68
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -9250,7 +9250,7 @@ paths:
       operationId: createStockAdjustment
       summary: 盘点差异、报损、报溢
       description: 报损(loss/damage/waste)与盘点差异(count_correction)命中高价值(数量×单价≥物料阈值)时不直接生效，返回 pending_review
-        调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值或物料无阈值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。
+        调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值或物料无阈值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第 834 条：报溢（gain）的 location_id 须为库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额与流水的商户、库房、项目取该库房。
       x-permission: inventory.stock.adjust
       x-data-scope: project-warehouse
       x-terminal-allowed:
@@ -9273,6 +9273,7 @@ paths:
       x-auth-context: staff-token
       x-failure-codes:
         - STOCK_MOVEMENT_REPLAY_MISMATCH
+        - TRANSFER_RECEIVE_WAREHOUSE_INVALID
   /api/v1/inventory/stock-balances:
     get:
       tags:
@@ -9301,6 +9302,7 @@ paths:
         - inventory
       operationId: createStockIn
       summary: 入库
+      description: 第 834 条：warehouse_id 填库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额、批次与流水的商户、库房、项目取该库房。
       x-permission: inventory.stock.move
       x-data-scope: project-warehouse
       x-terminal-allowed:
@@ -9323,13 +9325,14 @@ paths:
       x-auth-context: staff-token
       x-failure-codes:
         - STOCK_MOVEMENT_REPLAY_MISMATCH
+        - TRANSFER_RECEIVE_WAREHOUSE_INVALID
   /api/v1/inventory/stock-movements:
     post:
       tags:
         - inventory
       operationId: createStockMovement
       summary: 库存移动或扣减
-      description: "OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 DY 段。库房盘点期间同时冻结库房下登记的库位。不同操作各用新提交编号。"
+      description: "OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 DY 段。不同操作各用新提交编号。盘点期间照常办理（第 835 条）。第 835 条：本操作不加入库位余额，带了 to_location_id 也不记为流水去向。"
       x-permission: inventory.stock.move
       x-data-scope: project-warehouse
       x-terminal-allowed:
@@ -9380,7 +9383,7 @@ paths:
         - inventory
       operationId: transferStockMovement
       summary: 调拨库存流水
-      description: 用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房；出库位、入库位为已建档库位时按其所属库房判盘点冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED）。第十八批 DY 段。warehouse_id 可指定接收仓库，须与目标库位一致。未登记的库位先申请审批。批准后选择正式库位重新确认调拨。
+      description: 用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房。盘点期间照常办理（第 835 条）。第十八批 DY 段。warehouse_id 可指定接收仓库，须与目标库位一致。未登记的库位先申请审批。批准后选择正式库位重新确认调拨。第 833 条：取批次前先把出库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉，已卖光的批次不会被移走。
       x-permission: inventory.stock.move
       x-data-scope: project
       x-terminal-allowed:
@@ -9898,7 +9901,7 @@ paths:
       - inventory
       operationId: shipTransferOrder
       summary: 调拨发货／借用交货扫码
-      description: 门店要货（supply）：待出库→配送中（供货侧办理，商户账号 403 SUPPLY_SIDE_ONLY）。借调：created→shipped，须由出让方（from_owner_id）本商户账号办理（平台管理员除外，否则 403 LENDER_SHIP_ONLY）；第十八批第 18 条（ENUM:162 库存流水「调拨」「借出（跨主体借调中不可消费物品交付给借入方）」；DEC-R7-04）：按 from_location_id 逐行扣出让方库存（扣减带出让方商户谓词），借用写借出流水（lend_out，不消耗批次），买断写调拨流水（transfer，按 FEFO 消耗批次、成本按移动加权转出），business_type=inventory_transfer、business_id=单号；可用不足或库位不属出让方 409 STOCK_INSUFFICIENT，出货库位盘点冻结 409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED，整单不发货。FS-019（BSM L1201「借出时间取借出方交货扫码的时刻」「每一步都必须扫码」）：借用单有随货溯源码时 scanned_trace_codes 须与本单码集完全一致（漏扫 400 TRACE_CODE_INCOMPLETE、非本单码 400 TRACE_CODE_MISMATCH），每码记一行保管台账（change_kind=custody，changed_at 即借出时间）。提交编号为路径单号（M724-F06），重复提交返回第一次的结果。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。
+      description: 门店要货（supply）：待出库→配送中（供货侧办理，商户账号 403 SUPPLY_SIDE_ONLY）。借调：created→shipped，须由出让方（from_owner_id）本商户账号办理（平台管理员除外，否则 403 LENDER_SHIP_ONLY）；第十八批第 18 条（ENUM:162 库存流水「调拨」「借出（跨主体借调中不可消费物品交付给借入方）」；DEC-R7-04）：按 from_location_id 逐行扣出让方库存（扣减带出让方商户谓词），借用写借出流水（lend_out，不消耗批次），买断写调拨流水（transfer，按 FEFO 消耗批次、成本按移动加权转出），business_type=inventory_transfer、business_id=单号；可用不足或库位不属出让方 409 STOCK_INSUFFICIENT，整单不发货。FS-019（BSM L1201「借出时间取借出方交货扫码的时刻」「每一步都必须扫码」）：借用单有随货溯源码时 scanned_trace_codes 须与本单码集完全一致（漏扫 400 TRACE_CODE_INCOMPLETE、非本单码 400 TRACE_CODE_MISMATCH），每码记一行保管台账（change_kind=custody，changed_at 即借出时间）。提交编号为路径单号（M724-F06），重复提交返回第一次的结果。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。
       x-permission: inventory.transfer_order.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -9954,14 +9957,13 @@ paths:
       - TRANSFER_CANCEL_PENDING
       - LENDER_SHIP_ONLY
       - STOCK_INSUFFICIENT
-      - INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED
   /api/v1/inventory/transfer-orders/{order_id}/return:
     post:
       tags:
       - inventory
       operationId: returnTransferOrder
       summary: 借用归还（借出方收货扫码）
-      description: FS-019 借用归还（BSM L1201「不得伪造归还扫码或实际归还时间」「实际归还时间取借出方收货扫码的时刻」「结束对应数量的原物归还事项」；台账 §25「归还后，保管责任回到出借方并关闭借用关系」）：只对借用型（lending/borrow）已收货（received）的单；只由借出方（from_owner_id）商户账号办理（平台管理员除外，否则 403 LENDER_RETURN_ONLY）；lines 按行登记归还数量（可分多次），没有数量大于 0 的行 400 TRANSFER_RETURN_REQUIRES_SCAN；有随货码的行 trace_codes 须逐件扫码：个数＝returned_quantity、只能是本行借出且尚未归还、未登记无法归还的码，否则 400 TRACE_CODE_MISMATCH；数量超过尚未归还数 409 TRANSFER_RETURN_EXCEEDS_OUTSTANDING。每码保管主体翻回借出方、在借单置空并记保管台账（changed_at 即实际归还时间），所有权始终不动；写 inventory_transfer_returns；第十八批第 18 条（ENUM:162「归还（借入方将借用物品归还借出方）」）：本次归还数量回借出方出货库位（from_location_id）并写归还流水（lend_return，business_type=inventory_transfer），成本按该行借出流水原出库总成本累计分摊（各次之和等于原成本），出货库位盘点冻结 409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED；无法归还的件实物处置完成不回库、不写归还流水；全部数量都已归还或实物处置完成才置 returned 并留痕，否则保持 received。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。
+      description: FS-019 借用归还（BSM L1201「不得伪造归还扫码或实际归还时间」「实际归还时间取借出方收货扫码的时刻」「结束对应数量的原物归还事项」；台账 §25「归还后，保管责任回到出借方并关闭借用关系」）：只对借用型（lending/borrow）已收货（received）的单；只由借出方（from_owner_id）商户账号办理（平台管理员除外，否则 403 LENDER_RETURN_ONLY）；lines 按行登记归还数量（可分多次），没有数量大于 0 的行 400 TRANSFER_RETURN_REQUIRES_SCAN；有随货码的行 trace_codes 须逐件扫码：个数＝returned_quantity、只能是本行借出且尚未归还、未登记无法归还的码，否则 400 TRACE_CODE_MISMATCH；数量超过尚未归还数 409 TRANSFER_RETURN_EXCEEDS_OUTSTANDING。每码保管主体翻回借出方、在借单置空并记保管台账（changed_at 即实际归还时间），所有权始终不动；写 inventory_transfer_returns；第十八批第 18 条（ENUM:162「归还（借入方将借用物品归还借出方）」）：本次归还数量回借出方出货库位（from_location_id）并写归还流水（lend_return，business_type=inventory_transfer），成本按该行借出流水原出库总成本累计分摊（各次之和等于原成本）；无法归还的件实物处置完成不回库、不写归还流水；全部数量都已归还或实物处置完成才置 returned 并留痕，否则保持 received。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。
       x-permission: inventory.transfer_order.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -10040,7 +10042,6 @@ paths:
       - TRACE_OWNER_MISMATCH
       - VALIDATION_FAILED
       - TRANSFER_ORDER_NOT_FOUND
-      - INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED
   /api/v1/inventory/transfer-orders/{order_id}/cancel:
     post:
       tags:
@@ -10416,7 +10417,7 @@ paths:
         - "inventory"
       operationId: "receiveTransferOrder"
       summary: "调拨收货／门店要货签收"
-      description: "FS-011（BSM L1212「签收分别记录实收、合格接收、拒收和短少数量；合格接收部分转移货权、计入门店库存，并按已锁定内部结算价形成货款」；台账 §25）：门店要货（supply）仅在待签收（pending_receipt）签收，lines 须逐行覆盖本单每一行：实收 arrived_quantity＝合格 accepted_quantity＋拒收 rejected_quantity 且不超过发货数，短少＝发货数－实收由服务算出并留存；有随货溯源码的行 accepted_trace_codes 逐件扫码（个数＝合格数、只能是本行的码，否则 400 TRACE_CODE_MISMATCH），合格码归属转到门店（合格码未登记的，按本行物品登记到门店；已登记的，归属商户与登记物料随转为门店和本行物品；第十八批 N 段第 121 条，BSM 第 1166、1197、1201 行），拒收与短少码仍归供货主体；合格数量计入 warehouse_id/location_id（须为本门店在用仓库，400 TRANSFER_RECEIVE_WAREHOUSE_INVALID）并写调拨流水（movement_type=transfer，business_type=inventory_transfer；第十八批第 18 条 BSM:1201「平台级供货主体（如中央餐饮）向商户送货（调拨）」）；按合格数量×明细锁定单价形成一笔门店应付供货主体的应付（source_type=inventory_transfer，来源记录回指要货单），出库时不挂账；各行合格数都等于发货数→已完成（completed），否则→差异处理中（discrepancy）。签收只由门店本商户（to_owner_id）账号办理（平台管理员除外），他商户 403 CROSS_MERCHANT_FORBIDDEN、供货侧非商户账号 403 STORE_RECEIPT_ONLY；非待签收 409 TRANSFER_ORDER_NOT_PENDING_RECEIPT。借调单仍为已发货→已收货、须扫齐随货溯源码；借调买断在收货时按货款形成应付（不再于发货时挂账）；第十八批第 18 条（BSM:1201「「调」是买断，成交时所有权转移给接收方」）：买断收货须由接收方（to_owner_id）本商户账号办理（平台管理员除外，否则 403 STORE_RECEIPT_ONLY），带 warehouse_id（接收方在用仓库，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID，盘点冻结 409）、location_id 与逐行 lines[].item_id（接收方本商户物品；缺行、不存在或不属接收方 400 VALIDATION_FAILED），全部数量入该库位并写调拨流水（transfer，单价＝明细锁定内部结算价）。第十八批 M 段第 112 条（BSM 第 1201 行「买断时溯源码归属从原主体变更到接收主体」）：买断收货时随货溯源码的归属商户与登记物料随转为接收方及其逐行所选物品。FS-019（BSM L1201「借用期间保管人变更为借入方并在溯源码上登记」「借出方始终是这批货的所有权人」）：借用型（lending/borrow）收货只改溯源码当前保管主体（custodian）与在借单（lending_order_id）并记保管台账，所有权不动；买断型才翻转所有权。第十八批 M 段第 119 条（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：门店要货签收与借调买断收货的 location_id 须为该仓库下已建档的库位，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID。第十八批 BB 段第 276 条 276-R1（BSM:1201「借用期间保管人变更为借入方并在溯源码上登记」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：借用型收货与买断型相同，只由借入方（to_owner_id）本商户账号办理（平台管理员除外），借出方、他商户或非商户账号 403 STORE_RECEIPT_ONLY；借调单的这一校验在幂等之前，同号重放也先判。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。第十八批 DY 段。正式收货仍须使用接收库房下已登记的库位。未建档可先提交库位申请，批准登记后可重复选择，无需再次申请。"
+      description: "FS-011（BSM L1212「签收分别记录实收、合格接收、拒收和短少数量；合格接收部分转移货权、计入门店库存，并按已锁定内部结算价形成货款」；台账 §25）：门店要货（supply）仅在待签收（pending_receipt）签收，lines 须逐行覆盖本单每一行：实收 arrived_quantity＝合格 accepted_quantity＋拒收 rejected_quantity 且不超过发货数，短少＝发货数－实收由服务算出并留存；有随货溯源码的行 accepted_trace_codes 逐件扫码（个数＝合格数、只能是本行的码，否则 400 TRACE_CODE_MISMATCH），合格码归属转到门店（合格码未登记的，按本行物品登记到门店；已登记的，归属商户与登记物料随转为门店和本行物品；第十八批 N 段第 121 条，BSM 第 1166、1197、1201 行），拒收与短少码仍归供货主体；合格数量计入 warehouse_id/location_id（须为本门店在用仓库，400 TRANSFER_RECEIVE_WAREHOUSE_INVALID）并写调拨流水（movement_type=transfer，business_type=inventory_transfer；第十八批第 18 条 BSM:1201「平台级供货主体（如中央餐饮）向商户送货（调拨）」）；按合格数量×明细锁定单价形成一笔门店应付供货主体的应付（source_type=inventory_transfer，来源记录回指要货单），出库时不挂账；各行合格数都等于发货数→已完成（completed），否则→差异处理中（discrepancy）。签收只由门店本商户（to_owner_id）账号办理（平台管理员除外），他商户 403 CROSS_MERCHANT_FORBIDDEN、供货侧非商户账号 403 STORE_RECEIPT_ONLY；非待签收 409 TRANSFER_ORDER_NOT_PENDING_RECEIPT。借调单仍为已发货→已收货、须扫齐随货溯源码；借调买断在收货时按货款形成应付（不再于发货时挂账）；第十八批第 18 条（BSM:1201「「调」是买断，成交时所有权转移给接收方」）：买断收货须由接收方（to_owner_id）本商户账号办理（平台管理员除外，否则 403 STORE_RECEIPT_ONLY），带 warehouse_id（接收方在用仓库，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID）、location_id 与逐行 lines[].item_id（接收方本商户物品；缺行、不存在或不属接收方 400 VALIDATION_FAILED），全部数量入该库位并写调拨流水（transfer，单价＝明细锁定内部结算价）。第十八批 M 段第 112 条（BSM 第 1201 行「买断时溯源码归属从原主体变更到接收主体」）：买断收货时随货溯源码的归属商户与登记物料随转为接收方及其逐行所选物品。FS-019（BSM L1201「借用期间保管人变更为借入方并在溯源码上登记」「借出方始终是这批货的所有权人」）：借用型（lending/borrow）收货只改溯源码当前保管主体（custodian）与在借单（lending_order_id）并记保管台账，所有权不动；买断型才翻转所有权。第十八批 M 段第 119 条（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：门店要货签收与借调买断收货的 location_id 须为该仓库下已建档的库位，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID。第十八批 BB 段第 276 条 276-R1（BSM:1201「借用期间保管人变更为借入方并在溯源码上登记」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：借用型收货与买断型相同，只由借入方（to_owner_id）本商户账号办理（平台管理员除外），借出方、他商户或非商户账号 403 STORE_RECEIPT_ONLY；借调单的这一校验在幂等之前，同号重放也先判。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。第十八批 DY 段。正式收货仍须使用接收库房下已登记的库位。未建档可先提交库位申请，批准登记后可重复选择，无需再次申请。"
       x-permission: "inventory.transfer_order.manage"
       x-data-scope: "project"
       x-terminal-allowed:
@@ -10511,7 +10512,6 @@ paths:
         - "TRACE_CODE_MISMATCH"
         - "TRACE_OWNER_MISMATCH"
         - "TRANSFER_CANCEL_PENDING"
-        - "INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"
         - "VALIDATION_FAILED"
         - "STORE_RECEIPT_ONLY"
   /api/v1/inventory/transfer-orders/{order_id}/dispositions:
@@ -10968,7 +10968,7 @@ paths:
       summary: 创建typed库存流水
       description: 用于创建typed库存流水（movement_type=outbound）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。FS-018：movement_type
         为 damage/loss/waste（报损族）的请求不走本操作的直接扣减，而是转入库存调整契约——见独立声明的 /stock-movements/damage、/stock-movements/loss、/stock-movements/waste
-        （与 /stock-adjustments 同一实现，审计 inventory.counted / inventory.adjustment_failed）。OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。
+        （与 /stock-adjustments 同一实现，审计 inventory.counted / inventory.adjustment_failed）。OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 FG 段第 835 条：本操作不加入库位余额，带了 to_location_id 也不记为流水去向。
       x-permission: inventory.stock.move
       x-data-scope: project
       x-terminal-allowed:
@@ -12256,7 +12256,7 @@ paths:
         - "merchant-service"
       operationId: "issueMerchantServiceWorkOrderMaterial"
       summary: "登记商户服务工单用料"
-      description: "第十八批 M 段第 117 条 117-R5（BSM:1380「用料必须从指定库房出库并按当前平均进货价计成本」；BSM:1165）：已派单、处理中、待商户确认的单登记一次用料即从所选库位（用料面板 options.stock 的余额行）出库一次，写出库流水（movement_type=outbound、business_type=merchant_service_work_order、business_id＝工单 id），成本由移动加权均价定稿；其他状态 409 INVALID_STATE；可用库存不足 409 STOCK_INSUFFICIENT；库房盘点中 409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED；物料不存在 404 INVENTORY_ITEM_NOT_FOUND；数量须为正整数（400 VALIDATION_FAILED）。返回同 GET 的用料面板。闸在幂等之前：只给平台员工——商户账号与外包账号 403 PLATFORM_SCOPE_REQUIRED；平台管理员不限；其余平台员工只能处理处理权限可触及项目内经营的商户（主项目或追加的经营项目，含可跨项目角色勾选的项目）的工单，越范围 403 CROSS_PROJECT_FORBIDDEN；工单不存在 404 WORK_ORDER_NOT_FOUND。"
+      description: "第十八批 M 段第 117 条 117-R5（BSM:1380「用料必须从指定库房出库并按当前平均进货价计成本」；BSM:1165）：已派单、处理中、待商户确认的单登记一次用料即从所选库位（用料面板 options.stock 的余额行）出库一次，写出库流水（movement_type=outbound、business_type=merchant_service_work_order、business_id＝工单 id），成本由移动加权均价定稿；其他状态 409 INVALID_STATE；可用库存不足 409 STOCK_INSUFFICIENT；物料不存在 404 INVENTORY_ITEM_NOT_FOUND；数量须为正整数（400 VALIDATION_FAILED）。返回同 GET 的用料面板。闸在幂等之前：只给平台员工——商户账号与外包账号 403 PLATFORM_SCOPE_REQUIRED；平台管理员不限；其余平台员工只能处理处理权限可触及项目内经营的商户（主项目或追加的经营项目，含可跨项目角色勾选的项目）的工单，越范围 403 CROSS_PROJECT_FORBIDDEN；工单不存在 404 WORK_ORDER_NOT_FOUND。"
       x-permission: "merchant.service_work_order.process"
       x-data-scope: "project-merchant"
       x-terminal-allowed:
@@ -15216,7 +15216,7 @@ paths:
         - ticketing
       operationId: publishTicketDynamicPricingRule
       summary: 发布动态定价规则
-      description: "发布动态定价规则：发布后命中的规则参与正式下单定价，草稿规则只供试算。reason 必填，缺失 400 VALIDATION_FAILED；规则不存在 404 DYNAMIC_PRICING_RULE_NOT_FOUND。须遵守正式 OpenAPI 结构、权限、数据范围、幂等与审计事件要求。第十八批 AS 段第 297 条 297-R2（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」；裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架的未挂酒吧的票（跨域组合通票判定同 publishTicketType；第十八批 BP 段 300-R1、第十八批裁决 74 起含域内票，单一酒吧门票照现行）的草稿动态价不直接发布，只存进该票种唯一一份票种规则草稿版（没有就由现行规则起一份），表内仍为 draft、不参与售价，返回该规则、status 为 draft；经 publishTicketType 提交审批（跨域组合通票由项目之上的平台权限审批，域内票由对应域主管公司审批），获批后在审批同一事务里置 published；撤回草稿版或撤回提交后仍为草稿、可再发布进新草稿版。最高权限本人发布同样先存进草稿版，经 publishTicketType 提交即生效。该票种规则已提交审批、尚无结论时（含首次发布待审）409 TICKET_RULE_VERSION_PENDING「这张票的规则已提交审批，须先撤回提交再改」。规则已不是草稿、票种未上架或为单一酒吧门票的照现行直接发布、返回 status 为 published。成功留痕 ticket_dynamic_pricing.published.success 在这次存进草稿版时元数据另带 rule_version_id、rule_version_status（draft）。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。动态价规则按所属票种判。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价））：所属票种为单一酒吧门票时，发布动态价只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员（规矩 58）。上文 354 对单一酒吧门票由谁办理的说法以此为准；通票照上文 354；平台管理员与最高权限不受限。第十八批 DX 段。生效方案主理人的超合同范围申请交本店所属娱乐平台公司有权人员复核。使用放行单时再次核对所属酒吧。"
+      description: "发布动态定价规则：发布后命中的规则参与正式下单定价，草稿规则只供试算。reason 必填，缺失 400 VALIDATION_FAILED；规则不存在 404 DYNAMIC_PRICING_RULE_NOT_FOUND。须遵守正式 OpenAPI 结构、权限、数据范围、幂等与审计事件要求。第十八批 AS 段第 297 条 297-R2（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」；裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架的未挂酒吧的票（跨域组合通票判定同 publishTicketType；第十八批 BP 段 300-R1、第十八批裁决 74 起含域内票，单一酒吧门票照现行）的草稿动态价不直接发布，只存进该票种唯一一份票种规则草稿版（没有就由现行规则起一份），表内仍为 draft、不参与售价，返回该规则、status 为 draft；经 publishTicketType 提交审批（跨域组合通票由项目之上的平台权限审批，域内票由对应域主管公司审批），获批后在审批同一事务里置 published；撤回草稿版或撤回提交后仍为草稿、可再发布进新草稿版。最高权限本人发布同样先存进草稿版，经 publishTicketType 提交即生效。该票种规则已提交审批、尚无结论时（含首次发布待审）409 TICKET_RULE_VERSION_PENDING「这张票的规则已提交审批，须先撤回提交再改」。规则已不是草稿、票种未上架或为单一酒吧门票的照现行直接发布、返回 status 为 published。成功留痕 ticket_dynamic_pricing.published.success 在这次存进草稿版时元数据另带 rule_version_id、rule_version_status（draft）。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。动态价规则按所属票种判。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价））：所属票种为单一酒吧门票时，发布动态价只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员（规矩 58）。上文 354 对单一酒吧门票由谁办理的说法以此为准；通票照上文 354；平台管理员与最高权限不受限。第十八批 DX 段。生效方案主理人的超合同范围申请交本店所属娱乐平台公司有权人员复核。此刻派驻在这家店的人员不能复核（第十八批 FG 段第 832 条、规矩 57）。使用放行单时再次核对所属酒吧。"
       x-permission: ticket.dynamic_pricing.publish
       x-data-scope: project-channel
       x-terminal-allowed:
@@ -17867,7 +17867,7 @@ paths:
         - platform
       operationId: listPendingSupervisorReviews
       summary: 待复核清单（到期与升级、转交状态）
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：列出最近 200 张待复核单及其排期（直接受益人、到期时间（单据到期取各当前节点中最早的，第十八批 AO 段第 246 条 246-R1）、升级次数与时间、转交对象）。平台管理员看全部，并记 governance.supervisor_review.pending_listed_cross_scope（跨范围查看留痕）；其余查看人（持密钥最高权限也一样，不整表）的可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的单据不列出。无 governance.supervisor_review.view 403 PERMISSION_DENIED。其余查看不落审计事件。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不列。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发起时刻（复核单建立时刻，审批办结后不变） 在时段内的待复核单，时段外发起、至今未批的也不列。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 2 点）：items[] 每行为 decision（复核单，与 readSupervisorReviewOriginal 的 data 同形，同样带 effective_from、effective_timing，口径同该操作）、schedule（排期）与 master_node_current（boolean 或 null）——有生效时机的行，当前节点里有最高权限节点为 true，否则 false（按审批链判，范围同 getSupervisorReviewChain）；没有生效时机的行为 null。页面口径：已过（passed）的一律写明；今天、以后只在 master_node_current=true 时写；批量批准确认框对已过的单同写已过那句。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：列出最近 200 张待复核单及其排期（直接受益人、到期时间（单据到期取各当前节点中最早的，第十八批 AO 段第 246 条 246-R1）、升级次数与时间、转交对象）。平台管理员看全部，并记 governance.supervisor_review.pending_listed_cross_scope（跨范围查看留痕）；其余查看人（持密钥最高权限也一样，不整表）的可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的单据不列出。无 governance.supervisor_review.view 403 PERMISSION_DENIED。其余查看不落审计事件。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不列。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发起时刻（复核单建立时刻，审批办结后不变） 在时段内的待复核单，时段外发起、至今未批的也不列。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 2 点）：items[] 每行为 decision（复核单，与 readSupervisorReviewOriginal 的 data 同形，同样带 effective_from、effective_timing，口径同该操作）、schedule（排期）与 master_node_current（boolean 或 null）——有生效时机的行，当前节点里有最高权限节点为 true，否则 false（按审批链判，范围同 getSupervisorReviewChain）；没有生效时机的行为 null。页面口径：已过（passed）的一律写明；今天、以后只在 master_node_current=true 时写；批量批准确认框对已过的单同写已过那句。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。第十八批 FG 段第 830、832 条。人事单有节点由该店所属经营域公司审批的，该公司的合资格审批人看得到。动态票价的复核人不含此刻派驻在该店的人员，批量存档不受此限。
       x-failure-codes:
         - PERMISSION_DENIED
       x-permission: governance.supervisor_review.view
@@ -17893,7 +17893,7 @@ paths:
         - platform
       operationId: approveSupervisorReview
       summary: 主管审批或驳回复核记录
-      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 10 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement、第十八批 FU 段第 926 条演出结算付清后改低另挂的追收 media_performance_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。 第十八批 DR 段第 622 条 622-R1、622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：高价值判定阈值调整（object_type=high_value_threshold）终审批准时生效起始日期等于平台默认当前营业日的当场生效，晚于的待生效、到日由系统转正，已过（早于当天）的照常批准不拒、草案下线（原因「审批通过时生效起始日期已过，未生效（审批单号）」）；分红方案调整（object_type=dividend_plan）终审批准时生效起始日不早于该商户当前营业日的按申请落 active 或 ended（等于当天的当场生效），已过的记 expired、不生效；两类已过的都须改期重报。待审单的生效时机见 readSupervisorReviewOriginal 的 effective_timing。第十八批 DW 段。酒吧最后一份经营租约退出或已有整店关停登记时，需办理的关停结算尚未结案则拒绝终审，返回 409 DIVIDEND_CLOSEOUT_REQUIRED。完成关停后可对原审批单重试。退租或到期终止驳回时，未送核的本次自动关停登记作废并恢复正常计期。手工登记及已送核的关停单保留，交财务复核。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。 第十八批 ET 段第 753 条 753-R1：封账四流核对配置（action_type=finance.four_flow_config.adjust，object_type=finance_four_flow_config，object_id 为版本 ID）由提交人的直接上级批准，批准即该版本转 approved、自生效起始日期起用（已到或已过该日的当场起用），驳回转 rejected（见 submitFourFlowConfig）。"
+      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 10 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement、第十八批 FU 段第 926 条演出结算付清后改低另挂的追收 media_performance_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。 第十八批 DR 段第 622 条 622-R1、622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：高价值判定阈值调整（object_type=high_value_threshold）终审批准时生效起始日期等于平台默认当前营业日的当场生效，晚于的待生效、到日由系统转正，已过（早于当天）的照常批准不拒、草案下线（原因「审批通过时生效起始日期已过，未生效（审批单号）」）；分红方案调整（object_type=dividend_plan）终审批准时生效起始日不早于该商户当前营业日的按申请落 active 或 ended（等于当天的当场生效），已过的记 expired、不生效；两类已过的都须改期重报。待审单的生效时机见 readSupervisorReviewOriginal 的 effective_timing。第十八批 DW 段。酒吧最后一份经营租约退出或已有整店关停登记时，需办理的关停结算尚未结案则拒绝终审，返回 409 DIVIDEND_CLOSEOUT_REQUIRED。完成关停后可对原审批单重试。退租或到期终止驳回时，未送核的本次自动关停登记作废并恢复正常计期。手工登记及已送核的关停单保留，交财务复核。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。 第十八批 ET 段第 753 条 753-R1：封账四流核对配置（action_type=finance.four_flow_config.adjust，object_type=finance_four_flow_config，object_id 为版本 ID）由提交人的直接上级批准，批准即该版本转 approved、自生效起始日期起用（已到或已过该日的当场起用），驳回转 rejected（见 submitFourFlowConfig）。第十八批 FG 段第 830、832 条。商户老板发起的人事单，由该店所属经营域公司审批的节点只有该公司的合资格审批人能批，不符 403 SUPERVISOR_NOT_CURRENT_APPROVER，与人力会签不分先后。动态票价复核单不能由此刻派驻在该店的人员批，平台管理员照旧。"
       x-permission: governance.supervisor_review.approve
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -17939,7 +17939,7 @@ paths:
         BENEFICIARY_REQUIRED；审批链未生成 403 APPROVAL_CHAIN_UNRESOLVED；人事事项的被转交人须具备对应审批角色及员工范围 403
         HR_APPROVER_SCOPE_INVALID；单据不存在或已不在待复核 404 SUPERVISOR_REVIEW_NOT_FOUND，节点已被裁决 409
         SUPERVISOR_REVIEW_NOT_FOUND；缺幂等键或 forwarded_to 400 VALIDATION_FAILED。成功记
-        governance.supervisor_review.forwarded（节点、被转交人、转交人与 comment），返回单据排期；失败不落事件。第十八批 DX 段。主理人超合同范围发布动态票价或批量存档票种的复核单，转交双方均须具备本店所属娱乐平台公司的审批资格。
+        governance.supervisor_review.forwarded（节点、被转交人、转交人与 comment），返回单据排期；失败不落事件。第十八批 DX 段。主理人超合同范围发布动态票价或批量存档票种的复核单，转交双方均须具备本店所属娱乐平台公司的审批资格。第十八批 FG 段第 830、832 条。人事单主线上由该店所属经营域公司审批的节点，转出人和被转交人都须是该公司的合资格审批人，不套角色节点的级别要求；转出人不符 403 SUPERVISOR_NOT_CURRENT_APPROVER，被转交人不符 403 HR_APPROVER_SCOPE_INVALID。动态票价的被转交人不能是此刻派驻在该店的人员。
       x-failure-codes:
         - VALIDATION_FAILED
         - SUPERVISOR_REVIEW_NOT_FOUND
@@ -18040,7 +18040,7 @@ paths:
         - platform
       operationId: regenerateSupervisorReviewChain
       summary: 组织层级补齐后重生成审批链
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：对审批链未生成的待复核单，按当前组织层级重新生成主线（人事自动会签一并重解析），返回节点；已有节点的单据不重生成，原样返回现有节点、不落事件。事项策略带平行审批线的（人事三级事项的人事会签线除外）须重新发起并指定各线最终审批人，409 APPROVAL_LINE_FINAL_APPROVER_REQUIRED；组织层级、人事会签配置或有效授权仍未补齐、生成不出节点 409 APPROVAL_CHAIN_UNRESOLVED；单据不存在或已不在待复核 404 SUPERVISOR_REVIEW_NOT_FOUND；按 governance.supervisor_review.manage 可触及的项目判发起人归属（当前节点审批人、被转发人、发起人本人照旧），看不到的 403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN，持密钥最高权限逐笔放行并记 governance.supervisor_review.viewed_cross_scope。无请求体，不校验幂等键。生成成功记 governance.supervisor_review.chain_regenerated（节点数、操作人）；失败不落事件。第十八批 DX 段第 629 条。按现有组织关系重生成时，没有合法主线时仍保留历史待处理单，审批链未生成返回 409 APPROVAL_CHAIN_UNRESOLVED。人事待处理和最高权限专条不变。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：对审批链未生成的待复核单，按当前组织层级重新生成主线（人事自动会签一并重解析），返回节点；已有节点的单据不重生成，原样返回现有节点、不落事件。事项策略带平行审批线的（人事三级事项的人事会签线除外）须重新发起并指定各线最终审批人，409 APPROVAL_LINE_FINAL_APPROVER_REQUIRED；组织层级、人事会签配置或有效授权仍未补齐、生成不出节点 409 APPROVAL_CHAIN_UNRESOLVED（第十八批 FG 段第 830 条：商户老板发起的人事单，该店所属经营域的公司没有合资格审批人时，提示写明是哪家公司、缺什么；薪资方案、计薪依据另有财务线，缺人时由 409 APPROVAL_LINE_FINAL_APPROVER_REQUIRED 的提示同样写明，补齐后须重新发起）；单据不存在或已不在待复核 404 SUPERVISOR_REVIEW_NOT_FOUND；按 governance.supervisor_review.manage 可触及的项目判发起人归属（当前节点审批人、被转发人、发起人本人照旧），看不到的 403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN，持密钥最高权限逐笔放行并记 governance.supervisor_review.viewed_cross_scope。无请求体，不校验幂等键。生成成功记 governance.supervisor_review.chain_regenerated（节点数、操作人）；失败不落事件。第十八批 DX 段第 629 条。按现有组织关系重生成时，没有合法主线时仍保留历史待处理单，审批链未生成返回 409 APPROVAL_CHAIN_UNRESOLVED。人事待处理和最高权限专条不变。
       x-failure-codes:
         - SUPERVISOR_REVIEW_NOT_FOUND
         - SUPERVISOR_REVIEW_SCOPE_FORBIDDEN
@@ -29868,7 +29868,7 @@ paths:
         - inventory
       operationId: createInventoryStocktake
       summary: 建库存盘点单
-      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）（另 PGM:948「库房、库存报损和盘点差异，都要看商户归属、合同范围和复核权限。」）：盘点单商户取盘点库房的商户（平台库房为空），不取操作人商户；库房不存在 404 WAREHOUSE_NOT_FOUND；最高权限与平台管理员不限；商户账号只能给本商户库房建单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以 inventory.stocktake.create 可触及库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。第十八批 BK 段修复项 F01：建单后该库房出入库等库存变动冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED），直到结束盘点（closeInventoryStocktake）。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
+      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）（另 PGM:948「库房、库存报损和盘点差异，都要看商户归属、合同范围和复核权限。」）：盘点单商户取盘点库房的商户（平台库房为空），不取操作人商户；库房不存在 404 WAREHOUSE_NOT_FOUND；最高权限与平台管理员不限；商户账号只能给本商户库房建单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以 inventory.stocktake.create 可触及库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。第 835 条：盘点期间该库房的业务照常办，系统按清点时刻自动扣除之后的进出（见 recordInventoryStocktakeVariance）。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-permission: inventory.stocktake.create
       x-data-scope: project
       x-terminal-allowed:
@@ -29899,7 +29899,7 @@ paths:
         - inventory
       operationId: getInventoryStocktake
       summary: 查询库存盘点单详情（含差异明细）
-      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.view 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。第十八批 CQ 段第 372 条第 6 段 372-S6-R5（第十八批裁决 77）：外部审计账号划定了数据时段的，盘点营业日 business_date 不在时段内时 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在库房商户与综合体判定之后判；差异明细随该盘点单列出。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
+      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.view 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。第十八批 CQ 段第 372 条第 6 段 372-S6-R5（第十八批裁决 77）：外部审计账号划定了数据时段的，盘点营业日 business_date 不在时段内时 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在库房商户与综合体判定之后判；差异明细随该盘点单列出。第 835 条：差异行带 counted_at 清点时刻。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-failure-codes:
         - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: inventory.stocktake.view
@@ -29928,7 +29928,7 @@ paths:
         - inventory
       operationId: recordInventoryStocktakeVariance
       summary: 录入库存盘点差异行
-      description: 第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
+      description: 第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求可带 counted_at 清点时刻，不传取服务器当前时间（晚于当前或早于盘点单建单时刻 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
       x-permission: inventory.stocktake.variance_record
       x-data-scope: project
       x-terminal-allowed:
@@ -29961,7 +29961,7 @@ paths:
         - inventory
       operationId: reviewInventoryStocktakeVariance
       summary: 复核库存盘点差异（approved/rejected）
-      description: 第十八批第 24 条：录入该差异的人不得复核（409 INVENTORY_VARIANCE_SELF_REVIEW，PGM:529）；带照片与视频的（高价值）差异批准前复核证据文件仍真实存在且类型对得上。 第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_review 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）；不再按复核人商户比差异商户（差异已核属于该盘点单，盘点单已过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
+      description: 第十八批第 24 条：录入该差异的人不得复核（409 INVENTORY_VARIANCE_SELF_REVIEW，PGM:529）；带照片与视频的（高价值）差异批准前复核证据文件仍真实存在且类型对得上。第 835 条：响应带 counted_at 清点时刻；批准时按清点时刻重算账面数，登记之后另一张盘点单已为这件物料纠账、或补登了清点前的进出的，409 INVENTORY_VARIANCE_BOOK_CHANGED，库存不动、差异仍待复核，须先驳回，实物仍对不上的再重新登记。 第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_review 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）；不再按复核人商户比差异商户（差异已核属于该盘点单，盘点单已过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
       x-permission: inventory.stocktake.variance_review
       x-data-scope: project
       x-terminal-allowed:
@@ -29996,7 +29996,7 @@ paths:
         - inventory
       operationId: closeInventoryStocktake
       summary: 结束库存盘点
-      description: 第十八批 BK 段修复项 F01（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」）：把盘点单置已结束（status=closed）。建盘点单后该库房出入库等库存变动被冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED），结束盘点后恢复。请求体只带 idempotency_key（必填，缺 400 VALIDATION_FAILED）。盘点单不存在 404 STOCKTAKE_NOT_FOUND；已结束的不能再结束（409 STOCKTAKE_NOT_OPEN）；还有待复核（pending）的差异时不许结束（409 STOCKTAKE_HAS_PENDING_VARIANCE）；同一 idempotency_key 换了内容 409 IDEMPOTENCY_CONFLICT。已结束的盘点单不能再登记差异（recordInventoryStocktakeVariance 409 STOCKTAKE_NOT_OPEN）；差异复核与过账不依赖盘点单状态。范围（第十八批 BK 段第 384 条 384-R1）：最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.create 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。响应 data 同建单返回：id、stocktake_no、warehouse_id、merchant_id、business_date、status（closed）、remark、created_at、updated_at。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
+      description: 第十八批 BK 段修复项 F01（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」）：把盘点单置已结束（status=closed）。请求体只带 idempotency_key（必填，缺 400 VALIDATION_FAILED）。盘点单不存在 404 STOCKTAKE_NOT_FOUND；已结束的不能再结束（409 STOCKTAKE_NOT_OPEN）；还有待复核（pending）的差异时不许结束（409 STOCKTAKE_HAS_PENDING_VARIANCE）；同一 idempotency_key 换了内容 409 IDEMPOTENCY_CONFLICT。已结束的盘点单不能再登记差异（recordInventoryStocktakeVariance 409 STOCKTAKE_NOT_OPEN）；差异复核与过账不依赖盘点单状态。范围（第十八批 BK 段第 384 条 384-R1）：最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.create 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。响应 data 同建单返回：id、stocktake_no、warehouse_id、merchant_id、business_date、status（closed）、remark、created_at、updated_at。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-permission: inventory.stocktake.create
       x-data-scope: project
       x-terminal-allowed:
@@ -34757,7 +34757,7 @@ paths:
         - facility
       operationId: issueFacilityWorkOrderMaterial
       summary: 登记工单用料
-      description: 第十八批 M 段第 117 条（BSM:1380「用料必须从指定库房出库并按当前平均进货价计成本」；BSM:1165）：处理中的工单登记一次用料即从所选库位（用料面板 options.stock 的余额行）出库一次，写出库流水（movement_type=outbound、business_type=facility_work_order、business_id＝工单 id），成本由移动加权均价定稿；不是处理中 400 INVALID_STATE；可用库存不足 409 STOCK_INSUFFICIENT；库房盘点中 409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED；物料不存在 404 INVENTORY_ITEM_NOT_FOUND；数量须为正整数（400 VALIDATION_FAILED）。返回同 GET 的用料面板。非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。
+      description: 第十八批 M 段第 117 条（BSM:1380「用料必须从指定库房出库并按当前平均进货价计成本」；BSM:1165）：处理中的工单登记一次用料即从所选库位（用料面板 options.stock 的余额行）出库一次，写出库流水（movement_type=outbound、business_type=facility_work_order、business_id＝工单 id），成本由移动加权均价定稿；不是处理中 400 INVALID_STATE；可用库存不足 409 STOCK_INSUFFICIENT；物料不存在 404 INVENTORY_ITEM_NOT_FOUND；数量须为正整数（400 VALIDATION_FAILED）。返回同 GET 的用料面板。非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。
       x-permission: facility.work_order.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -36385,7 +36385,7 @@ paths:
       x-audit-event-success: access.user_position.assigned
       x-audit-event-failure: access.user_position.assign_failed
       x-auth-context: staff-token
-      description: 目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人定岗时，岗位模板内须审批的权限当场生效，不挂起、不建复核单，原来待审、被驳回的随之生效（旧待审单作废，另记 access.user_position.high_risk_granted）；员工显式拒绝仍优先。其他人定岗照旧挂起送审。第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或岗位映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不定岗；先于时段判，判标记时不看当前岗位派生的外审身份，最高权限同判。
+      description: 目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 FG 段第 831 条：定岗人没有上级时不拦定岗，岗位的普通权限照常生效，须审批的高危权限挂起，随附的释放单待审，补齐上级后重新生成审批链再办。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人定岗时，岗位模板内须审批的权限当场生效，不挂起、不建复核单，原来待审、被驳回的随之生效（旧待审单作废，另记 access.user_position.high_risk_granted）；员工显式拒绝仍优先。其他人定岗照旧挂起送审。第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或岗位映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不定岗；先于时段判，判标记时不看当前岗位派生的外审身份，最高权限同判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
         - AUDIT_ACCOUNT_VIEW_ONLY
@@ -41311,7 +41311,7 @@ paths:
       operationId: addStaffPayrollAdjustment
       summary: 发起奖金/处罚复核(必须带事由；HR 会签＋直属领导向上三级通过后入账)
       description: F批:奖惩手工录入,事由必填,审计留痕。CG-12（BSM:1487 / ENUM:283「绩效扣分与其他涉及员工的人力操作一样，须经 HR 与该员工直属领导、向上三级复核后生效」）：bonus / penalty
-        都只发起复核，返回复核单（object_id 为通过后入账的奖惩记录 id）；全部通过后才计入当月薪资（月结时聚合）。失败码：APPROVAL_LINE_EMPTY。 HR
+        都只发起复核，返回复核单（object_id 为通过后入账的奖惩记录 id）；全部通过后才计入当月薪资（月结时聚合）。失败码：APPROVAL_LINE_EMPTY。第十八批 FG 段第 830 条（规矩 74「老板发起后，由该店所属经营域的公司（如娱乐平台公司）有权的人批，再加人力会签；老板不能批自己发起的」）：往上不足三级、链顶是不设上级的商户老板或最高权限的，按实有几级生成；商户老板本人发起、主线没有别人的，主线为一个 approver_kind=role、approver_id 为空的节点，由该店所属经营域公司里经角色持有 governance.supervisor_review.approve、管理范围覆盖该员工的人审批，该公司没有这样的人时保持待处理。持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 review_status=approved。 HR
         不由申请人指定；直属领导计第一级，共取三层组织上级后再回避发起人或受益人，不额外上移补第四层。部门 HR 配置或可用链缺失时保持待处理，补齐后重新生成审批链。
         18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.payroll.manage 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN；目标没有员工档案的为 CROSS_PROJECT_FORBIDDEN）；范围在进入幂等之前判，用原提交编号重试时已不可触及的照样 403、不返回第一次的结果。
       x-permission: staff.payroll.manage
@@ -41412,7 +41412,7 @@ paths:
       summary: 员工对已生效扣罚提出申诉
       description: CG-12（BSM:1487「员工可对扣分提出申诉，申诉同样报至 HR
         与直属领导向上三级裁定，过程与结论均留痕」）：只能由被扣罚员工本人对已生效的扣罚（adj_type=penalty）提出，事由必填；申诉走同一「HR 会签＋直属领导向上三级」链，链全部通过＝撤销（以 penalty_reversal
-        记录冲回原调整，原记录保留），任一节点驳回＝维持。失败码：ADJUSTMENT_NOT_FOUND、APPEAL_SELF_ONLY、APPEAL_ONLY_FOR_PENALTY、APPEAL_PENDING、APPEAL_ALREADY_REVOKED。
+        记录冲回原调整，原记录保留），任一节点驳回＝维持。失败码：ADJUSTMENT_NOT_FOUND、APPEAL_SELF_ONLY、APPEAL_ONLY_FOR_PENALTY、APPEAL_PENDING、APPEAL_ALREADY_REVOKED。第十八批 FG 段第 830 条：往上不足三级、链顶是不设上级的商户老板或最高权限的，按实有几级生成。
         HR 不由申请人指定；直属领导计第一级，共取三层组织上级后再回避发起人或受益人，不额外上移补第四层。部门 HR 配置或可用链缺失时保持待处理，补齐后重新生成审批链。
       x-permission: staff.payroll.view_mine
       x-data-scope: self
@@ -56635,7 +56635,7 @@ paths:
         会签（hr_review 平行线，按员工所属部门配置自动解析具备 staff.hr.review
         的负责人）＋该员工直属领导向上三级」复核，返回复核单（review_status=pending_review）；全部节点通过后才写入，通过前档案状态不变。注册审批时系统置的初始状态不算「变更」。失败码：APPROVAL_LINE_EMPTY（员工本人不得充当
         HR 节点）、EMPLOYMENT_STATUS_CHANGED（通过落地时状态已被其他已生效复核变更）。 HR 不由申请人指定；直属领导计第一级，共取三层组织上级后再回避发起人或受益人，不额外上移补第四层。部门 HR
-        配置或可用链缺失时保持待处理，补齐后重新生成审批链。 独立状态变更须由有权限且在范围内的直属领导发起；本人请假和注册审批不套用此发起限制。
+        配置或可用链缺失时保持待处理，补齐后重新生成审批链。 独立状态变更须由有权限且在范围内的直属领导发起；本人请假和注册审批不套用此发起限制。第十八批 FG 段第 830 条（规矩 74「老板发起后，由该店所属经营域的公司（如娱乐平台公司）有权的人批，再加人力会签；老板不能批自己发起的」）：往上不足三级、链顶是不设上级的商户老板或最高权限的，按实有几级生成；商户老板本人发起、主线没有别人的，主线为一个 approver_kind=role、approver_id 为空的节点，由该店所属经营域公司里经角色持有 governance.supervisor_review.approve、管理范围覆盖该员工的人审批，该公司没有这样的人时保持待处理。持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 review_status=approved。最高权限本人发起不受直属领导限制。
         批准后未到effective_at只登记排期；批准且到时即撤销员工角色、岗位模板、临时及单独增权，旧业务会话和重新登录失效。权限判定同步检查已批准到期状态，不等待定时作业间隔。待办交接、设备和工资结清另行继续；无人接手不保留原权限。恢复在职不会自动复活已撤销授权。
         18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.profile.review 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN）；只改范围判定，发起复核与直属领导前置不变。
       x-permission: staff.profile.review
@@ -58224,7 +58224,7 @@ paths:
       operationId: assignStaffBusinessHandover
       summary: 将一个真实未结事项交给在岗人员
       description: 须停岗或离职已批准并到生效时点；操作者同时具备staff.profile.review与原业务指派权限，接手人须在岗、具备原业务执行权限及真实项目/商户范围。审批回避发起人和直接受益人，最高权限节点保留最高权限本人限制。按原负责人及状态比较后交接，不改变原业务进度和历史操作事实；并发被他人处理时拒绝覆盖。没有合格接手人不延迟停权。
-        当前提供后台Web页面；员工入口沿既有可信终端及终端总开关执行，无新增终端豁免。
+        当前提供后台Web页面；员工入口沿既有可信终端及终端总开关执行，无新增终端豁免。第十八批 FG 段第 830 条：人事单中由该店所属经营域公司审批的节点，接手人须是该公司的合资格审批人，不符 403 HR_APPROVER_SCOPE_INVALID。
       x-permission: staff.profile.review
       x-data-scope: project
       x-auth-context: staff-token
@@ -63519,7 +63519,7 @@ paths:
         - platform
       operationId: readSupervisorReviewOriginal
       summary: 按编号读取有权查看的主管复核原件
-      description: 审批依赖逐笔读取的真实原件及状态，不依赖待审列表前200条。复用原件项目和商户范围校验；最高权限按既有逐笔跨范围规则读取时额外留痕，不扩大待审清单。附件另走受控证据读取。 实际交付客户端为后台 Web；后端沿统一终端总开关，没有新增 web-only 白名单。 18E：可见范围按 governance.supervisor_review.view 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；当前审批人、被转发人、发起人本人照旧可见；看不到的 403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）。18E 复核后操作员裁决补充第 16 条：员工状态变更、奖惩、排班发布三类人事复核单改按所处理员工的登记项目（员工档案 project_id）判，排班批次须全部员工的登记项目都在可触及的项目内。该单审批链上的审批人、被转发人与裁决人（含已裁决的）照旧按发起人判。 18F 第 83 条（18F 核对后操作员裁决补充第 17 条）：其余复核单所处理对象有所属项目的（如采购、供货合同、招商签约生成的租赁合同、授权申请、设备报废、营业日配置、经销退款），不是商户账号的普通查看人按对象所属项目判（商户加经营项目申请取商户的主项目与各经营项目，任一可触及即可）；对象没有项目的（全平台或全国配置、手填对象、没带项目的合同）照旧按发起人；审批人、发起人本人、商户账号照旧。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不给读，403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看发起时刻（复核单建立时刻，审批办结后不变） 不在时段内的复核单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在可见范围判定之后判。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 1、5、7 点）：data 另带 effective_from（生效起始日期）与 effective_timing（生效时机），两键总会输出。review_status=pending_review、且对象仍在待审时，object_type=high_value_threshold（高价值判定阈值草案，全平台一行，按平台默认当前营业日判）与 object_type=dividend_plan（分红方案待审版本，按该商户当前营业日判）带值——passed 已过（批准照常成立，但高价值阈值草案下线、原因「审批通过时生效起始日期已过，未生效（审批单号）」，分红版本记已过期 expired，都不生效、须重报）、today 今天（批准即生效）、future 以后（批准后待生效、到日生效）；与批准时下线或记过期是同一判断。其余情况两键为 null。页面口径：已过的各审批节点都写明；今天、以后只在当前节点是最高权限节点时写；批准与驳回按钮不置灰。
+      description: 审批依赖逐笔读取的真实原件及状态，不依赖待审列表前200条。复用原件项目和商户范围校验；最高权限按既有逐笔跨范围规则读取时额外留痕，不扩大待审清单。附件另走受控证据读取。 实际交付客户端为后台 Web；后端沿统一终端总开关，没有新增 web-only 白名单。 18E：可见范围按 governance.supervisor_review.view 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；当前审批人、被转发人、发起人本人照旧可见；看不到的 403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）。18E 复核后操作员裁决补充第 16 条：员工状态变更、奖惩、排班发布三类人事复核单改按所处理员工的登记项目（员工档案 project_id）判，排班批次须全部员工的登记项目都在可触及的项目内。该单审批链上的审批人、被转发人与裁决人（含已裁决的）照旧按发起人判。 18F 第 83 条（18F 核对后操作员裁决补充第 17 条）：其余复核单所处理对象有所属项目的（如采购、供货合同、招商签约生成的租赁合同、授权申请、设备报废、营业日配置、经销退款），不是商户账号的普通查看人按对象所属项目判（商户加经营项目申请取商户的主项目与各经营项目，任一可触及即可）；对象没有项目的（全平台或全国配置、手填对象、没带项目的合同）照旧按发起人；审批人、发起人本人、商户账号照旧。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不给读，403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看发起时刻（复核单建立时刻，审批办结后不变） 不在时段内的复核单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在可见范围判定之后判。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 1、5、7 点）：data 另带 effective_from（生效起始日期）与 effective_timing（生效时机），两键总会输出。review_status=pending_review、且对象仍在待审时，object_type=high_value_threshold（高价值判定阈值草案，全平台一行，按平台默认当前营业日判）与 object_type=dividend_plan（分红方案待审版本，按该商户当前营业日判）带值——passed 已过（批准照常成立，但高价值阈值草案下线、原因「审批通过时生效起始日期已过，未生效（审批单号）」，分红版本记已过期 expired，都不生效、须重报）、today 今天（批准即生效）、future 以后（批准后待生效、到日生效）；与批准时下线或记过期是同一判断。其余情况两键为 null。页面口径：已过的各审批节点都写明；今天、以后只在当前节点是最高权限节点时写；批准与驳回按钮不置灰。第十八批 FG 段第 830 条：人事单有节点由该店所属经营域公司审批的，该公司的合资格审批人可读。
       x-failure-codes:
         - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: governance.supervisor_review.view
@@ -65046,6 +65046,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       operationId: handoverPurchaseReturn
+      description: 交接出库取批次前，先把该库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉；原入库批次已卖光的，不能拿后到的货退（第十八批 FG 段第 833 条）。
       x-permission: inventory.purchase_request.manage
       x-scope: 每项权限分别核真实项目及商户货权；all 权限须共同覆盖当前单据，不得跨项目拼接。
       x-audit-events:
@@ -66260,7 +66261,7 @@ paths:
         - staff
       operationId: staffPayrollScoreDeduct
       summary: 按批准分值表发起绩效扣分
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目、原件锁定发薪主体和商户范围交集校验。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目、原件锁定发薪主体和商户范围交集校验。第十八批 FG 段第 830 条：往上不足三级或由商户老板本人发起的，主线取法同 setStaffEmploymentStatus；持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 status=approved。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -66404,7 +66405,7 @@ paths:
         - staff
       operationId: staffPayrollScoreAppeal
       summary: 本人发起绩效扣分申诉
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。仅当前本人和本人原件，无可代传user_id。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。仅当前本人和本人原件，无可代传user_id。第十八批 FG 段第 830 条：往上不足三级的，主线取法同 setStaffEmploymentStatus。
       x-permission: staff.payroll.view_mine
       x-data-scope: self
       x-terminal-allowed:
@@ -69501,7 +69502,7 @@ paths:
       - inventory
       operationId: requestWarehouseLocation
       summary: 申请登记新收货库位
-      description: 服务端按业务来源分别核验调拨、采购或流转单操作权限和项目、货权。普通调拨另须出库位置。审批通过时复查原单、权限和盘点状态，在所选仓库登记正式库位。申请不变动库存，按原单确认收货后才能入库。返回 review_id、status、warehouse_id、location_id。
+      description: 服务端按业务来源分别核验调拨、采购或流转单操作权限和项目、货权。普通调拨另须出库位置。审批通过时复查原单和权限，在所选仓库登记正式库位，盘点期间照常办理。最高权限本人提交时直接登记，status 为 approved，review_id 为空。申请不变动库存，按原单确认收货后才能入库。返回 review_id、status、warehouse_id、location_id。
       x-permission: inventory.stock.move
       x-data-scope: project-warehouse-bar
       x-terminal-allowed:
@@ -69555,6 +69556,51 @@ paths:
           $ref: '#/components/responses/Success'
         '400':
           $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+      x-auth-context: staff-token
+      x-permissions-any-of:
+      - inventory.stock.move
+      - inventory.purchase_request.manage
+      - inventory.transfer_order.manage
+  /api/v1/inventory/warehouse-locations/requests/{review_id}/withdraw:
+    post:
+      tags:
+      - inventory
+      operationId: withdrawWarehouseLocationRequest
+      summary: 撤回待审批的新收货库位申请
+      description: 申请人本人或最高权限撤回待审批的申请，复核单一并撤掉，同一编号可再次申请。须持有原申请业务来源对应的操作权限。申请不存在 404 WAREHOUSE_LOCATION_REQUEST_NOT_FOUND；不是申请人本人也不是最高权限 403 WAREHOUSE_LOCATION_REQUEST_NOT_REQUESTER；已批准、已驳回或已撤回 409 WAREHOUSE_LOCATION_REQUEST_NOT_WITHDRAWABLE。不收请求体，不经幂等层。返回 review_id、status（withdrawn）、warehouse_id、location_id。
+      x-permission: inventory.stock.move
+      x-data-scope: project-warehouse-bar
+      x-terminal-allowed:
+      - staff_work_phone
+      - web
+      - mobile_admin
+      x-idempotency-required: false
+      x-audit-event-success: inventory.warehouse_location.request_withdrawn
+      x-audit-event-failure: inventory.warehouse_location.request_withdraw_failed
+      x-failure-codes:
+      - PERMISSION_DENIED
+      - WAREHOUSE_LOCATION_REQUEST_NOT_FOUND
+      - WAREHOUSE_LOCATION_REQUEST_NOT_REQUESTER
+      - WAREHOUSE_LOCATION_REQUEST_NOT_WITHDRAWABLE
+      parameters:
+      - name: review_id
+        in: path
+        required: true
+        description: 申请登记新库位时返回的复核单编号
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
         '403':
           $ref: '#/components/responses/Error'
         '404':
@@ -82595,7 +82641,7 @@ components:
     RecordVarianceRequest:
       type: object
       description: 请求载荷 `RecordVarianceRequest`（V108
-        库存差异明细）；variance_qty=counted_qty−账面数（带符号；账面取系统库存值，请求不传），review_status=pending。variance_amount_cent 显式传入优先，否则按
+        库存差异明细）；variance_qty=counted_qty−账面数（带符号；账面数由系统按清点时刻算，请求不传），review_status=pending。variance_amount_cent 显式传入优先，否则按
         variance_qty×unit_cost_cents 成本估算。 第十八批 BK 段修复项 F02：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。
       additionalProperties: false
       required:
@@ -82610,13 +82656,13 @@ components:
           type: string
           description: 物料/商品 id（供应链域只读引用，必填）。
           maxLength: 64
-        batch_no:
-          type: string
-          description: 批次号（可空）。
-          maxLength: 64
         counted_qty:
           type: number
-          description: 实盘数量（缺省 0）。
+          description: 实盘数量，按整个盘点库房合计（缺省 0）。
+        counted_at:
+          type: string
+          format: date-time
+          description: 清点时刻（带时区的时间）；不传取服务器当前时间；不能晚于当前，不能早于盘点单建单时刻。账面数按这一刻算，之后的进出自动扣除。
         reason:
           type: string
           description: 差异原因：报损 damage / 盘亏 shortage / 盘盈 overage / 供应商责任 supplier_fault。
@@ -94792,7 +94838,7 @@ components:
       required:
         - idempotency_key
         - evidence_attachment_ids
-      description: 真实已上传证据须绑定本草案。方案和期间事实：直属共三级+自动HR+finance_review；日历：经办上一级+finance_review；扣分表：经营主体GM正式授权主线，parallel_lines为空。自动HR不能由用户删除。
+      description: 真实已上传证据须绑定本草案。方案和期间事实：直属共三级+自动HR+finance_review（往上不足三级或由商户老板本人提交的，主线取法同 setStaffEmploymentStatus；最高权限本人提交直接生效）；日历：经办上一级+finance_review；扣分表：经营主体GM正式授权主线，parallel_lines为空。自动HR不能由用户删除。
     StaffPayrollScheme:
       type: object
       additionalProperties: false

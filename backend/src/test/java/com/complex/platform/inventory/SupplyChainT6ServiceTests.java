@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -313,7 +313,7 @@ class SupplyChainT6ServiceTests {
         @Override public PurchaseRequestEventRecord savePurchaseRequestEvent(PurchaseRequestEventRecord e) { throw nyi(); }
 
         @Override public Optional<StockBalanceRecord> findStockBalance(String i, String l) { throw nyi(); }
-        @Override public int sumStockBalanceByItemAndWarehouse(String i, String w) { throw nyi(); }
+        @Override public int bookQuantityAt(String i, String w, java.time.Instant at) { throw nyi(); }
         @Override public StockBalanceRecord saveStockBalance(StockBalanceRecord b) { throw nyi(); }
         @Override public List<StockBalanceRecord> listStockBalances() { throw nyi(); }
         @Override public InventoryStockBatchRecord saveStockBatch(InventoryStockBatchRecord b, String projectId) { throw nyi(); }
@@ -391,9 +391,6 @@ class SupplyChainT6ServiceTests {
         // ── V108/V126：盘点单 + 库存差异明细写入侧（T6 测试不直接覆盖，未用方法抛 nyi）。 ──
         @Override public StocktakeRecord saveStocktake(StocktakeRecord stocktake) {
             throw nyi();
-        }
-        @Override public boolean hasActiveStocktakeForWarehouse(String warehouseId) {
-            return false;
         }
         @Override public Optional<StocktakeRecord> findStocktakeById(String id) {
             throw nyi();

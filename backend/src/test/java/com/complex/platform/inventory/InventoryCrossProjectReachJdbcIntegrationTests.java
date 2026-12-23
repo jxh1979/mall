@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -121,7 +121,7 @@ class InventoryCrossProjectReachJdbcIntegrationTests {
                 "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"warehouse_id\":\"" + warehouseB + "\",\"remark\":\"月末盘点\"}")
                 .andExpect(status().isOk())).path("id").asText();
         String variance = data(call(counter, "/api/v1/inventory/stocktakes/" + stocktake + "/variances",
-                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":12,\"reason\":\"overage\"}")
+                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":12,\"counted_at\":\"" + Instant.now() + "\",\"reason\":\"overage\"}")
                 .andExpect(status().isOk())).path("id").asText();
 
         RequestPostProcessor supervisorAtA = staff("vr", projectA, "'inventory.stocktake.variance_review'");

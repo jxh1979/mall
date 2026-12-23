@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.03
+# 地基系统数据库设计第一版 V0.04
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -419,7 +419,7 @@
 | two_levels_up | 上两级 | 路由给 level_rank 第二个 > R 的职级；不足两级时回退 top_authority |
 | specified_level | 指定职级 | 由配置显式指定目标 level_rank/main_level+sub_level |
 | top_authority | 最高权限 | 路由给当前组织/项目内 level_rank 最大者；无更高级时即由其本人或平台最高权限审批 |
-| hr_three_levels_up | 直属起三级主线＋HR 平行会签 | 主线以该员工直属领导为第一级，共三个组织层级（如领班、主管、部门经理）；平行线 `hr_review` 由系统按员工所属部门及既有组织/授权配置解析合法 HR 会签人，须具备 `staff.hr.review`，不由发起人或申诉人随单指定。申请人与直接受益人不可自审，但不得因剔除这些人而越出指定组织层级另凑三人；配置缺失或不合法时保持待处理并按既有审批规则补齐，不得绕过会签 |
+| hr_three_levels_up | 直属起三级主线＋HR 平行会签 | 主线以该员工直属领导为第一级，共三个组织层级（如领班、主管、部门经理）；平行线 `hr_review` 由系统按员工所属部门及既有组织/授权配置解析合法 HR 会签人，须具备 `staff.hr.review`，不由发起人或申诉人随单指定。申请人与直接受益人不可自审，但不得因剔除这些人而越出指定组织层级另凑三人；配置缺失或不合法时保持待处理并按既有审批规则补齐，不得绕过会签。第十八批 FG 段第 830 条：不足三级时，链顶是不设上级的商户老板或最高权限的按实有几级，否则保持待处理；商户老板本人发起、主线没有别人的，主线为一个审批人编号为空的角色节点，由该店所属经营域的公司审批；持授权 U 盘密钥的最高权限本人发起的不生成审批链，复核单直接存成已通过 |
 
 > **人事专条优先（2026-10-17，PGM V0.41）**：`hr_three_levels_up` 按实际组织直属关系解析，不适用本节旧 `level_rank` 连续步进或回退最高权限的算法；不得将三个组织层级变为任意三个职级或三个可审批人。CG-12（V450）已提供相关复核存储，部门自动解析、回避后不越层及独立状态变更仅直属发起等要求仍须实现和验证；本次仅同步设计，不声称已经迁移或改造代码。
 
@@ -1904,7 +1904,7 @@ V105 给 V008 建表的 `finance_reconciliation_differences` 增列并纯化 CHE
 
 **新表 `stocktake`（盘点单头）**：`id` PK、`stocktake_no` VARCHAR(64) NOT NULL UNIQUE、`warehouse_id` NOT NULL、`merchant_id`（隔离，平台库存为空）、`business_date` DATE NOT NULL、`status` VARCHAR(32) NOT NULL DEFAULT `counting`、`remark`、`created_at`/`updated_at`。CHECK `chk_stocktake_status` IN (counting/reviewing/closed)。
 
-**新表 `inventory_variance`（差异明细）**：`id` PK、`stocktake_id` NOT NULL FK → `stocktake(id)` ON DELETE CASCADE、`item_id` NOT NULL、`batch_no`、`book_qty`/`counted_qty` NUMERIC(18,3)、`variance_qty` NUMERIC(18,3) NOT NULL（带符号）、`variance_amount_cent` BIGINT NOT NULL（带符号，分）、`reason` VARCHAR(32) NOT NULL、`supplier_id`、`review_status` VARCHAR(32) NOT NULL DEFAULT `pending`、`reviewed_by`/`reviewed_at`、`posted_ar_ap_item_id` FK → `ar_ap_items(id)`、`created_at`/`updated_at`。
+**新表 `inventory_variance`（差异明细）**：`id` PK、`stocktake_id` NOT NULL FK → `stocktake(id)` ON DELETE CASCADE、`item_id` NOT NULL、`book_qty`/`counted_qty` NUMERIC(18,3)、`variance_qty` NUMERIC(18,3) NOT NULL（带符号）、`variance_amount_cent` BIGINT NOT NULL（带符号，分）、`reason` VARCHAR(32) NOT NULL、`supplier_id`、`review_status` VARCHAR(32) NOT NULL DEFAULT `pending`、`reviewed_by`/`reviewed_at`、`posted_ar_ap_item_id` FK → `ar_ap_items(id)`、`created_at`/`updated_at`、`counted_at` TIMESTAMPTZ（V953，清点时刻，登记时不填取服务器当前时间；账面数按这一刻算）。同一盘点单同一物料未驳回的差异只许一条（V954 唯一约束，同时删去批次号列；账面数与实盘数都按整个库房合计，第 859 条）。
 - CHECK：`reason` IN (damage/shortage/overage/supplier_fault)；`review_status` IN (pending/approved/rejected)。幂等唯一索引 `uq_inventory_variance_posted`（已入账行唯一）。复核通过由 finance 生成 `ar_ap_items(source_type='inventory_difference')`。
 - 隔离键：`stocktake.merchant_id`。seed 权限：`finance.inventory_variance.post`。
 
@@ -2251,6 +2251,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | 2026-06-22 `文档goalP1` | 增/改 | §11.31 / 变更日志 | 新增 §11.31（V151）积分按核销张数精确计分：`customer_points_ledger` 增 `confirmed_amount`（历史 confirmed earn 行回填=points_delta），`confirmPoints` 改 set-confirmed-to-target（target=floor(总额×Σused/Σtotal)）、冲正改走带计数确认事件、退款按已确认份额冲减；单次票口径不变 | F-TXN-03（积分按核销张数；用户 2026-06 拍板）；逐脚本核对 V151 迁移回填 |
 | 2026-06-23 `文档goalP1` | 增/改 | §11.32 / 变更日志 | 新增 §11.32（V154）酒吧商品管理权限：`permissions` seed `bar.product.view`(medium)/`bar.product.manage`(high) 并授予 role_platform_admin，`GET/POST /bar/products` 由 `bar.order.create` 收紧为 view/manage（OpenAPI x-permission 与 BarControllerTests 同步），后台新增 ADM-BAR-005 商品管理页录入售价/内部结算价；注明 V152/V153 bar 列物理设计在 bar 文档 §6.6/§6.8 不在本 §11 | F-TXN-05 配套 + 敏感内部结算价独立授权（业主 2026-06-23 拍板）；逐脚本核对 V154 迁移回填 |
 | 2026-06-23 `文档goalP1` | 增/改 | §11.33 / 变更日志 | 新增 §11.33（V155）订卡邀请函：`bar_reservations` 增 invitation_token（唯一）/signature(HMAC)/capacity（卡座快照）/status/issued_at + 新子表 `bar_reservation_invitation_members`（持函人+确认朋友，UNIQUE(reservation,identifier)，confirmed→entered）+ seed `bar.reservation.invitation.manage`(high)；权威建模在 bar-operations §6.3a；两步=客人端确认占名额→门口扫码入场，总人数≤卡座 capacity，持函免通票 | 订卡邀请函（业主 2026-06-22 口述 + 2026-06-23 拍板两步+全链）；逐脚本核对 V155 迁移回填 |
+| 2026-12-22 | 改 | §3.2.1.1 审批档位表、差异明细表 | 第十八批 FG 段：人事三级档补不足三级、域公司审批与最高权限本人直接办理；盘点差异加清点时刻、去掉批次号，同一张盘点单同一物料未驳回的只留一条（V953、V954） | 规矩 74、75；待开发清单第 830、835、859 条 |
 
 
 ## 附录 Z 已废止表设计（历史留存）

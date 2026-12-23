@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -38,6 +38,7 @@ public class StaffPayrollConfigurationService {
     final EvidenceAttachmentValidator attachments;
     final AuditEventService audit;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.context.ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Autowired private StaffHrRoutingService hrRouting;
     public StaffPayrollConfigurationService(JdbcTemplate jdbc,ObjectMapper json,AuthorizationService auth,AccessRepository access,
             JdbcStaffRepository staff,IdempotencyService idem,SupervisorReviewService reviews,EvidenceEventRepository evidence,
             EvidenceAttachmentValidator attachments,AuditEventService audit) {
@@ -83,6 +84,7 @@ public class StaffPayrollConfigurationService {
             lockEmployee(before.userId());var row=scheme(id);draft(row.status());requireApprovedScoreRule(row);verifyAttachments(SCHEME,id,r.evidenceAttachmentIds());
             var review=submit(r,SCHEME_ACTION,SCHEME,id,row.userId(),row.reason(),encode(row));
             jdbc.update("UPDATE staff_payroll_scheme_versions SET status='pending_review',review_id=?,evidence_attachment_ids=?::jsonb WHERE id=?",review.reviewId(),encode(r.evidenceAttachmentIds()),id);
+            if("approved".equals(review.reviewStatus()))afterDecision(review); // 最高权限本人发起，不经审批
             success("scheme_submitted",SCHEME,id,r.idempotencyKey());return scheme(id);
         },Scheme.class);
     }
@@ -160,6 +162,7 @@ public class StaffPayrollConfigurationService {
             lockEmployee(row.userId());var current=period(id);draft(current.status());verifyAttachments(PERIOD,id,r.evidenceAttachmentIds());
             var review=submit(r,PERIOD_ACTION,PERIOD,id,current.userId(),current.reason(),encode(current));
             jdbc.update("UPDATE staff_payroll_period_facts SET status='pending_review',review_id=?,evidence_attachment_ids=?::jsonb WHERE id=?",review.reviewId(),encode(r.evidenceAttachmentIds()),id);
+            if("approved".equals(review.reviewStatus()))afterDecision(review);
             return period(id);
         },PeriodFacts.class);
     }
@@ -238,9 +241,10 @@ public class StaffPayrollConfigurationService {
             lockEmployee(r.userId());String id=id("psd");
             var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",r.reason(),List.of(),
                 SCORE_ACTION,"staff_performance_score",id,0L,"绩效扣分 "+r.ruleCode()+"："+points+" 分；"+r.reason(),null,List.of(),r.userId()));
-            if(!"pending_review".equals(review.reviewStatus()))throw invalid("绩效扣分必须进入人力复核");
+            if(!Set.of("pending_review","approved").contains(review.reviewStatus()))throw invalid("绩效扣分必须进入人力复核");
             jdbc.update("INSERT INTO staff_performance_score_adjustments(id,user_id,month,project_id,merchant_id,points,rule_code,scheme_version_id,reason,review_id,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,'pending_review',?)",
                 id,r.userId(),r.month(),scheme.projectId(),scheme.merchantId(),points,r.ruleCode(),scheme.id(),r.reason(),review.reviewId(),scope.actor().id());
+            if("approved".equals(review.reviewStatus()))afterDecision(review);
             return score(id);
         },ScoreAdjustment.class);
     }
@@ -367,12 +371,14 @@ public class StaffPayrollConfigurationService {
         var actor=auth.currentActor();
         return ApprovalChainService.currentNodes(reviews.chain(reviewId)).stream().anyMatch(n->actor.id().equals(n.forwardedTo())
             || (ApprovalChainNode.KIND_USER.equals(n.approverKind())&&actor.id().equals(n.approverId()))
-            || (ApprovalChainNode.KIND_MASTER.equals(n.approverKind())&&auth.isMasterAuthority(actor)));
+            || (ApprovalChainNode.KIND_MASTER.equals(n.approverKind())&&auth.isMasterAuthority(actor))
+            || (ApprovalChainNode.KIND_ROLE.equals(n.approverKind())&&"hr_three_levels_up".equals(review.approvalLevel())
+                &&hrRouting.canReviewNode(n.lineCode(),n.approverKind(),actor.id(),SCHEME.equals(type)?scheme(id).userId():period(id).userId())));
     }
     private SupervisorReviewDecisionRecord submit(SubmitRequest r,String action,String type,String id,String beneficiary,String reason,String summary) {
         var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",reason,r.evidenceAttachmentIds(),action,type,id,0L,
             summary,null,r.parallelLines()==null?List.of():r.parallelLines(),beneficiary));
-        if(!"pending_review".equals(review.reviewStatus()))throw invalid("工资配置须完成规定复核后生效");return review;
+        if(!Set.of("pending_review","approved").contains(review.reviewStatus()))throw invalid("工资配置须完成规定复核后生效");return review;
     }
     void verifyAttachments(String type,String id,List<String> ids) {
         if(ids==null||ids.isEmpty())throw invalid("须上传已核实的原始依据");

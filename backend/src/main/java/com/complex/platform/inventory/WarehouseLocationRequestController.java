@@ -1,9 +1,10 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiResponse;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,5 +32,10 @@ public class WarehouseLocationRequestController {
     public ApiResponse<WarehouseLocationApprovalService.WarehouseLocationRequestResult> request(
             @RequestBody(required = false) WarehouseLocationApprovalService.Request request) {
         return ApiResponse.ok(approval.request(request));
+    }
+
+    @PostMapping("/requests/{review_id}/withdraw")
+    public ApiResponse<WarehouseLocationApprovalService.WarehouseLocationRequestResult> withdraw(@PathVariable("review_id") String reviewId) {
+        return ApiResponse.ok(approval.withdraw(reviewId));
     }
 }

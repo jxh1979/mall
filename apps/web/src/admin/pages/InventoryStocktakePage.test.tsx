@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +23,7 @@ const STOCKTAKES = [
   { id: "st-2", stocktake_no: "ST002", warehouse_id: "wh-2", business_date: "2026-11-18", status: "closed", remark: null, created_at: "2026-11-18T02:00:00Z" },
 ];
 const VARIANCES = [
-  { id: "v-pending", stocktake_id: "st-1", item_id: "item-1", book_qty: 10, counted_qty: 8, variance_qty: -2, variance_amount_cent: -60000, has_variance_amount: true, reason: "shortage", review_status: "pending", recorded_by: "u-keeper", photo_attachment_ids: ["att-p"], video_attachment_ids: ["att-v"] },
+  { id: "v-pending", stocktake_id: "st-1", item_id: "item-1", book_qty: 10, counted_qty: 8, variance_qty: -2, variance_amount_cent: -60000, has_variance_amount: true, counted_at: "2026-11-19T18:40:00Z", reason: "shortage", review_status: "pending", recorded_by: "u-keeper", photo_attachment_ids: ["att-p"], video_attachment_ids: ["att-v"] },
   { id: "v-supplier", stocktake_id: "st-1", item_id: "item-2", book_qty: 5, counted_qty: 4, variance_qty: -1, variance_amount_cent: -8800, has_variance_amount: true, reason: "supplier_fault", supplier_id: "sup-9", review_status: "approved", reviewed_by: "u-boss", reviewed_at: "2026-11-19T19:00:00Z" },
   { id: "v-damage", stocktake_id: "st-1", item_id: "item-1", book_qty: 3, counted_qty: 2, variance_qty: -1, variance_amount_cent: -30000, has_variance_amount: true, reason: "damage", review_status: "approved", reviewed_by: "u-boss", reviewed_at: "2026-11-19T19:05:00Z" },
   { id: "v-posted", stocktake_id: "st-1", item_id: "item-2", book_qty: 1, counted_qty: 2, variance_qty: 1, variance_amount_cent: 8800, has_variance_amount: true, reason: "overage", review_status: "approved", posted_ar_ap_item_id: "arap-1" },
@@ -146,6 +146,41 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ 结果: "盘点差异已登记", 盘点单号: "ST001", 物料: "青岛纯生" })));
   });
 
+  // 第 835 条（规矩 75「都不停，系统自动扣除」）：盘点期间业务照常办，差异按清点那一刻的账面数算。
+  it("清点时刻不预填、写明不填就是现在：不填不发，填了按填的发；差异表显示清点时刻", async () => {
+    const { posts } = renderPage();
+    await openFirstStocktake();
+    await waitFor(() => expect(screen.queryByTestId("stocktake-variance-counted-at")?.closest("label")?.textContent ?? "").toContain("不填就是现在"));
+    expect((screen.getByTestId("stocktake-variance-counted-at") as HTMLInputElement).value).toBe("");
+    expect(screen.getByTestId("stocktake-variance-row-v-pending").textContent).toContain("2026年11月20日 02:40");
+
+    const fill = () => {
+      fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-1" } });
+      fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "8" } });
+      fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
+    };
+    fill();
+    fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
+    await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
+    expect(posts[0]!.body).not.toHaveProperty("counted_at");
+
+    await waitFor(() => expect((screen.getByTestId("stocktake-variance-counted") as HTMLInputElement).value).toBe(""));
+    fill();
+    fireEvent.change(screen.getByTestId("stocktake-variance-counted-at"), { target: { value: "2026-11-19T19:05:30" } });
+    await waitFor(() => expect((screen.getByTestId("stocktake-variance-submit") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
+    await waitFor(() => expect(posts).toHaveLength(2), { timeout: 5000 });
+    expect(posts[1]!.body.counted_at).toBe(new Date("2026-11-19T19:05:30").toISOString());
+  });
+
+  // 第 859 条：账面数是整个库房的合计，分批各登一次会把库存扣光。
+  it("没有批次框与批次列；实盘数量写明按整仓合计填", async () => {
+    renderPage();
+    await openFirstStocktake();
+    await waitFor(() => expect(screen.getByTestId("stocktake-variance-counted").closest("label")?.textContent ?? "").toContain("按整仓合计填"));
+    expect(screen.getByTestId("stocktake-detail").textContent).not.toContain("批次");
+  });
+
   it("差异表显示中文原因、状态与证据链接；待复核的可通过或驳回，请求只带复核结论；被准入闸拦下时提示", async () => {
     const { posts, setActionResult, setGlobalError } = renderPage({ postResponse: BLOCKED });
     await openFirstStocktake();
@@ -218,8 +253,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     expect(screen.queryByTestId("stocktake-variance-submit")).toBeNull();
   });
 
-  // 第十八批 BK 段修复项 F01（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」；冻结闸报错原文「仓库正在盘点中，盘点结束前库存变动已冻结」）：
-  // 建盘点单后该库房出入库冻结，盘点中的单要能「结束盘点」解冻。
+  // 第十八批 BK 段修复项 F01；第 835 条起盘点期间业务照常办，页面不再说库房停办或恢复。
   it("F01 盘点中的盘点单有「结束盘点」：取消确认不发请求；确认后按蛇形键调结束接口并刷新成已关闭；已关闭的单没有该按钮", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     let closed = false;
@@ -235,7 +269,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     const prompt = String(confirm.mock.calls[0]![0]);
     expect(prompt).toContain("结束盘点");
-    expect(prompt).toContain("恢复");
+    expect(prompt).not.toContain("恢复");
     expect(prompt).toContain("不能再登记差异");
     expect(posts).toHaveLength(0);
 

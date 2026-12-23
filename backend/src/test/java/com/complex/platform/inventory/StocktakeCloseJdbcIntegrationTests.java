@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -31,9 +31,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 第十八批 BK 段修复项 F01：建盘点单后该库房入库被冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED「仓库正在盘点中，盘点结束前库存变动已冻结」），
- * 此前没有任何结束盘点的入口，库房永久冻结。BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」——入库出库是日常动作。
- * 真库、真接口（请求体按前端蛇形键、真实授权链）：建单→入库被拒→有待复核差异时结束被拒→复核后结束→入库放行；
+ * 第十八批 BK 段修复项 F01：结束盘点；第 835 条起盘点期间入库照常办。
+ * 真库、真接口（请求体按前端蛇形键、真实授权链）：建单→清点→入库照常→差异按清点时刻算→有待复核差异时结束被拒→复核后结束；
  * 结束盘点核建单权限与商户归属，同号重放返回原结果，已结束的不能再结束、也不能再登记差异。夹具随测试事务回滚。
  */
 @SpringBootTest(properties = {
@@ -83,19 +82,20 @@ class StocktakeCloseJdbcIntegrationTests {
     }
 
     @Test
-    void closingStocktakeUnfreezesWarehouseOnceEveryVarianceIsReviewed() throws Exception {
+    void stockInContinuesDuringTheStocktakeWhichClosesOnceEveryVarianceIsReviewed() throws Exception {
         RequestPostProcessor keeper = account("kp", merchant,
                 "'inventory.stocktake.create','inventory.stocktake.variance_record','inventory.stock.move'");
         RequestPostProcessor reviewer = account("rev", merchant, "'inventory.stocktake.variance_review'");
 
         String stocktake = openStocktake(keeper);
-        // 建单即冻结：该库房入库 409。
-        stockIn(keeper).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
+        // 清点出 8 件之后又入库 1 件：照常办，差异仍按清点那一刻的 10 件算。
+        Instant counted = Instant.now();
+        stockIn(keeper).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(11);
 
         String variance = data(call(keeper, "/api/v1/inventory/stocktakes/" + stocktake + "/variances",
-                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":8,\"reason\":\"shortage\"}")
-                .andExpect(status().isOk())).path("id").asText();
+                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":8,\"reason\":\"shortage\",\"counted_at\":\"" + counted + "\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.variance_qty").value(-2))).path("id").asText();
 
         // 还有待复核的差异：不许结束，盘点单仍在盘点中。
         close(keeper, stocktake, UUID.randomUUID().toString()).andExpect(status().isConflict())
@@ -106,7 +106,7 @@ class StocktakeCloseJdbcIntegrationTests {
         call(reviewer, "/api/v1/inventory/stocktakes/" + stocktake + "/variances/" + variance + "/review",
                 "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"decision\":\"approved\",\"reason\":\"复盘一致\"}")
                 .andExpect(status().isOk());
-        assertThat(available()).isEqualTo(8);
+        assertThat(available()).isEqualTo(9);
 
         // 复核完再结束：置已关闭并留痕。
         close(keeper, stocktake, UUID.randomUUID().toString()).andExpect(status().isOk())
@@ -116,12 +116,9 @@ class StocktakeCloseJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='inventory.stocktake.closed' AND business_type='stocktake' AND business_id=?",
                 Long.class, stocktake)).isEqualTo(1L);
 
-        // 结束后该库房入库放行。
-        stockIn(keeper).andExpect(status().isOk());
-        assertThat(available()).isEqualTo(9);
         // 已关闭的盘点单不能再登记差异。
         call(keeper, "/api/v1/inventory/stocktakes/" + stocktake + "/variances",
-                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":7,\"reason\":\"shortage\"}")
+                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":7,\"reason\":\"shortage\",\"counted_at\":\"" + Instant.now() + "\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("STOCKTAKE_NOT_OPEN"));
     }
 

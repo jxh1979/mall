@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MerchantAppStore, MerchantAppTokens } from "./client/adminClient";
@@ -206,6 +206,7 @@ describe("AdminApp 网页模式不变", () => {
     expect(bodyOf(login)).not.toHaveProperty("terminal_type");
     expect(bodyOf(login)).not.toHaveProperty("device_id");
     expect(headerOf(login, "x-terminal-type")).toBe("web");
+    await waitFor(() => expect(callTo(calls, "/api/v1/access/effective-permissions")).toBeTruthy());
     const permissions = callTo(calls, "/api/v1/access/effective-permissions");
     expect(headerOf(permissions, "x-terminal-type")).toBe("merchant_portal");
     expect(headerOf(permissions, "authorization")).toBeNull();

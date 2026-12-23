@@ -1,6 +1,6 @@
-# 应收应付台账开发设计 V0.20
+# 应收应付台账开发设计 V0.21
 
-> 版本：V0.20 ｜ 最后更新：2026-12-22（第十八批 ED 段补 `bar_deposit_refund` 来源与收银台当场退的例外。第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.21 ｜ 最后更新：2026-12-22（第十八批 FG 段更新盘点差异落地列：加清点时刻、去掉批次号。第十八批 ED 段补 `bar_deposit_refund` 来源与收银台当场退的例外。第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -201,7 +201,7 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 
 ### 6D.2 表设计（✅ V108 已落地）
 
-> V108 实际落地列（权威）：`stocktake`(stocktake_no/warehouse_id/merchant_id/business_date/status[counting/reviewing/closed])；`inventory_variance`(stocktake_id/item_id/batch_no/book_qty/counted_qty/variance_qty/variance_amount_cent/reason[damage/shortage/overage/supplier_fault]/supplier_id/review_status[pending/approved/rejected]/posted_ar_ap_item_id)。下表为原"建议"草案，留作设计背景。
+> V108 实际落地列（权威）：`stocktake`(stocktake_no/warehouse_id/merchant_id/business_date/status[counting/reviewing/closed])；`inventory_variance`(stocktake_id/item_id/book_qty/counted_qty/variance_qty/variance_amount_cent/reason[damage/shortage/overage/supplier_fault]/supplier_id/review_status[pending/approved/rejected]/posted_ar_ap_item_id)。下表为原"建议"草案，留作设计背景。
 
 | 表 | 用途 | 关键字段（建议） |
 |---|---|---|

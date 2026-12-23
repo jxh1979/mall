@@ -1,10 +1,11 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.ticketing.TicketDomainCompanyPort;
 import java.time.Instant;
 import java.util.List;
@@ -20,14 +21,16 @@ public class TicketPrincipalReview {
     private final TicketDomainCompanyPort domains;
     private final AuthorizationService auth;
     private final AccessRepository access;
+    private final JdbcStaffRepository staff;
 
     public TicketPrincipalReview(NamedParameterJdbcTemplate jdbc, MerchantOwnerAccounts owners,
-            TicketDomainCompanyPort domains, AuthorizationService auth, AccessRepository access) {
+            TicketDomainCompanyPort domains, AuthorizationService auth, AccessRepository access, JdbcStaffRepository staff) {
         this.jdbc = jdbc;
         this.owners = owners;
         this.domains = domains;
         this.auth = auth;
         this.access = access;
+        this.staff = staff;
     }
 
     public String archiveBar(List<String> ids) {
@@ -50,7 +53,8 @@ public class TicketPrincipalReview {
                 ? bar : null;
     }
 
-    public boolean eligible(String bar, String userId, String permission, int level) {
+    /** 第 832 条：规矩 57 把派驻人员排除在动票价之外，复核同样算；批量存档不受此限。 */
+    public boolean eligible(String bar, String action, String userId, String permission, int level) {
         var user = access.findUserById(userId).orElse(null);
         if (user == null || !"active".equals(user.status()) || user.merchantId() != null
                 || !auth.holdsPermissionViaRole(userId, permission) || (auth.levelRankOf(userId) + 2) / 3 < level) {
@@ -60,6 +64,8 @@ public class TicketPrincipalReview {
                 Map.of("id", bar), String.class);
         if (projects.isEmpty() || !domains.domainCompanyOfMerchant(bar).equals(domains.companyOfUser(userId))) return false;
         var actor = new AccessActor(user.id(), user.username(), user.accountType(), user.organizationId(), null, user.status());
+        if ("ticketing.dynamic_pricing_publish".equals(action) && !auth.isPlatformAdmin(actor)
+                && staff.dispatchAt(userId, bar, Instant.now()).isPresent()) return false;
         return projects.getFirst() == null || auth.projectReach(actor, permission).covers(projects.getFirst());
     }
 }

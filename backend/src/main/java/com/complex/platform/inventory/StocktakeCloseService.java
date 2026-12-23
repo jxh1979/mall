@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -14,9 +14,7 @@ import java.util.Map;
 /**
  * 第十八批 BK 段修复项 F01：结束盘点。
  *
- * <p>建盘点单后该库房的入库、采购到货、要货收货等库存变动被盘点冻结闸拦下（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED
- * 「仓库正在盘点中，盘点结束前库存变动已冻结」），此前没有任何把盘点单改离盘点中的入口，库房永久冻结。BSM:1164「记录入库、出库、调拨、
- * 盘点、报损、报溢和库存调整。」——入库、出库、调拨是日常动作。本类把盘点单置已关闭（closed），冻结闸随之放行。
+ * <p>盘点期间业务照常办（第 835 条），结束只表示不再登记差异：把盘点单置已关闭（closed）。
  *
  * <p>规则：按盘点单范围闸核归属（第十八批 BK 段第 384 条 384-R1，{@link InventoryProjectScope#requireStocktake}；在幂等之前，同号重放也先过）；已关闭的不能再结束；还有待复核的差异时不许结束；成功与失败都留痕。
  * 由 {@link InventoryService#closeStocktake} 委托调用（能力闸与事务在那一层）。

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -215,15 +215,22 @@ class JdbcInventoryRepository implements InventoryRepository {
     }
 
     @Override
-    public int sumStockBalanceByItemAndWarehouse(String itemId, String warehouseId) {
-        // 2e 盘点冻结：系统账面值 = 该 item 在该 warehouse 全部 location 的 quantity 合计（盘点 book_qty 取此，而非客户端传入）。
-        Integer sum = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(quantity), 0)
-                  FROM inventory_stock_balances
-                 WHERE item_id = :item_id
-                   AND warehouse_id = :warehouse_id
-                """, Map.of("item_id", itemId, "warehouse_id", warehouseId), Integer.class);
-        return sum == null ? 0 : sum;
+    public int bookQuantityAt(String itemId, String warehouseId, Instant countedAt) {
+        // 现有余额减去清点之后的净进出；一条语句取，两者之间不会夹进别的变动。盘点纠账是补记早已发生的差额，不是清点后的进出，不退回。
+        Integer book = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(b.quantity - (
+                           SELECT COALESCE(SUM(CASE WHEN m.target_location_id = b.location_id THEN m.quantity ELSE 0 END
+                                             - CASE WHEN m.source_location_id = b.location_id THEN m.quantity ELSE 0 END), 0)
+                             FROM inventory_stock_movements m
+                            WHERE m.item_id = b.item_id
+                              AND b.location_id IN (m.source_location_id, m.target_location_id)
+                              AND m.business_type IS DISTINCT FROM 'inventory_variance'
+                              AND m.created_at > :counted_at)), 0)
+                  FROM inventory_stock_balances b
+                 WHERE b.item_id = :item_id
+                   AND b.warehouse_id = :warehouse_id
+                """, Map.of("item_id", itemId, "warehouse_id", warehouseId, "counted_at", offset(countedAt)), Integer.class);
+        return book == null ? 0 : book;
     }
 
     @Override
@@ -2714,30 +2721,18 @@ class JdbcInventoryRepository implements InventoryRepository {
     }
 
     @Override
-    public boolean hasActiveStocktakeForWarehouse(String warehouseId) {
-        // 2e 盘点冻结：该库房存在 counting/reviewing（未关闭）盘点单时，出入库须冻结，避免盘点期间库存变动致差异基线失真。
-        Integer count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*)
-                  FROM stocktake
-                 WHERE warehouse_id IN (:warehouse_id, (SELECT warehouse_id FROM warehouse_locations WHERE id = :warehouse_id))
-                   AND status IN ('counting', 'reviewing')
-                """, Map.of("warehouse_id", warehouseId), Integer.class);
-        return count != null && count > 0;
-    }
-
-    @Override
     public InventoryVarianceRecord saveInventoryVariance(InventoryVarianceRecord variance) {
         jdbcTemplate.update("""
                 INSERT INTO inventory_variance (
-                    id, stocktake_id, item_id, batch_no, book_qty, counted_qty, variance_qty,
+                    id, stocktake_id, item_id, book_qty, counted_qty, variance_qty,
                     variance_amount_cent, reason, supplier_id, review_status, reviewed_by, reviewed_at,
-                    posted_ar_ap_item_id, created_at, updated_at, recorded_by, photo_attachment_ids, video_attachment_ids
+                    posted_ar_ap_item_id, created_at, updated_at, recorded_by, photo_attachment_ids, video_attachment_ids, counted_at
                 )
                 VALUES (
-                    :id, :stocktake_id, :item_id, :batch_no, :book_qty, :counted_qty, :variance_qty,
+                    :id, :stocktake_id, :item_id, :book_qty, :counted_qty, :variance_qty,
                     :variance_amount_cent, :reason, :supplier_id, :review_status, :reviewed_by, :reviewed_at,
                     :posted_ar_ap_item_id, :created_at, :updated_at, :recorded_by,
-                    CAST(:photo_attachment_ids AS jsonb), CAST(:video_attachment_ids AS jsonb)
+                    CAST(:photo_attachment_ids AS jsonb), CAST(:video_attachment_ids AS jsonb), :counted_at
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     review_status = EXCLUDED.review_status,
@@ -2748,7 +2743,6 @@ class JdbcInventoryRepository implements InventoryRepository {
                 .addValue("id", variance.id())
                 .addValue("stocktake_id", variance.stocktakeId())
                 .addValue("item_id", variance.itemId())
-                .addValue("batch_no", variance.batchNo())
                 .addValue("book_qty", variance.bookQty())
                 .addValue("counted_qty", variance.countedQty())
                 .addValue("variance_qty", variance.varianceQty())
@@ -2763,18 +2757,19 @@ class JdbcInventoryRepository implements InventoryRepository {
                 .addValue("updated_at", offset(variance.updatedAt()))
                 .addValue("recorded_by", variance.recordedBy())
                 .addValue("photo_attachment_ids", writeList(variance.photoAttachmentIds()))
-                .addValue("video_attachment_ids", writeList(variance.videoAttachmentIds())));
+                .addValue("video_attachment_ids", writeList(variance.videoAttachmentIds()))
+                .addValue("counted_at", offset(variance.countedAt())));
         return variance;
     }
 
     @Override
     public Optional<InventoryVarianceRecord> findInventoryVarianceByIdForUpdate(String id) {
         return jdbcTemplate.query("""
-                SELECT v.id, v.stocktake_id, v.item_id, v.batch_no, v.book_qty, v.counted_qty,
+                SELECT v.id, v.stocktake_id, v.item_id, v.book_qty, v.counted_qty,
                        v.variance_qty, v.variance_amount_cent, v.reason, v.supplier_id,
                        v.review_status, v.reviewed_by, v.reviewed_at, v.posted_ar_ap_item_id,
                        s.merchant_id, v.created_at, v.updated_at, v.recorded_by,
-                       v.photo_attachment_ids, v.video_attachment_ids
+                       v.photo_attachment_ids, v.video_attachment_ids, v.counted_at
                   FROM inventory_variance v
                   JOIN stocktake s ON s.id = v.stocktake_id
                  WHERE v.id = :id
@@ -2785,11 +2780,11 @@ class JdbcInventoryRepository implements InventoryRepository {
     @Override
     public List<InventoryVarianceRecord> listInventoryVariancesByStocktake(String stocktakeId) {
         return jdbcTemplate.query("""
-                SELECT v.id, v.stocktake_id, v.item_id, v.batch_no, v.book_qty, v.counted_qty,
+                SELECT v.id, v.stocktake_id, v.item_id, v.book_qty, v.counted_qty,
                        v.variance_qty, v.variance_amount_cent, v.reason, v.supplier_id,
                        v.review_status, v.reviewed_by, v.reviewed_at, v.posted_ar_ap_item_id,
                        s.merchant_id, v.created_at, v.updated_at, v.recorded_by,
-                       v.photo_attachment_ids, v.video_attachment_ids
+                       v.photo_attachment_ids, v.video_attachment_ids, v.counted_at
                   FROM inventory_variance v
                   JOIN stocktake s ON s.id = v.stocktake_id
                  WHERE v.stocktake_id = :stocktake_id

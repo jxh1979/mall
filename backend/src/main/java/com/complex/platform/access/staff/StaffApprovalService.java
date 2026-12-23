@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest;
@@ -77,6 +77,7 @@ public class StaffApprovalService {
                 null, List.of(), profile.userId()));
         repository.saveEmploymentStatusRevision(review.reviewId(), profile.id(), profile.userId(), before, request.employmentStatus(),
                 reason, authorization.currentActor().id(), effectiveAt);
+        if ("approved".equals(review.reviewStatus())) afterDecision(review); // 最高权限本人发起，不经审批
         return review;
     }
 
@@ -92,6 +93,7 @@ public class StaffApprovalService {
                         + reason, null, List.of(), userId));
         repository.saveAdjustmentRequest(id, review.reviewId(), userId, request.month(), request.adjType(), request.amountCent(), reason,
                 authorization.currentActor().id());
+        if ("approved".equals(review.reviewStatus())) afterDecision(review);
         return review;
     }
 
