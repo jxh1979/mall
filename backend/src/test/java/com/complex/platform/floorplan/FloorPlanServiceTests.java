@@ -1,5 +1,5 @@
 package com.complex.platform.floorplan;
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -822,6 +822,22 @@ class FloorPlanServiceTests {
         @Override
         public Optional<FloorPlanRecord> findFloorPlanById(String id) {
             return Optional.ofNullable(floorPlans.get(id));
+        }
+
+        @Override
+        public void lockFloorPlan(String id) {
+        }
+
+        // 第 586 条 586-R1：本仓各例导入文件里写明的 sp_101、sp_102 都是本综合体铺位；真实取数口径见 FloorPlanSpaceMappingProdHttpTests。
+        @Override
+        public List<FloorPlanSpaceOption> findSpaceOptions(String floorPlanId) {
+            return List.of("sp_101", "sp_102").stream().map(id -> new FloorPlanSpaceOption(id, id, "1F",
+                    findShapesByFloorPlanId(floorPlanId).stream().anyMatch(shape -> id.equals(shape.refId())))).toList();
+        }
+
+        @Override
+        public List<SpaceFloorPlanBoardRecord> findSpaceBoards(java.util.Collection<String> projectIds) {
+            throw new UnsupportedOperationException("见 SpaceFloorPlanBoardProdHttpTests");
         }
 
         @Override

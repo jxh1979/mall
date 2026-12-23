@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -15,6 +15,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { hasPermissions } from "../security/PermissionGate";
 import { shortId } from "../format/ids";
+import { statusOf, type SpaceRental } from "../components/SpaceFloorPlanBoard";
 import { ApiError } from "../../shared/apiError";
 import { isPlatformOwnCompany } from "./platformOwnCompany";
 import type { GovernanceSpaceRow, BusinessEntityRow, AccessUserRow, GovernanceProjectRow } from "../types";
@@ -195,6 +196,27 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
   const [signMerchantId, setSignMerchantId] = React.useState("");
   const [signSubjectId, setSignSubjectId] = React.useState("");
   const [signCooperationForm, setSignCooperationForm] = React.useState("");
+  // 第十八批 EW 段第 773 条 773-R2：待签约意向所在综合体的全部商铺与摊位；意向没有铺位的签约时必须补选（上面的空间清单每次最多 500 行、要空间查看权限，不能用）。
+  const [signSpaces, setSignSpaces] = React.useState<SpaceRental[]>([]);
+  const [signSpaceId, setSignSpaceId] = React.useState("");
+  const [signSpacesError, setSignSpacesError] = React.useState("");
+  const signIntentId = intent.selected?.stage === "pending_signing" && hasPermissions(effectivePermissions, ["leasing.convert"]) ? intent.selected.id : "";
+  React.useEffect(() => {
+    setSignSpaces([]);
+    setSignSpaceId("");
+    setSignSpacesError("");
+    if (!signIntentId) return;
+    let stale = false;
+    api.get<typeof signSpaces>(`/api/v1/leasing/intents/${signIntentId}/sign-spaces`).then(
+      (list) => { if (!stale) setSignSpaces(list ?? []); },
+      (e: unknown) => { if (!stale) setSignSpacesError(`签约铺位清单读取失败：${e instanceof Error ? e.message : String(e)}`); },
+    );
+    return () => { stale = true; };
+  }, [api, signIntentId]);
+  const signSpaceLabel = (id: string) => {
+    const space = signSpaces.find((x) => x.spaceId === id);
+    return space ? [space.floorNo, space.spaceName].filter(Boolean).join(" ") : "";
+  };
   const [spaces, setSpaces] = React.useState<GovernanceSpaceRow[]>([]);
   // 第十八批 E 段第 19 条（治理地图第 659 行「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」）：
   // 新建线索、录入品牌可选所属项目；能看到本人项目以外的项目就显示（18G 同根补扫：角色只勾了 B、只看得到 B 一个时也显示），
@@ -546,6 +568,8 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       setFormError(TEXT.noIntent);
       return;
     }
+    const signSpaceRequired = signIntentId !== "" && !intent.selected.intendedSpaceId;
+    if (signSpaceRequired && !signSpaceId) { setFormError("请选择签约铺位"); return; }
     if (!signSubjectId) { setFormError("请选择合同主体（经营主体），不能用商户编号顶替。"); return; }
     if (signTurnoverOnly && !(Number(signDepositYuan) > 0)) { setFormError("纯提成合同须填写合同约定押金（元），不得为零。"); return; }
     if (!signEffectiveDate || !signExpiryDate) { setFormError("请填写合同生效日和到期日。"); return; }
@@ -553,6 +577,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       idempotencyKey: nextKey("leasing-intent-sign"),
       // 第十八批 BW 段第 385 条 385-R1（PGM:500「……签约后自动转为正式商户档案。」）：不选既有商户就不发，后端按线索自动建正式商户档案。
       merchantId: signMerchantId || undefined,
+      spaceId: signSpaceRequired ? signSpaceId : undefined,
       contractSubjectId: signSubjectId,
       operationSubjectId: signSubjectId,
       settlementSubjectId: signSubjectId,
@@ -768,6 +793,10 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
               <label>意向空间<select data-testid="leasing-intent-space" value={intentSpaceId} onChange={(e) => setIntentSpaceId(e.target.value)}><option value="">请选择空间</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
               <label>推进阶段<select data-testid="leasing-intent-stage" value={targetStage} onChange={(e) => setTargetStage(e.target.value)}><option value="requirement_confirmed">需求确认</option><option value="proposal_quoted">方案报价</option><option value="negotiation">商务谈判</option><option value="pending_signing">待签约</option></select></label>
               {KEY_STAGES.includes(targetStage) ? <label>最终审批人<select data-testid="leasing-intent-final-approver" value={intentApprover} onChange={(e) => setIntentApprover(e.target.value)}><option value="">不指定（直接上级确认）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select></label> : null}
+              {signIntentId ? <label>签约铺位{intent.selected?.intendedSpaceId
+                ? <span data-testid="leasing-sign-space-name">{signSpaceLabel(intent.selected.intendedSpaceId) || "已选定意向铺位"}</span>
+                : <select data-testid="leasing-sign-space" value={signSpaceId} onChange={(e) => setSignSpaceId(e.target.value)}><option value="">请选择签约铺位</option>{signSpaces.map((x) => <option key={x.spaceId} value={x.spaceId}>{signSpaceLabel(x.spaceId)}（{statusOf(x)}）</option>)}</select>}
+                {signSpacesError ? <span className="admin-inline-error" data-testid="leasing-sign-space-error">{signSpacesError}</span> : null}</label> : null}
               <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.merchantName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
               {signMerchantId ? null : <label>合作方式<select data-testid="leasing-sign-cooperation-form" value={signCooperationForm} onChange={(e) => setSignCooperationForm(e.target.value)}><option value="">未定</option>{Object.entries(COOPERATION_FORM_LABELS).map(([code, text]) => <option key={code} value={code}>{text}</option>)}</select></label>}
               <label>合同主体<select data-testid="leasing-sign-subject" value={signSubjectId} onChange={(e) => setSignSubjectId(e.target.value)}><option value="">请选择经营主体</option>{entities.map((x) => {

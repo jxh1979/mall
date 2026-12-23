@@ -1,13 +1,15 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.PhoneMask;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
 import com.complex.platform.contract.ContractRecord;
 import com.complex.platform.contract.ContractService;
+import com.complex.platform.contract.SpaceRentalStatusRecord;
 import com.complex.platform.contract.dto.ContractDraftRequest;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.governance.MerchantRecord;
@@ -413,11 +415,39 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         return idempotencyService.execute("signIntent:" + intent.id(), key, actual, () -> doSignIntent(intent, actual), ContractRecord.class);
     }
 
-    private ContractRecord doSignIntent(LeasingIntentRecord intent, LeasingSignRequest actual) {
-        if (!"pending_signing".equals(intent.stage())) {
+    /** 第 773 条 773-R2（JDV-16）：签约可选的铺位——意向所在综合体的全部商铺与摊位，不按租赁状态过滤，与生效合同重叠由起草校验拦。 */
+    public List<SpaceRentalStatusRecord> signSpaces(String intentId) {
+        authorizationService.requirePlatformScope();
+        LeasingIntentRecord intent = requireIntent(intentId);
+        requireInReach(intent.projectId(), "leasing.convert", "签约意向不在本权限可触及的项目范围内");
+        return contractRepository.listSpaceRentalRaw(intent.projectId(), LocalDate.now(LocalZone.ID));
+    }
+
+    /**
+     * 第 773 条 773-R1（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据」；JDV-15、JDV-17）：合同必须带铺位。
+     * 意向已有铺位的照用；没有的取签约时补选的，只用在本次建档与起草，不回写意向。
+     */
+    private LeasingIntentRecord withSignSpace(LeasingIntentRecord intent, String requestedSpaceId) {
+        if (intent.intendedSpaceId() != null) {
+            return intent;
+        }
+        String spaceId = trimToNull(requestedSpaceId);
+        if (spaceId == null) {
+            throw ApiException.badRequest("LEASING_SIGN_SPACE_REQUIRED", "请选择签约铺位");
+        }
+        SpaceRentalStatusRecord space = contractRepository.listSpaceRentalRaw(intent.projectId(), LocalDate.now(LocalZone.ID)).stream()
+                .filter(row -> spaceId.equals(row.spaceId())).findFirst()
+                .orElseThrow(() -> ApiException.badRequest("LEASING_SIGN_SPACE_NOT_ALLOWED", "签约铺位只能选本综合体的商铺或摊位"));
+        return new LeasingIntentRecord(intent.id(), intent.leadId(), intent.stage(), spaceId, intent.intendedAreaSqm(), intent.rentTerms(),
+                intent.lastStageChangeAt(), intent.lastStageChangeBy(), space.projectId(), intent.createdAt(), intent.updatedAt());
+    }
+
+    private ContractRecord doSignIntent(LeasingIntentRecord source, LeasingSignRequest actual) {
+        if (!"pending_signing".equals(source.stage())) {
             throw ApiException.conflict("LEASING_INTENT_NOT_PENDING_SIGNING",
                     "只有待签约状态的意向才能签约");
         }
+        LeasingIntentRecord intent = withSignSpace(source, actual.spaceId());
         String contractSubjectId = requireText(actual.contractSubjectId(), "contract_subject_id");
         String operationSubjectId = trimToNull(actual.operationSubjectId());
         String settlementSubjectId = trimToNull(actual.settlementSubjectId());
@@ -432,15 +462,13 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         }
         // 3.13：签约草稿带意向空间 → 起草即校验存在性+与生效合同冲突（早反馈，不等生效）。
         // 第三轮裁决第 1 条：纯提成意向签约录入的约定押金随草稿喂入（校验在 ContractService.createDraft）。
-        List<String> intendedSpaces = intent.intendedSpaceId() != null
-                ? List.of(intent.intendedSpaceId()) : List.of();
         ContractRecord contract = contractService.createDraft(new ContractDraftRequest(
                 "lease-sign-" + intent.id(),
                 merchantId, contractSubjectId,
                 operationSubjectId != null ? operationSubjectId : contractSubjectId,
                 settlementSubjectId != null ? settlementSubjectId : contractSubjectId,
                 actual.effectiveDate(), actual.expiryDate(), intent.rentTerms(),
-                null, null, actual.depositCent(), null, null, List.of(), intent.projectId(), null, intendedSpaces),
+                null, null, actual.depositCent(), null, null, List.of(), intent.projectId(), null, List.of(intent.intendedSpaceId())),
                 "leasing.convert"); // 复核：起草落地项目按签约码核一次（入口已按它核过意向项目），不另要 contract.draft.manage
         // CG-01：把起草的合同绑到来源意向（V442 leasing_intents.contract_id），合同生效后据此反查线索置已签约；
         // 线索状态此处不动（合同未经审批、未生效，不是已签约）。

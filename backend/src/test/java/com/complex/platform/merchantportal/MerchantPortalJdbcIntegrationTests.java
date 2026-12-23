@@ -1,5 +1,5 @@
 package com.complex.platform.merchantportal;
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -189,39 +189,50 @@ class MerchantPortalJdbcIntegrationTests {
         assertThat(ticketFee(feeStatement(shop, "2026-10"))).isZero();
     }
 
-    /** 18E 复核：计费月已付清后退票只挂一笔应退（payable，计费月按退票当月），应退按原计费月从门票综合服务费净额扣除（BSM:755「重算原计费月服务费总额」）。 */
+    /**
+     * 第 766 条 766-R1（BSM:755「在当前账期生成关联原计费月的调整」；规矩 94）：计费月已付清后退票只挂一笔应退，列在退票当月的综合账单与费用总表，
+     * 单独一行写明所属原月；原计费月的账单不变。
+     */
     @Test
-    void feeStatementNetsRefundDueOfAPaidSingleBarMonthIntoItsBillingMonth() throws Exception {
+    void feeStatementListsRefundDueInTheRefundMonthAndLeavesThePaidMonth() throws Exception {
         String m = merchant("mch_fsd_" + sfx, "付清后退票店");
         paidMonthWithRefundDue(m, "fsd", "now()");
 
         RequestPostProcessor shop = new StaffRequestFixture(jdbc).staff("usr_fsd_" + sfx, "staff", null, m, "merchant.billing.view");
         JsonNode september = feeStatement(shop, "2026-09");
-        assertThat(ticketFee(september)).isEqualTo(700);
-        JsonNode line = september.path("bill").path("lines").get(0);
-        assertThat(line.path("fee_name").asText()).isEqualTo("门票综合服务费");
-        assertThat(line.path("paid_amount_cent").asLong()).isEqualTo(800);
-        assertThat(line.path("unpaid_amount_cent").asLong()).isEqualTo(-100);
-        assertThat(ticketFee(feeStatement(shop, "2026-11"))).isZero();
+        assertThat(ticketFee(september)).as("原月账单不变").isEqualTo(800);
+        assertThat(billLines(september)).containsExactly("门票综合服务费|800|800|0");
+        JsonNode november = feeStatement(shop, "2026-11");
+        assertThat(ticketFee(november)).isZero();
+        assertThat(billLines(november)).containsExactly(REFUND_DUE_LINE);
+        JsonNode item = november.path("fee_items").get(november.path("fee_items").size() - 1);
+        assertThat(item.path("fee_name").asText()).as("费用总表同列一行").isEqualTo("门票综合服务费退票应退（所属 2026 年 9 月）");
+        assertThat(item.path("amount_cent").asLong()).isEqualTo(-100);
     }
 
     /**
      * 第 101 条（BSM:1597「异议期自该账单在商户专区可查看之日的次日起算」、BSM:1673「月结定格 → 账单出账 → 异议期届满 → 付账日」、DEC-R8-55）：
-     * 应退按自身出账日（visible_at）才从原计费月净额扣除，出账日前综合账单仍是原额。
+     * 应退到自身出账日（visible_at）才列进退票当月的综合账单，原计费月前后都是原额（766-R1）。
      */
     @Test
-    void feeStatementNetsRefundDueOnlyFromItsStatementDay() throws Exception {
+    void feeStatementListsRefundDueOnlyFromItsStatementDay() throws Exception {
         String m = merchant("mch_fsv_" + sfx, "应退未出账店");
         String due = paidMonthWithRefundDue(m, "fsv", "now() + interval '1 day'");
         RequestPostProcessor shop = new StaffRequestFixture(jdbc).staff("usr_fsv_" + sfx, "staff", null, m, "merchant.billing.view");
-        JsonNode before = feeStatement(shop, "2026-09");
-        assertThat(ticketFee(before)).as("应退出账日未到，不扣").isEqualTo(800);
-        assertThat(before.path("bill").path("unpaid_amount_cent").asLong()).isZero();
+        assertThat(billLines(feeStatement(shop, "2026-11"))).as("应退出账日未到，不列").isEmpty();
 
         jdbc.update("UPDATE internal_payable_schedules SET visible_at = now() - interval '1 minute' WHERE ar_ap_item_id = ?", due);
-        JsonNode after = feeStatement(shop, "2026-09");
-        assertThat(ticketFee(after)).isEqualTo(700);
-        assertThat(after.path("bill").path("unpaid_amount_cent").asLong()).isEqualTo(-100);
+        assertThat(billLines(feeStatement(shop, "2026-11"))).containsExactly(REFUND_DUE_LINE);
+        assertThat(billLines(feeStatement(shop, "2026-09"))).containsExactly("门票综合服务费|800|800|0");
+    }
+
+    private static final String REFUND_DUE_LINE = "门票综合服务费退票应退（所属 2026 年 9 月）|-100|0|-100";
+
+    /** 综合账单各行「名目|金额|已付|未付」。 */
+    private static List<String> billLines(JsonNode data) {
+        return java.util.stream.StreamSupport.stream(data.path("bill").path("lines").spliterator(), false)
+                .map(n -> n.path("fee_name").asText() + "|" + n.path("amount_cent").asLong() + "|" + n.path("paid_amount_cent").asLong()
+                        + "|" + n.path("unpaid_amount_cent").asLong()).toList();
     }
 
     /** 2026-09 门票综合服务费 800 已付清，2026-11 退票挂应退 100（payable，计费月按退票当月）；应退可查看时刻按 refundVisibleAt 表达式。返回应退行。 */

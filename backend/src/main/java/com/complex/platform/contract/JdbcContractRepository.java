@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -527,7 +527,7 @@ class JdbcContractRepository implements ContractRepository {
         // 要按真实楼层高低排需另有楼层次序数据（现无），届时改下面的 ORDER BY。
         String sql = """
                 SELECT s.id AS space_id, s.space_name, COALESCE(s.status, '') AS space_status,
-                       s.project_id, p.name AS project_name, s.space_type, s.area_square_meter,
+                       s.project_id, p.name AS project_name, s.space_type, s.area_square_meter, s.floor_no,
                        sp.contract_id AS signed_pending_contract_id, sp.effective_date AS signed_pending_effective_date,
                        (l.expiry_date - :as_of) AS days_to_expiry,
                        COALESCE(__IS_LET__, false) AS is_let,
@@ -574,7 +574,8 @@ class JdbcContractRepository implements ContractRepository {
             }
             return new SpaceRentalStatusRecord(rs.getString("space_id"), rs.getString("space_name"), status, color, days,
                     rs.getString("project_id"), rs.getString("project_name"), rs.getString("space_type"), rs.getBigDecimal("area_square_meter"),
-                    rs.getString("signed_pending_contract_id"), rs.getObject("signed_pending_effective_date", LocalDate.class));
+                    rs.getString("signed_pending_contract_id"), rs.getObject("signed_pending_effective_date", LocalDate.class),
+                    rs.getString("floor_no"));
         });
     }
 

@@ -9,6 +9,7 @@ import com.complex.platform.floorplan.dto.FloorPlanCreateRequest;
 import com.complex.platform.floorplan.dto.FloorPlanImportCreateRequest;
 import com.complex.platform.floorplan.dto.FloorPlanImportPublishRequest;
 import com.complex.platform.floorplan.dto.FloorPlanShapeSaveRequest;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,6 +40,13 @@ public class FloorPlanController {
         authorizationService.requirePermission("floor_plan.manage");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.createFloorPlan(request));
+    }
+
+    /** 第 586 条 586-R2：看铺位看板的人（contract.draft.manage）取可触及综合体的平面图，不要求 floor_plan.view。 */
+    @GetMapping("/space-boards")
+    public ApiResponse<List<SpaceFloorPlanBoardRecord>> listSpaceBoards() {
+        authorizationService.requirePermission("contract.draft.manage");
+        return ApiResponse.ok(service.listSpaceBoards());
     }
 
     @GetMapping("/{id}/shapes")

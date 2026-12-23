@@ -1,4 +1,4 @@
-// 文件版本：V0.41
+// 文件版本：V0.42
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -978,6 +978,11 @@ test.describe("full admin remaining pages acceptance", () => {
         await expect(page.getByTestId("contract-flow-table-new")).toBeVisible();
         await page.getByRole("tab", { name: "③ 变更与结算" }).click();
         await expect(page.getByTestId("contract-settlements-table")).toBeVisible();
+        // 第 586 条 586-R3：画进平面图的铺位在图上着色，没画进图的列在下方。
+        await page.getByRole("tab", { name: "④ 铺位平面图" }).click();
+        await expect(page.getByTestId("space-shop-1").locator("polygon")).toHaveAttribute("fill", "#10b981");
+        await expect(page.getByTestId("space-shop-2")).toContainText("即将到期 · 15 天到期");
+        await expect(page.getByTestId("contract-floorplan")).toContainText("没画进平面图的铺位");
         continue;
       }
       if (spec.pageId === "ADM-FAC-001") {

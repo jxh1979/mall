@@ -1,6 +1,7 @@
 package com.complex.platform.floorplan;
-// 文件版本：V0.01
+// 文件版本：V0.02
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,15 @@ public interface FloorPlanRepository {
     Optional<FloorPlanRecord> findFloorPlanById(String id);
 
     FloorPlanRecord saveFloorPlan(FloorPlanRecord record);
+
+    /** 586-R1：锁住平面图那一行，同一张图的发布排队，免得两次同时把同一间铺位画上去。 */
+    void lockFloorPlan(String id);
+
+    /** 586-R1：本图所在综合体的全部商铺与摊位（同楼层在前），并标出已画在本图上的。 */
+    List<FloorPlanSpaceOption> findSpaceOptions(String floorPlanId);
+
+    /** 586-R2：各综合体、楼栋、楼层取最近新建且已画上铺位的一张启用平面图；projectIds 为 null 即全部。 */
+    List<SpaceFloorPlanBoardRecord> findSpaceBoards(Collection<String> projectIds);
 
     List<FloorPlanShapeRecord> findShapesByFloorPlanId(String floorPlanId);
 

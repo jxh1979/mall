@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -446,8 +446,8 @@ describe("LeasingWorkbenchPage 纯提成签约押金", () => {
   it("选中纯提成意向才出「押金（元）」，未填拦下不签，填后随签约提交 deposit_cent", async () => {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     const intents = [
-      { id: "in-fix", lead_id: "l-1", stage: "pending_signing", rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } },
-      { id: "in-tov", lead_id: "l-1", stage: "pending_signing", rent_terms: { rentBillingMode: "turnover_only" } },
+      { id: "in-fix", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1", rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } },
+      { id: "in-tov", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1", rent_terms: { rentBillingMode: "turnover_only" } },
     ];
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -556,7 +556,7 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
         return Promise.resolve(envelope([]));
       }
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
-      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing",
+      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1",
         rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } }]));
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
@@ -593,7 +593,7 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
         return Promise.resolve(envelope([]));
       }
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
-      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing",
+      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1",
         rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } }]));
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
@@ -617,6 +617,91 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
   });
 });
 
+// 第十八批 EW 段第 773 条 773-R2（ENUM:259；PGM:540；JDV-15、JDV-17）：意向没填意向铺位的，签约时必须补选；可选清单由签约接口整个综合体全量给出。
+describe("LeasingWorkbenchPage 签约必选铺位（第 773 条）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const SIGN_SPACES = [
+    { space_id: "sp-1", space_name: "一零一铺", floor_no: "1F", rental_status: "vacant", signed_pending_contract_id: "ct-1" },
+    { space_id: "sp-2", space_name: "二零二铺", floor_no: "2F", rental_status: "negotiating" },
+  ];
+  let posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+  async function renderSign(signSpaces: () => Response = () => envelope(SIGN_SPACES), effectivePermissions = ADMIN_PERMS) {
+    posts = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown> });
+        return Promise.resolve(envelope([]));
+      }
+      if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
+      if (url.endsWith("/sign-spaces")) return Promise.resolve(signSpaces());
+      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([
+        { id: "in-none", lead_id: "l-1", stage: "pending_signing" },
+        { id: "in-none2", lead_id: "l-1", stage: "pending_signing" },
+        { id: "in-has", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1" },
+      ]));
+      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
+      return Promise.resolve(envelope([]));
+    }));
+    render(<LeasingWorkbenchPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={effectivePermissions} />);
+    await waitFor(() => expect((screen.queryByTestId("leasing-intent-select-in-none") as HTMLInputElement | null)?.checked).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("option", { name: /测试主体/ })).not.toBeNull());
+    fireEvent.change(screen.getByTestId("leasing-sign-subject"), { target: { value: "ent-1" } });
+    pickDay("leasing-sign-effective-date", "1");
+    pickDay("leasing-sign-expiry-date", "28");
+  }
+
+  it("没有意向铺位的必须选：没选不发请求，选了随签约带 space_id；选项写楼层、名称与租赁状态", async () => {
+    await renderSign();
+    await waitFor(() => expect(Array.from((screen.queryByTestId("leasing-sign-space") as HTMLSelectElement | null)?.options ?? []).map((item) => item.textContent))
+      .toEqual(["请选择签约铺位", "1F 一零一铺（空置 · 已签待交）", "2F 二零二铺（洽谈中）"]));
+    fireEvent.click(screen.getByTestId("leasing-intent-sign"));
+    expect(screen.getByTestId("leasing-error").textContent).toContain("请选择签约铺位");
+    expect(posts).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId("leasing-sign-space"), { target: { value: "sp-2" } });
+    fireEvent.click(screen.getByTestId("leasing-intent-sign"));
+    await waitFor(() => expect(posts.some((p) => p.url.includes("/leasing/intents/in-none/sign"))).toBe(true));
+    expect(posts[0]!.body.space_id).toBe("sp-2");
+  });
+
+  it("没有签约权限的不拦在选铺位上，照发请求由后端报无权", async () => {
+    await renderSign(undefined, { status: "ready", value: { grants: ["leasing.lead.manage", "leasing.intent.manage", "leasing.brand.manage"], denies: [], wildcard: false } });
+    fireEvent.click(screen.getByTestId("leasing-intent-sign"));
+    await waitFor(() => expect(posts.map((p) => p.url)).toEqual([expect.stringContaining("/leasing/intents/in-none/sign")]));
+    expect(screen.queryByTestId("leasing-sign-space")).toBeNull();
+    expect(screen.queryByText("请选择签约铺位")).toBeNull();
+  });
+
+  it("换一条意向后已选的铺位清空", async () => {
+    await renderSign();
+    await waitFor(() => expect((screen.queryByTestId("leasing-sign-space") as HTMLSelectElement | null)?.options).toHaveLength(3));
+    fireEvent.change(screen.getByTestId("leasing-sign-space"), { target: { value: "sp-2" } });
+    fireEvent.click(screen.getByTestId("leasing-intent-select-in-none2"));
+    await waitFor(() => expect((screen.getByTestId("leasing-sign-space") as HTMLSelectElement).value).toBe(""));
+  });
+
+  it("已有意向铺位的只显示名称、不能改，签约不带 space_id", async () => {
+    await renderSign();
+    fireEvent.click(screen.getByTestId("leasing-intent-select-in-has"));
+    await waitFor(() => expect(screen.queryByTestId("leasing-sign-space-name")?.textContent).toBe("1F 一零一铺"));
+    expect(screen.queryByTestId("leasing-sign-space")).toBeNull();
+    fireEvent.click(screen.getByTestId("leasing-intent-sign"));
+    await waitFor(() => expect(posts.some((p) => p.url.includes("/leasing/intents/in-has/sign"))).toBe(true));
+    expect(posts[0]!.body).not.toHaveProperty("space_id");
+  });
+
+  it("铺位清单读取失败只在下拉旁提示，页面其他部分照常", async () => {
+    await renderSign(() => new Response(JSON.stringify({ success: false, code: "INTERNAL_ERROR", message: "系统繁忙", data: null }),
+      { status: 500, headers: { "content-type": "application/json" } }));
+    await waitFor(() => expect(screen.queryByTestId("leasing-sign-space-error")?.textContent).toContain("签约铺位清单读取失败"));
+    expect(screen.getByTestId("leasing-lead-select-l-1")).toBeTruthy();
+  });
+});
+
 // 第十八批 DQ 段第 716 条 716-R3b、716-R3c（规矩 63：非自营商户的运营主体不能选平台自己的公司；规矩 36「必被拒的先变灰」；PGM:495「区分自营、租赁、联营、
 // 代运营、服务商接入、其他等合作方式」；PGM:500「签约后自动转为正式商户档案」；BSM:1017「酒吧的合作方式可以是自营」）：不选签约商户（自动建档）时多一项
 // 「合作方式」，合同主体同时作为新商户的运营主体——平台自己的公司（城市项目公司与娱乐平台、游乐、传媒、中央餐饮四家）变灰并写明原因，合作方式选「自营」后
@@ -633,7 +718,7 @@ describe("LeasingWorkbenchPage 非自营不能选平台自己的公司（规矩 
         return Promise.resolve(envelope([]));
       }
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
-      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-1", lead_id: "l-1", stage: "pending_signing" }]));
+      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-1", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1" }]));
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) {
         return Promise.resolve(envelope([

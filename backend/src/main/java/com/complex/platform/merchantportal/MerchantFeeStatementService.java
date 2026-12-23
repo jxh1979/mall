@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
  * 金额只取应收应付台账里已出账的应收；有付款时点固化的普通内部结算往来到出账日（visible_at，与门票分账、异议截止日同一时刻；BSM:1597、BSM:1673、DEC-R8-55）才列入。
  * 本期＝计费自然月（BSM:1673「自然月计费」、BSM:1688）：内部应付计划的计费月 → 物业费计费单的期 →
  * 台账账期 → 到期日所在月，一律取冲正链最早那张原行的（冲正行、重述行沿 origin_item_id 一直追到原行），冲正与重述跟原行同月、计入净额；
- * 门票综合服务费付清后退票只挂的应退（payable）按所属计费月（single_bar_service_fee_adjustments → 计费月）从该名目净额扣除（BSM:755）；营业额抽成冲正应付（turnover_rent_reversal，第十八批 U 段第 155 条 155-R2）按其账期即退款当期从营业额抽成租金净额扣除（ENUM:257「在退款发生的当期生成冲正」）。本商户＝往来对方是本商户（积分发行费往来对方是销售主体，按 merchant_id）；
+ * 门票综合服务费付清后跨月退票只挂的应退（payable）列在退票当月，单独一行写所属原月，原月账单不变（BSM:755「在当前账期生成关联原计费月的调整」，第 766 条）；营业额抽成冲正应付（turnover_rent_reversal，第十八批 U 段第 155 条 155-R2）按其账期即退款当期从营业额抽成租金净额扣除（ENUM:257「在退款发生的当期生成冲正」）。本商户＝往来对方是本商户（积分发行费往来对方是销售主体，按 merchant_id）；
  * merchant_id 只是账本归属，派驻提成拨付等别人欠的款不算本商户应付。商户范围 fail-closed：无商户归属 403 MERCHANT_SCOPE_REQUIRED。
  * 第十八批 DH 段第 395 条 E1-R14（追-116、追-69、追-64）：冲正链根行在追溯台账（settlement_config_retro_ledger）登记的不进名目目录，按款项中文名单成一行
  * 「通票分账（支付通路费追溯追收）（所属 2026 年 11 月）」，费用总表追加同一行；按根行认，服务费作废重开后的冲正行、重述行随根行、不回原名目。
@@ -125,10 +125,11 @@ public class MerchantFeeStatementService {
             )
             SELECT a.id, a.source_type, c.rent_terms ->> 'rentBillingMode' AS billing_mode, c.rent_terms ->> 'rentMode' AS rent_mode,
                    s.sign * a.amount_cent AS amount, s.sign * a.paid_amount_cent AS paid, s.sign * a.unpaid_amount_cent AS unpaid,
-                   COALESCE(to_char(sbm.billing_month, 'YYYY-MM'), to_char(ips.billing_period_start, 'YYYY-MM'), pfb.period,
+                   COALESCE(to_char(ips.billing_period_start, 'YYYY-MM'), pfb.period,
                             o.accounting_period, to_char(o.due_date, 'YYYY-MM')) AS bill_month,
-                   CASE WHEN rl.ar_ap_item_id IS NOT NULL THEN COALESCE(o.display_label, '') END AS retro_label,
-                   array_to_string(rl.original_months, ',') AS retro_months,
+                   CASE WHEN rl.ar_ap_item_id IS NOT NULL THEN COALESCE(o.display_label, '')
+                        WHEN sbm.id IS NOT NULL THEN '门票综合服务费退票应退' END AS retro_label,
+                   COALESCE(array_to_string(rl.original_months, ','), to_char(sbm.billing_month, 'YYYY-MM')) AS retro_months,
                    a.created_at, a.due_date, ips.visible_at, ips.objection_deadline,
                    CASE WHEN ips.ar_ap_item_id IS NOT NULL THEN ips.visible_at <= statement_timestamp()
                         ELSE o.due_date IS NOT NULL OR o.source_type NOT IN %s END AS issued
@@ -240,7 +241,7 @@ public class MerchantFeeStatementService {
             }
         }
         extra.forEach((name, sum) -> lines.add(new BillLine(name, sum[0], sum[1], sum[2])));
-        // E1-R14（追-116）：追溯调整单成一行，费用总表追加同一行；该交多少、已付、未付三列照列。
+        // E1-R14（追-116）、第 766 条：追溯调整与退票应退单成一行，费用总表追加同一行；该交多少、已付、未付三列照列。
         retro.forEach((name, sum) -> {
             feeItems.add(new FeeItem(name, null, merchantName, sum[0]));
             lines.add(new BillLine(name, sum[0], sum[1], sum[2]));

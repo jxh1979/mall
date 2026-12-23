@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -236,6 +236,19 @@ class LeasingServiceTests {
         verify(blacklistExceptions, org.mockito.Mockito.times(1)).consume(any(), any(), any(), any(), any());
     }
 
+    /** 第十八批 EW 段第 773 条 773-R1（ENUM:259；JDV-17）：意向没有铺位、签约也没补选 → 拒签，不建商户、不起草。改前照样起草：断言红。 */
+    @Test
+    void signWithoutAnySpaceIsRejectedBeforeAnythingIsCreated() {
+        LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest("吴十", null, "outbound", null, null, null, null, "ns1"));
+        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), null, null, Map.of(), "ns2"));
+        advanceTo(intent.id(), "pending_signing");
+        assertThatThrownBy(() -> service.signIntent(intent.id(), new LeasingSignRequest(
+                null, "cs", null, null, LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), "ns3")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).isEqualTo("请选择签约铺位"));
+        verify(platformService, org.mockito.Mockito.never()).createMerchantOnLeasingSign(any());
+        verify(contractService, org.mockito.Mockito.never()).createDraft(any(), any());
+    }
+
     /**
      * CG-01（PGM「招商运营细则」：「合同审批全部通过、生效后转为已签约」）：签约只起草合同草稿，线索状态不动；
      * 已签约要等合同生效（{@link #contractEffectiveMarksSourceLeadSignedOnceWithAudit}）。
@@ -248,7 +261,7 @@ class LeasingServiceTests {
                 null, null, null, Instant.now(), Instant.now()));
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
                 "钱七", null, "online_inquiry", null, null, null, null, "k1"));
-        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), null, null, Map.of(), "k2"));
+        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null, Map.of(), "k2"));
 
         // 非 pending_signing → 拒签。
         assertThatThrownBy(() -> service.signIntent(intent.id(), new LeasingSignRequest(
@@ -283,7 +296,7 @@ class LeasingServiceTests {
                 "drafting", null, null, null, null, Instant.now(), Instant.now()));
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
                 "周九", null, "online_inquiry", null, null, null, null, "tov1"));
-        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), null, null,
+        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null,
                 Map.of("rentBillingMode", "turnover_only"), "tov2"));
         advanceTo(intent.id(), "pending_signing");
         service.signIntent(intent.id(), new LeasingSignRequest(
@@ -304,7 +317,7 @@ class LeasingServiceTests {
                 null, null, null, Instant.now(), Instant.now()));
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
                 "孙八", null, "referral", null, null, null, null, "e1"));
-        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), null, null, Map.of(), "e2"));
+        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null, Map.of(), "e2"));
         advanceTo(intent.id(), "pending_signing");
         service.signIntent(intent.id(), new LeasingSignRequest(
                 "mch_1", "cs", null, null, LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), "e4"));

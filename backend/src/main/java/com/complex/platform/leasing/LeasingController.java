@@ -8,6 +8,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.contract.ContractRecord;
+import com.complex.platform.contract.SpaceRentalStatusRecord;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.leasing.dto.LeasingBlacklistExceptionRequest;
 import com.complex.platform.leasing.dto.LeasingBrandBlacklistRequest;
@@ -19,6 +20,7 @@ import com.complex.platform.leasing.dto.LeasingLeadAssignRequest;
 import com.complex.platform.leasing.dto.LeasingLeadRequest;
 import com.complex.platform.leasing.dto.LeasingLeadStatusRequest;
 import com.complex.platform.leasing.dto.LeasingSignRequest;
+import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -118,6 +120,13 @@ public class LeasingController {
             @PathVariable("intent_id") String intentId, @RequestBody @jakarta.validation.Valid LeasingIntentAdvanceRequest request) {
         return failureAudited("leasing.intent.advance_failed", "leasing.intent.manage", "leasing_intent", intentId,
                 request == null ? null : request.idempotencyKey(), () -> service.advanceIntent(intentId, request));
+    }
+
+    /** 第 773 条 773-R2：签约补选铺位的清单，有签约权限就取得到，整个综合体全量给出（通用空间列表限 500 行且另要空间查看权限）。 */
+    @GetMapping("/intents/{intent_id}/sign-spaces")
+    public ApiResponse<List<SpaceRentalStatusRecord>> signSpaces(@PathVariable("intent_id") String intentId) {
+        authorizationService.requirePermission("leasing.convert");
+        return ApiResponse.ok(service.signSpaces(intentId));
     }
 
     @PostMapping("/intents/{intent_id}/sign")

@@ -1,8 +1,10 @@
-# P2-A 平面图 SVG/标准 JSON 导入接口契约 V0.21
+# P2-A 平面图 SVG/标准 JSON 导入接口契约 V0.22
 
 > 2026-09-20 160 全量审计 M019（B3-r1，V0.1→V0.2）：发布前置改为 `parsed`/`published` 可继续发布剩余待处理候选（M019-004）；示例 id 改为派生形态并加说明（M019-005）；`source_format` 必填无默认、解析闭合 `<polyline>`、非八种整单拒绝（M019-006）；§6 验证口径以 verify:predeploy 为准（M019-007）；§3.4 补高危二次确认句（M019-008）。
 
 > 2026-11-11 第十八批 AF 段第 198 条 198-R5（V0.2→V0.21）：§3.4 发布导入候选请求示例删 `operator_note`（服务端不读，正式 OpenAPI 已删，后端 DTO 分量保留）。
+
+> 2026-12-23 第十八批 EW 段第 586 条 586-R1（V0.21→V0.22）：§3.3 返回加可选铺位清单 `space_options`；§3.4 请求加人工复核结果 `candidate_reviews`，铺位、摊位发布前必须对应一间铺位；§6 补验证用例。
 
 ## 1. 定位
 
@@ -125,10 +127,15 @@
         "status": "pending"
       }
     ],
-    "errors": []
+    "errors": [],
+    "space_options": [
+      {"id": "sp_101", "space_name": "A101", "floor_no": "1F", "on_plan": false}
+    ]
   }
 }
 ```
+
+`space_options` 列本平面图所在综合体的全部商铺与摊位，同楼层的排在前面，不设行数上限；`on_plan` 为 `true` 表示这间已画在本图上，不能再对应。
 
 ### 3.4 发布导入候选
 
@@ -145,12 +152,18 @@
 ```json
 {
   "idempotency_key": "floor-import-publish-001",
-  "candidate_ids": ["fpic_1"]
+  "candidate_ids": ["fpic_1"],
+  "candidate_reviews": [
+    {"candidate_id": "fpic_1", "shape_type": "shop", "space_id": "sp_101"}
+  ]
 }
 ```
 
 规则：
 
+- `candidate_reviews` 选填，写人工复核后的类型（八种之一，见 §4.1）与对应铺位；没给的候选照来源文件里的类型与对应对象算（治理地图「商场平面图网页导入」：由人工复核候选与错误后发布）。
+- 复核后类型为铺位、摊位的，必须对应本平面图所在综合体的一间商铺或摊位：没有对应 400 `FLOOR_PLAN_SPACE_REQUIRED`；选了别的综合体或不是商铺、摊位的 400 `FLOOR_PLAN_SPACE_NOT_ALLOWED`；同一批两块区域对应同一间 400 `FLOOR_PLAN_SPACE_DUPLICATED`；这间已画在本图上 409 `FLOOR_PLAN_SPACE_ALREADY_ON_PLAN`，不覆盖原区域。其他类型不要求对应铺位。
+- 任何一条不过整批不写；同一张平面图的发布逐个进行。候选与正式 shape 都按复核后的类型与铺位记。
 - `parsed` 或 `published` 状态的导入任务允许继续发布剩余待处理候选；`failed`/`cancelled` 拒绝。
 - 仅 `pending` 候选允许发布。
 - 发布后生成正式 `floor_plan_shapes`，候选状态变为 `published`，任务状态变为 `published`。
@@ -211,5 +224,6 @@
 - `FloorPlanServiceTests`
 - `FloorPlanControllerTests`
 - `FloorPlanJdbcIntegrationTests`
+- `FloorPlanSpaceMappingProdHttpTests`
 
 全量后端测试、P0 契约校验与安全扫描以 `npm run verify:predeploy` 门禁为准（完成审计 §5 的数字为编码完成时快照）。

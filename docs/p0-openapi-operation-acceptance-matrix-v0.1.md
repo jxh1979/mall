@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.87
+# P0 OpenAPI Operation 验收矩阵 V1.88
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1540 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1542 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -201,6 +201,7 @@
 | finance | `POST` | `/api/v1/finance/refunds` | `createFinanceRefund` | 创建财务退款记录 | `FinanceRefundRequest` | `finance.refund.create` | `staff-token` | `project-order` | web | 是 | `finance_refund.created` | `finance_refund.create_failed` |
 | floor-plan | `GET` | `/api/v1/floor-plans` | `listFloorPlans` | 查询 P1/P2 商场平面图 | `-` | `floor_plan.view` | `staff-token` | `project-space` | web | 否 | `floor_plan.viewed` | `not_applicable` |
 | floor-plan | `POST` | `/api/v1/floor-plans` | `createFloorPlan` | 创建 P1/P2 商场平面图 | `FloorPlanCreateRequest` | `floor_plan.manage` | `staff-token` | `project-space` | web | 是 | `floor_plan.created` | `floor_plan.create_failed` |
+| floor-plan | `GET` | `/api/v1/floor-plans/space-boards` | `listSpaceFloorPlanBoards` | 查询铺位看板着色用的平面图 | `-` | `contract.draft.manage` | `staff-token` | `project-space` | web | 否 | `floor_plan.space_board_viewed` | `not_applicable` |
 | floor-plan | `GET` | `/api/v1/floor-plans/{id}/imports` | `listFloorPlanImports` | 查询平面图导入任务 | `-` | `floor_plan.import.view` | `staff-token` | `project-space` | web | 否 | `floor_plan.import_viewed` | `not_applicable` |
 | floor-plan | `POST` | `/api/v1/floor-plans/{id}/imports` | `createFloorPlanImport` | 创建 SVG 或标准 JSON 导入任务 | `FloorPlanImportCreateRequest` | `floor_plan.import.manage` | `staff-token` | `project-space` | web | 是 | `floor_plan.import_created` | `floor_plan.import_create_failed` |
 | floor-plan | `GET` | `/api/v1/floor-plans/{id}/imports/{importId}/candidates` | `getFloorPlanImportDetails` | 查询导入候选和错误 | `-` | `floor_plan.import.view` | `staff-token` | `project-space` | web | 否 | `floor_plan.import_candidate_viewed` | `not_applicable` |
@@ -811,6 +812,7 @@
 | leasing | `GET` | `/api/v1/leasing/intents` | `listLeasingIntents` | 招商意向清单 | `-` | `leasing.intent.manage` | `staff-token` | `platform` | web | 否 | `leasing.intent.viewed` | `not_applicable` |
 | leasing | `POST` | `/api/v1/leasing/intents` | `createLeasingIntent` | 线索转意向(stage 起始 initial_contact) | `LeasingIntentRequest` | `leasing.intent.manage` | `staff-token` | `platform` | web | 是 | `leasing.intent.created` | `leasing.intent.create_failed` |
 | leasing | `POST` | `/api/v1/leasing/intents/{intent_id}/advance` | `advanceLeasingIntent` | 意向阶段推进(5 阶段) | `LeasingIntentAdvanceRequest` | `leasing.intent.manage` | `staff-token` | `platform` | web | 是 | `leasing.intent.advanced` | `leasing.intent.advance_failed` |
+| leasing | `GET` | `/api/v1/leasing/intents/{intent_id}/sign-spaces` | `listLeasingIntentSignSpaces` | 查询意向签约可选的铺位 | `-` | `leasing.convert` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | leasing | `POST` | `/api/v1/leasing/intents/{intent_id}/sign` | `signLeasingIntent` | 意向签约→转商户+喂入合同 draft | `LeasingSignRequest` | `leasing.convert` | `staff-token` | `platform` | web | 是 | `leasing.intent.signed` | `leasing.intent.sign_failed` |
 | leasing | `GET` | `/api/v1/leasing/brands` | `listLeasingBrands` | 招商品牌/客户库清单 | `-` | `leasing.brand.manage` | `staff-token` | `platform` | web | 否 | `leasing.brand.viewed` | `not_applicable` |
 | leasing | `POST` | `/api/v1/leasing/brands` | `createLeasingBrand` | 新建品牌(4 类) | `LeasingBrandRequest` | `leasing.brand.manage` | `staff-token` | `platform` | web | 是 | `leasing.brand.created` | `leasing.brand.create_failed` |

@@ -66,7 +66,12 @@ type FloorPlan = { id: string; projectId?: string; buildingCode?: string; floorN
 type ImportTask = { id: string; floorPlanId?: string; sourceFormat?: string; sourceName?: string; status?: string; candidateCount?: number; errorCount?: number };
 type ImportCandidate = { id: string; candidateNo?: number; shapeType?: string; refType?: string; refId?: string; label?: string; status?: string };
 type ImportError = { id: string; lineNo?: number; fieldName?: string; errorCode?: string; errorMessage?: string };
-type FloorPlanImportDetails = { task?: ImportTask; candidates?: ImportCandidate[]; errors?: ImportError[] };
+type SpaceOption = { id: string; spaceName?: string | null; floorNo?: string | null; onPlan?: boolean };
+type FloorPlanImportDetails = { task?: ImportTask; candidates?: ImportCandidate[]; errors?: ImportError[]; spaceOptions?: SpaceOption[] };
+type CandidateReview = { shapeType: string; spaceId: string };
+// 586-R1（PGM:472「候选区域（铺位、摊位、公共区），由人工复核候选」）：复核只在这三类里改；铺位、摊位必须选定对应的铺位。
+const REVIEW_SHAPE_TYPES = ["shop", "booth", "public_area"];
+const needsSpace = (review: CandidateReview) => review.shapeType === "shop" || review.shapeType === "booth";
 
 const MANAGE = ["floor_plan.manage"];
 // M018-003：导入任务/候选的读写码与后端 FloorPlanController 一致（floor_plan.import.view / floor_plan.import.manage，V034 独立种子）。
@@ -104,6 +109,7 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
   const [importSaving, setImportSaving] = React.useState(false);
   const [importForm, setImportForm] = React.useState({ sourceFormat: "svg", sourceName: "", sourcePayload: "" });
   const [publishCandidateIds, setPublishCandidateIds] = React.useState<string[]>([]);
+  const [candidateReviews, setCandidateReviews] = React.useState<Record<string, CandidateReview>>({});
   // 行明细抽屉：候选/错误明细数据行整行可点 → 完整字段（枚举中文·序号/行号原样）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
@@ -141,6 +147,7 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
   const loadCandidates = async (floorPlanId: string, importId: string) => {
     setSelectedImportId(importId);
     setPublishCandidateIds([]);
+    setCandidateReviews({});
     try {
       const details = await api.get<FloorPlanImportDetails>(`/api/v1/floor-plans/${floorPlanId}/imports/${importId}/candidates`);
       setFloorPlanImportDetails(details);
@@ -202,6 +209,7 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
   // M018-008：只发布勾选的候选（勾选＝人工复核），未勾选不默认全发。
   const requireSelectedCandidates = () => {
     if (publishCandidateIds.length === 0) { setGlobalError("请勾选要发布的区域"); return false; }
+    if (publishItems.some(({ review }) => needsSpace(review) && !review.spaceId)) { setGlobalError("请为铺位、摊位选定对应的铺位"); return false; }
     return true;
   };
   const publishImport = async () => {
@@ -210,6 +218,9 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
       const ids = publishCandidateIds;
       const result = await api.post(`/api/v1/floor-plans/${selectedPlanId}/imports/${selectedImportId}/publish`, {
         candidate_ids: ids,
+        candidate_reviews: publishItems.map(({ item, review }) => ({
+          candidate_id: item.id, shape_type: review.shapeType, space_id: needsSpace(review) ? review.spaceId : undefined,
+        })),
       });
       setActionResult({ action: "floor_plan_import_published", candidateIds: ids, result });
       await loadCandidates(selectedPlanId, selectedImportId);
@@ -222,7 +233,7 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
       fields: [
         { label: "序号", value: candidate.candidateNo ?? "—" },
         { label: "类型", value: fpLabel(SHAPE_TYPE_LABELS, candidate.shapeType) },
-        { label: "关联", value: `${fpLabel(REF_TYPE_LABELS, candidate.refType)}：${candidate.refId ?? "—"}` },
+        { label: "关联", value: `${fpLabel(REF_TYPE_LABELS, candidate.refType)}：${refName(candidate) || "—"}` },
         { label: "标签", value: candidate.label ?? "—" },
         { label: "状态", value: fpLabel(CANDIDATE_STATUS_LABELS, candidate.status) },
         { label: "候选编号", value: candidate.id },
@@ -243,6 +254,17 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
   }
 
   const pendingCandidates = floorPlanImportDetails?.candidates?.filter((item) => item.status === "pending") ?? [];
+  const spaceOptions = floorPlanImportDetails?.spaceOptions ?? [];
+  const spaceLabel = (space?: SpaceOption) => [space?.floorNo, space?.spaceName].filter(Boolean).join(" ");
+  const refName = (item: ImportCandidate) => (item.refType === "space" ? spaceLabel(spaceOptions.find((space) => space.id === item.refId)) : item.refId);
+  // 没改过的按来源文件：写明了对应铺位且还没画上图的直接带出，否则留空待选。
+  const reviewOf = (item: ImportCandidate): CandidateReview => candidateReviews[item.id] ?? {
+    shapeType: item.shapeType ?? "shop",
+    spaceId: item.refType === "space" ? spaceOptions.find((space) => space.id === item.refId && !space.onPlan)?.id ?? "" : "",
+  };
+  const publishItems = pendingCandidates.filter((item) => publishCandidateIds.includes(item.id)).map((item) => ({ item, review: reviewOf(item) }));
+  const mappingText = publishItems.filter(({ review }) => needsSpace(review))
+    .map(({ item, review }) => `${item.label ?? item.id}→${spaceOptions.find((space) => space.id === review.spaceId)?.spaceName ?? ""}`).join("、");
 
   return (
     <section data-testid="floor-plan-import-page">
@@ -303,7 +325,7 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
                     onClick={() => openCandidateDetail(candidate)}
                     onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCandidateDetail(candidate); } }}>
                     <td>{candidate.candidateNo ?? "-"}</td><td>{fpLabel(SHAPE_TYPE_LABELS, candidate.shapeType)}</td>
-                    <td>{fpLabel(REF_TYPE_LABELS, candidate.refType)}:{candidate.refId ?? "-"}</td><td>{candidate.label ?? "-"}</td><td>{fpLabel(CANDIDATE_STATUS_LABELS, candidate.status)}</td>
+                    <td>{fpLabel(REF_TYPE_LABELS, candidate.refType)}:{refName(candidate) || "-"}</td><td>{candidate.label ?? "-"}</td><td>{fpLabel(CANDIDATE_STATUS_LABELS, candidate.status)}</td>
                   <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看候选详情" onClick={(event) => { event.stopPropagation(); openCandidateDetail(candidate); }}>查看详情</button></td></tr>
                 ))}
               </tbody>
@@ -323,22 +345,42 @@ export function FloorPlanImportPage({ api, setActionResult, setGlobalError, effe
             <div className="admin-form-grid" data-testid="floor-plan-publish-form">
               <fieldset data-testid="floor-plan-publish-candidates">
                 <legend>待发布区域</legend>
-                {pendingCandidates.map((item) => (
-                  <label key={item.id}>
-                    <input
-                      type="checkbox"
-                      checked={publishCandidateIds.includes(item.id)}
-                      onChange={(event) => {
-                        setPublishCandidateIds((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id));
-                      }}
-                    />
-                    {item.label ?? item.id}
-                  </label>
-                ))}
+                {pendingCandidates.map((item) => {
+                  const review = reviewOf(item);
+                  const name = item.label ?? item.id;
+                  const change = (next: Partial<CandidateReview>) => setCandidateReviews((current) => ({ ...current, [item.id]: { ...review, ...next } }));
+                  const taken = publishItems.filter((other) => other.item.id !== item.id && needsSpace(other.review)).map((other) => other.review.spaceId);
+                  return (
+                    <div key={item.id} className="admin-form-row">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={publishCandidateIds.includes(item.id)}
+                          onChange={(event) => {
+                            setPublishCandidateIds((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id));
+                          }}
+                        />
+                        {name}
+                      </label>
+                      <select aria-label={`${name}的类型`} data-testid={`floor-plan-review-type-${item.id}`} value={review.shapeType} onChange={(event) => change({ shapeType: event.target.value })}>
+                        {[...new Set([...REVIEW_SHAPE_TYPES, item.shapeType ?? "shop"])].map((type) => <option key={type} value={type}>{fpLabel(SHAPE_TYPE_LABELS, type)}</option>)}
+                      </select>
+                      {needsSpace(review) ? (
+                        <select aria-label={`${name}对应的铺位`} data-testid={`floor-plan-review-space-${item.id}`} value={review.spaceId} onChange={(event) => change({ spaceId: event.target.value })}>
+                          <option value="">请选择对应的铺位</option>
+                          {spaceOptions.map((space) => {
+                            const reason = space.onPlan ? "（已在图上）" : taken.includes(space.id) ? "（本次已选）" : "";
+                            return <option key={space.id} value={space.id} disabled={reason !== ""}>{spaceLabel(space)}{reason}</option>;
+                          })}
+                        </select>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </fieldset>
               <HighRiskConfirm
                 label="发布候选到正式平面图"
-                impact={`${PUBLISH_CONFIRM_TITLE}：本次发布 ${publishCandidateIds.length} 个已勾选候选，发布后候选会写入正式平面图区域，请确认已完成业务复核，发布不可静默覆盖既有区域证据。`}
+                impact={`${PUBLISH_CONFIRM_TITLE}：本次发布 ${publishCandidateIds.length} 个已勾选候选${mappingText ? `（${mappingText}）` : ""}，发布后候选会写入正式平面图区域，请确认已完成业务复核，发布不可静默覆盖既有区域证据。`}
                 precheck={requireSelectedCandidates}
                 onConfirm={() => void publishImport()}
                 permissionsState={effectivePermissions}

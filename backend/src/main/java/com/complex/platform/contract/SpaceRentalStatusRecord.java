@@ -18,6 +18,7 @@ public record SpaceRentalStatusRecord(
         String spaceType,
         BigDecimal areaSqm,     // spaces.area_square_meter
         String signedPendingContractId,         // 已签待交关联合同（没有为空）
-        LocalDate signedPendingEffectiveDate    // 已签待交交付依据：该合同生效日（BSM:1347「交付日（即起租日）」）
+        LocalDate signedPendingEffectiveDate,   // 已签待交交付依据：该合同生效日（BSM:1347「交付日（即起租日）」）
+        String floorNo
 ) {
 }

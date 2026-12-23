@@ -18,6 +18,12 @@ const DETAILS = {
   candidates: [
     { id: "cd-1", candidate_no: 1, shape_type: "shop", ref_type: "space", ref_id: "sp-1", label: "A101", status: "pending" },
     { id: "cd-2", candidate_no: 2, shape_type: "corridor", ref_type: "space", ref_id: "sp-2", label: "旧数据", status: "pending" },
+    { id: "cd-3", candidate_no: 3, shape_type: "shop", ref_type: "custom", ref_id: null, label: "未写对应的铺", status: "pending" },
+  ],
+  space_options: [
+    { id: "sp-1", space_name: "一零一铺", floor_no: "1F", on_plan: false },
+    { id: "sp-3", space_name: "一零三铺", floor_no: "1F", on_plan: false },
+    { id: "sp-9", space_name: "一零九铺", floor_no: "1F", on_plan: true },
   ],
   errors: [
     { id: "er-1", line_no: 5, field_name: "points", error_code: "POINTS_TOO_FEW", error_message: "多边形至少需要 3 个顶点" },
@@ -134,7 +140,9 @@ describe("FloorPlanImportPage 英文全清（M018-002：后端闭集全部有中
     await openDetails();
     const table = screen.getByTestId("floor-plan-candidates-table").textContent ?? "";
     expect(table).toContain("铺位"); // shapeType shop
-    expect(table).toContain("空间"); // refType space
+    expect(table).toContain("空间:1F 一零一铺"); // 发布后候选写回铺位编号：显示铺位名称，不显示编号
+    expect(table).toContain("空间:-"); // 对不上可选铺位的
+    expect(table).not.toContain("sp-");
     expect(table).toContain("待复核"); // status pending
     expect(table).not.toContain("shop");
     expect(table).not.toContain("pending");
@@ -163,7 +171,8 @@ describe("FloorPlanImportPage 行明细抽屉", () => {
     const drawer = await screen.findByTestId("row-detail-drawer");
     const text = drawer.textContent ?? "";
     expect(text).toContain("铺位"); // shape_type shop
-    expect(text).toContain("空间"); // ref_type space
+    expect(text).toContain("空间：1F 一零一铺"); // ref_type space
+    expect(text).not.toContain("sp-");
     expect(text).toContain("待复核"); // status pending
     expect(text).toContain("A101"); // label
     expect(text).not.toContain("shop");
@@ -254,6 +263,42 @@ describe("FloorPlanImportPage 发布、权限与下钻错误（M018-003/004/005/
     expect(lastPost?.url).toContain("/floor-plans/fp-1/imports/imp-1/publish");
     expect(lastPost?.body).toMatchObject({ candidate_ids: ["cd-1"] });
     expect(String(lastPost?.body.idempotency_key)).toMatch(/^admin-web-/);
+  });
+
+  // 第十八批 EW 段第 586 条 586-R1（PGM:472「由人工复核候选与错误后发布到正式平面图」；规矩 36「必被拒的先变灰」）：铺位、摊位必须选定对应的铺位；
+  // 来源文件已写明的直接带出；已在图上的、本次已选的不可再选；复核成公共区就不用选。改前没有类型与对应铺位两个下拉、不选也发请求：提示断言红。
+  it("铺位没选对应铺位不发请求；选了带复核结果并在确认文案列出对应关系；复核成公共区不用选", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { setGlobalError } = await openDetails();
+    fireEvent.click(screen.getByLabelText("A101"));
+    fireEvent.click(screen.getByLabelText("未写对应的铺"));
+    fireEvent.click(screen.getByTestId("floor-plan-publish"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("请为铺位、摊位选定对应的铺位"));
+    expect(lastPost).toBeNull();
+
+    expect((screen.getByTestId("floor-plan-review-space-cd-1") as HTMLSelectElement).value).toBe("sp-1");
+    const space = screen.getByTestId("floor-plan-review-space-cd-3") as HTMLSelectElement;
+    const option = (id: string) => Array.from(space.options).find((item) => item.value === id)!;
+    expect(option("sp-3").textContent).toBe("1F 一零三铺");
+    expect(option("sp-9").textContent).toBe("1F 一零九铺（已在图上）");
+    expect([option("sp-1").disabled, option("sp-3").disabled, option("sp-9").disabled]).toEqual([true, false, true]);
+
+    fireEvent.change(space, { target: { value: "sp-3" } });
+    fireEvent.click(screen.getByTestId("floor-plan-publish"));
+    await waitFor(() => expect(lastPost).not.toBeNull());
+    expect(String(confirmSpy.mock.lastCall?.[0])).toContain("A101→一零一铺、未写对应的铺→一零三铺");
+    expect(lastPost?.body).toMatchObject({ candidate_ids: ["cd-1", "cd-3"], candidate_reviews: [
+      { candidate_id: "cd-1", shape_type: "shop", space_id: "sp-1" }, { candidate_id: "cd-3", shape_type: "shop", space_id: "sp-3" }] });
+
+    lastPost = null;
+    await waitFor(() => expect((screen.getByLabelText("未写对应的铺") as HTMLInputElement).checked).toBe(false));
+    fireEvent.change(screen.getByTestId("floor-plan-review-type-cd-3"), { target: { value: "public_area" } });
+    expect(screen.queryByTestId("floor-plan-review-space-cd-3")).toBeNull();
+    fireEvent.click(screen.getByLabelText("未写对应的铺"));
+    fireEvent.click(screen.getByTestId("floor-plan-publish"));
+    await waitFor(() => expect(lastPost).not.toBeNull());
+    expect(lastPost).toMatchObject({ body: { candidate_ids: ["cd-3"], candidate_reviews: [{ candidate_id: "cd-3", shape_type: "public_area" }] } });
+    expect(JSON.stringify(lastPost)).not.toContain("space_id");
   });
 
   it("无 floor_plan.import.manage 时创建导入与发布按钮禁用（新增平面图仍可用）", async () => {
