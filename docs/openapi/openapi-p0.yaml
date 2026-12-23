@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.89
+  version: V1.90
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -13787,6 +13787,170 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
+  /api/v1/ops/go-live:
+    get:
+      tags:
+        - ops
+      operationId: getGoLiveOverview
+      summary: 查看一个综合体的上线流程
+      description: 第十八批 FX 段第 1058 条 1058-R1、1058-R2（BSM「上线前必须指定的工作」「系统查得到的，由系统核对是否已配好；系统查不到的，由负责人填写结果并附凭证。」；规矩 110）：返回该综合体上线前必须指定的 45 项，分人员与权限、卖票与会员、收款与退款、门店与现场、月底结账与发薪、对外接入与安装六类，先后固定。37 项由系统只读核对，每次读取都现算、不存；8 项由负责人填写。还差的写在 missing，是写明公司、店、票或人的中文短句，不带内部编号；一项核对出错只算那一项没完成，写「没查成，请联系信息技术」，其余照常返回。已确认上线的，confirmation 写谁在什么时间确认；确认后各项状态照旧现算，remaining_count 可能又大于 0，确认不因此失效。project_id 不带时取本人所在综合体，本人没有所在综合体的 400 VALIDATION_FAILED。商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；没有该权限 403 PERMISSION_DENIED；综合体不在本权限可触及范围内 403 CROSS_PROJECT_FORBIDDEN；综合体不存在 404 PROJECT_NOT_FOUND。
+      x-permission: ops.production_readiness.view
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: go_live.viewed
+      x-audit-event-failure: go_live.view_failed
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          description: 综合体编号；不带时取本人所在综合体。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: 该综合体的上线流程名单与状态。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GoLiveOverview"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PLATFORM_SCOPE_REQUIRED
+        - PERMISSION_DENIED
+        - CROSS_PROJECT_FORBIDDEN
+        - PROJECT_NOT_FOUND
+  /api/v1/ops/go-live/items/{item_key}:
+    put:
+      tags:
+        - ops
+      operationId: changeGoLiveItem
+      summary: 填写上线流程的一项，或标为不适用、撤回不适用
+      description: 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「系统查不到的，由负责人填写结果并附凭证」「本综合体用不到的项目，写明原因后标为不适用」；规矩 110）：按 action 办三件事。fill 填结果，只限 mode 为 manual 的项，result 与 evidence_attachment_ids 都必填，可以再填一次覆盖上一次，由系统核对的项 400 GO_LIVE_ITEM_AUTO_CHECKED；not_applicable 标为不适用，两种项都可以，not_applicable_reason 必填，会盖掉已填的结果；withdraw 撤回不适用，撤回后该项按没填算，没标过的 409 GO_LIVE_NOT_MARKED。被覆盖的内容留在留痕里。缺必填项或 action 不认识 400 VALIDATION_FAILED；凭证先用 uploadEvidenceAttachment 上传（business_type=go_live_entry，business_id 填综合体编号），凭证不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND，没有真实上传完 400 EVIDENCE_NOT_UPLOADED；名单里没有这一项 404 GO_LIVE_ITEM_NOT_FOUND。商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；没有该权限 403 PERMISSION_DENIED；综合体不在本权限可触及范围内 403 CROSS_PROJECT_FORBIDDEN；综合体不存在 404 PROJECT_NOT_FOUND。幂等键缺失或超过 128 个字符 400 VALIDATION_FAILED，同一键换了请求内容 409 IDEMPOTENCY_CONFLICT。成功按动作分别记 go_live.item_filled、go_live.item_marked_not_applicable、go_live.item_not_applicable_withdrawn。只返回这一行，最新状态重新读 getGoLiveOverview。
+      x-permission: ops.production_readiness.manage
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: go_live.item_filled
+      x-audit-event-failure: go_live.item_change_failed
+      parameters:
+        - name: item_key
+          in: path
+          required: true
+          description: 项目键，取 getGoLiveOverview 返回的 key。
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoLiveItemChangeRequest"
+      responses:
+        "200":
+          description: 这一项现在的填写内容。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GoLiveEntry"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - GO_LIVE_ITEM_AUTO_CHECKED
+        - EVIDENCE_ATTACHMENT_NOT_FOUND
+        - EVIDENCE_NOT_UPLOADED
+        - PLATFORM_SCOPE_REQUIRED
+        - PERMISSION_DENIED
+        - CROSS_PROJECT_FORBIDDEN
+        - PROJECT_NOT_FOUND
+        - GO_LIVE_ITEM_NOT_FOUND
+        - GO_LIVE_NOT_MARKED
+        - IDEMPOTENCY_CONFLICT
+  /api/v1/ops/go-live/confirm:
+    post:
+      tags:
+        - ops
+      operationId: confirmGoLive
+      summary: 最高权限本人确认综合体上线
+      description: 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「有一项没填完，就不能确认上线。」「全部完成后由最高权限本人确认上线」；规矩 110）：只放行持授权 U 盘登录的最高权限本人，其他人 403 MASTER_AUTHORITY_REQUIRED。提交时当场把 45 项重新核对一遍，差一项即 409 GO_LIVE_ITEMS_MISSING，message 写还差几项并列出名称；都已完成或标了不适用才记下确认，并存下当时整份名单每一项的状态、结果与不适用原因。一个综合体只有一条确认，重复确认返回同一条；不能撤销，也不因后来的变化失效。没有确认上线不拦任何营业功能。商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；没有该权限 403 PERMISSION_DENIED；综合体不在本权限可触及范围内 403 CROSS_PROJECT_FORBIDDEN；综合体不存在 404 PROJECT_NOT_FOUND。幂等键缺失或超过 128 个字符 400 VALIDATION_FAILED，同一键换了请求内容 409 IDEMPOTENCY_CONFLICT。
+      x-permission: ops.production_readiness.manage
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: go_live.confirmed
+      x-audit-event-failure: go_live.confirm_failed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoLiveConfirmRequest"
+      responses:
+        "200":
+          description: 上线确认。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/GoLiveConfirmation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PLATFORM_SCOPE_REQUIRED
+        - PERMISSION_DENIED
+        - CROSS_PROJECT_FORBIDDEN
+        - MASTER_AUTHORITY_REQUIRED
+        - PROJECT_NOT_FOUND
+        - GO_LIVE_ITEMS_MISSING
+        - IDEMPOTENCY_CONFLICT
   /api/v1/ops/data-cleanup/jobs:
     get:
       tags:
@@ -14843,6 +15007,64 @@ paths:
         - MASTER_AUTHORITY_REQUIRED
         - PROJECT_NOT_FOUND
         - BUSINESS_ENTITY_NOT_FOUND
+    get:
+      tags:
+        - platform
+      operationId: listBusinessEntityProjects
+      summary: 一家公司管哪些综合体
+      description: 第十八批 FX 段第 1058 条 1058-R4（BSM「上线前必须指定的工作」「哪家公司管哪个综合体」；PGM:659）：公司详情用。data 是数组，每行 id（综合体编号）与 name（综合体名称），按名称排序，只列操作者凭 entity.binding.view 可触及的综合体；添加走 associateBusinessEntityProject。商户账号与外包账号 403 PLATFORM_SCOPE_REQUIRED；不持 entity.binding.view 403 PERMISSION_DENIED；公司不存在 404 BUSINESS_ENTITY_NOT_FOUND；公司没有关联本人可触及的任一综合体 403 PROJECT_SCOPE_MISMATCH（平台管理员与最高权限不限）。不记操作留痕。
+      x-permission: entity.binding.view
+      x-data-scope: project-merchant
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          description: 经营主体编号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: 已关联的综合体。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                            - id
+                            - name
+                          properties:
+                            id:
+                              type: string
+                              description: 综合体编号。
+                            name:
+                              type: string
+                              description: 综合体名称。
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+      x-failure-codes:
+        - PLATFORM_SCOPE_REQUIRED
+        - PERMISSION_DENIED
+        - BUSINESS_ENTITY_NOT_FOUND
+        - PROJECT_SCOPE_MISMATCH
   /api/v1/platform/business-entities/{entity_id}/shops-in-use:
     get:
       tags:
@@ -20647,6 +20869,7 @@ paths:
         - bar
       operationId: createBarDepositRule
       summary: 创建订台定金规则（固定额/按低消比例）
+      description: 按酒吧登记一条订台定金规则；同一适用范围再登记一次，新的顶替旧的。固定金额填 0 即停用：该酒吧（或该台型）的客人不能自助订台，员工代客订台不受影响。免费取消时限只取全店规则的，台型规则上的不生效。第十八批 FX 段第 1058 条 1058-R4（PGM:659）补核酒吧归属：商户账号只能设本店，别家店 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须可触及酒吧所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN。不持 bar.deposit_rule.manage 403 PERMISSION_DENIED；缺 bar_id 或 mode、金额或比例不合规则 400 VALIDATION_FAILED。
       x-permission: bar.deposit_rule.manage
       x-data-scope: project-bar
       x-terminal-allowed:
@@ -20663,11 +20886,54 @@ paths:
           $ref: "#/components/responses/Success"
         "400":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - CROSS_MERCHANT_FORBIDDEN
+        - CROSS_PROJECT_FORBIDDEN
+    get:
+      tags:
+        - bar
+      operationId: listBarDepositRules
+      summary: 查询一家酒吧现行的订台定金规则
+      description: 第十八批 FX 段第 1058 条 1058-R4（BSM「上线前必须指定的工作」「订台定金规则」；BSM:1063「客人自助订台必须支付定金」）：返回分页壳，items 每行字段同 createBarDepositRule 的返回（id、bar_id、merchant_id、scope_type、scope_id、mode、fixed_amount_cent、ratio_bps、cancel_free_before_minutes、enabled、created_at、updated_at）。同一适用范围只回最新一条，单独设了的台型排在全店前面，与收定金时取用的规则一致；一条都没有时 items 为空，客人不能自助订台。bar_id 为空 400 VALIDATION_FAILED；不持 bar.reservation.view 403 PERMISSION_DENIED；商户账号只看本店，别家店 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须可触及酒吧所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；平台管理员与最高权限不限。
+      x-permission: bar.reservation.view
+      x-data-scope: project-bar
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: bar.deposit_rule.viewed
+      x-audit-event-failure: bar.deposit_rule.view_failed
+      parameters:
+        - name: bar_id
+          in: query
+          required: true
+          description: 酒吧编号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          $ref: "#/components/responses/Page"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - CROSS_MERCHANT_FORBIDDEN
+        - CROSS_PROJECT_FORBIDDEN
   /api/v1/inventory/supply-contracts:
     post:
       tags:
@@ -57977,7 +58243,7 @@ paths:
         evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。
         dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。
         本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。
-        18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。
+        18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「由负责人填写结果并附凭证」）：business_type=go_live_entry（上线流程凭证）须带 business_id 即综合体编号，缺 400 VALIDATION_FAILED；商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.manage 与 evidence.attachment.create 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN；不带商户归属的员工也可上传，附件 merchant_id 记空；只收照片与视频。
       x-permission: evidence.attachment.create
       x-data-scope: merchant
       x-terminal-allowed:
@@ -58033,7 +58299,7 @@ paths:
       operationId: readEvidenceAttachmentFile
       summary: 回读证据文件
       description: 主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
-        dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。
+        dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 FX 段第 1058 条 1058-R1：business_type=go_live_entry 的上线流程凭证按综合体判——商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.view 与 evidence.timeline.view 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN，不比附件商户。
       x-permission: evidence.timeline.view
       x-data-scope: merchant
       x-terminal-allowed:
@@ -84429,7 +84695,7 @@ components:
             - min_consumption_ratio
         fixed_amount_cent:
           type: integer
-          description: 固定定金金额（分）；mode=fixed 必填。
+          description: 固定定金金额（分）；mode=fixed 必填，填 0 表示停用、不开放客人自助订台。
           minimum: 0
           maximum: 999999999
         ratio_bps:
@@ -84439,7 +84705,7 @@ components:
           maximum: 100000
         cancel_free_before_minutes:
           type: integer
-          description: 取消免没收时限（分钟）。
+          description: 取消免没收时限（分钟）；只取全店规则（scope_type=bar）的，不填按 0。
           minimum: 0
           maximum: 100000000
     StaffRegistrationRequest:
@@ -101353,6 +101619,241 @@ components:
             - string
             - "null"
           description: 核验通过后的核验码，启用时带回；其他状态为空。
+    GoLiveOverview:
+      type: object
+      description: 一个综合体的上线流程（getGoLiveOverview）。
+      additionalProperties: false
+      required:
+        - project_id
+        - remaining_count
+        - items
+        - confirmation
+      properties:
+        project_id:
+          type: string
+          description: 综合体编号。
+        remaining_count:
+          type: integer
+          minimum: 0
+          description: 还差几项（status 为 missing 的项数），为 0 才能确认上线。
+        items:
+          type: array
+          description: 45 项，已按六类先后排好。
+          items:
+            $ref: "#/components/schemas/GoLiveItem"
+        confirmation:
+          description: 上线确认；还没确认为空。
+          anyOf:
+            - $ref: "#/components/schemas/GoLiveConfirmation"
+            - type: "null"
+    GoLiveItem:
+      type: object
+      description: 上线流程的一项。
+      additionalProperties: false
+      required:
+        - key
+        - category
+        - name
+        - mode
+        - fill_where
+        - page_ids
+        - fill_owner
+        - status
+        - missing
+        - result
+        - evidence_attachment_ids
+        - not_applicable_reason
+        - filled_by
+        - filled_by_name
+        - filled_at
+      properties:
+        key:
+          type: string
+          description: 项目键，填写时放进路径 item_key。
+        category:
+          type: string
+          description: 所属类别。
+          enum:
+            - 人员与权限
+            - 卖票与会员
+            - 收款与退款
+            - 门店与现场
+            - 月底结账与发薪
+            - 对外接入与安装
+        name:
+          type: string
+          description: 这一项的中文名称。
+        mode:
+          type: string
+          description: 完成方式：auto 由系统核对、manual 由负责人填写结果并附凭证。
+          enum:
+            - auto
+            - manual
+        fill_where:
+          type: string
+          description: 在哪里填，整句中文。
+        page_ids:
+          type: array
+          items:
+            type: string
+          description: 去填写的后台页面编号；没有页面的为空数组。
+        fill_owner:
+          type: string
+          description: 一般由谁填，整句中文。
+        status:
+          type: string
+          description: 状态：done 已完成、missing 还差、not_applicable 不适用。
+          enum:
+            - done
+            - missing
+            - not_applicable
+        missing:
+          type: array
+          items:
+            type: string
+          description: 还差什么的中文短句，只在 missing 时有；还没填的人工项是一句要写明什么。
+        result:
+          type:
+            - string
+            - "null"
+          description: 负责人填写的结果；由系统核对、没填或标了不适用的为空。
+        evidence_attachment_ids:
+          type: array
+          items:
+            type: string
+          description: 凭证附件编号；没有为空数组。
+        not_applicable_reason:
+          type:
+            - string
+            - "null"
+          description: 标为不适用的原因；没标为空。
+        filled_by:
+          type:
+            - string
+            - "null"
+          description: 填结果或标不适用的人的账号；都没有为空。
+        filled_by_name:
+          type:
+            - string
+            - "null"
+          description: 填结果或标不适用的人的姓名；没登记姓名的写「未登记姓名」，最高权限写「最高权限」。
+        filled_at:
+          type:
+            - string
+            - "null"
+          description: 填结果或标不适用的时间；都没有为空。
+          format: date-time
+    GoLiveEntry:
+      type: object
+      description: 一项的填写内容（changeGoLiveItem）；结果与不适用原因只会有一样。
+      additionalProperties: false
+      required:
+        - project_id
+        - item_key
+        - result
+        - evidence_attachment_ids
+        - not_applicable_reason
+        - filled_by
+        - filled_at
+      properties:
+        project_id:
+          type: string
+          description: 综合体编号。
+        item_key:
+          type: string
+          description: 项目键。
+        result:
+          type:
+            - string
+            - "null"
+          description: 填写的结果；标不适用或撤回后为空。
+        evidence_attachment_ids:
+          type: array
+          items:
+            type: string
+          description: 凭证附件编号；没有为空数组。
+        not_applicable_reason:
+          type:
+            - string
+            - "null"
+          description: 不适用的原因；填结果或撤回后为空。
+        filled_by:
+          type: string
+          description: 办理人的账号。
+        filled_at:
+          type: string
+          description: 办理时间。
+          format: date-time
+    GoLiveConfirmation:
+      type: object
+      description: 上线确认，一个综合体一条。
+      additionalProperties: false
+      required:
+        - confirmed_by
+        - confirmed_by_name
+        - confirmed_at
+      properties:
+        confirmed_by:
+          type: string
+          description: 确认人账号。
+        confirmed_by_name:
+          type: string
+          description: 确认人，写「最高权限」。
+        confirmed_at:
+          type: string
+          description: 确认时间。
+          format: date-time
+    GoLiveItemChangeRequest:
+      type: object
+      description: 填写、标不适用、撤回的请求体（changeGoLiveItem）。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - project_id
+        - action
+      properties:
+        idempotency_key:
+          type: string
+          description: 操作幂等键；重复提交时必须返回同一处理结果。
+          maxLength: 128
+        project_id:
+          type: string
+          description: 综合体编号，按本权限可触及的综合体核。
+          maxLength: 64
+        action:
+          type: string
+          description: 办理动作：fill 填结果、not_applicable 标为不适用、withdraw 撤回不适用。
+          enum:
+            - fill
+            - not_applicable
+            - withdraw
+        result:
+          type: string
+          description: 填写的结果，action 为 fill 时必填。
+        evidence_attachment_ids:
+          type: array
+          items:
+            type: string
+          description: 凭证附件编号，action 为 fill 时至少一个。
+        not_applicable_reason:
+          type: string
+          description: 不适用的原因，action 为 not_applicable 时必填。
+    GoLiveConfirmRequest:
+      type: object
+      description: 确认上线的请求体（confirmGoLive）。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - project_id
+      properties:
+        idempotency_key:
+          type: string
+          description: 操作幂等键；重复提交时必须返回同一处理结果。
+          maxLength: 128
+        project_id:
+          type: string
+          description: 综合体编号，按本权限可触及的综合体核。
+          maxLength: 64
 x-contract-rules:
   permissionExtension: "`x-permission` 仅表达员工/系统权限码或 public/authenticated/not_applicable 三类通用状态"
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"

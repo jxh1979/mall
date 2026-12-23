@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.89
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.90
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1550 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1555 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3100 | 人工事件矩阵正文未覆盖 3051 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1550 | 人工任务映射正文未逐项覆盖 1544 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 953 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3110 | 人工事件矩阵正文未覆盖 3061 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1555 | 人工任务映射正文未逐项覆盖 1549 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 955 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -139,7 +139,7 @@
 | `bar.reservation.create` | staff-token | project-bar, project-merchant-space | 2 | createBarReservation, listBarTableAvailability | 已在权限矩阵正文出现 |
 | `bar.reservation.invitation.manage` | staff-token | project-bar | 2 | issueBarReservationInvitation, revokeBarReservationInvitation | OpenAPI 补充，以本附录为准 |
 | `bar.reservation.manage` | staff-token | project, project-bar | 6 | payBarReservationDeposit, checkInBarReservationDeposit, archiveBarReservation, unarchiveBarReservation, requestDeleteBarReservation, saveBarArrivalReminderPolicy | OpenAPI 补充，以本附录为准 |
-| `bar.reservation.view` | staff-token | project, project-bar, project-bar-table | 3 | listBarReservations, getBarReservationInvitation, getBarArrivalReminderPolicy | 已在权限矩阵正文出现 |
+| `bar.reservation.view` | staff-token | project, project-bar, project-bar-table | 4 | listBarReservations, getBarReservationInvitation, listBarDepositRules, getBarArrivalReminderPolicy | 已在权限矩阵正文出现 |
 | `bar.saved_bottle.manage` | staff-token | project-bar-customer, project-bar-table | 23 | listSavedBottles, createSavedBottle, claimSavedBottle, lookupSavedBottlesByPhone, transferSavedBottle, requestSavedBottleVerificationCode, requestSavedBottleDepositConsentCode, listSavedBottleManualPickups, dispenseSavedBottleManualPickup, listSavedBottleRenewals, renewSavedBottle, cancelSavedBottle ... | 已在权限矩阵正文出现 |
 | `bar.saved_bottle.manual_pickup_policy.manage` | staff-token | project | 2 | listSavedBottleManualPickupPolicies, configureSavedBottleManualPickupPolicy | OpenAPI 补充，以本附录为准 |
 | `bar.saved_bottle.manual_pickup.confirm_marketing` | staff-token | project-bar-customer | 1 | confirmSavedBottleManualPickupMarketing | OpenAPI 补充，以本附录为准 |
@@ -231,7 +231,7 @@
 | `energy.reading.approve` | staff-token | platform | 2 | assignEnergyVerifier, listEnergyEscalations | OpenAPI 补充，以本附录为准 |
 | `energy.reading.manage` | staff-token | platform | 10 | listEnergyReadings, recordEnergyReading, reviewEnergyReading, getEnergyMeterDifference, settleEnergyFee, settleEnergyFeeShortcut, listAbnormalReadings, verifyEnergyReading, listEnergyActualCharges, recordEnergyActualCharge | OpenAPI 补充，以本附录为准 |
 | `entity.binding.manage` | staff-token | project-merchant | 7 | createBusinessEntity, updateBusinessEntity, associateBusinessEntityProject, requestBusinessEntityStatus, withdrawBusinessEntityStatusRequest, createBusinessEntityBinding, changeBusinessEntityBinding | 已在权限矩阵正文出现 |
-| `entity.binding.view` | staff-token | project-merchant | 4 | listBusinessEntities, getBusinessEntityShopsInUse, listBusinessEntityStatusRequests, listBusinessEntityBindings | 已在权限矩阵正文出现 |
+| `entity.binding.view` | staff-token | project-merchant | 5 | listBusinessEntities, listBusinessEntityProjects, getBusinessEntityShopsInUse, listBusinessEntityStatusRequests, listBusinessEntityBindings | 已在权限矩阵正文出现 |
 | `evidence.attachment.create` | staff-token | merchant, project-object | 4 | createEvidenceAttachmentUploadIntent, bindEvidenceAttachment, completeEvidenceAttachmentUpload, uploadEvidenceAttachment | 已在权限矩阵正文出现 |
 | `evidence.event.create` | staff-token | project-device | 1 | createEvidenceEvents | 已在权限矩阵正文出现 |
 | `evidence.event.view` | staff-token | project-object | 1 | listEvidenceEvents | 已在权限矩阵正文出现 |
@@ -381,8 +381,8 @@
 | `merchant.service_work_order.view` | staff-token | platform, project-merchant | 2 | listMerchantServiceWorkOrders, listMerchantServiceWorkOrderCloseMethods | OpenAPI 补充，以本附录为准 |
 | `not_applicable` | customer-token, device-credential, open-app-credential, public, staff-token, webhook-signature | customer, customer-project-bar, open-endpoint, platform, project-device, public-project, public-project-bar, self | 78 | getOpenEventResult, receiveOpenWebhook, getCustomerSession, listCustomerBarReservationOptions, listMyCustomerBarReservations, createCustomerBarReservation, confirmCustomerBarInvitation, getCustomerBarInvitation, previewCustomerBarInvitation, removeCustomerBarInvitationMember, getCustomerBarInvitationEntryCode, createCustomerConsent ... | 已在权限矩阵正文出现 |
 | `ops.production_readiness.check` | staff-token | project | 1 | createProductionReadinessCheck | 已在权限矩阵正文出现 |
-| `ops.production_readiness.manage` | staff-token | project | 1 | updateProductionReadinessItem | 已在权限矩阵正文出现 |
-| `ops.production_readiness.view` | staff-token | project | 1 | listProductionReadinessItems | 已在权限矩阵正文出现 |
+| `ops.production_readiness.manage` | staff-token | project | 3 | updateProductionReadinessItem, changeGoLiveItem, confirmGoLive | 已在权限矩阵正文出现 |
+| `ops.production_readiness.view` | staff-token | project | 2 | listProductionReadinessItems, getGoLiveOverview | 已在权限矩阵正文出现 |
 | `parking.config.manage` | staff-token | project | 1 | saveParkingPolicy | OpenAPI 补充，以本附录为准 |
 | `parking.ops.view` | staff-token | project | 3 | getParkingPolicy, getParkingOverview, listParkingCredits | OpenAPI 补充，以本附录为准 |
 | `parking.release.record` | staff-token | project | 2 | listParkingManualReleases, recordParkingManualRelease | OpenAPI 补充，以本附录为准 |
@@ -876,6 +876,8 @@
 | `bar.deposit_cash_refund.viewed` | success | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.create_failed` | failure | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.deposit_rule.manage` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.created` | success | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.deposit_rule.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_rule.view_failed` | failure | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
+| `bar.deposit_rule.viewed` | success | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeem_failed` | failure | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeemed` | success | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redemption.view_failed` | failure | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | BAR-酒吧经营 | `bar.entitlement.read` | 接口级事件，以本附录为准 |
@@ -1840,6 +1842,12 @@
 | `floor_plan.shape.save_failed` | failure | `saveFloorPlanShape` | `POST` | `/api/v1/floor-plans/{id}/shapes` | P0-待归类 | `floor_plan.manage` | 接口级事件，以本附录为准 |
 | `floor_plan.space_board_viewed` | success | `listSpaceFloorPlanBoards` | `GET` | `/api/v1/floor-plans/space-boards` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
 | `floor_plan.viewed` | success | `listFloorPlans` | `GET` | `/api/v1/floor-plans` | P0-待归类 | `floor_plan.view` | 接口级事件，以本附录为准 |
+| `go_live.confirm_failed` | failure | `confirmGoLive` | `POST` | `/api/v1/ops/go-live/confirm` | OPS-生产前置 | `ops.production_readiness.manage` | 接口级事件，以本附录为准 |
+| `go_live.confirmed` | success | `confirmGoLive` | `POST` | `/api/v1/ops/go-live/confirm` | OPS-生产前置 | `ops.production_readiness.manage` | 接口级事件，以本附录为准 |
+| `go_live.item_change_failed` | failure | `changeGoLiveItem` | `PUT` | `/api/v1/ops/go-live/items/{item_key}` | OPS-生产前置 | `ops.production_readiness.manage` | 接口级事件，以本附录为准 |
+| `go_live.item_filled` | success | `changeGoLiveItem` | `PUT` | `/api/v1/ops/go-live/items/{item_key}` | OPS-生产前置 | `ops.production_readiness.manage` | 接口级事件，以本附录为准 |
+| `go_live.view_failed` | failure | `getGoLiveOverview` | `GET` | `/api/v1/ops/go-live` | OPS-生产前置 | `ops.production_readiness.view` | 接口级事件，以本附录为准 |
+| `go_live.viewed` | success | `getGoLiveOverview` | `GET` | `/api/v1/ops/go-live` | OPS-生产前置 | `ops.production_readiness.view` | 接口级事件，以本附录为准 |
 | `governance.approval_deadline.change_failed` | failure | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | GOV-平台治理 | `admission.policy.manage` | 接口级事件，以本附录为准 |
 | `governance.approval_deadline.changed` | success | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | GOV-平台治理 | `admission.policy.manage` | 接口级事件，以本附录为准 |
 | `governance.supervisor_review.chain_regenerated` | success | `regenerateSupervisorReviewChain` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/chain/regenerate` | GOV-平台治理 | `governance.supervisor_review.manage` | 接口级事件，以本附录为准 |
@@ -2542,6 +2550,8 @@
 | `not_applicable` | success | `listBarVoidReasonCodes` | `GET` | `/api/v1/bar/void-reason-codes` | BAR-酒吧经营 | `bar.order_item.void` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listBarVoidReasonCodes` | `GET` | `/api/v1/bar/void-reason-codes` | BAR-酒吧经营 | `bar.order_item.void` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listBusinessEntities` | `GET` | `/api/v1/platform/business-entities` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listBusinessEntityProjects` | `GET` | `/api/v1/platform/business-entities/{entity_id}/projects` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listBusinessEntityProjects` | `GET` | `/api/v1/platform/business-entities/{entity_id}/projects` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listBusinessEntityStatusRequests` | `GET` | `/api/v1/platform/business-entities/status-requests` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listComplianceExpiryItems` | `GET` | `/api/v1/compliance/expiry-items` | P0-待归类 | `compliance.expiry_item.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listComplianceItemTypeConfigs` | `GET` | `/api/v1/compliance/item-type-configs` | P0-待归类 | `compliance.expiry_item.view` | 接口级事件，以本附录为准 |
@@ -3870,6 +3880,7 @@
 | BAR-酒吧经营 | `listBarBusinessDayConfigs` | `GET` | `/api/v1/bar-business-day-configs` | 查看授权酒吧的营业日配置目录与版本 | `bar.business_day.view` | `bar.business_day.viewed` / `bar.business_day.view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
 | BAR-酒吧经营 | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | 待退现金定金列表 | `bar.shift.manage` | `bar.deposit_cash_refund.viewed` / `bar.deposit_cash_refund.view_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | 查询一家酒吧现行的订台定金规则 | `bar.reservation.view` | `bar.deposit_rule.viewed` / `bar.deposit_rule.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | 查询酒吧酒水权益兑换台账 | `bar.entitlement.read` | `bar.entitlement_redemption.viewed` / `bar.entitlement_redemption.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarFrozenDeposits` | `GET` | `/api/v1/bar/frozen-deposits` | 查询转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.viewed` / `bar.frozen_deposit.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarInvitationEntryReviews` | `GET` | `/api/v1/bar/invitation-entry-reviews` | 查询已入场未开台复核 | `bar.bill.anomaly.resolve` | `bar.invitation_entry_review.viewed` / `bar.invitation_entry_review.view_failed` | web | operation 级补充 |
@@ -4266,6 +4277,7 @@
 | GOV-平台治理 | `listApprovalDeadlines` | `GET` | `/api/v1/platform/approval-deadlines` | 查询各审批类型的审批时限 | `governance.supervisor_review.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntities` | `GET` | `/api/v1/platform/business-entities` | 查询经营、运营、合同、结算主体档案 | `entity.binding.view` | `business_entity.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntityBindings` | `GET` | `/api/v1/platform/business-entity-bindings` | 查询四类主体绑定 | `entity.binding.view` | `entity_binding.viewed` / `entity_binding.view_failed` | web | operation 级补充 |
+| GOV-平台治理 | `listBusinessEntityProjects` | `GET` | `/api/v1/platform/business-entities/{entity_id}/projects` | 一家公司管哪些综合体 | `entity.binding.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntityStatusRequests` | `GET` | `/api/v1/platform/business-entities/status-requests` | 公司改状态申请清单 | `entity.binding.view` | `business_entity.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listMerchants` | `GET` | `/api/v1/platform/merchants` | 查询商户 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | GOV-平台治理 | `listPendingSupervisorReviews` | `GET` | `/api/v1/platform/supervisor-review/pending` | 待复核清单（到期与升级、转交状态） | `governance.supervisor_review.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4489,7 +4501,9 @@
 | OPEN-开放平台 | `receiveOpenWebhook` | `POST` | `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}` | 第三方或供应商回调 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPS-生产前置 | `abandonAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/abandon` | 放弃这批 AI 预填 | `authenticated` | `ai_prefill.batch.abandoned` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `approveDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/approve` | 审批并执行数据清理 | `data.cleanup.approve` | `data.cleanup.executed` / `data.cleanup.execute_failed` | web | operation 级补充 |
+| OPS-生产前置 | `changeGoLiveItem` | `PUT` | `/api/v1/ops/go-live/items/{item_key}` | 填写上线流程的一项，或标为不适用、撤回不适用 | `ops.production_readiness.manage` | `go_live.item_filled` / `go_live.item_change_failed` | web | operation 级补充 |
 | OPS-生产前置 | `configureBatchArchiveLimit` | `PUT` | `/api/v1/ops/batch-archive-limits/{project_id}` | 设置本综合体一次性存档条数上限（值与上下限同配） | `governance.project.manage` | `data.batch_archive_limit.configured` / `data.batch_archive_limit.config_failed` | web | operation 级补充 |
+| OPS-生产前置 | `confirmGoLive` | `POST` | `/api/v1/ops/go-live/confirm` | 最高权限本人确认综合体上线 | `ops.production_readiness.manage` | `go_live.confirmed` / `go_live.confirm_failed` | web | operation 级补充 |
 | OPS-生产前置 | `createAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches` | 发起一批 AI 预填 | `authenticated` | `ai_prefill.batch.created` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `createProductionReadinessCheck` | `POST` | `/api/v1/ops/production-readiness/checks` | 执行生产前置准入检查 | `ops.production_readiness.check` | `production_readiness.checked` / `production_readiness.check_failed` | web, mobile_admin | 已在任务映射正文出现 |
 | OPS-生产前置 | `decideAiPrefillRow` | `PUT` | `/api/v1/ai-prefill/batches/{id}/rows/{row_key}` | 确认一条、不要这条或改回未确认 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4497,6 +4511,7 @@
 | OPS-生产前置 | `getAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/{id}` | 查看一批 AI 预填 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | 查询本综合体一次性存档条数上限 | `governance.project.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `getCurrentAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/current` | 查询本人在某个对象上没做完的 AI 预填批次 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| OPS-生产前置 | `getGoLiveOverview` | `GET` | `/api/v1/ops/go-live` | 查看一个综合体的上线流程 | `ops.production_readiness.view` | `go_live.viewed` / `go_live.view_failed` | web | operation 级补充 |
 | OPS-生产前置 | `listDataCleanupJobs` | `GET` | `/api/v1/ops/data-cleanup/jobs` | 查询数据清理作业 | `data.cleanup.request` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listMyBatchArchives` | `GET` | `/api/v1/ops/batch-archives` | 查询我的批量存档申请 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listProductionReadinessItems` | `GET` | `/api/v1/ops/production-readiness/items` | 查询生产前置责任状态 | `ops.production_readiness.view` | `production_readiness.viewed` / `production_readiness.view_failed` | web, mobile_admin | 已在任务映射正文出现 |

@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.89
+# P0 OpenAPI Operation 验收矩阵 V1.90
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1550 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1555 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -345,6 +345,9 @@
 | ops | `POST` | `/api/v1/ops/production-readiness/checks` | `createProductionReadinessCheck` | 执行生产前置准入检查 | `ProductionReadinessCheckRequest` | `ops.production_readiness.check` | `staff-token` | `project` | web, mobile_admin | 是 | `production_readiness.checked` | `production_readiness.check_failed` |
 | ops | `GET` | `/api/v1/ops/production-readiness/items` | `listProductionReadinessItems` | 查询生产前置责任状态 | `-` | `ops.production_readiness.view` | `staff-token` | `project` | web, mobile_admin | 否 | `production_readiness.viewed` | `production_readiness.view_failed` |
 | ops | `PUT` | `/api/v1/ops/production-readiness/items/{id}` | `updateProductionReadinessItem` | 更新生产前置责任状态 | `ProductionReadinessItemUpdateRequest` | `ops.production_readiness.manage` | `staff-token` | `project` | web, mobile_admin | 是 | `production_readiness.updated` | `production_readiness.update_failed` |
+| ops | `GET` | `/api/v1/ops/go-live` | `getGoLiveOverview` | 查看一个综合体的上线流程 | `-` | `ops.production_readiness.view` | `staff-token` | `project` | web | 否 | `go_live.viewed` | `go_live.view_failed` |
+| ops | `PUT` | `/api/v1/ops/go-live/items/{item_key}` | `changeGoLiveItem` | 填写上线流程的一项，或标为不适用、撤回不适用 | `GoLiveItemChangeRequest` | `ops.production_readiness.manage` | `staff-token` | `project` | web | 是 | `go_live.item_filled` | `go_live.item_change_failed` |
+| ops | `POST` | `/api/v1/ops/go-live/confirm` | `confirmGoLive` | 最高权限本人确认综合体上线 | `GoLiveConfirmRequest` | `ops.production_readiness.manage` | `staff-token` | `project` | web | 是 | `go_live.confirmed` | `go_live.confirm_failed` |
 | ops | `GET` | `/api/v1/ops/data-cleanup/jobs` | `listDataCleanupJobs` | 查询数据清理作业 | `-` | `data.cleanup.request` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | ops | `POST` | `/api/v1/ops/data-cleanup/preview` | `previewDataCleanup` | 数据清理试运行 | `object` | `data.cleanup.request` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | ops | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/submit` | `submitDataCleanupJob` | 提交数据清理申请 | `object` | `data.cleanup.request` | `staff-token` | `platform` | web | 是 | `data.cleanup.submitted` | `data.cleanup.submit_failed` |
@@ -366,6 +369,7 @@
 | platform | `GET` | `/api/v1/platform/business-entities` | `listBusinessEntities` | 查询经营、运营、合同、结算主体档案 | `-` | `entity.binding.view` | `staff-token` | `project-merchant` | web | 否 | `business_entity.viewed` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/business-entities` | `createBusinessEntity` | 创建经营、运营、合同、结算主体档案 | `BusinessEntityRequest` | `entity.binding.manage` | `staff-token` | `project-merchant` | web | 是 | `business_entity.changed` | `business_entity.change_failed` |
 | platform | `PUT` | `/api/v1/platform/business-entities/{entity_id}` | `updateBusinessEntity` | 修改公司（经营主体）资料 | `object` | `entity.binding.manage` | `staff-token` | `project-merchant` | web | 是 | `business_entity.updated` | `business_entity.update_failed` |
+| platform | `GET` | `/api/v1/platform/business-entities/{entity_id}/projects` | `listBusinessEntityProjects` | 一家公司管哪些综合体 | `-` | `entity.binding.view` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/business-entities/{entity_id}/projects` | `associateBusinessEntityProject` | 为经营主体追加关联项目（最高权限） | `object` | `entity.binding.manage` | `staff-token` | `project-merchant` | web | 是 | `business_entity.project_associated` | `business_entity.project_associate_failed` |
 | platform | `GET` | `/api/v1/platform/business-entities/{entity_id}/shops-in-use` | `getBusinessEntityShopsInUse` | 公司名下在营的店 | `-` | `entity.binding.view` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/business-entities/{entity_id}/status-requests` | `requestBusinessEntityStatus` | 申请改公司状态 | `object` | `entity.binding.manage` | `staff-token` | `project-merchant` | web | 是 | `business_entity.status_change.requested` | `business_entity.status_change.request_failed` |
@@ -513,6 +517,7 @@
 | bar | `POST` | `/api/v1/bar/reservations/{id}/delete-approve` | `approveDeleteBarReservation` | 审批卡座预订（订台记录）删除申请 | `object` | `bar.reservation.approve` | `staff-token` | `project-bar` | web | 否 | `bar.reservation.delete_approved` | `bar.reservation.delete_approve_failed` |
 | bar | `GET` | `/api/v1/bar/staff-booking-suspensions` | `listBarStaffBookingSuspensions` | 查询代订权限停用中的经手员工 | `-` | `bar.staff_booking.restore` | `staff-token` | `project-bar` | web | 否 | `bar.staff_booking_suspension.viewed` | `bar.staff_booking_suspension.view_failed` |
 | bar | `POST` | `/api/v1/bar/staff-booking-suspensions/{id}/restore` | `restoreBarStaffBookingSuspension` | 店长复核恢复员工代订权限 | `object` | `bar.staff_booking.restore` | `staff-token` | `project-bar` | web | 是 | `bar.staff_booking_restored` | `bar.staff_booking_restore_failed` |
+| bar | `GET` | `/api/v1/bar/deposit-rules` | `listBarDepositRules` | 查询一家酒吧现行的订台定金规则 | `-` | `bar.reservation.view` | `staff-token` | `project-bar` | web | 否 | `bar.deposit_rule.viewed` | `bar.deposit_rule.view_failed` |
 | bar | `POST` | `/api/v1/bar/deposit-rules` | `createBarDepositRule` | 创建订台定金规则（固定额/按低消比例） | `BarDepositRuleRequest` | `bar.deposit_rule.manage` | `staff-token` | `project-bar` | web, kiosk, mobile_admin | 是 | `bar.deposit_rule.created` | `bar.deposit_rule.create_failed` |
 | inventory | `GET` | `/api/v1/inventory/supply-contracts` | `listSupplyContracts` | 查询供应合同列表 | `-` | `inventory.supply_contract.manage` | `staff-token` | `project-merchant` | web | 否 | `inventory.supply_contract.viewed` | `inventory.supply_contract.view_failed` |
 | inventory | `POST` | `/api/v1/inventory/supply-contracts` | `createSupplyContract` | 创建供应合同(三模式) | `object` | `inventory.supply_contract.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |

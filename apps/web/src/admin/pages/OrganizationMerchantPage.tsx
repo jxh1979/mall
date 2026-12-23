@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -15,6 +15,7 @@ import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MerchantLeasingFollowUps } from "../components/MerchantLeasingFollowUps";
+import { BusinessEntityProjects } from "../components/BusinessEntityProjects";
 import { CounterpartyCompanyCreateModal } from "../components/CounterpartyCompanyCreateModal";
 import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBindingCreateModal";
 import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
@@ -527,6 +528,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
         { label: "主体角色", value: entityRoleLabel(row) },
         { label: "法定代表人", value: display(row.legalRepresentative) },
         { label: "状态", value: formatOrganizationStatus(row.status) },
+        { label: "管哪些综合体", value: <BusinessEntityProjects api={api} entityId={row.id} projects={projects} canAdd={isMaster} /> },
       ],
     });
   }

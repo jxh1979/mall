@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.evidence.AuditedOperation;
 
@@ -10,6 +10,8 @@ enum BarReadOperation implements AuditedOperation {
     LIST_PRODUCTION_TICKET_EVENTS("bar.production_ticket_event.list", "bar.production_ticket_event.list_failed", "bar.production_ticket.view", "bar_production_ticket_event"),
     LIST_PRODUCTS("bar.product.viewed", "bar.product.viewed_failed", "bar.order.create", "bar_product"),
     LIST_RESERVATIONS("bar.reservation.viewed", "bar.reservation.view_failed", "bar.reservation.view", "bar_reservation"),
+    // 第 1058 条 1058-R4：某家酒吧现行的订台定金规则。
+    LIST_DEPOSIT_RULES("bar.deposit_rule.viewed", "bar.deposit_rule.view_failed", "bar.reservation.view", "bar_deposit_rule"),
     // 第十八批 C 段第 15 条：代订权限停用中的经手员工（店长复核用）。
     LIST_STAFF_BOOKING_SUSPENSIONS("bar.staff_booking_suspension.viewed", "bar.staff_booking_suspension.view_failed", "bar.staff_booking.restore", "bar_staff_booking_suspension"),
     LIST_TABLES("bar.table.viewed", "bar.table.view_failed", "bar.table.view", "bar_table"),

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -60,7 +60,7 @@ public class FinanceFourFlowConfigService {
     private static final String SELECT = "SELECT * FROM finance_four_flow_config_versions";
 
     /** 业务类型目录（键→中文名）：日结七个来源在前，台账来源按键排在后。 */
-    static final Map<String, String> TYPES;
+    public static final Map<String, String> TYPES;
 
     static {
         Map<String, String> types = new LinkedHashMap<>();
@@ -221,7 +221,7 @@ public class FinanceFourFlowConfigService {
     }
 
     /** 某一天生效的已批准版本，没有返回空。封账与核对传办理当天。 */
-    Version current(LocalDate day) {
+    public Version current(LocalDate day) {
         return jdbc.query(SELECT + " WHERE status = 'approved' AND effective_from <= ? ORDER BY effective_from DESC, decided_at DESC LIMIT 1",
                 this::row, day).stream().findFirst().orElse(null);
     }

@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 
@@ -177,6 +177,7 @@ test.describe("full admin MVP acceptance", () => {
     await installMockApi(page);
     await adminLogin(page, "/admin/ops/readiness");
 
+    await page.getByRole("tab", { name: "技术阻断项与证据" }).click();
     await page.getByTestId("ops-verify-blocker").click();
     await expect(page.getByTestId("ops-readiness-error")).toContainText("证据引用");
 

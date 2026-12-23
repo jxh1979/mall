@@ -1,4 +1,4 @@
-// 文件版本：V0.33
+// 文件版本：V0.34
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -337,6 +337,13 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       { id: "tcs_face_verification_off", terminalType: "*", capabilityCode: "face.verification.enabled", scopeType: "global", scopeId: "global", enabled: false, reason: "默认关，待供应商接入" },
       { id: "tcs_int_payment_off", terminalType: "*", capabilityCode: "integration.payment.sync", scopeType: "global", scopeId: "global", enabled: false, reason: "默认关" },
     ],
+    // 第 1058 条 1058-R3：上线流程默认标签。
+    "/api/v1/ops/go-live": { projectId: "venue-1", remainingCount: 1, confirmation: null, items: [
+      { key: "company_profiles", category: "人员与权限", name: "综合体和各公司的正式资料", mode: "auto", fillWhere: "公司资料在「组织与商户档案」", pageIds: ["ADM-GOV-002"], fillOwner: "平台管理员和财务按营业执照填",
+        status: "missing", missing: ["「长沙项目公司」还是出厂占位名，要改成营业执照上的名称"], result: null, evidenceAttachmentIds: [], notApplicableReason: null, filledByName: null, filledAt: null },
+      { key: "sms_voice", category: "对外接入与安装", name: "短信和语音服务商", mode: "manual", fillWhere: "在本页填写", pageIds: [], fillOwner: "信息技术",
+        status: "done", missing: [], result: "已接通", evidenceAttachmentIds: ["att-1"], notApplicableReason: null, filledByName: "张工", filledAt: "2026-06-15T02:00:00Z" },
+    ] },
     "/api/v1/ops/production-readiness/items": state.readinessItems,
     "/api/v1/ops/production-readiness/checks": [{ id: "check-1", status: "open", message: "NAS 恢复演练待回填" }],
     "/api/v1/analytics/robot": empty,

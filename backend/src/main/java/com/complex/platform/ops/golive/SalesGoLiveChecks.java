@@ -1,0 +1,235 @@
+package com.complex.platform.ops.golive;
+
+// 文件版本：V0.01
+
+import com.complex.platform.common.api.ApiException;
+import com.complex.platform.customer.CustomerTerms;
+import com.complex.platform.finance.PaymentConfirmationService;
+import com.complex.platform.finance.RefundAuthorizationService;
+import com.complex.platform.finance.RefundAuthorizationService.RefundTier;
+import com.complex.platform.ops.golive.PermissionHolders.Holding;
+import com.complex.platform.settlement.JdbcSettlementBillRepository;
+import com.complex.platform.ticketing.InternalSettlementPriceResolver;
+import com.complex.platform.ticketing.SingleBarServiceFeeConfigPort;
+import com.complex.platform.ticketing.TicketTypeEntitlementRecord;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/** 上线流程自动核对：卖票与会员、收款与退款（第 1058 条 1058-R2）。 */
+@Component
+class SalesGoLiveChecks implements GoLiveChecks {
+
+    /** 在本综合体经营的在用商户（主项目或已批准的经营项目）；两个参数都是综合体编号。 */
+    static final String IN_BUSINESS = "m.status = 'active' AND m.archived_at IS NULL AND m.delete_status <> 'approved' AND (m.project_id = ?"
+            + " OR EXISTS (SELECT 1 FROM merchant_projects mp WHERE mp.merchant_id = m.id AND mp.project_id = ?))";
+
+    /** 没存档、没到停售时间的票种。 */
+    private static final String LIVE = "t.archived_at IS NULL AND t.delete_status = 'none' AND (t.sale_ends_at IS NULL OR t.sale_ends_at > now())";
+
+    /** 本综合体在售票种：已上架，含还没到开售时间和暂停售卖的；上架时票种必已记下所属综合体。 */
+    private static final String ON_SALE = LIVE + " AND t.status = 'published' AND t.project_id = ?";
+
+    /** 同 TicketRewardConfigService.effectiveOptional：已批准、生效前已公告、已到生效时间。 */
+    static final String IN_FORCE = "c.status = 'approved' AND c.published_at < c.effective_at AND c.effective_at <= now()";
+
+    private static final Map<String, String> FORMATS = Map.of("bar", "酒吧", "catering", "餐饮", "retail", "零售", "amusement", "游乐", "media", "演出传媒",
+            "other", "其他");
+
+    private static final int MEMBER_LEVELS = 6;
+
+    private final JdbcTemplate jdbc;
+    private final SingleBarServiceFeeConfigPort serviceFees;
+    private final InternalSettlementPriceResolver prices;
+    private final CustomerTerms terms;
+    private final JdbcSettlementBillRepository routeFees;
+    private final RefundAuthorizationService refunds;
+    private final PermissionHolders holders;
+
+    SalesGoLiveChecks(JdbcTemplate jdbc, SingleBarServiceFeeConfigPort serviceFees, InternalSettlementPriceResolver prices, CustomerTerms terms,
+            JdbcSettlementBillRepository routeFees, RefundAuthorizationService refunds, PermissionHolders holders) {
+        this.jdbc = jdbc;
+        this.serviceFees = serviceFees;
+        this.prices = prices;
+        this.terms = terms;
+        this.routeFees = routeFees;
+        this.refunds = refunds;
+        this.holders = holders;
+    }
+
+    @Override
+    public Map<String, Function<String, List<String>>> byKey() {
+        return Map.ofEntries(Map.entry("ticket_sellers", onSale(this::ticketSellers)),
+                Map.entry("ticket_rewards", onSale(this::ticketRewards)),
+                Map.entry("national_points", this::nationalPoints),
+                Map.entry("industry_rates", this::industryRates),
+                Map.entry("member_levels", this::memberLevels),
+                Map.entry("ticket_service_fee", this::ticketServiceFee),
+                Map.entry("entitlement_prices", onSale(this::entitlementPrices)),
+                Map.entry("customer_terms", this::customerTerms),
+                Map.entry("route_fees", this::routeFees),
+                Map.entry("refund_limits", this::refundLimits),
+                Map.entry("service_pay_code", this::servicePayCode));
+    }
+
+    /** 一张票都没上架时没有东西可查，不能当成已配好；不卖票的综合体整项标不适用。 */
+    private Function<String, List<String>> onSale(Function<String, List<String>> check) {
+        return projectId -> jdbc.queryForObject("SELECT count(*) FROM ticket_types t WHERE " + ON_SALE, Integer.class, projectId) == 0
+                ? List.of("还没有上架的票") : check.apply(projectId);
+    }
+
+    private List<String> ticketSellers(String projectId) {
+        return ticketsWithout(projectId, "sales_contract", "没有已生效的合同销售主体");
+    }
+
+    private List<String> ticketsWithout(String projectId, String kind, String lacking) {
+        return jdbc.query("SELECT t.ticket_name FROM ticket_types t WHERE " + ON_SALE + " AND NOT EXISTS (SELECT 1 FROM ticket_reward_config_versions c"
+                + " WHERE c.kind = ? AND c.ticket_type_id = t.id AND c.project_id = t.project_id AND " + IN_FORCE + ") ORDER BY t.ticket_name",
+                (rs, n) -> "「" + rs.getString("ticket_name") + "」" + lacking, projectId, kind);
+    }
+
+    private List<String> ticketRewards(String projectId) {
+        List<String> missing = new ArrayList<>(ticketsWithout(projectId, "points", "没有已生效的积分数"));
+        missing.addAll(ticketsWithout(projectId, "growth", "没有已生效的成长值"));
+        return missing;
+    }
+
+    private List<String> nationalPoints(String projectId) {
+        List<Boolean> waitingHours = jdbc.queryForList("SELECT c.payload->>'merchantWaitingHours' IS NOT NULL FROM ticket_reward_config_versions c"
+                + " WHERE c.kind = 'national' AND " + IN_FORCE + " ORDER BY c.effective_at DESC LIMIT 1", Boolean.class);
+        return waitingHours.isEmpty() ? List.of("还没有已生效的全国积分参数")
+                : waitingHours.getFirst() ? List.of() : List.of("已生效的全国积分参数没填商户等待时长");
+    }
+
+    private List<String> industryRates(String projectId) {
+        List<String> missing = new ArrayList<>(formatsWithout(projectId, "merchant_points", "没有已生效的积分获取率"));
+        missing.addAll(formatsWithout(projectId, "merchant_growth", "没有已生效的成长值规则"));
+        return missing;
+    }
+
+    private List<String> formatsWithout(String projectId, String kind, String lacking) {
+        return jdbc.query("SELECT DISTINCT m.merchant_type FROM merchants m WHERE " + IN_BUSINESS + " AND NOT EXISTS (SELECT 1"
+                + " FROM ticket_reward_config_versions c WHERE c.kind = ? AND c.business_format = m.merchant_type AND " + IN_FORCE + ") ORDER BY 1",
+                (rs, n) -> "「" + FORMATS.get(rs.getString("merchant_type")) + "」业态" + lacking, projectId, projectId, kind);
+    }
+
+    private List<String> memberLevels(String projectId) {
+        record Level(String name, long threshold) {
+        }
+        List<Level> levels = jdbc.query("SELECT level_name, upgrade_threshold FROM customer_member_levels WHERE status = 'active' ORDER BY level_rank, id",
+                (rs, n) -> new Level(rs.getString("level_name"), rs.getLong("upgrade_threshold")));
+        List<String> missing = new ArrayList<>();
+        if (levels.size() < MEMBER_LEVELS) {
+            missing.add("会员等级要配满六个，现在在用的有 " + levels.size() + " 个");
+        }
+        // 倍率库里必填且大于 0；起始等级的门槛就是 0，往上各级是 0 就是没填。
+        levels.stream().skip(1).filter(level -> level.threshold() == 0).forEach(level -> missing.add("「" + level.name() + "」没填升级门槛"));
+        if (jdbc.queryForObject("SELECT count(*) FROM customer_birthday_rules WHERE status = 'active'", Integer.class) == 0) {
+            missing.add("没有在用的生日倍率");
+        }
+        return missing;
+    }
+
+    /** 上架本身就卡这一项，所以没上架的单店票也查；先按酒吧查一次，酒吧没配通用的才逐票看。 */
+    private List<String> ticketServiceFee(String projectId) {
+        record SingleBarTicket(String id, String name, String bar, String barName) {
+        }
+        List<SingleBarTicket> tickets = jdbc.query("SELECT t.id, t.ticket_name, m.id AS bar_id, m.merchant_name FROM ticket_types t JOIN merchants m ON m.id = t.bar_id"
+                + " WHERE " + LIVE + " AND (t.project_id = ? OR t.project_id IS NULL AND " + IN_BUSINESS + ") ORDER BY m.merchant_name, t.ticket_name",
+                (rs, n) -> new SingleBarTicket(rs.getString("id"), rs.getString("ticket_name"), rs.getString("bar_id"), rs.getString("merchant_name")),
+                projectId, projectId, projectId);
+        Map<String, Boolean> wholeBar = new HashMap<>();
+        return tickets.stream()
+                .filter(ticket -> !wholeBar.computeIfAbsent(ticket.bar(), bar -> feeConfigured(bar, null, projectId)))
+                .filter(ticket -> !feeConfigured(ticket.bar(), ticket.id(), projectId))
+                .map(ticket -> "「" + ticket.barName() + "」的「" + ticket.name() + "」没有已生效的综合服务费").toList();
+    }
+
+    private boolean feeConfigured(String bar, String ticketType, String projectId) {
+        return serviceFees.unconfiguredProjects(bar, ticketType, List.of(projectId)).isEmpty();
+    }
+
+    /** 同 TicketCatalogService.requireApprovedInternalPrices：由商户兑付、又不是商户自己让利的权益，提供方要有获批生效的内部结算价。 */
+    private List<String> entitlementPrices(String projectId) {
+        record Benefit(String ticket, String name, String barItem, String provider, String catalogItem) {
+        }
+        List<Benefit> benefits = jdbc.query("""
+                SELECT t.ticket_name, e.name, e.entitlement_type, e.entitlement_kind, e.exclusive_merchant_id, b.cost_bearer, e.bar_item_ref,
+                       COALESCE(e.merchant_id, e.exclusive_merchant_id) AS provider, e.catalog_item_code
+                  FROM ticket_types t JOIN ticket_type_entitlements b ON b.ticket_type_id = t.id
+                  JOIN entitlement_templates e ON e.id = b.entitlement_template_id
+                 WHERE\s""" + ON_SALE + " ORDER BY t.ticket_name, e.name", rs -> {
+                    List<Benefit> rows = new ArrayList<>();
+                    while (rs.next()) {
+                        String exclusive = rs.getString("exclusive_merchant_id");
+                        if (InternalSettlementPriceResolver.providerRedeemed(rs.getString("entitlement_type"), rs.getString("entitlement_kind"), exclusive)
+                                && (exclusive == null || !TicketTypeEntitlementRecord.COST_BEARER_MERCHANT_CONCESSION.equals(rs.getString("cost_bearer")))) {
+                            rows.add(new Benefit(rs.getString("ticket_name"), rs.getString("name"), rs.getString("bar_item_ref"),
+                                    rs.getString("provider"), rs.getString("catalog_item_code")));
+                        }
+                    }
+                    return rows;
+                }, projectId);
+        Map<List<String>, Boolean> priced = new HashMap<>(); // 多张票常用同一项权益，同一价格只查一次
+        Set<String> missing = new LinkedHashSet<>();
+        for (Benefit one : benefits) {
+            if (!priced.computeIfAbsent(Arrays.asList(one.barItem(), one.provider(), one.catalogItem()),
+                    key -> prices.resolve(one.barItem(), one.provider(), one.catalogItem()).isPresent())) {
+                missing.add("「" + one.ticket() + "」里的「" + one.name() + "」没有获批生效的内部结算价");
+            }
+        }
+        return List.copyOf(missing);
+    }
+
+    private List<String> customerTerms(String projectId) {
+        try {
+            terms.requirePublished();
+            return List.of();
+        } catch (ApiException unpublished) {
+            return List.of("会员条款和隐私条款还是占位内容，没有换成法务定稿的正文");
+        }
+    }
+
+    /** 微信、支付宝（客人线上付款）和刷卡是每个综合体都用的；第三方平台只看已和本综合体票种对应上的。渠道没有通用默认行，要逐个有。 */
+    private List<String> routeFees(String projectId) {
+        Set<String> channels = new LinkedHashSet<>(List.of("wechat", "alipay", "pos"));
+        channels.addAll(jdbc.queryForList("SELECT DISTINCT x.channel FROM integration_channel_ticket_type_map x JOIN ticket_types t ON t.id = x.ticket_type_id"
+                + " WHERE x.status = 'active' AND x.channel NOT IN ('internal', 'unknown') AND t.project_id = ? ORDER BY 1", String.class, projectId));
+        return channels.stream().filter(channel -> routeFees.findRouteFee(projectId, channel).configId() == null)
+                .map(channel -> "「" + PaymentConfirmationService.channelLabel(channel) + "」没有已生效的通路费").toList();
+    }
+
+    private List<String> refundLimits(String projectId) {
+        Set<String> limited = new HashSet<>(jdbc.queryForList("SELECT DISTINCT subject_id FROM refund_authority_limits WHERE subject_type = 'staff'"
+                + " AND status = 'active'", String.class));
+        List<Holding> holdings = holders.of(projectId, List.of("bar.bill.refund", "finance.refund.create")).stream()
+                .filter(h -> h.reaches() && limited.contains(h.userId())).toList();
+        List<String> missing = new ArrayList<>();
+        if (jdbc.queryForObject("SELECT count(*) FROM merchants m WHERE m.merchant_type = 'bar' AND " + IN_BUSINESS, Integer.class, projectId, projectId) > 0
+                && !mayRefund(holdings, "bar.bill.refund", "bar", projectId)) {
+            missing.add("酒吧退款：本综合体还没有哪个能办酒吧退款的在用账号填了退款额度");
+        }
+        if (!mayRefund(holdings, "finance.refund.create", "finance", projectId)) {
+            missing.add("财务退款：本综合体还没有哪个能办财务退款的在用账号填了退款额度");
+        }
+        return missing;
+    }
+
+    private boolean mayRefund(List<Holding> holdings, String permission, String domain, String projectId) {
+        return holdings.stream().filter(h -> permission.equals(h.permissionCode()))
+                .anyMatch(h -> refunds.classify(domain, 1, h.userId(), null, projectId) == RefundTier.WITHIN_LIMIT);
+    }
+
+    private List<String> servicePayCode(String projectId) {
+        return jdbc.queryForObject("SELECT count(*) FROM service_pay_config WHERE id = 'default' AND btrim(qr_content) <> ''", Integer.class) > 0
+                ? List.of() : List.of("还没有填公司收款码");
+    }
+}

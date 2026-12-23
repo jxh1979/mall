@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -474,12 +474,11 @@ public class BarEntryService {
         String scopeId = trimToDefault(actual.scopeId(), barId);
         int cancelFreeBeforeMinutes = actual.cancelFreeBeforeMinutes() == null
                 ? 0 : Math.max(0, actual.cancelFreeBeforeMinutes());
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
         Instant now = Instant.now();
         return repository.saveDepositRule(new BarDepositRuleRecord(
                 "bar_deposit_rule_" + slug(actual.idempotencyKey()),
                 barId,
-                merchantId,
+                barId, // 商户就是所选酒吧，不取操作人的：最高权限与不挂商户的员工也能代设，归属已由 BarService 核过
                 scopeType,
                 scopeId,
                 mode,
