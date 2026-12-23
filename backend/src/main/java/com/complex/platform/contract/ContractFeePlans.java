@@ -1,9 +1,10 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.RevenueRefreshMarks;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceRepository;
@@ -34,10 +35,12 @@ public class ContractFeePlans {
     private final InternalPayDayService payDays;
     private final AuditEventService audit;
     private final MerchantAmountChangeNotifier notifier;
+    private final RevenueRefreshMarks refreshMarks;
     private final TransactionTemplate tx;
 
     public ContractFeePlans(JdbcTemplate jdbc, ContractRepository contracts, FinanceRepository finance,
                             InternalPayDayService payDays, AuditEventService audit, MerchantAmountChangeNotifier notifier,
+                            RevenueRefreshMarks refreshMarks,
                             PlatformTransactionManager manager) {
         this.jdbc = jdbc;
         this.contracts = contracts;
@@ -45,6 +48,7 @@ public class ContractFeePlans {
         this.payDays = payDays;
         this.audit = audit;
         this.notifier = notifier;
+        this.refreshMarks = refreshMarks;
         this.tx = new TransactionTemplate(manager);
     }
 
@@ -62,6 +66,7 @@ public class ContractFeePlans {
                 VALUES(?,?,?,?,?,?,?,?,?)
                 """, bill.id(), bill.contractId(), bill.merchantId(), bill.projectId(), bill.period(), bill.feeType(),
                 bill.amountCent(), Timestamp.from(bill.createdAt()), Timestamp.from(bill.createdAt()));
+        refreshMarks.markPeriods(List.of(bill.period()));
         if (!onlyPlan) {
             ContractRentBillRecord issued = issue(bill.id(), bill.createdAt(), null);
             if (issued != null) return issued;

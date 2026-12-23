@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -211,7 +211,99 @@ class ContractDraftSpacesProdHttpTests {
                 409, "只有草拟中的合同才能编辑租金条款");
     }
 
+    /**
+     * 第 807 条（BSM:1348「不允许零押金或负押金」；第四轮裁决第 4 条「非纯提成合同月租为 0 的不得提交审批」）：每平米计租合同生效时只填了车位，
+     * 算不出月租 → 400。改前月租、押金写 0 照样生效：状态断言红。
+     */
+    @Test
+    void perSqmContractWithOnlyParkingCannotActivate() throws Exception {
+        String parking = flow.space("n", "parking", 12);
+        String contract = flow.draft(Map.of("rent_mode", "per_sqm", "per_sqm_rent_cent", 10000L), thisMonth,
+                thisMonth.plusYears(1).minusDays(1));
+        flow.approveAll(flow.submit(contract));
+
+        assertRejected(post("/api/v1/contracts/" + contract + "/activate", Map.of("idempotency_key", flow.key("act"),
+                "space_ids", List.of(parking))), 400,
+                "每平米计租合同按商铺、摊位登记面积算出的月租为 0，请填写所租商铺或摊位编号，并确认已登记面积");
+    }
+
+    /** 第 807 条：先按每平米填了单价、后来谈成纯提成的，铺位没登记面积也照旧能生效（守护）。 */
+    @Test
+    void turnoverOnlyContractMarkedPerSqmStillActivates() throws Exception {
+        String shop = flow.shop("o", 0);
+        String contract = flow.post(flow.drafter, "/api/v1/contracts", Map.of("idempotency_key", flow.key("draft"),
+                "merchant_id", flow.merchant, "contract_subject_id", flow.subject, "settlement_subject_id", flow.subject,
+                "effective_date", thisMonth.toString(), "expiry_date", thisMonth.plusYears(1).minusDays(1).toString(),
+                "rent_terms", Map.of("rent_mode", "per_sqm", "per_sqm_rent_cent", 10000L, "rent_billing_mode", "turnover_only"),
+                "deposit_cent", 50000L, "project_id", flow.project, "space_ids", List.of(shop))).path("id").asText();
+        flow.approveAll(flow.submit(contract));
+        flow.activate(contract);
+
+        assertThat(lifecycle(contract)).isEqualTo("effective");
+    }
+
+    /** 第 808 条（PGM:413、PGM:659 按项目隔离）：起草绑了别的项目的铺 → 400 写明编号。改前照样建草稿。 */
+    @Test
+    void draftRejectsSpaceOfAnotherProject() throws Exception {
+        String foreign = foreignSpace("q", "shop");
+
+        assertForeignRejected(post("/api/v1/contracts", Map.of("idempotency_key", flow.key("draft"),
+                "merchant_id", flow.merchant, "contract_subject_id", flow.subject, "settlement_subject_id", flow.subject,
+                "effective_date", thisMonth.toString(), "expiry_date", thisMonth.plusYears(1).minusDays(1).toString(),
+                "rent_terms", Map.of("base_rent_cent", ContractProdFlowFixture.BASE_RENT_CENT),
+                "project_id", flow.project, "space_ids", List.of(foreign))), foreign);
+    }
+
+    /** 第 808 条：草稿编辑换成别的项目的铺 → 400。改前照样换绑。 */
+    @Test
+    void draftEditRejectsSpaceOfAnotherProject() throws Exception {
+        String contract = flow.draft(thisMonth, thisMonth.plusYears(1).minusDays(1), flow.shop("r", 30));
+        String foreign = foreignSpace("s", "shop");
+
+        assertForeignRejected(post("/api/v1/contracts/" + contract + "/rent-terms", Map.of("idempotency_key", flow.key("edit"),
+                "rent_terms", Map.of("base_rent_cent", ContractProdFlowFixture.BASE_RENT_CENT), "space_ids", List.of(foreign))), foreign);
+    }
+
+    /** 第 808 条：生效时加的月租车位同样核项目 → 400。改前别的项目的车位照样绑上。 */
+    @Test
+    void activationRejectsParkingOfAnotherProject() throws Exception {
+        String contract = flow.draft(thisMonth, thisMonth.plusYears(1).minusDays(1), flow.shop("t", 30));
+        flow.approveAll(flow.submit(contract));
+        String foreign = foreignSpace("u", "parking");
+
+        assertForeignRejected(post("/api/v1/contracts/" + contract + "/activate", Map.of("idempotency_key", flow.key("act"),
+                "space_ids", List.of(foreign))), foreign);
+    }
+
+    /** 第 808 条：位置变更发起时填了别的项目的铺 → 400，不送审。改前照样开出变更审批单。 */
+    @Test
+    void locationChangeRejectsSpaceOfAnotherProject() throws Exception {
+        String contract = flow.draft(thisMonth, thisMonth.plusYears(1).minusDays(1), flow.shop("v", 30));
+        flow.approveAll(flow.submit(contract));
+        flow.activate(contract);
+        String foreign = foreignSpace("w", "shop");
+
+        assertForeignRejected(post("/api/v1/contracts/" + contract + "/changes", Map.of("idempotency_key", flow.key("move"),
+                "change_type", "location_change", "payload", Map.of("space_ids", List.of(foreign), "base_rent_cent", 120000L,
+                        "deposit_deadline", nextMonth.toString()),
+                "final_approver_id", flow.gm, "parallel_lines", flow.parallelLines(), "reason", "换到新位置")), foreign);
+    }
+
     // ---------- 工具 ----------
+
+    /** 别的综合体的一间空间。 */
+    private String foreignSpace(String tag, String type) {
+        String id = flow.space(tag, type, 20);
+        String other = flow.project + "_o";
+        jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', ?, 'active', now(), now())",
+                other, "另一综合体" + System.nanoTime());
+        jdbc.update("UPDATE spaces SET project_id = ? WHERE id = ?", other, id);
+        return id;
+    }
+
+    private void assertForeignRejected(MvcResult result, String spaceId) throws Exception {
+        assertRejected(result, 400, "铺位或车位不属于合同所属项目：" + spaceId);
+    }
 
     private void editSpaces(String contract, String... spaceIds) throws Exception {
         flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/rent-terms", Map.of("idempotency_key", flow.key("edit"),

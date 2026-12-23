@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -238,5 +238,10 @@ public interface DividendRepository {
     /** 已登记关停结算的商户与其关店最后营业日（出单按此取方案版本、查五类最终标记）。default 返回空兼容既有测试双子。 */
     default java.util.Map<String, java.time.LocalDate> closeoutClosedDates() {
         return java.util.Map.of();
+    }
+
+    /** 第 811 条：有未核实通过、或退租驳回后待财务复核的关停单。 */
+    default boolean hasUnverifiedCloseout(String merchantId) {
+        return false;
     }
 }

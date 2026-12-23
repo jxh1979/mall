@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -41,6 +41,7 @@ function makeApi(): AdminApi {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
+    if (url.includes("/evidence/attachments/upload")) return Promise.resolve(envelope({ id: "att_1", file_name: "清算公告.png" }));
     if (method === "POST") {
       writes.push({ url, body: init?.body ? JSON.parse(String(init.body)) : {} });
       return Promise.resolve(envelope(closeouts[0]));
@@ -138,12 +139,50 @@ describe("FinanceDividendsPage 酒吧关停结算（243-R1）", () => {
     expect(screen.queryByTestId("dividend-closeout-submit-dco_void")).toBeNull();
     expect((screen.getByTestId("dividend-closeout-close-dco_1") as HTMLButtonElement).disabled).toBe(true);
     const submit = screen.getByTestId("dividend-exit-review-dco_1");
+    fireEvent.change(screen.getByTestId("dividend-exit-note-dco_1"), { target: { value: "业主续约" } });
     fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByTestId("dividend-closeout-error")?.textContent).toContain("保留关停"));
     expect(writes).toHaveLength(0);
-    fireEvent.change(screen.getByTestId("dividend-exit-note-dco_1"), { target: { value: "保留原单" } });
+    fireEvent.change(screen.getByTestId("dividend-exit-decision-dco_1"), { target: { value: "continue" } });
     fireEvent.click(submit);
     await waitFor(() => expect(writes[0]?.url).toContain("/closeouts/dco_1/exit-review"));
-    expect(writes[0]?.body.note).toBe("保留原单");
+    expect(writes[0]?.body).toMatchObject({ decision: "continue", note: "业主续约" });
+  });
+
+  it("继续经营的申请等上级审批、未获批准、批准后作废，各自写明现状", async () => {
+    const asked = { ...VERIFIED, status: "closed", exit_decision: "continue", exit_review_note: "业主续约" };
+    closeouts = [
+      { ...asked, id: "dco_wait", exit_review_required: true, resume_review_id: "review_1" },
+      { ...asked, id: "dco_refused", exit_review_required: true },
+      { ...asked, id: "dco_back", status: "voided", resume_review_id: "review_2" },
+    ];
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("dividend-closeout-row-dco_wait")?.textContent).toContain("等直接上级审批"));
+    expect(screen.getByTestId("dividend-closeout-row-dco_wait").textContent).toContain("批准前照旧停算");
+    expect(screen.getByTestId("dividend-closeout-row-dco_refused").textContent).toContain("继续经营的申请未获批准");
+    const back = screen.getByTestId("dividend-closeout-row-dco_back").textContent;
+    expect(back).toContain("已批准继续经营，关停单已作废");
+    expect(back).toContain("业主续约");
+  });
+
+  it("登记公司已转入法定清算须填说明并上传凭证；登记后写明款项留在账上，不再重复登记", async () => {
+    closeouts = [VERIFIED, { ...VERIFIED, id: "dco_liq", liquidation_note: "已成立清算组", liquidation_registered_by: "usr_fin",
+      liquidation_registered_at: "2026-08-25T02:00:00Z", liquidation_evidence_ids: ["att_9"] }];
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("dividend-closeout-row-dco_liq")?.textContent).toContain("公司已转入法定清算：已成立清算组"));
+    expect(screen.getByTestId("dividend-closeout-row-dco_liq").textContent).toContain("款项仍留在账上");
+    expect(screen.queryByTestId("dividend-liquidation-register-dco_liq")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("dividend-liquidation-note-dco_1"), { target: { value: "股东会决议解散" } });
+    fireEvent.click(screen.getByTestId("dividend-liquidation-register-dco_1"));
+    await waitFor(() => expect(screen.queryByTestId("dividend-closeout-error")?.textContent).toContain("凭证"));
+    expect(writes).toHaveLength(0);
+    fireEvent.change(screen.getByTestId("dividend-liquidation-evidence-dco_1"),
+      { target: { files: [new File(["x"], "清算公告.png", { type: "image/png" })] } });
+    await waitFor(() => expect(screen.queryByTestId("dividend-liquidation-evidence-dco_1-files")?.textContent).toContain("清算公告.png"));
+    fireEvent.click(screen.getByTestId("dividend-liquidation-register-dco_1"));
+    await waitFor(() => expect(writes[0]?.url).toContain("/closeouts/dco_1/liquidation"));
+    expect(writes[0]?.body).toMatchObject({ note: "股东会决议解散", evidence_attachment_ids: ["att_1"] });
   });
 
   it("核实通过后逐条登记处理（处理说明必填）并结案", async () => {

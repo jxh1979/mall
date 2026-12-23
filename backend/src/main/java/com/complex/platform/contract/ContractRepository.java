@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -63,9 +63,29 @@ public interface ContractRepository {
                 .toList();
     }
 
+    /** 第 815 条：已批准待生效的新合同也是在租的租约。 */
     default boolean isLastLease(ContractRecord contract) {
         return listContractsByMerchant(contract.merchantId()).stream().noneMatch(other ->
-                !other.id().equals(contract.id()) && "effective".equals(other.lifecycleStatus()));
+                !other.id().equals(contract.id()) && Set.of("effective", "pending_effective").contains(other.lifecycleStatus()));
+    }
+
+    /** 第 812 条：本合同退租日与该商户其他已退出合同的退租日（提前终止、退租取已批准变更的退租日，到期取到期日）中最晚的一个。 */
+    default LocalDate latestLeaseExit(ContractRecord contract, LocalDate exitDate) {
+        LocalDate latest = exitDate;
+        for (ContractRecord other : listContractsByMerchant(contract.merchantId())) {
+            LocalDate exit = null;
+            if ("expired".equals(other.lifecycleStatus())) {
+                exit = other.expiryDate();
+            } else if ("terminated".equals(other.lifecycleStatus())) {
+                exit = listChangesByContract(other.id()).stream()
+                        .filter(ch -> "approved".equals(ch.approvalStatus()) && ContractService.TERMINATION_CHANGE_TYPES.contains(ch.changeType()))
+                        .map(ContractService::moveOutDate).findFirst().orElse(null);
+            }
+            if (exit != null && exit.isAfter(latest)) {
+                latest = exit;
+            }
+        }
+        return latest;
     }
 
     default List<ContractSettlementRecord> listSettlementsByMerchant(String merchantId) {
@@ -218,6 +238,7 @@ public interface ContractRepository {
      * 相关单据按 ENUM L256 租金/账单类型取合同期内按月出账的三类：rent（ContractRentMath 当期应收&gt;0 而无账单）、
      * property_fee（propertyFeeCent&gt;0 而无账单）、energy_fee（energy_fee_basis=by_contract 且商户有计量表时，该月每只表的实际费用须已登记并已出账）。
      * 账单查重沿变更子合同链（与 rentBillExists 同口径）。违约金由结算自身生成、押金抵扣按台账余额算，不属「收齐」。
+     * 第 814 条（追-23）：该商户 through 及以前有应收、月结还没过账的单店门票服务费计费月，另列「yyyy-MM 门票服务费」。
      */
     List<String> listMissingTerminationDocuments(ContractRecord contract, YearMonth through);
 }

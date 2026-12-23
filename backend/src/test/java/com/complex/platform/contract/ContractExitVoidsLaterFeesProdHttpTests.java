@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -143,10 +143,26 @@ class ContractExitVoidsLaterFeesProdHttpTests {
         assertThat(openPlans(staying)).as("到续租后的到期月").isEqualTo(3 * 7);
     }
 
-    /** 月租 1000 元、物业费 200 元、车位月租 300 元，自当月起六个月。 */
+    /** 第 817 条：看板把固定费用记在账期首日，补排已过去的账期要登记该日重算。 */
+    @Test
+    void plansOfPastPeriodsAskTheDashboardToRecount() throws Exception {
+        LocalDate past = exit.minusMonths(1).atDay(1);
+        jdbc.update("DELETE FROM analytics_revenue_refresh_dates");
+
+        lease("a", past);
+
+        assertThat(jdbc.queryForList("SELECT business_date FROM analytics_revenue_refresh_dates", LocalDate.class))
+                .contains(past).doesNotContain(exit.plusMonths(1).atDay(1));
+    }
+
     private String lease(String tag) throws Exception {
+        return lease(tag, exit.atDay(1));
+    }
+
+    /** 月租 1000 元、物业费 200 元、车位月租 300 元，自起租月起到六个月后的月底。 */
+    private String lease(String tag, LocalDate start) throws Exception {
         String id = flow.draft(Map.of("base_rent_cent", 100000L, "property_fee_cent", 20000L, "parking_monthly_cent", 30000L),
-                exit.atDay(1), expiry, flow.shop(tag, 50));
+                start, expiry, flow.shop(tag, 50));
         flow.approveAll(flow.submit(id));
         flow.activate(id);
         return id;

@@ -1,4 +1,4 @@
-// 文件版本：V0.89
+// 文件版本：V0.90
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -912,6 +912,14 @@ export const FIELD_LABELS: Record<string, string> = {
   exit_reviewed_by: "退租驳回复核人",
   exit_reviewed_at: "退租驳回复核时间",
   exit_review_note: "退租驳回复核意见",
+  exit_decision: "退租驳回复核结果",
+  resume_review_id: "继续经营复核单",
+  liquidation_note: "公司法定清算说明",
+  liquidation_evidence_ids: "公司法定清算凭证",
+  liquidation_registered_by: "法定清算登记人",
+  liquidation_registered_at: "法定清算登记时间",
+  handled_before: "重新送核前已登记的处理说明",
+  voided_statement_ids: "随关停单作废的分红单",
   closed_business_date: "关店最后营业日",
   legal_nature: "法律性质",
   handling: "处理方式",
@@ -3487,7 +3495,8 @@ export const VALUE_LABELS: Record<string, string> = {
   dividend_closeout_submitted: "关停结算已提交财务法务核实",
   dividend_closeout_item_handled: "关停结算款项处理已登记",
   dividend_closeout_closed: "关停结算已结案",
-  dividend_closeout_exit_reviewed: "退租驳回已完成财务复核",
+  dividend_closeout_exit_reviewed: "退租驳回的财务复核已登记",
+  dividend_closeout_liquidation_registered: "公司已转入法定清算已登记",
   dividend_tax_rate_submitted: "分红代扣税率已提交审批",
   // 第十八批 DS 段第 710 条：审批中的分红代扣税率版本与主体税率版本撤回。
   dividend_tax_rate_withdrawn: "分红代扣税率版本已撤回",

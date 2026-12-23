@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -8,6 +8,7 @@ import com.complex.platform.analytics.AnalyticsRecords.MetricSnapshotKey;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.RevenueRefreshMarks;
+import com.complex.platform.contract.ContractRepository;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -40,6 +41,7 @@ class DashboardRevenueRefreshJdbcIntegrationTests {
     @Autowired private AnalyticsRepository repository;
     @Autowired private BusinessDayResolver businessDayResolver;
     @Autowired private RevenueRefreshMarks marks;
+    @Autowired private ContractRepository contracts;
     @Autowired private JdbcTemplate jdbc;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -115,6 +117,80 @@ class DashboardRevenueRefreshJdbcIntegrationTests {
                 BigDecimal.valueOf(777), "etl_aggregate", Instant.parse("2097-09-11T03:00:00Z"));
         job(next.atTime(11, 0)).scheduledRefresh();
         assertThat(snapshot("revenue.bar", "daily", d)).isEqualByComparingTo("777");
+    }
+
+    /**
+     * 第 817 条：固定租金、物业费、车位月租计入自己的账期月，不随次月付账日推迟；抽成租金没有计划，照旧按到期日。
+     * 合同 9 月 10 日才生效，9 月 1 日的快照早已写过，按登记重算补上。
+     */
+    @Test
+    void contractFeesCountInTheirOwnPeriodAndNotAgainOnTheDueDate() {
+        LocalDate september = LocalDate.of(1997, 9, 1);
+        LocalDate october = LocalDate.of(1997, 10, 1);
+        LocalDate due = LocalDate.of(1997, 10, 15);
+        String project = "prj_cf_" + suffix;
+        String merchant = "mch_cf_" + suffix;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','租金归月综合体','active',now(),now())", project);
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at) VALUES(?,'租金归月商户','retail',?,'active',now(),now())",
+                merchant, project);
+        jdbc.update("""
+                INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,project_id,effective_date,expiry_date,lifecycle_status,created_at,updated_at)
+                VALUES(?,?,'subj_cf','subj_cf',?,DATE '1997-09-10',DATE '1998-09-09','effective',now(),now())""", "ct_cf_" + suffix, merchant, project);
+        contractFee(merchant, project, "1997-09", "rent", 5_000_000, true);
+        contractFee(merchant, project, "1997-09", "property_fee", 20_000, true);
+        contractFee(merchant, project, "1997-09", "parking_monthly", 30_000, true);
+
+        marks.mark(List.of(september)); // 排计划时登记，见 ContractExitVoidsLaterFeesProdHttpTests
+        job(LocalDate.of(1997, 9, 10).atTime(12, 0)).scheduledRefresh();
+
+        assertThat(segmentSnapshot("revenue.contract_rent", "daily", september, project)).isEqualByComparingTo("5050000");
+        assertThat(segmentSnapshot("revenue.contract_rent", "monthly", september, project)).isEqualByComparingTo("5050000");
+        assertThat(segmentSnapshot("revenue.net", "monthly", september, project)).isEqualByComparingTo("5050000");
+        assertThat(segmentSnapshot("parking.revenue", "monthly", september, project)).isEqualByComparingTo("30000");
+
+        contractFee(merchant, project, "1997-08", "rent", 7_000, false);
+        for (String fee : List.of("1997-08rent", "1997-09rent", "1997-09property_fee", "1997-09parking_monthly")) {
+            postFee(merchant, project, fee, due);
+        }
+        job(due.atTime(12, 0)).scheduledRefresh();
+
+        assertThat(segmentSnapshot("revenue.contract_rent", "daily", due, project)).isEqualByComparingTo("7000");
+        assertThat(segmentSnapshot("revenue.contract_rent", "monthly", october, project)).isEqualByComparingTo("7000");
+        assertThat(repository.sumContractRentReceivableByMerchant(september, "finance").get(merchant)).isEqualByComparingTo("5050000");
+
+        // 退租拖过月才办结作废账期：登记旧账期首日重算，已写过的商户快照归零，付账日那几行冲正也不单独留成负数。
+        assertThat(contracts.voidUnpaidRentBills(List.of("ct_cf_" + suffix), "1997-09", List.of("rent", "property_fee", "parking_monthly"), "退租办结"))
+                .hasSize(3);
+        job(due.atTime(13, 0)).scheduledRefresh();
+        assertThat(segmentSnapshot("revenue.contract_rent", "daily", september, merchant)).isEqualByComparingTo("0");
+        assertThat(segmentSnapshot("parking.revenue", "daily", september, project)).isEqualByComparingTo("0");
+        assertThat(repository.sumContractRentReceivableByMerchant(due, "finance").get(merchant)).isEqualByComparingTo("7000");
+    }
+
+    /** planned＝固定金额先排的计划；false＝抽成租金，不排计划。 */
+    private void contractFee(String merchant, String project, String period, String feeType, long cent, boolean planned) {
+        jdbc.update("""
+                INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,fee_type,amount_cent,created_at,planned_at)
+                VALUES(?,?,?,?,?,?,?,now(),CASE WHEN ? THEN now() END)""", "crb_" + period + feeType + suffix, "ct_cf_" + suffix, merchant, project,
+                period, feeType, cent, planned);
+    }
+
+    private void postFee(String merchant, String project, String fee, LocalDate due) {
+        jdbc.update("""
+                INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,
+                    currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id)
+                SELECT 'arap_' || id,id,'receivable',merchant_id,'contract_' || fee_type,contract_id || '|' || period,amount_cent,0,amount_cent,
+                    'CNY',?,period,'pending_collection',now(),now(),?,? FROM contract_rent_bills WHERE id=?""", due, merchant, project, "crb_" + fee + suffix);
+        jdbc.update("UPDATE contract_rent_bills SET ar_ap_item_id='arap_' || id, billed_at=CASE WHEN planned_at IS NOT NULL THEN now() END WHERE id=?",
+                "crb_" + fee + suffix);
+    }
+
+    private BigDecimal segmentSnapshot(String key, String period, LocalDate date, String segmentId) {
+        List<BigDecimal> values = jdbc.queryForList("""
+                SELECT actual_value FROM analytics_business_metric_snapshots
+                 WHERE metric_key = ? AND period_type = ? AND business_date = ? AND segment_id = ?
+                """, BigDecimal.class, key, period, date, segmentId);
+        return values.isEmpty() ? null : values.getFirst();
     }
 
     private DashboardAggregationJob job(java.time.LocalDateTime beijing) {

@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -87,6 +87,8 @@ public class EvidenceEventService {
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.finance.FinanceService> lockedBackfills;
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.beans.factory.ObjectProvider<ManualBackfillService> manualBackfills;
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.beans.factory.ObjectProvider<com.complex.platform.dividend.DividendCloseoutService> dividendCloseouts;
     // 第十八批 BK 段第 384 条 384-R3：盘点差异证据按盘点单范围闸（不挂商户的财务 BP、平台库管也能传、能看）。
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.inventory.InventoryProjectScope> stocktakeScopes;
@@ -204,7 +206,7 @@ public class EvidenceEventService {
         // 18Y 复核修复：对账单原件上传时差异还没建、不带业务编号，按附件编号找引用它的差异过范围闸。
         // 第十八批 AL 段 253-R1：锁账补录凭证同样先于补录上传、不带业务编号。
         // 第十八批 AV 段 307-R1：人工补录凭证同上。
-        String scopeId = java.util.Set.of("finance_reconciliation_difference", "finance_locked_backfill", "manual_backfill")
+        String scopeId = java.util.Set.of("finance_reconciliation_difference", "finance_locked_backfill", "manual_backfill", "dividend_closeout")
                 .contains(attachment.businessType()) ? attachment.id() : attachment.businessId();
         evidenceScope(attachment.businessType(), scopeId, "dealer.view", "evidence.timeline.view").ifPresent(scope -> {
             if (!scope.equals(attachment.merchantId())) {
@@ -646,6 +648,11 @@ public class EvidenceEventService {
         //   不带商户编号也可上传（同锁账补录凭证）；商户账号与回读照旧。
         if ("settlement_config_retro_application".equals(type) && !reading && authorizationService.currentMerchantIdQuietly().isEmpty()) {
             return Optional.empty();
+        }
+        // 第 813 条：酒吧关停单登记法定清算的凭证，同锁账补录凭证；回读看 DividendCloseoutService#canViewEvidence。
+        if ("dividend_closeout".equals(type) && (!reading || (authorizationService.currentMerchantIdQuietly().isEmpty()
+                && dividendCloseouts.getObject().canViewEvidence(businessId)))) {
+            return authorizationService.currentMerchantIdQuietly();
         }
         // 第十八批 AV 段第 307 条 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：人工补录凭证，无商户编号的账号也可上传
         //   （同锁账补录凭证）；回读时不带商户编号的账号按引用该凭证的补录单过闸（ManualBackfillService#canViewEvidence：复核链上审批人或可查看该补录对象）；

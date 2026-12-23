@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -282,6 +282,7 @@ public class DividendService {
         authorizationService.requirePermission(MANAGE_PERM);
         authorizationService.requirePlatformScope();
         requireRequest(request);
+        readScope.requireReadable(readScope.forWrite(MANAGE_PERM), requireText(request.merchantId(), "merchant_id"));
         return operations.executeWrite(
                 "createDividendPlan",
                 request.idempotencyKey(),
@@ -300,6 +301,7 @@ public class DividendService {
         authorizationService.requirePlatformScope();
         requireRequest(request);
         String id = requireText(planId, "plan_id");
+        repository.findPlanById(id).ifPresent(plan -> readScope.requireReadable(readScope.forWrite(MANAGE_PERM), plan.merchantId()));
         return operations.executeWrite(
                 "updateDividendPlan:" + id,
                 request.idempotencyKey(),
@@ -601,18 +603,22 @@ public class DividendService {
         authorizationService.requirePermission(MANAGE_PERM);
         authorizationService.requirePlatformScope();
         requireRequest(request);
+        MerchantDataReadScope.Read reach = readScope.forWrite(MANAGE_PERM);
+        if (blankToNull(request.merchantId()) != null) {
+            readScope.requireReadable(reach, request.merchantId().trim());
+        }
         return operations.executeWrite(
                 "computeDividendStatements",
                 request.idempotencyKey(),
                 request,
                 DividendComputeResultRecord.class,
                 AuditedOperation.of("dividend.computed", "dividend.compute_failed", MANAGE_PERM, STMT_TYPE),
-                () -> computeInternal(request),
+                () -> computeInternal(request, reach),
                 DividendService::businessId,
                 java.util.Map.of());
     }
 
-    private DividendComputeResultRecord computeInternal(DividendComputeRequest request) {
+    private DividendComputeResultRecord computeInternal(DividendComputeRequest request, MerchantDataReadScope.Read reach) {
         String kind = requireEnum(requireText(request.kind(), "kind"), KINDS, "kind");
         DividendPeriod period = DividendPeriod.parse(request.periodLabel());
         if ("preview".equals(kind) && !DividendPeriod.isMonthLabel(period.label())) {
@@ -634,6 +640,7 @@ public class DividendService {
                             repository.listPlansInForce(period.end()).stream().filter(plan -> !closed.containsKey(plan.merchantId())),
                             closed.entrySet().stream().flatMap(entry ->
                                     repository.findPlanInForce(entry.getKey(), planDate(period, entry.getValue())).stream()))
+                    .filter(plan -> reach.covers(plan.merchantId())) // 第 816 条：不带商户的批量只出可触及的
                     .sorted(java.util.Comparator.comparing(DividendPlanRecord::merchantId)).toList();
         }
         return runCompute(plans, kind, period, currentOperator());
@@ -1237,6 +1244,12 @@ public class DividendService {
                 (statement, operator, now) -> {
                     requireStatus(statement, "draft", "只有草稿单可以提交审阅");
                     requireLegalAmount(statement);
+                    // 第 811 条：期末前出的单没有剩余天数的收支，关店核实前就批了，退租若被驳回便补不回来。核实只要求本期已出草稿，不会互相等。
+                    if (!businessDayResolver.merchantBusinessDate(null, statement.merchantId(), statement.createdAt()).isAfter(statement.periodEnd())
+                            && repository.hasUnverifiedCloseout(statement.merchantId())) {
+                        throw ApiException.conflict("DIVIDEND_CLOSEOUT_UNVERIFIED", "该酒吧的关停结算还没核实通过，或退租驳回后还没办完财务复核，"
+                                + "这张分红单又是在本期期末日 " + statement.periodEnd() + " 过完之前出的，先留在草稿；办完后再提交审批，或等期末日过后重新出单再提交");
+                    }
                     // 273-R2（PGM:436「存在逾期未还借款的一律不得分红」）：该酒吧有逾期未还借款即 409。
                     loans.requireNoOverdue(statement.merchantId(), businessDayResolver.merchantBusinessDate(null, statement.merchantId(), now));
                     requireTransition(repository.markSubmitted(statement.id(), operator, now), "提交审阅");
@@ -1376,6 +1389,7 @@ public class DividendService {
         authorizationService.requirePlatformScope();
         requireRequest(request);
         String id = requireText(statementId, "statement_id");
+        readScope.requireReadable(readScope.forWrite(MANAGE_PERM), requireStatement(id).merchantId());
         return operations.executeWrite(
                 "confirmDividendLegalAmount:" + id,
                 request.idempotencyKey(),
@@ -1443,6 +1457,7 @@ public class DividendService {
         authorizationService.requirePlatformScope();
         requireRequest(request);
         String id = requireText(statementId, "statement_id");
+        readScope.requireReadable(readScope.forWrite(MANAGE_PERM), requireStatement(id).merchantId());
         return operations.executeWrite(
                 operationId + ":" + id,
                 request.idempotencyKey(),
@@ -1519,6 +1534,7 @@ public class DividendService {
         authorizationService.requirePlatformScope();
         requireRequest(request);
         String id = requireText(statementId, "statement_id");
+        readScope.requireReadable(readScope.forWrite(MANAGE_PERM), requireStatement(id).merchantId());
         return operations.executeWrite(
                 "releaseDividendReserve:" + id,
                 request.idempotencyKey(),
@@ -1631,6 +1647,7 @@ public class DividendService {
         authorizationService.requirePermission(MANAGE_PERM);
         authorizationService.requirePlatformScope();
         requireRequest(request);
+        readScope.requireReadable(readScope.forWrite(MANAGE_PERM), requireText(request.merchantId(), "merchant_id"));
         return operations.executeWrite(
                 "recordDividendHold",
                 request.idempotencyKey(),
@@ -1683,6 +1700,7 @@ public class DividendService {
         authorizationService.requirePlatformScope();
         requireRequest(request);
         String id = requireText(holdId, "hold_id");
+        repository.findHoldById(id).ifPresent(hold -> readScope.requireReadable(readScope.forWrite(MANAGE_PERM), hold.merchantId()));
         return operations.executeWrite(
                 "liftDividendHold:" + id,
                 request.idempotencyKey(),

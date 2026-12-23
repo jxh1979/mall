@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,6 +34,8 @@ class ParkingDashboardJdbcIntegrationTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BusinessDayResolver businessDays;
 
+    private static final LocalDate DUE = LocalDate.of(2026, 10, 15);
+
     private final String s = UUID.randomUUID().toString().substring(0, 8);
     private final String project = "pkd_prj_" + s;
     private LocalDate day;
@@ -41,7 +43,7 @@ class ParkingDashboardJdbcIntegrationTests {
 
     @BeforeEach
     void seed() {
-        day = businessDays.businessDate(null, null, Instant.now()).minusDays(1);
+        day = LocalDate.of(2026, 9, 1);
         start = businessDays.start(null, null, day);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','停车看板回归','active',now(),now())",
                 project);
@@ -67,7 +69,7 @@ class ParkingDashboardJdbcIntegrationTests {
         vendorPayment("v3", 100, staff, null);
         // 停车系统自收但回报没带停车记录号（session_ref 选填）的 70 分：实收停车费，按临停计入。
         vendorPayment("v4", 70, null, null);
-        // 当期车位月租账单 200 元（当日到期）。
+        // 9 月账期车位月租 200 元，10 月 15 日付账（第 817 条：账期首日计入，付账日不再计）。
         monthlyBill(20_000);
 
         AnalyticsRecords.ParkingDayFacts facts = repository.parkingDayFacts(day).get(project);
@@ -81,9 +83,10 @@ class ParkingDashboardJdbcIntegrationTests {
         assertThat(facts.creditExits()).isEqualTo(1);
         assertThat(facts.stayMinutes()).isEqualTo(390);
         assertThat(facts.revenueCent()).isEqualTo(800 + 70 + 20_000);
+        assertThat(repository.parkingDayFacts(DUE)).doesNotContainKey(project);
     }
 
-    /** 裁决补充第 7 条括注「车位月租照旧是合同账单，不改其收入归集」；ENUM L256 车位月租与固定租金、物业费、能源费并列：当日到期的车位月租应收计入合同租金挂账。 */
+    /** 裁决补充第 7 条括注「车位月租照旧是合同账单，不改其收入归集」；ENUM L256 车位月租与固定租金、物业费、能源费并列：车位月租按账期首日计入合同租金。 */
     @Test
     void parkingMonthlyBillCountsAsContractRent() {
         java.math.BigDecimal before = repository.sumContractRentReceivableByMerchant(day, "platform")
@@ -92,6 +95,7 @@ class ParkingDashboardJdbcIntegrationTests {
         java.math.BigDecimal after = repository.sumContractRentReceivableByMerchant(day, "platform")
                 .getOrDefault("mch_pkd", java.math.BigDecimal.ZERO);
         assertThat(after.subtract(before)).isEqualByComparingTo("20000");
+        assertThat(repository.sumContractRentReceivableByMerchant(DUE, "platform")).doesNotContainKey("mch_pkd");
     }
 
     /** 车位出租率：分子＝合同已租车位个数＋已登记且在职的员工车辆数，分母＝车位个数（不可租除外）；按个数计、不按面积。 */
@@ -165,11 +169,10 @@ class ParkingDashboardJdbcIntegrationTests {
                 INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,
                     currency,due_date,accounting_period,status,created_at,updated_at,merchant_id)
                 VALUES(?,?,'receivable','mch_pkd','contract_parking_monthly',?,?,0,?,'CNY',?,?,'pending_collection',now(),now(),'mch_pkd')""",
-                item, "PARKING_MONTHLY-" + s, contract + "|" + day.withDayOfMonth(1), amount, amount, day, day.toString().substring(0, 7));
+                item, "PARKING_MONTHLY-" + s, contract + "|2026-09", amount, amount, DUE, "2026-09");
         jdbc.update("""
-                INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,amount_cent,ar_ap_item_id,created_at,fee_type)
-                VALUES(?,?,'mch_pkd',?,?,?,?,now(),'parking_monthly')""", "crb_pkm_" + s, contract, project, day.toString().substring(0, 7),
-                amount, item);
+                INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,amount_cent,ar_ap_item_id,created_at,planned_at,billed_at,fee_type)
+                VALUES(?,?,'mch_pkd',?,'2026-09',?,?,now(),now(),now(),'parking_monthly')""", "crb_pkm_" + s, contract, project, amount, item);
     }
 
     private void space(String tag, String area) {

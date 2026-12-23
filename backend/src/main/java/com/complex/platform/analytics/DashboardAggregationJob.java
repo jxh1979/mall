@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.08
+// 文件版本：V0.09
 import org.springframework.beans.factory.annotation.Value;
 
 import com.complex.platform.analytics.AnalyticsRecords.MetricSnapshotKey;
@@ -236,7 +236,7 @@ public class DashboardAggregationJob {
         if (revenueRefreshMarks == null) {
             return;
         }
-        // 跨期月结、服务费退款后的原营业日、第三方回流后到/改额登记的历史营业日：逐日只重算收入类。
+        // 跨期月结、服务费退款后的原营业日、第三方回流后到/改额、合同固定费用新排或作废的账期首日（第 817 条）登记的历史营业日：逐日只重算收入类。
         // ponytail: 每轮最多 31 天，积压时下一轮继续。
         for (com.complex.platform.common.RevenueRefreshMarks.Mark mark : revenueRefreshMarks.pending(31)) {
             if (mark.businessDate().isBefore(today)) {
@@ -386,7 +386,6 @@ public class DashboardAggregationJob {
         upsertPlatform(CONTRACT_EXPIRING_90D, "leasing", businessDate,
                 BigDecimal.valueOf(repository.countExpiringContracts(businessDate, 90)), now, platformTotals);
         putProject(projectTotals, CONTRACT_EXPIRING_90D, "leasing", repository.countExpiringContractsByProject(businessDate, 90));
-        upsertParking(businessDate, now);
 
         // S4 工单时效:P50 落窗;超时率分母=处理时限落窗的单(分母0不产出);积压=时点存量。
         AnalyticsRecords.WorkOrderSla workOrderSla = repository.workOrderSla(
@@ -513,11 +512,12 @@ public class DashboardAggregationJob {
     }
 
     /**
-     * 收入段（售票、酒吧、两类退款、合同租金、净收入、通票两项分摊、第三方回流、坪效）：当日刷新与历史营业日重算共用。
+     * 收入段（售票、酒吧、两类退款、合同租金、净收入、通票两项分摊、第三方回流、坪效、停车五项）：当日刷新与历史营业日重算共用。
      * 第十八批 DB 段 439-R2：各项目的值记进 projectTotals（第三方回流没有项目列，只出平台段）。
      */
     private void upsertRevenueMetrics(LocalDate businessDate, Instant now, Map<String, BigDecimal> platformTotals,
             Map<String, Map<String, BigDecimal>> projectTotals) {
+        upsertParking(businessDate, now);
         // 收入·售票：ticket_orders 无 merchant_id → 平台口径；439-R2 项目段按订单所属项目（V463 ticket_orders.project_id）。
         upsertPlatform(REVENUE_TICKET, "finance", businessDate, repository.sumTicketRevenueCents(businessDate, "ticketing"), now, platformTotals);
         putProject(projectTotals, REVENUE_TICKET, "finance", repository.sumTicketRevenueCentsByProject(businessDate, "ticketing"));
@@ -559,7 +559,7 @@ public class DashboardAggregationJob {
         Map<String, BigDecimal> barRefund = repository.sumBarRefundCentsByMerchant(businessDate, "platform");
         Map<String, BigDecimal> ticketAllocated = repository.sumTicketAllocatedRevenueByMerchant(businessDate, "platform");
         Map<String, BigDecimal> ticketRefundByMerchant = repository.sumTicketRefundByMerchant(businessDate, "platform");
-        // P1-C 收入闭环：合同租金/物业/能源应收（ar_ap_items receivable）按 due_date 当日确认，
+        // P1-C 收入闭环：合同租金、物业费、车位月租按账期首日确认（第 817 条），
         // 单列 revenue.contract_rent 展示行（平台+商户），并入商户行级 net 的租金分量。
         Map<String, BigDecimal> contractRent = repository.sumContractRentReceivableByMerchant(businessDate, "platform");
         upsertByMerchant(REVENUE_CONTRACT_RENT, "finance", businessDate,

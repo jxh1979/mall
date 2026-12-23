@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -184,8 +184,15 @@ public class DividendController {
 
     @PostMapping("/closeouts/{id}/exit-review")
     public ApiResponse<DividendCloseoutService.Closeout> reviewCloseoutExit(
-            @PathVariable("id") String closeoutId, @RequestBody DividendActionRequest request) {
+            @PathVariable("id") String closeoutId, @RequestBody DividendCloseoutRequest.ExitReview request) {
         return ApiResponse.ok(closeouts.reviewExit(closeoutId, request));
+    }
+
+    /** 登记公司已转入法定清算（finance.dividend.manage；已提交核实的退回重新送核，不核销、不改账）。 */
+    @PostMapping("/closeouts/{id}/liquidation")
+    public ApiResponse<DividendCloseoutService.Closeout> registerCloseoutLiquidation(
+            @PathVariable("id") String closeoutId, @RequestBody DividendCloseoutRequest.Liquidation request) {
+        return ApiResponse.ok(closeouts.registerLiquidation(closeoutId, request));
     }
 
     /** 提交财务、法务核实（finance.dividend.manage；本次分红出单后，逐条填法律性质与处理方式，进统一审批）。 */
