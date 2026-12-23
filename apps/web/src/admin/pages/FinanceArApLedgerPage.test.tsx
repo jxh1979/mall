@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -311,6 +311,14 @@ describe("FinanceArApLedgerPage 游乐域内结算", () => {
     await waitFor(() => expect((screen.queryByTestId("finance-ledger-confirm-ar-adr") as HTMLInputElement | null)?.disabled).toBe(false));
     fireEvent.click(screen.getByTestId("finance-ledger-row-ar-adr"));
     await waitFor(() => expect(screen.queryAllByText("游乐域内结算").length).toBeGreaterThan(0));
+  });
+
+  // 第 926 条：演出结算付清后改低，向传媒公司收回多付部分的应收同样可勾选发起付款确认。
+  it("演出结算追收应收可勾选发起付款确认", async () => {
+    const row: FinanceLedgerRow = { id: "ar-mps", itemNo: "ARAP-MPS-1", direction: "receivable", status: "pending_collection", amountCent: 3000,
+      unpaidAmountCent: 3000, dueDate: "2027-01-05", sourceType: "media_performance_settlement" };
+    renderPage(makeApi(vi.fn().mockResolvedValue({ items: [row], total: 1, page: 1, size: 10 })));
+    await waitFor(() => expect((screen.queryByTestId("finance-ledger-confirm-ar-mps") as HTMLInputElement | null)?.disabled).toBe(false));
   });
 });
 

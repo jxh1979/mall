@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.AmusementEntryRequest;
@@ -226,7 +226,8 @@ public class TicketVerificationService {
             // 改为按调用者商户范围校验权益归属。
             enforceMerchantScope(entitlement.merchantId());
         }
-        Instant now = Instant.now();
+        // 第 891 条：签名取毫秒、入库按微秒四舍五入，先截到毫秒，两边才一定对得上。
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
         String token = "cred_" + UUID.randomUUID().toString().replace("-", "");
         String nonce = UUID.randomUUID().toString().replace("-", "");
         // #172(2026-07-19 拍板)：刷新窗口读全场统一配置（ticket_qr_refresh_config），不再按票种各配一套；

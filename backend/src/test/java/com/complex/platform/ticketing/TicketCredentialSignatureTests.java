@@ -105,6 +105,25 @@ class TicketCredentialSignatureTests {
         assertThat(signer.matches(canonical, saved.signatureValue())).isTrue();
     }
 
+    /** 第 891 条：库里按微秒四舍五入，签名取毫秒——窗口与有效期先截到毫秒再签名、入库，两边才一定对得上。 */
+    @Test
+    void refreshCredentialKeepsWholeMilliseconds() {
+        TicketingRepository repository = mock(TicketingRepository.class);
+        when(repository.findIssuedEntitlementById(ENTITLEMENT_ID)).thenReturn(Optional.of(activeEntitlement()));
+        when(repository.saveTicketCredential(any())).thenAnswer(inv -> inv.getArgument(0));
+        TicketVerificationService service = new TicketVerificationService(
+                repository, mock(ApplicationEventPublisher.class), null, null, signer, null);
+
+        for (int i = 0; i < 20; i++) service.refreshCredential(ENTITLEMENT_ID, null);
+
+        ArgumentCaptor<TicketCredentialRecord> captor = ArgumentCaptor.forClass(TicketCredentialRecord.class);
+        verify(repository, org.mockito.Mockito.times(20)).saveTicketCredential(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(saved -> {
+            assertThat(saved.windowStartedAt().getNano() % 1_000_000).isZero();
+            assertThat(saved.expiresAt().getNano() % 1_000_000).isZero();
+        });
+    }
+
     @Test
     void refreshCredentialWithoutSignerLeavesSignatureNull() {
         TicketingRepository repository = mock(TicketingRepository.class);

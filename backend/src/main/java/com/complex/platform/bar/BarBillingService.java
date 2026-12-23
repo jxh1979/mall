@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -135,12 +135,66 @@ public class BarBillingService {
                 .min(java.util.Comparator.comparing(BarBillRecord::createdAt));
     }
 
+    /**
+     * 第 925 条：退品的金额落到现在还收这笔钱的账单——指定的账单已作废的，找本单在 after 之后开出的；已合入主单的，跟到主单（BSM:1079）。没有返回 null。
+     */
+    String liveBillId(String billId, String orderId, Instant after) {
+        BarBillRecord bill = billId == null ? null : repository.findBillById(billId).orElse(null);
+        if (bill != null && !orderId.equals(bill.orderId())) {
+            return billId;
+        }
+        if (bill == null || "void".equals(bill.settlementStatus())) {
+            bill = repository.listBillsByOrderIds(List.of(orderId)).stream()
+                    .filter(b -> !"void".equals(b.settlementStatus()) && b.createdAt().isAfter(after))
+                    .min(java.util.Comparator.comparing(BarBillRecord::createdAt)).orElse(null);
+        }
+        return bill == null ? null : mergedInto(bill).filter(b -> !"void".equals(b.settlementStatus())).map(BarBillRecord::id).orElse(null);
+    }
+
+    /** 账单收的是不是这张订单的钱：订单自己的账单，或订单的账单已合入它。 */
+    boolean billsOrder(BarBillRecord bill, String orderId) {
+        return orderId.equals(bill.orderId()) || repository.listBillsByOrderIds(List.of(orderId)).stream()
+                .anyMatch(b -> mergedInto(b).filter(primary -> primary.id().equals(bill.id())).isPresent());
+    }
+
+    private Optional<BarBillRecord> mergedInto(BarBillRecord bill) {
+        Optional<BarBillRecord> current = Optional.of(bill);
+        while (current.isPresent() && "merged".equals(current.get().settlementStatus())) {
+            String merged = current.get().id();
+            current = repository.listBillOperations(merged).stream()
+                    .filter(operation -> "merge".equals(operation.operationType()) && merged.equals(operation.secondaryBillId()))
+                    .findFirst().flatMap(operation -> repository.findBillById(operation.primaryBillId()));
+        }
+        return current;
+    }
+
+    /**
+     * 第 925 条：撤单期间开出的账单没算这条，驳回撤单后补进小计与应付，卡座类台位按新小计补收服务费差额（BSM:1077「按每笔账单打折、扣券之前的消费额的固定比例收取」）。
+     * shortcut: 拆过或合过的账单只补消费额、不补服务费（服务费按客人原账单登记，拆合后的小计核不上），要补时先让服务费登记支持按原账单补差。
+     */
+    void addRestoredItem(BarBillRecord bill, long amountCent, String key, String reason) {
+        BarBillRecord restored = repository.saveBill(billWithAmounts(bill, bill.subtotalAmountCent() + amountCent, bill.discountAmountCent(),
+                bill.depositDeductAmountCent(), bill.payableAmountCent() + amountCent, bill.paidAmountCent(),
+                bill.paymentStatus(), bill.settlementStatus(), Instant.now()));
+        if (payrollSources == null || repository.listBillOperations(bill.id()).stream()
+                .anyMatch(operation -> List.of("split", "merge").contains(operation.operationType()))) {
+            return;
+        }
+        long serviceFee = payrollSources.requiredCharge(restored) - payrollSources.requiredCharge(bill);
+        if (serviceFee > 0) {
+            applyBillAdjustment(bill.id(), new BarBillAdjustmentRequest(key + ":service-fee", null, List.of(), "service_fee", serviceFee,
+                    reason, authorizationService.currentActor().id()));
+        }
+    }
+
     BarBillRecord createBill(String orderId, BarOrderBillCreateRequest request) {
         requireRequest(request);
         BarOrderRecord order = repository.findOrderById(orderId)
                 .orElseThrow(() -> ApiException.notFound("BAR_ORDER_NOT_FOUND", "酒吧订单不存在或已被删除"));
         checkMerchantOwnership(order.merchantId());
+        // 第 925 条（BSM:823「已取消或已退款部分按原规则从有效消费中排除」）：开单前已撤的明细不进账单。
         long subtotal = repository.listOrderItems(order.id()).stream()
+                .filter(item -> !item.voided())
                 .mapToLong(BarOrderItemRecord::amountCent)
                 .sum();
         // 第十批 TK-24-R1（BSM L889「定金不抵扣消费、不计入最低消费累计」；DEC-R6-05）：开单不再抵扣订台定金，
