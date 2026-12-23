@@ -156,6 +156,40 @@ describe("AdminApi", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  // 第 864 条：续登录被限速、服务器出错或断网时会话还在，不退回登录页，提示稍后再试，同一笔再提交沿用原编号。
+  it.each([
+    ["限速 429", () => Promise.resolve(errorResponse(429, { code: "RATE_LIMITED", detail_code: "RATE_LIMITED", message: "请求过于频繁，请稍后再试" })), "请稍后再试"],
+    ["服务器 502", () => Promise.resolve(new Response("<html>bad gateway</html>", { status: 502 })), "请稍后重试"],
+    ["断网", () => Promise.reject(new TypeError("Failed to fetch")), "Failed to fetch"],
+  ])("keeps the session when refresh fails temporarily：%s", async (_name, refresh, message) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(errorResponse(401, { code: "UNAUTHORIZED", message: "expired" }))
+      .mockImplementationOnce(refresh);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const api = new AdminApi();
+    const expired = vi.fn();
+    api.onSessionExpired = expired;
+
+    const error = await api.get("/api/v1/ticketing/orders").catch((e: unknown) => e as Error);
+    expect(expired).not.toHaveBeenCalled();
+    expect((error as Error).message).toContain(message);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  // 关掉浏览器再开：会话 Cookie 没了，续登录报 400（缺刷新令牌），仍要回登录页，不能停在「稍后再试」。
+  it("expires the session when the refresh cookie is gone (400)", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(errorResponse(401, { code: "UNAUTHORIZED", message: "expired" }))
+      .mockResolvedValueOnce(errorResponse(400, { code: "PARAM_INVALID", detail_code: "VALIDATION_FAILED", message: "refresh_token is required" })));
+    const api = new AdminApi();
+    const expired = vi.fn();
+    api.onSessionExpired = expired;
+
+    await expect(api.get("/api/v1/ticketing/orders")).rejects.toThrow("登录已过期，请重新登录");
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+
   it("does not expire the session on 403 (real permission denial stays on page)", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       errorResponse(403, { code: "FORBIDDEN", detail_code: "PERMISSION_DENIED", message: "denied" }),

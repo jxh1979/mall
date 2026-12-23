@@ -1,6 +1,6 @@
 package com.complex.platform.support;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  */
 public final class WebLoginFixture {
 
-    private static final String PASSWORD = "b138-web-login-probe-password";
+    public static final String PASSWORD = "b138-web-login-probe-password";
     private static final KeyPair MASTER_KEY_PAIR = generateMasterKeyPair();
     private static final ObjectMapper JSON = new ObjectMapper();
 

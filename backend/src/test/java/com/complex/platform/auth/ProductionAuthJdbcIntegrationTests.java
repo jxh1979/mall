@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @AutoConfigureMockMvc
@@ -208,17 +211,81 @@ class ProductionAuthJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("ACCOUNT_LOCKED"));
     }
 
+    // 第 851 条：不带外层事务走真实提交。原先密码错的次数随报错回滚，输错多少次都不锁；锁定只挡新登录，当班的人照常用。
     @Test
-    void lockingCredentialImmediatelyRevokesAlreadyIssuedAccessToken() throws Exception {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void committedWrongPasswordsLockNewLoginsButNotTheOnDutySession() throws Exception {
+        String loginName = "锁定回归员工" + System.nanoTime();
+        RequestPostProcessor onDuty = new WebLoginFixture(mockMvc, jdbcTemplate).staff(loginName, "staff", "platform-company", null);
+        String wrongLogin = "{\"login_name\": \"%s\", \"password\": \"wrong-password\"}".formatted(loginName);
+        for (int index = 0; index < 3; index++) {
+            mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrongLogin))
+                    .andExpect(jsonPath("$.detail_code").value("INVALID_CREDENTIALS"));
+        }
+
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrongLogin))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail_code").value("ACCOUNT_LOCKED"));
+        mockMvc.perform(get("/api/v1/access/effective-permissions").with(onDuty)).andExpect(status().isOk());
+    }
+
+    // 第 851 条：一体机上授权员工登录带着常驻员工的会话；常驻员工名下有没用掉的单次授权时，试错的次数同样要留下、照样锁。
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void wrongPasswordsStillLockWhenTheCarriedSessionHoldsAnUnusedSingleUseGrant() throws Exception {
+        String suffix = String.valueOf(System.nanoTime());
+        String target = "授权员工" + suffix;
+        String resident = "常驻员工" + suffix;
+        WebLoginFixture accounts = new WebLoginFixture(mockMvc, jdbcTemplate);
+        accounts.staff(target, "staff", "platform-company", null);
+        accounts.staff(resident, "staff", "platform-company", null);
+        String residentToken = login(resident, WebLoginFixture.PASSWORD).at("/data/access_token").asText();
+        jdbcTemplate.update("""
+                INSERT INTO temporary_permission_grants (id, grant_group_id, subject_type, subject_id, permission_code, reason,
+                                                         granted_at, valid_from, expires_at, single_use)
+                VALUES (gen_random_uuid(), ?, 'user', ?, 'access.user.view', '单次授权回归', now(), now(), now() + interval '1 day', TRUE)
+                """, "单次授权" + suffix, resident);
+        String wrongLogin = "{\"login_name\": \"%s\", \"password\": \"wrong-password\"}".formatted(target);
+        for (int index = 0; index < 3; index++) {
+            mockMvc.perform(post("/api/v1/auth/login").header("Authorization", "Bearer " + residentToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(wrongLogin))
+                    .andExpect(jsonPath("$.detail_code").value("INVALID_CREDENTIALS"));
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT failed_attempt_count FROM auth_credentials WHERE user_id = ?", Integer.class, target)).isEqualTo(3);
+        mockMvc.perform(post("/api/v1/auth/login").header("Authorization", "Bearer " + residentToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(wrongLogin))
+                .andExpect(jsonPath("$.detail_code").value("ACCOUNT_LOCKED"));
+    }
+
+    // 第 851 条：锁满时长后失败次数从 1 重新数，不能再输错一次就又锁一轮。
+    @Test
+    void wrongPasswordAfterTheLockExpiresStartsCountingAgain() throws Exception {
+        String userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM access_users WHERE username = ?", String.class, "p0_prod_test_admin");
+        String wrongLogin = "{\"login_name\": \"p0_prod_test_admin\", \"password\": \"wrong-password\"}";
+        for (int index = 0; index < 3; index++) {
+            mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrongLogin))
+                    .andExpect(jsonPath("$.detail_code").value("INVALID_CREDENTIALS"));
+        }
+        assertThat(jdbcTemplate.update("UPDATE auth_credentials SET locked_until = now() - interval '1 minute'"
+                + " WHERE user_id = ? AND status = 'locked'", userId)).isEqualTo(1);
+
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrongLogin))
+                .andExpect(jsonPath("$.detail_code").value("INVALID_CREDENTIALS"));
+
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT failed_attempt_count, locked_until FROM auth_credentials WHERE user_id = ?", userId))
+                .containsEntry("failed_attempt_count", 1).containsEntry("locked_until", null);
+        login("p0_prod_test_admin", "p0_prod_test_password");
+    }
+
+    @Test
+    void lockedCredentialKeepsIssuedSessionButDisabledCredentialRevokesIt() throws Exception {
         JsonNode login = login("p0_prod_test_admin", "p0_prod_test_password");
         String accessToken = login.at("/data/access_token").asText();
 
-        // Token is valid before the credential is locked
-        mockMvc.perform(get("/api/v1/ops/production-readiness/items")
-                        .header("Authorization", "Bearer " + accessToken))
-                .andExpect(status().isOk());
-
-        // Admin/lockout disables the credential (lock window in the future)
         String userId = jdbcTemplate.queryForObject(
                 "SELECT id FROM access_users WHERE username = ?", String.class, "p0_prod_test_admin");
         jdbcTemplate.update("""
@@ -228,11 +295,24 @@ class ProductionAuthJdbcIntegrationTests {
                  WHERE user_id = ?
                 """, userId);
 
-        // The already-issued access token must now be rejected, not honoured until expiry
-        int statusAfterLock = mockMvc.perform(get("/api/v1/ops/production-readiness/items")
+        // 第 851 条：锁定期间已登录的访问与续登录照常，否则知道登录名的人连错几次就能把当班的人踢下线。
+        mockMvc.perform(get("/api/v1/ops/production-readiness/items")
                         .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        MvcResult refreshed = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refresh_token\": \"%s\", \"device_id\": \"prod-web-1\"}"
+                                .formatted(login.at("/data/refresh_token").asText())))
+                .andExpect(status().isOk())
+                .andReturn();
+        String renewedToken = objectMapper.readTree(refreshed.getResponse().getContentAsString()).at("/data/access_token").asText();
+
+        jdbcTemplate.update("UPDATE auth_credentials SET status = 'disabled' WHERE user_id = ?", userId);
+        int statusAfterDisable = mockMvc.perform(get("/api/v1/ops/production-readiness/items")
+                        .header("Authorization", "Bearer " + renewedToken))
                 .andReturn().getResponse().getStatus();
-        assertThat(statusAfterLock).isIn(401, 403);
+        assertThat(statusAfterDisable).isIn(401, 403);
     }
 
     @Test

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,6 +58,7 @@ class StaffJdbcIntegrationTests {
     private com.complex.platform.access.AccessRepository accessRepository;
 
     @Autowired StaffRegistrationService registrations;
+    @Autowired AuthService auth;
     @Autowired StaffWorkPhoneAttendanceService workPhoneAttendance;
     @Autowired com.complex.platform.terminal.TerminalDeviceRepository terminals;
     @Autowired com.complex.platform.governance.review.SupervisorReviewRepository reviews;
@@ -126,6 +127,9 @@ class StaffJdbcIntegrationTests {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM access_users WHERE id = ?", Integer.class, approved.userId()))
                 .isEqualTo(1);
+        // 第 852 条：开发档同样可用手机号登录，登录名仍是账号编号。
+        assertThat(auth.login(new AuthService.LoginRequest(submitted.phone(), "Init-Pass-Staff-1", null, null, null)).user())
+                .returns(approved.userId(), AuthService.ApiUser::id).returns("staff_" + submitted.id(), AuthService.ApiUser::username);
         // approval_result 通知已下发（有写入方）。
         assertThat(repository.listNotices(null)).anySatisfy(n -> {
             assertThat(n.staffProfileId()).isEqualTo(submitted.id());
@@ -295,9 +299,9 @@ class StaffJdbcIntegrationTests {
     @Test
     void personalValuesAreEncryptedAndCanBeReadInternally() {
         StaffProfileRecord staff = submitRegistration(null);
-        assertThat(staff.phone()).isEqualTo("13800138000");
+        assertThat(staff.phone()).matches("139\\d{8}");
         assertThat(jdbcTemplate.queryForObject("SELECT phone FROM staff_profiles WHERE id=?", String.class, staff.id()))
-                .startsWith("enc:v1:").doesNotContain("13800138000");
+                .startsWith("enc:v1:").doesNotContain(staff.phone());
         assertThat(jdbcTemplate.queryForObject("SELECT id_doc FROM staff_profiles WHERE id=?", String.class, staff.id()))
                 .startsWith("enc:v1:");
     }
@@ -326,12 +330,12 @@ class StaffJdbcIntegrationTests {
         StaffProfileRecord submitted;
         if (merchantId == null) {
             var proof=StaffTestActors.deviceProof();
-            var receipt=registrations.selfRegister(new com.complex.platform.access.staff.dto.StaffSelfRegistrationRequest(key(),"project_main",null,"员工"+key(),"13800138000","110101199001010000",proof[0],proof[1]));
+            var receipt=registrations.selfRegister(new com.complex.platform.access.staff.dto.StaffSelfRegistrationRequest(key(),"project_main",null,"员工"+key(),StaffTestActors.phone(),"110101199001010000",proof[0],proof[1]));
             submitted=repository.findProfileById(receipt.id()).orElseThrow();
         } else {
             jdbcTemplate.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', ?, 'active', now(), now()) ON CONFLICT (id) DO NOTHING", "project_main", "project_main"); // 18F（第 81 条 81-R1）：商户主项目＝登记项目
             jdbcTemplate.update("INSERT INTO merchants(id,merchant_name,merchant_type,business_entity_id,project_id,status,created_at,updated_at) VALUES(?,?,'retail','project_main','project_main','active',now(),now()) ON CONFLICT(id) DO NOTHING",merchantId,merchantId);
-            submitted=service.submitRegistration(new StaffRegistrationRequest(key(),null,"project_main",merchantId,"员工"+key(),"13800138000","110101199001010000",null));
+            submitted=service.submitRegistration(new StaffRegistrationRequest(key(),null,"project_main",merchantId,"员工"+key(),StaffTestActors.phone(),"110101199001010000",null));
         }
         StaffTestActors.actor("usr_m010_reviewer","platform_admin","project_main",null);
         StaffTestActors.alignRowToSession(jdbcTemplate);

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest;
@@ -38,6 +38,8 @@ public class StaffApprovalService {
     @org.springframework.beans.factory.annotation.Autowired private com.complex.platform.terminal.TerminalDeviceService terminalDevices;
     // 第十八批 CJ 段第 416 条 416-R2：排班发布审批原件的点位写空间名。
     @org.springframework.beans.factory.annotation.Autowired private com.complex.platform.governance.PlatformRepository platform;
+    // 第十八批 FJ 段第 852 条：离职后手机号可能已归别的在职员工，复职时重新登记。
+    @org.springframework.beans.factory.annotation.Autowired private StaffLoginNames loginNames;
     /** 第十八批 CJ 段第 416 条 416-R2（PGM:287 日期时间全中文）：排班发布审批原件的起止按北京时间到分钟。 */
     static final java.time.format.DateTimeFormatter TIME =
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(com.complex.platform.common.LocalZone.ID);
@@ -214,6 +216,7 @@ public class StaffApprovalService {
         if (!current.equals(before)) {
             throw ApiException.conflict("EMPLOYMENT_STATUS_CHANGED", "员工状态在复核期间已被其他已生效复核变更，请重新发起");
         }
+        if ("departed".equals(before) && !"departed".equals(after)) loginNames.assign(profile.userId(), profile.phone());
         repository.saveProfile(profile.withEmploymentStatus(after, checkedAt));
         if (java.util.Set.of("suspended", "departed").contains(after)) {
             access.revokeEmploymentGrants(profile.userId(), reviewId, String.valueOf(row.get("initiated_by")), checkedAt);

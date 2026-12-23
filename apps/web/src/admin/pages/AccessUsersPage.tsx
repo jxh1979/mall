@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -8,6 +8,7 @@ import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefin
 import { PermissionButton } from "../security/Can";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
+import { FormModal } from "../components/FormModal";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
 import { APPROVAL_ROUTES, approvalNamesIn, isAuditTemplate } from "./permissionTemplateApproval";
@@ -34,6 +35,8 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
   const [templateNotice, setTemplateNotice] = React.useState<string | null>(null);
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
+  // 第十八批 FJ 段第 852 条：员工用手机号登录，注册申请须带手机号。
+  const [staffPhone, setStaffPhone] = React.useState("");
   const [accountType, setAccountType] = React.useState("staff");
   const [consentReference, setConsentReference] = React.useState("");
   const [evidenceAttachmentIds, setEvidenceAttachmentIds] = React.useState("");
@@ -52,6 +55,11 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
   const [windowFrom, setWindowFrom] = React.useState("");
   const [windowTo, setWindowTo] = React.useState("");
   const [windowBusy, setWindowBusy] = React.useState(false);
+  // 第十八批 FJ 段第 852 条：员工忘了密码，在本页给该账号重置。
+  const [resetTarget, setResetTarget] = React.useState<AccessUserRow | null>(null);
+  const [resetPassword, setResetPassword] = React.useState("");
+  const [resetError, setResetError] = React.useState("");
+  const [resetBusy, setResetBusy] = React.useState(false);
   const [status, setStatus] = React.useState("active");
   const [selectedTemplateId, setSelectedTemplateId] = React.useState("");
   // 第十八批 DK 段第 605 条 605-R1：权限字典（须审批标记与中文名），只用来给新建弹窗的模板下拉预先变灰。
@@ -141,11 +149,13 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
       if (accountType !== "outsourced_vendor") {
         const registration = await api.post<{ id: string }>("/api/v1/staff/registrations", {
           name: username.trim(),
+          phone: staffPhone.replace(/[\s-]/g, ""),
           projectId: organizationId.trim(),
           merchantId: merchantId.trim() || undefined,
         });
-        setActionResult(`员工注册申请已提交：${registration.id}。在员工档案中完成公司审批后生成账号，并自动获得员工自助权限。`);
+        setActionResult(`员工注册申请已提交：${registration.id}。在员工档案中完成公司审批后生成账号，员工用这个手机号登录，并自动获得员工自助权限。`);
         setUsername("");
+        setStaffPhone("");
         setCreateOpen(false);
         return;
       }
@@ -317,6 +327,20 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
     }
   }
 
+  async function submitPasswordReset(target: AccessUserRow) {
+    setResetError("");
+    setResetBusy(true);
+    try {
+      await api.post(`/api/v1/access/users/${encodeURIComponent(target.id)}/password-reset`, { newPassword: resetPassword });
+      setActionResult(`已重置密码：${target.username}。该账号已在所有设备上退出，请把新密码告诉本人，由本人登录后在右上角修改。`);
+      setResetTarget(null);
+    } catch (resetFailure) {
+      setResetError(resetFailure instanceof Error ? resetFailure.message : "重置密码失败");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   // 第五批（人事域）KPI 接线：在职员工数=员工类启用账号计数（余额，平台口径），端点失败/无权回退「—」并隐藏入口。
   const headcountKpi = useMetricKpiValue(api, "staff.active_headcount", {});
 
@@ -385,11 +409,32 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
                 <td>{row.merchantId ? (merchantNames[row.merchantId] ?? <span className="admin-id-cell" title={row.merchantId}>{shortId(row.merchantId)}</span>) : "-"}</td>
                 <td>{formatBusinessStatus(row.status ?? "active")}</td>
                 <td>{windowDisplay(row.id)}</td>
-              <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看员工账号详情" onClick={(event) => { event.stopPropagation(); openUserDetail(row); }}>查看详情</button></td></tr>
+              <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看员工账号详情" onClick={(event) => { event.stopPropagation(); openUserDetail(row); }}>查看详情</button>
+                {/* 最高权限凭 U 盘登录、没有密码。整行可点可回车，按钮的点击与按键不冒泡到行上。 */}
+                {row.id === "usr_master_authority" ? null : (
+                  <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                    <PermissionButton permissionsState={effectivePermissions} permissions={["access.user.manage"]} data-testid={`access-user-reset-${row.id}`} onClick={() => { setResetPassword(""); setResetError(""); setResetTarget(row); }}>重置密码</PermissionButton>
+                  </span>
+                )}</td></tr>
             ))}</tbody>
           </table>
         </div>
       </AdminDataState>
+      <FormModal
+        open={resetTarget !== null}
+        title={`重置密码：${resetTarget?.username ?? ""}`}
+        description="重置后该账号在所有设备上的登录都会退出，须用新密码重新登录。"
+        testId="access-user-reset"
+        submitTestId="access-user-reset-submit"
+        submitLabel="确认重置"
+        submitting={resetBusy}
+        error={resetError}
+        validate={() => (resetPassword.length < 8 ? "新密码不能少于 8 位。" : null)}
+        onSubmit={() => { if (resetTarget) void submitPasswordReset(resetTarget); }}
+        onClose={() => setResetTarget(null)}
+      >
+        <label>新密码（不少于 8 位）<input type="password" autoComplete="new-password" data-testid="access-user-reset-password" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} /></label>
+      </FormModal>
       <GuidedFlowModal
         open={createOpen}
         title="新建员工账号"
@@ -403,16 +448,17 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
         steps={[
           {
             title: "账号信息",
-            description: "员工填写姓名并提交注册申请；外部协作机构填写登录账号与初始密码。",
+            description: "员工填写姓名与手机号并提交注册申请；外部协作机构填写登录账号与初始密码。",
             validate: () => {
               if (!username.trim()) return "员工账号不能为空。";
-              if (accountType === "outsourced_vendor" && !password.trim()) return "初始密码不能为空。";
-              return null;
+              if (accountType === "outsourced_vendor") return password.trim() ? null : "初始密码不能为空。";
+              return /^1[3-9]\d{9}$/.test(staffPhone.replace(/[\s-]/g, "")) ? null : "请填写员工的 11 位手机号，员工用它登录。";
             },
             content: (
               <>
                 <label>{accountType === "outsourced_vendor" ? "登录账号" : "员工姓名"}<input data-testid="access-user-name" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-                {accountType === "outsourced_vendor" ? <label>初始密码<input data-testid="access-user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="首次登录使用" /></label> : null}
+                {accountType === "outsourced_vendor" ? <label>初始密码（不少于 8 位）<input data-testid="access-user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="首次登录使用" /></label>
+                  : <label>手机号（员工用它登录）<input data-testid="access-user-phone" inputMode="tel" value={staffPhone} onChange={(event) => setStaffPhone(event.target.value)} /></label>}
                 <label>账号类型<select data-testid="access-user-account-type" value={accountType} onChange={(event) => setAccountType(event.target.value)}>
                   <option value="staff">员工注册申请</option>
                   <option value="outsourced_vendor">外部协作机构账号</option>

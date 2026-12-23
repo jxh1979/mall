@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -114,6 +114,24 @@ describe("AdminApi 商户手机应用令牌模式", () => {
     expect(store.tokens()).toBeNull();
     expect(store.deviceId()).toBe("WBABCDEFGHJKMN");
     expect(expired).toHaveBeenCalledTimes(1);
+  });
+
+  it("第 864 条：续期被限速时令牌保留、不通知会话失效，提示稍后再试", async () => {
+    const limited = new Response(JSON.stringify({ code: "RATE_LIMITED", detail_code: "RATE_LIMITED", message: "请求过于频繁，请稍后再试" }), { status: 429 });
+    const fetchMock = vi.fn().mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(limited);
+    vi.stubGlobal("fetch", fetchMock);
+    const client = await loadClient();
+    const store = fakeStore({ accessToken: "at-1", refreshToken: "rt-1" }, "WBABCDEFGHJKMN");
+    client.configureMerchantAppMode(store, "0.1.0");
+    const api = new client.AdminApi();
+    const expired = vi.fn();
+    api.onSessionExpired = expired;
+
+    const error = await api.get("/api/v1/merchant-portal/settlements").catch((e: unknown) => e as Error);
+
+    expect(store.clearTokens).not.toHaveBeenCalled();
+    expect(expired).not.toHaveBeenCalled();
+    expect((error as Error).message).toBe("请求过于频繁，请稍后再试");
   });
 
   it("App 里四类导出不发请求、提示到商户网页门户办理；页内显示证件照片照常请求", async () => {

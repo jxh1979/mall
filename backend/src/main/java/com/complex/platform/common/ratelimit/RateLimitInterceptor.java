@@ -1,6 +1,6 @@
 package com.complex.platform.common.ratelimit;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,7 +12,7 @@ import org.springframework.util.AntPathMatcher;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
- * 敏感端点应用层限速（按来源 IP）：登录/刷新/手机登录、支付、退款——同一 IP 超过阈值即
+ * 敏感端点应用层限速（按来源 IP）：登录/手机登录、支付、退款——同一 IP 超过阈值即
  * 429 {@code RATE_LIMITED} + {@code Retry-After}（信封与头由 {@link com.complex.platform.common.api.GlobalExceptionHandler} 统一）。
  *
  * <p>与既有「账号锁定」互补而不冲突：账号锁定（{@code ProductionAuthService}，DB 持久）按同一凭证连续失败次数封号，
@@ -30,9 +30,9 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private record Rule(String pattern, Category category) {}
 
     // 覆盖清单：鉴权 + money-movement（支付/退款）端点；其余高危写按需追加即可。路径用 Ant 风格（* 匹配单段）。
+    // 续登录不列入：它要带两个猜不出的长随机令牌，限了只会把同一出口下当班的员工踢回登录页（第 864 条）。
     private static final List<Rule> RULES = List.of(
             new Rule("/api/v1/auth/login", Category.AUTH),
-            new Rule("/api/v1/auth/refresh", Category.AUTH),
             // U07-004：公开自助注册入口按认证类频控（PGM L579 设备绑定契约落地前后均须防刷）。
             new Rule("/api/v1/staff/self-registrations", Category.AUTH),
             new Rule("/api/v1/customer/auth/phone-login", Category.AUTH),

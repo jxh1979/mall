@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.70
+  version: V1.71
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -545,6 +545,93 @@ paths:
       x-auth-context: staff-token
       requestBody:
         $ref: "#/components/requestBodies/AccessUserRequest"
+  /api/v1/access/me/password:
+    post:
+      tags:
+        - access
+      operationId: changeOwnPassword
+      summary: 本人修改密码
+      description: 第十八批 FJ 段第 852 条：本人改密，仅需已登录。old_password 不对 400 OLD_PASSWORD_INCORRECT（原密码不正确）；new_password 少于 8 位 400 VALIDATION_FAILED（密码不能少于 8 位）。改成后撤销本账号全部登录会话，包括当前会话，须用新密码重新登录。没有密码的账号（最高权限凭授权 U 盘登录）按原密码不正确拒绝。成功留痕 access.user.password_changed（metadata 只带撤销会话数 sessions_revoked），失败留痕 access.user.password_change_failed，均不写密码。
+      x-permission: authenticated
+      x-data-scope: self
+      x-terminal-allowed:
+        - web
+        - merchant_portal
+        - merchant_app
+      x-idempotency-required: false
+      x-audit-event-success: access.user.password_changed
+      x-audit-event-failure: access.user.password_change_failed
+      x-auth-context: staff-token
+      x-failure-codes:
+        - OLD_PASSWORD_INCORRECT
+        - VALIDATION_FAILED
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountPasswordChangeRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/access/users/{user_id}/password-reset:
+    post:
+      tags:
+        - access
+      operationId: resetAccessUserPassword
+      summary: 重置账号密码
+      description: 第十八批 FJ 段第 852 条：员工忘了密码时由持 access.user.manage 的人重置，改成后撤销该账号全部登录会话；停用的账号重置后仍停用。账号不存在 404 USER_NOT_FOUND；目标账号不在操作人按 access.user.manage 可触及的范围内 403 CROSS_ORG_FORBIDDEN；带商户的操作人重置其他商户的账号 403 CROSS_MERCHANT_FORBIDDEN；平台管理员账号只能由平台管理员或最高权限重置，否则 403 PLATFORM_ADMIN_REQUIRED；最高权限凭授权 U 盘登录、不设密码，403 MASTER_AUTHORITY_PASSWORD_FORBIDDEN；new_password 少于 8 位 400 VALIDATION_FAILED。成功留痕 access.user.password_reset（metadata 只带撤销会话数 sessions_revoked），失败留痕 access.user.password_reset_failed，均不写密码。
+      x-permission: access.user.manage
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: access.user.password_reset
+      x-audit-event-failure: access.user.password_reset_failed
+      x-auth-context: staff-token
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - VALIDATION_FAILED
+        - USER_NOT_FOUND
+        - CROSS_ORG_FORBIDDEN
+        - CROSS_MERCHANT_FORBIDDEN
+        - PLATFORM_ADMIN_REQUIRED
+        - MASTER_AUTHORITY_PASSWORD_FORBIDDEN
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: 要重置密码的账号 id。
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountPasswordResetRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/access/audit-data-windows:
     get:
       tags:
@@ -2751,7 +2838,7 @@ paths:
         - auth
       operationId: login
       summary: 员工或商户员工登录
-      description: 第 23 条 23-R1（第十八批裁决 6）：网页登录（请求体不带 device_id）成功时另下发 Set-Cookie complex_device_no——浏览器设备编号（WB＋12 位），HttpOnly、SameSite=Strict、Path=/、Max-Age 400 天；Cookie 里的编号已在后台登记的沿用并续期，没有或未登记的发新号并登记；退出登录不清此 Cookie。请求体带 device_id、或请求头 X-Terminal-Type 报员工工作手机、员工私人手机、平板、一体机（设备绑定型终端）的设备端登录不下发、不登记。导出密码与页面暗纹用这个编号。第 25 条 25-R1：terminal_type=merchant_app 只接受商户账号登录，否则 403 MERCHANT_APP_ACCOUNT_REQUIRED（商户手机应用只接受商户账号）。第 25 条 25-R2：terminal_type=merchant_app 的登录不下发 complex_device_no Cookie；请求体 device_id 为本 App 上次拿到的设备编号，已登记的沿用，没有或未登记的发新号并在登录成功后登记；响应 device_id 返回本次会话设备编号（第十八批裁决 19）。
+      description: 第 23 条 23-R1（第十八批裁决 6）：网页登录（请求体不带 device_id）成功时另下发 Set-Cookie complex_device_no——浏览器设备编号（WB＋12 位），HttpOnly、SameSite=Strict、Path=/、Max-Age 400 天；Cookie 里的编号已在后台登记的沿用并续期，没有或未登记的发新号并登记；退出登录不清此 Cookie。请求体带 device_id、或请求头 X-Terminal-Type 报员工工作手机、员工私人手机、平板、一体机（设备绑定型终端）的设备端登录不下发、不登记。导出密码与页面暗纹用这个编号。第 25 条 25-R1：terminal_type=merchant_app 只接受商户账号登录，否则 403 MERCHANT_APP_ACCOUNT_REQUIRED（商户手机应用只接受商户账号）。第 25 条 25-R2：terminal_type=merchant_app 的登录不下发 complex_device_no Cookie；请求体 device_id 为本 App 上次拿到的设备编号，已登记的沿用，没有或未登记的发新号并在登录成功后登记；响应 device_id 返回本次会话设备编号（第十八批裁决 19）。 第十八批 FJ 段第 851、852、864 条：login_name 员工填档案登记的手机号或账号编号，其他账号填登录名；号码没登记、员工已离职与密码错都返回 401 INVALID_CREDENTIALS，账号、员工状态或凭证已停用 401 USER_NOT_ACTIVE。同一账号连续输错 5 次锁 15 分钟，锁定期间新登录 401 ACCOUNT_LOCKED（密码对也不放行），已登录的会话与续登录不受影响；锁满时长后失败次数从头数，登录成功、改密或重置密码后也清零。同一外网地址每分钟最多 30000 次（与客人手机号登录、取登录验证码、员工自助注册合计），超过 429 RATE_LIMITED。
       security: []
       x-permission: public
       x-data-scope: none
@@ -2776,6 +2863,8 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "429":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -2901,6 +2990,7 @@ paths:
         - auth
       operationId: refreshToken
       summary: 刷新会话
+      description: 凭续登录令牌与当前访问令牌换一对新令牌。第十八批 FJ 段第 851、864 条：续登录不限次、不返回 429，也不受账号临时锁定影响；续登录令牌或当前访问令牌缺失 400 VALIDATION_FAILED；令牌失效或过期 401 REFRESH_TOKEN_INVALID；账号、员工状态或凭证已停用 401 USER_NOT_ACTIVE。
       x-permission: authenticated
       x-data-scope: current-session
       x-terminal-allowed:
@@ -2918,6 +3008,8 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "500":
@@ -19296,7 +19388,7 @@ paths:
       operationId: reviewStaffRegistration
       summary: 审批员工注册
       description: 所属公司或平台授权管理者审核，提交人不得自审；批准后建立账号、员工自助角色和已选职级，保留其他档案资料。商户本身不能审批员工注册。
-        18E：持可跨项目角色的，登记项目在其 staff.profile.review 可触及的项目内即可审批；本公司的申请只在该权限另有非可跨项目角色来源时可审批；范围外 403（CROSS_ORG_FORBIDDEN），范围在进入幂等之前判；带职级的注册随审批落地职级，沿用本次审批已核过的范围、不另按 access.staff_level.manage 核新账号；商户账号仍不能审批（403 COMPANY_APPROVAL_REQUIRED）。 第十八批 DT 段第 721 条（BSM:1464「经对应域公司批准后账号生效……按该商户所属经营域确定」；规矩 65；PGM:659「所有业务数据默认按项目隔离」；JDT-23、JDT-29）：商户代交（registration_source=merchant_submitted）的注册，审批人不挂商户、本人持 staff.profile.review 有非可跨项目角色来源、所属公司是该商户业态的域公司（口径同 submitStaffRegistration，按员工登记项目解析，商户在多个项目经营的，各项目的城市项目公司只管本项目登记的员工），且员工登记项目在其 staff.profile.review 可触及的项目内（本人项目，加可跨项目角色勾选的项目）的，也可审批（批准或驳回）；平台管理员与最高权限照旧不限；既不是该域公司又不在原有范围内的照旧 403 CROSS_ORG_FORBIDDEN，范围仍在进入幂等之前判。
+        18E：持可跨项目角色的，登记项目在其 staff.profile.review 可触及的项目内即可审批；本公司的申请只在该权限另有非可跨项目角色来源时可审批；范围外 403（CROSS_ORG_FORBIDDEN），范围在进入幂等之前判；带职级的注册随审批落地职级，沿用本次审批已核过的范围、不另按 access.staff_level.manage 核新账号；商户账号仍不能审批（403 COMPANY_APPROVAL_REQUIRED）。 第十八批 DT 段第 721 条（BSM:1464「经对应域公司批准后账号生效……按该商户所属经营域确定」；规矩 65；PGM:659「所有业务数据默认按项目隔离」；JDT-23、JDT-29）：商户代交（registration_source=merchant_submitted）的注册，审批人不挂商户、本人持 staff.profile.review 有非可跨项目角色来源、所属公司是该商户业态的域公司（口径同 submitStaffRegistration，按员工登记项目解析，商户在多个项目经营的，各项目的城市项目公司只管本项目登记的员工），且员工登记项目在其 staff.profile.review 可触及的项目内（本人项目，加可跨项目角色勾选的项目）的，也可审批（批准或驳回）；平台管理员与最高权限照旧不限；既不是该域公司又不在原有范围内的照旧 403 CROSS_ORG_FORBIDDEN，范围仍在进入幂等之前判。 第十八批 FJ 段第 852 条（规矩 81；PGM:876）：批准后员工用档案手机号（去掉空格、横线与 86 国别码）登录，账号上只存号码摘要、不落明文，登录名仍是账号编号；没有登记 11 位手机号 400 STAFF_PHONE_INVALID，该手机号已归其他在职员工 409 STAFF_PHONE_IN_USE，都不建账号；已离职员工不占号。
       x-permission: staff.profile.review
       x-data-scope: project
       x-terminal-allowed:
@@ -19417,6 +19509,58 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
+  /api/v1/staff/profiles/{id}/phone:
+    post:
+      tags:
+        - access
+      operationId: changeStaffPhone
+      summary: 更换员工手机号
+      description: 第十八批 FJ 段第 852 条（规矩 81）：员工用档案里的手机号登录，在档案里换号，同一笔起旧号登不进、改用新号；待审批的注册没有手机号的也在这里补。phone 去掉空格、横线与 86 国别码后须是 11 位手机号，否则 400 STAFF_PHONE_INVALID；该手机号已归其他在职员工 409 STAFF_PHONE_IN_USE、档案不改；已离职员工不占号，其换号只改档案，复职生效时再登记为登录用的号。范围口径同 setStaffSalesPosition，范围外 403 CROSS_ORG_FORBIDDEN 或 CROSS_MERCHANT_FORBIDDEN；档案不存在 404 STAFF_NOT_FOUND。返回员工档案（手机号脱敏）。成功留痕 staff.profile.phone_changed（metadata 带改前改后的脱敏手机号与事由），失败留痕 staff.profile.phone_change_failed。
+      x-permission: staff.profile.review
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: staff.profile.phone_changed
+      x-audit-event-failure: staff.profile.phone_change_failed
+      x-auth-context: staff-token
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - VALIDATION_FAILED
+        - STAFF_PHONE_INVALID
+        - STAFF_PHONE_IN_USE
+        - STAFF_NOT_FOUND
+        - CROSS_ORG_FORBIDDEN
+        - CROSS_MERCHANT_FORBIDDEN
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 员工档案 id。
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffPhoneChangeRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/staff/profiles/{id}/archive:
     post:
       tags:
@@ -49751,11 +49895,12 @@ paths:
                   maxLength: 128
                 username:
                   type: string
-                  description: 登录名
+                  description: 登录名；不能填手机号（手机号是员工登录用的号），否则 400 VALIDATION_FAILED。
                   maxLength: 64
                 password:
                   type: string
-                  description: 初始密码
+                  description: 初始密码，不少于 8 位
+                  minLength: 8
                   maxLength: 128
                 contact_name:
                   type: string
@@ -56641,7 +56786,7 @@ paths:
         HR 节点）、EMPLOYMENT_STATUS_CHANGED（通过落地时状态已被其他已生效复核变更）。 HR 不由申请人指定；直属领导计第一级，共取三层组织上级后再回避发起人或受益人，不额外上移补第四层。部门 HR
         配置或可用链缺失时保持待处理，补齐后重新生成审批链。 独立状态变更须由有权限且在范围内的直属领导发起；本人请假和注册审批不套用此发起限制。第十八批 FG 段第 830 条（规矩 74「老板发起后，由该店所属经营域的公司（如娱乐平台公司）有权的人批，再加人力会签；老板不能批自己发起的」）：往上不足三级、链顶是不设上级的商户老板或最高权限的，按实有几级生成；商户老板本人发起、主线没有别人的，主线为一个 approver_kind=role、approver_id 为空的节点，由该店所属经营域公司里经角色持有 governance.supervisor_review.approve、管理范围覆盖该员工的人审批，该公司没有这样的人时保持待处理。持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 review_status=approved。最高权限本人发起不受直属领导限制。
         批准后未到effective_at只登记排期；批准且到时即撤销员工角色、岗位模板、临时及单独增权，旧业务会话和重新登录失效。权限判定同步检查已批准到期状态，不等待定时作业间隔。待办交接、设备和工资结清另行继续；无人接手不保留原权限。恢复在职不会自动复活已撤销授权。
-        18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.profile.review 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN）；只改范围判定，发起复核与直属领导前置不变。
+        18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.profile.review 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN）；只改范围判定，发起复核与直属领导前置不变。 第十八批 FJ 段第 852 条（规矩 81）：已离职员工复职，到生效时按档案手机号重新登记登录用的号；号码已归其他在职员工的 409 STAFF_PHONE_IN_USE、状态不变，须先在档案里换号。
       x-permission: staff.profile.review
       x-data-scope: project
       x-auth-context: staff-token
@@ -72546,7 +72691,7 @@ components:
       properties:
         login_name:
           type: string
-          description: 登录名；支持手机号、员工号或配置的账号名，必须按账号状态、项目范围和锁定策略校验。
+          description: 登录名；员工填档案登记的手机号或账号编号，其他账号填开户时的登录名。
           maxLength: 120
         password:
           type: string
@@ -78484,11 +78629,12 @@ components:
         username:
           type: string
           maxLength: 64
-          description: 权限用户.username 字段；业务含义以字段名和所属接口为准，测试必须覆盖缺失、错类型和越界场景。
+          description: 登录名；不能填手机号（手机号是员工登录用的号），否则 400 VALIDATION_FAILED。
         password:
           type: string
           maxLength: 128
-          description: 初始密码；管理端手动建号时必须填写，生产环境写入 auth_credentials 的 bcrypt 哈希，不返回明文。
+          description: 初始密码，不少于 8 位；管理端手动建号时必须填写，生产环境写入 auth_credentials 的 bcrypt 哈希，不返回明文。
+          minLength: 8
         account_type:
           type: string
           enum:
@@ -78518,6 +78664,62 @@ components:
           type: string
           maxLength: 128
           description: 员工手动录入的同意/授权凭据编号；可指向附件、HR 工单或线下授权记录。
+    AccountPasswordChangeRequest:
+      type: object
+      description: 本人修改密码请求体（changeOwnPassword）。
+      additionalProperties: false
+      required:
+        - old_password
+        - new_password
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键，只记入留痕；重设同一密码结果相同，不另去重。
+        old_password:
+          type: string
+          maxLength: 72
+          writeOnly: true
+          description: 原密码。
+        new_password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+          description: 新密码，不少于 8 位；只存 bcrypt 哈希，不返回、不留痕。
+    AccountPasswordResetRequest:
+      type: object
+      description: 重置账号密码请求体（resetAccessUserPassword）。
+      additionalProperties: false
+      required:
+        - new_password
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键，只记入留痕；重设同一密码结果相同，不另去重。
+        new_password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+          description: 新密码，不少于 8 位；只存 bcrypt 哈希，不返回、不留痕。
+    StaffPhoneChangeRequest:
+      type: object
+      description: 更换员工手机号请求体（changeStaffPhone）。
+      additionalProperties: false
+      required:
+        - phone
+        - reason
+      properties:
+        phone:
+          type: string
+          maxLength: 64
+          description: 新手机号，11 位；后端加密存入档案，员工之后用它登录。
+        reason:
+          type: string
+          maxLength: 1000
+          description: 改动事由（必填）。
     AuditDataWindowRequest:
       type: object
       description: 划定外审数据时段请求体（setAuditDataWindow；第十八批裁决 77）。起止两端都含，北京时间自然日。
@@ -81049,7 +81251,7 @@ components:
           maxLength: 128
         phone:
           type: string
-          description: 手机号原值；后端加密存放，日常界面只返回脱敏值。
+          description: 手机号原值；后端加密存放，日常界面只返回脱敏值。审批通过后员工用它登录，没有登记的批准不了。
           maxLength: 64
         id_doc:
           type: string
@@ -81087,7 +81289,8 @@ components:
           maxLength: 255
         initial_password:
           type: string
-          description: 员工初始登录密码；decision=approve 时必填，审批通过即建登录凭证供员工登录。
+          description: 员工初始登录密码，不少于 8 位；decision=approve 时必填，审批通过即建登录凭证，员工用档案手机号登录。
+          minLength: 8
           maxLength: 128
     StaffDeviceBindRequest:
       type: object
@@ -85514,7 +85717,7 @@ components:
         username:
           type: string
           maxLength: 64
-          description: 下属账号登录名。
+          description: 下属账号登录名；不能填手机号（手机号是员工登录用的号），否则 400 VALIDATION_FAILED。
     BarProductCategoryRequest:
       type: object
       description: 酒吧商品分类请求体（图形化点单 POS 可配置分类）。字段必须与 OpenAPI、后端 DTO、前端请求保持一致。

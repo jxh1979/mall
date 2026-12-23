@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
@@ -270,6 +270,9 @@ class M006SecurityRegressionTests {
         assertThat(parameters.getValue().getValue("status")).isEqualTo("disabled");
         assertThatThrownBy(() -> provisioner.provisionCredential("user", " ", "active", Instant.now()))
                 .isInstanceOf(ApiException.class);
+        // 第十八批 FJ 段第 852 条：开户与改密统一不少于 8 位。
+        assertThatThrownBy(() -> provisioner.provisionCredential("user", "1234567", "active", Instant.now()))
+                .isInstanceOf(ApiException.class).hasMessageContaining("8 位");
         verifyNoMoreInteractions(jdbc);
     }
 
@@ -279,6 +282,9 @@ class M006SecurityRegressionTests {
         var provisioner = new DevAccessCredentialProvisioner(auth, repository);
         assertThatThrownBy(() -> provisioner.provisionCredential("missing", "password", "active", Instant.now()))
                 .isInstanceOf(ApiException.class);
+        users.put("target", user("target", "org", null));
+        assertThatThrownBy(() -> provisioner.provisionCredential("target", "1234567", "active", Instant.now()))
+                .isInstanceOf(ApiException.class).hasMessageContaining("8 位");
         verifyNoInteractions(auth);
     }
 
@@ -661,6 +667,7 @@ class M006SecurityRegressionTests {
         when(platform.findMerchantById("merchant")).thenReturn(Optional.of(merchant));
         when(platform.merchantStaffMayAttach("merchant", "org")).thenReturn(true); // 18F（第 81 条 81-R1）
         org.springframework.test.util.ReflectionTestUtils.setField(staff, "platformRepository", platform);
+        org.springframework.test.util.ReflectionTestUtils.setField(staff, "loginNames", mock(com.complex.platform.access.staff.StaffLoginNames.class));
         when(platform.findActiveBusinessEntityBindingByMerchantId(anyString())).thenReturn(Optional.empty());
         when(platform.listBusinessEntities()).thenReturn(List.of(new com.complex.platform.governance.BusinessEntityRecord(
                 "org", "公司", "management_company", null, null, null, "active", now, now)));

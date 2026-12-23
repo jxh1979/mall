@@ -104,7 +104,9 @@
 系统应支持员工账号、账号类型、组织/商户数据范围、初始登录凭证、基础权限模板、复制模板、临时模板。后台手动录入是企业微信关闭时的默认员工入口；必须承接同意/授权凭据或证据附件，手机号只保存不可逆哈希。临时模板可设置有效期或单次有效。
 
 验收标准：
-- Given IT/HR 管理员手动创建员工账号，When 提交员工账号、初始密码、organization_id、账号类型和可选 consent_reference/evidence_attachment_ids，Then 系统创建 access_user，写入 auth_credentials 哈希凭证，手机号不落明文，并记录 access.user.changed。
+- Given IT/HR 管理员手动创建员工账号，When 提交员工账号（登录名不能填手机号）、初始密码（不少于 8 位）、organization_id、账号类型和可选 consent_reference/evidence_attachment_ids，Then 系统创建 access_user，写入 auth_credentials 哈希凭证，手机号不落明文，并记录 access.user.changed。
+- Given 员工注册申请已审批通过，When 员工用档案登记的手机号或账号编号登录，Then 登录成功；同一手机号只归一个在职员工账号，在档案里换号后旧号登不进、改用新号。
+- Given 员工忘了密码，When 持 access.user.manage 且管得到该账号的人重置，或员工记得原密码、本人在后台右上角修改，Then 新密码不少于 8 位，该账号全部会话作废，留痕不写密码。
 - Given 商户范围管理员手动创建账号，When 请求 merchant_id 与自身 merchant_id 不一致，Then 系统拒绝并返回 CROSS_MERCHANT_FORBIDDEN。
 - Given 管理员复制“普通员工”模板为“普通员工01”，When 修改模板权限，Then 原模板不受影响，新模板记录来源模板。
 - Given 临时模板设置单次有效，When 被使用一次后，Then 系统自动失效并记录使用结果。

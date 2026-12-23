@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { apiErrorFromResponse } from "../../shared/apiError";
 import { announceReplayed, beginWriteOperation } from "../../shared/operationKey";
 import type { DownloadedFile } from "../types";
@@ -362,36 +362,26 @@ export class AdminApi {
   }
 
   private async doRefresh(): Promise<boolean> {
-    try {
-      if (merchantApp) return await this.refreshMerchantApp(merchantApp.store);
-      // 刷新令牌在 HttpOnly Cookie 里（浏览器自动携带）；空体即可，后端从 Cookie 取。带 CSRF 头 + credentials。
-      const headers = new Headers({ "content-type": "application/json", "x-terminal-type": this.terminalType });
-      this.applyAuth(headers, "POST");
-      const response = await fetch(`${this.apiBaseUrl}/api/v1/auth/refresh`, {
-        method: "POST",
-        headers,
-        body: "{}",
-        credentials: "include",
-      });
-      // 成功即续期：后端已用 Set-Cookie 轮转新令牌 Cookie，JS 无需读取令牌本身。
-      return response.ok;
-    } catch {
-      return false;
-    }
+    if (merchantApp) return this.refreshMerchantApp(merchantApp.store);
+    // 刷新令牌在 HttpOnly Cookie 里（浏览器自动携带），空体即可；成功即续期：后端已用 Set-Cookie 轮转新令牌 Cookie。
+    return (await this.postRefresh("{}")).ok;
   }
 
-  /** 商户手机应用：头带旧访问令牌，体带刷新令牌与设备编号（绑定设备编号的会话刷新须同号）；成功存新令牌，失败只清令牌、设备编号保留，随后回登录页。 */
+  /** 限速、服务器出错或断网时抛错：会话还在，页面提示稍后再试、不回登录页（第 864 条）；其余拒绝由调用方按会话失效处理。 */
+  private async postRefresh(body: string): Promise<Response> {
+    const path = "/api/v1/auth/refresh";
+    const headers = new Headers({ "content-type": "application/json", "x-terminal-type": this.terminalType });
+    this.applyAuth(headers, "POST");
+    const response = await fetch(`${this.apiBaseUrl}${path}`, { method: "POST", headers, body, credentials: credentialsMode() });
+    if (response.status === 429 || response.status >= 500) throw apiErrorFromResponse(path, response.status, await response.text());
+    return response;
+  }
+
+  /** 商户手机应用：头带旧访问令牌，体带刷新令牌与设备编号（绑定设备编号的会话刷新须同号）；成功存新令牌，被拒只清令牌、设备编号保留，随后回登录页。 */
   private async refreshMerchantApp(store: MerchantAppStore): Promise<boolean> {
     const tokens = store.tokens();
     if (tokens) {
-      const headers = new Headers({ "content-type": "application/json", "x-terminal-type": this.terminalType });
-      this.applyAuth(headers, "POST");
-      const response = await fetch(`${this.apiBaseUrl}/api/v1/auth/refresh`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(normalizeRequestBody({ refreshToken: tokens.refreshToken, deviceId: store.deviceId() ?? undefined })),
-        credentials: "omit",
-      });
+      const response = await this.postRefresh(JSON.stringify(normalizeRequestBody({ refreshToken: tokens.refreshToken, deviceId: store.deviceId() ?? undefined })));
       const renewed = response.ok ? (unwrap(await response.json()) as { accessToken?: string; refreshToken?: string; deviceId?: string } | null) : null;
       if (renewed?.accessToken) {
         await store.save({ accessToken: renewed.accessToken, refreshToken: renewed.refreshToken ?? tokens.refreshToken }, renewed.deviceId ?? store.deviceId());

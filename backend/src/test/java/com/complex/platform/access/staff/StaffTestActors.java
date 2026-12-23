@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.*;
 import com.complex.platform.auth.SessionIssuer;
@@ -12,6 +12,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /** 测试明确写入角色授权，不依赖管理员类型自动拥有敏感权限。事务结束自动回滚。 */
 final class StaffTestActors {
+    /** 第 852 条：员工用手机号登录，一个号只归一个在职员工，要批准的注册各用各的号。 */
+    static String phone() {
+        return "139%08d".formatted(java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000_000));
+    }
     static void grant(JdbcTemplate jdbc, AccessRepository access, String id, String project) {
         if (access.findUserById(id).isEmpty()) access.createUser(new AccessUser(id,id,"staff",project,null,"active",Instant.now()));
         jdbc.update("INSERT INTO roles(id,role_name,description,data_scope,status,created_at) VALUES('role_m010_fixture','M010 测试管理','M010 测试角色','platform','active',now()) ON CONFLICT(id) DO NOTHING");

@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -147,6 +147,25 @@ describe("StaffProfilesPage 员工档案销售岗维护（ADM-STF-004）", () =>
       "/api/v1/staff/profiles/sp-1/sales-position",
       { salesPosition: true, reason: "转岗销售" },
     ));
+  });
+
+  it("第 852 条：在档案里改手机号——缺事由、不是 11 位都先拦下；提交带新号与事由，提示之后用新号登录", async () => {
+    const api = makeApi();
+    const setActionResult = vi.fn();
+    renderPage(api, setActionResult);
+    await waitFor(() => expect(screen.queryByTestId("staff-profile-change-phone-sp-1")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("staff-profiles-new-phone"), { target: { value: "13912345678" } });
+    fireEvent.click(screen.getByTestId("staff-profile-change-phone-sp-1"));
+    expect(screen.getByTestId("staff-profiles-error").textContent).toContain("改动事由");
+    fireEvent.change(screen.getByTestId("staff-profiles-reason"), { target: { value: "本人换号" } });
+    fireEvent.change(screen.getByTestId("staff-profiles-new-phone"), { target: { value: "139" } });
+    fireEvent.click(screen.getByTestId("staff-profile-change-phone-sp-1"));
+    expect(screen.getByTestId("staff-profiles-error").textContent).toContain("11 位手机号");
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("staff-profiles-new-phone"), { target: { value: "139 1234-5678" } });
+    fireEvent.click(screen.getByTestId("staff-profile-change-phone-sp-1"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/staff/profiles/sp-1/phone", { phone: "13912345678", reason: "本人换号" }));
+    await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ 结果: "员工手机号已更换，之后用新手机号登录" })));
   });
 
   it("已是销售岗的员工按钮为「取消销售岗」，点击下发 false", async () => {

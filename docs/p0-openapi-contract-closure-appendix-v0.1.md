@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.70
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.71
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1502 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1505 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3004 | 人工事件矩阵正文未覆盖 2955 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1502 | 人工任务映射正文未逐项覆盖 1496 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 923 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3010 | 人工事件矩阵正文未覆盖 2961 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1505 | 人工任务映射正文未逐项覆盖 1499 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 926 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -40,7 +40,7 @@
 | `access.staff_level.view` | staff-token | project | 1 | listStaffLevels | OpenAPI 补充，以本附录为准 |
 | `access.temporary_grant.create` | staff-token | project | 1 | createTemporaryGrant | 已在权限矩阵正文出现 |
 | `access.temporary_grant.revoke` | staff-token | project | 1 | revokeTemporaryGrant | 已在权限矩阵正文出现 |
-| `access.user.manage` | staff-token | project | 2 | createAccessUser, setAuditDataWindow | 已在权限矩阵正文出现 |
+| `access.user.manage` | staff-token | project | 3 | createAccessUser, resetAccessUserPassword, setAuditDataWindow | 已在权限矩阵正文出现 |
 | `access.user.view` | staff-token | project | 3 | listAccessUsers, listAuditDataWindows, getUserEffectivePermissions | 已在权限矩阵正文出现 |
 | `admission.policy.manage` | staff-token | platform | 2 | updateApprovalDeadline, updateAccessGrantPolicy | OpenAPI 补充，以本附录为准 |
 | `amusement.business_day.manage` | staff-token | project | 1 | submitAmusementBusinessDayConfig | OpenAPI 补充，以本附录为准 |
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 16 | logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigListPoolOverflowApplications, settlementConfigWithdrawPoolOverflowApplication, listManualBackfills ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 17 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigListPoolOverflowApplications, settlementConfigWithdrawPoolOverflowApplication ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -424,7 +424,7 @@
 | `staff.payroll.manage` | staff-token | platform, project | 31 | listPayrollTaxBrackets, setStaffBaseSalary, addStaffPayrollAdjustment, addStaffCommission, closeStaffPayrollMonth, closeStaffCommissionSettlement, listStaffCommissionSettlements, listStaffPayroll, getStaffPenaltyCap, requestStaffPenaltyCap, listPayrollTaxVersions, listPayrollTaxAssessments ... | OpenAPI 补充，以本附录为准 |
 | `staff.payroll.view_mine` | staff-token | self | 7 | listStaffAdjustmentAppeals, submitStaffAdjustmentAppeal, listMyStaffPayroll, listMyStaffPayrollCommissions, staffPayrollScoreMine, staffPayrollScoreAppeal, staffPayrollDetailMine | OpenAPI 补充，以本附录为准 |
 | `staff.profile.approve` | staff-token | project | 1 | approveDeleteStaffProfile | OpenAPI 补充，以本附录为准 |
-| `staff.profile.review` | staff-token | project | 8 | reviewStaffRegistration, setStaffSalesPosition, requestDeleteStaffProfile, createStaffDispatch, endStaffDispatch, setStaffEmploymentStatus, getStaffBusinessHandover, assignStaffBusinessHandover | OpenAPI 补充，以本附录为准 |
+| `staff.profile.review` | staff-token | project | 9 | reviewStaffRegistration, setStaffSalesPosition, changeStaffPhone, requestDeleteStaffProfile, createStaffDispatch, endStaffDispatch, setStaffEmploymentStatus, getStaffBusinessHandover, assignStaffBusinessHandover | OpenAPI 补充，以本附录为准 |
 | `staff.profile.self` | staff-token | self | 2 | getMyStaffProfile, issueStaffLockerScanToken | OpenAPI 补充，以本附录为准 |
 | `staff.profile.submit` | staff-token | project | 3 | submitStaffRegistration, archiveStaffProfile, unarchiveStaffProfile | OpenAPI 补充，以本附录为准 |
 | `staff.profile.view` | staff-token | project | 2 | listStaffProfiles, listStaffDispatches | OpenAPI 补充，以本附录为准 |
@@ -522,6 +522,10 @@
 | `access.user_scope.changed` | success | `changeUserScope` | `PUT` | `/api/v1/access/users/{id}/scope` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `access.user.changed` | success | `createAccessUser` | `POST` | `/api/v1/access/users` | AUTH-账号权限 | `access.user.manage` | 接口级事件，以本附录为准 |
 | `access.user.changed_failed` | failure | `createAccessUser` | `POST` | `/api/v1/access/users` | AUTH-账号权限 | `access.user.manage` | 接口级事件，以本附录为准 |
+| `access.user.password_change_failed` | failure | `changeOwnPassword` | `POST` | `/api/v1/access/me/password` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.user.password_changed` | success | `changeOwnPassword` | `POST` | `/api/v1/access/me/password` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.user.password_reset` | success | `resetAccessUserPassword` | `POST` | `/api/v1/access/users/{user_id}/password-reset` | AUTH-账号权限 | `access.user.manage` | 接口级事件，以本附录为准 |
+| `access.user.password_reset_failed` | failure | `resetAccessUserPassword` | `POST` | `/api/v1/access/users/{user_id}/password-reset` | AUTH-账号权限 | `access.user.manage` | 接口级事件，以本附录为准 |
 | `access.user.viewed` | success | `listAccessUsers` | `GET` | `/api/v1/access/users` | AUTH-账号权限 | `access.user.view` | 接口级事件，以本附录为准 |
 | `amusement_group_booking.approved.failure` | failure | `approveAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings/{id}/approve` | AMU-游乐安全 | `amusement.group_booking.approve` | 接口级事件，以本附录为准 |
 | `amusement_group_booking.approved.success` | success | `approveAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings/{id}/approve` | AMU-游乐安全 | `amusement.group_booking.approve` | 接口级事件，以本附录为准 |
@@ -3183,6 +3187,8 @@
 | `staff.profile.delete_requested` | success | `requestDeleteStaffProfile` | `POST` | `/api/v1/staff/profiles/{id}/delete-request` | AUTH-账号权限 | `staff.profile.review` | 接口级事件，以本附录为准 |
 | `staff.profile.employment_status_change_failed` | failure | `setStaffEmploymentStatus` | `POST` | `/api/v1/staff/profiles/{id}/employment-status` | STAFF-员工 | `staff.profile.review` | 接口级事件，以本附录为准 |
 | `staff.profile.employment_status_change_requested` | success | `setStaffEmploymentStatus` | `POST` | `/api/v1/staff/profiles/{id}/employment-status` | STAFF-员工 | `staff.profile.review` | 接口级事件，以本附录为准 |
+| `staff.profile.phone_change_failed` | failure | `changeStaffPhone` | `POST` | `/api/v1/staff/profiles/{id}/phone` | AUTH-账号权限 | `staff.profile.review` | 接口级事件，以本附录为准 |
+| `staff.profile.phone_changed` | success | `changeStaffPhone` | `POST` | `/api/v1/staff/profiles/{id}/phone` | AUTH-账号权限 | `staff.profile.review` | 接口级事件，以本附录为准 |
 | `staff.profile.sales_position_change_failed` | failure | `setStaffSalesPosition` | `POST` | `/api/v1/staff/profiles/{id}/sales-position` | AUTH-账号权限 | `staff.profile.review` | 接口级事件，以本附录为准 |
 | `staff.profile.sales_position_changed` | success | `setStaffSalesPosition` | `POST` | `/api/v1/staff/profiles/{id}/sales-position` | AUTH-账号权限 | `staff.profile.review` | 接口级事件，以本附录为准 |
 | `staff.profile.unarchived` | success | `unarchiveStaffProfile` | `POST` | `/api/v1/staff/profiles/{id}/unarchive` | AUTH-账号权限 | `staff.profile.submit` | 接口级事件，以本附录为准 |
@@ -3658,7 +3664,9 @@
 | AUTH-账号权限 | `assignUserPosition` | `PUT` | `/api/v1/access/users/{id}/position` | 分配用户岗位并套用岗位权限 | `access.role.assign` | `access.user_position.assigned` / `access.user_position.assign_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `assignUserRole` | `POST` | `/api/v1/access/role-assignments` | 为用户分配角色 | `access.role.assign` | `access.role.assigned` / `access.role.assign_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `bindStaffDeviceCredential` | `POST` | `/api/v1/staff/device-credentials` | 绑定/换机申请员工设备凭证 | `staff.device.bind` | `staff_device.bound` / `staff_device.bind_failed` | staff_private_phone, web | operation 级补充 |
+| AUTH-账号权限 | `changeOwnPassword` | `POST` | `/api/v1/access/me/password` | 本人修改密码 | `authenticated` | `access.user.password_changed` / `access.user.password_change_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | AUTH-账号权限 | `changePositionRoleTemplateLifecycle` | `POST` | `/api/v1/access/position-role-templates/{id}/lifecycle` | 岗位角色模板存档、取消存档、申请删除与审批删除 | `access.role.assign` | `access.position_role_template.archive` / `access.position_role_template.lifecycle_failed` | web | operation 级补充 |
+| AUTH-账号权限 | `changeStaffPhone` | `POST` | `/api/v1/staff/profiles/{id}/phone` | 更换员工手机号 | `staff.profile.review` | `staff.profile.phone_changed` / `staff.profile.phone_change_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `changeUserScope` | `PUT` | `/api/v1/access/users/{id}/scope` | 变更人员所属项目或商户（新范围岗位权限送审） | `access.role.assign` | `access.user_scope.changed` / `access.user_scope.change_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `copyPermissionTemplate` | `POST` | `/api/v1/access/permission-templates/{id}/copy` | 复制权限模板 | `access.permission_template.manage` | `permission_template.copied` / `permission_template.copy_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `createAccessGrantRequest` | `POST` | `/api/v1/access/grant-requests` | 创建需主管复核的授权申请 | `access.grant_request.apply` | `access.grant_request.applied` / `access.grant_request.apply_failed` | web | operation 级补充 |
@@ -3692,6 +3700,7 @@
 | AUTH-账号权限 | `reportMyStaffDeviceIntegrity` | `POST` | `/api/v1/staff/device-credentials/report-integrity` | 私人手机上报本机完整性 | `staff.device.bind` | `staff_device.integrity_reported` / `staff_device.integrity_report_failed` | staff_private_phone | operation 级补充 |
 | AUTH-账号权限 | `reportStaffDeviceIntegrity` | `POST` | `/api/v1/staff/device-credentials/{id}/report-integrity` | 端侧完整性上报 | `staff.device.bind` | `staff_device.integrity_reported` / `staff_device.integrity_report_failed` | staff_private_phone | operation 级补充 |
 | AUTH-账号权限 | `requestDeleteStaffProfile` | `POST` | `/api/v1/staff/profiles/{id}/delete-request` | 申请删除员工档案 | `staff.profile.review` | `staff.profile.delete_requested` / `not_applicable` | web | operation 级补充 |
+| AUTH-账号权限 | `resetAccessUserPassword` | `POST` | `/api/v1/access/users/{user_id}/password-reset` | 重置账号密码 | `access.user.manage` | `access.user.password_reset` / `access.user.password_reset_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `reviewAccessGrantRequest` | `POST` | `/api/v1/access/grant-requests/{id}/review` | 复核授权申请 | `access.grant_request.review` | `access.grant_request.reviewed` / `access.grant_request.review_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `reviewStaffRegistration` | `POST` | `/api/v1/staff/registrations/{id}/review` | 审批员工注册 | `staff.profile.review` | `staff.approved` / `staff.review_failed` | web, mobile_admin | operation 级补充 |
 | AUTH-账号权限 | `revokeStaffDeviceCredential` | `POST` | `/api/v1/staff/device-credentials/{id}/revoke` | 解绑/失效设备凭证 | `staff.device.revoke` | `staff_device.revoked` / `staff_device.revoke_failed` | web, mobile_admin | operation 级补充 |

@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -400,7 +400,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
           <h3>门户账号（独立经销商 Web 门户，第十一端）：{selected.dealerName}</h3>
           <div className="admin-form-grid" data-testid="dealer-portal-account-form">
             <label>登录名<input data-testid="portal-username-input" value={portalUsername} onChange={(e) => setPortalUsername(e.target.value)} /></label>
-            <label>初始密码<input data-testid="portal-password-input" type="password" value={portalPassword} onChange={(e) => setPortalPassword(e.target.value)} /></label>
+            <label>初始密码（不少于 8 位）<input data-testid="portal-password-input" type="password" value={portalPassword} onChange={(e) => setPortalPassword(e.target.value)} /></label>
             <label>企业联系人<input data-testid="portal-contact-input" value={portalContact} onChange={(e) => setPortalContact(e.target.value)} /></label>
             <PermissionButton permissionsState={effectivePermissions} permissions={["dealer.portal_account.manage"]} data-testid="portal-account-create" onClick={() => void createPortalAccount()}>预建或开通门户账号</PermissionButton>
             <span className="admin-muted-action">未审核通过的账号保持禁用、不能登录；门户账号与员工端、商户门户隔离，只见本企业数据；停用经销商时立即终止其全部门户会话。</span>

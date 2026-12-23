@@ -24,6 +24,8 @@ public class ProductionAuthController {
         this.browserDevices = browserDevices;
     }
 
+    // 登录不核权限、不消耗授权，借这个标记不包请求事务：否则带着持未用单次授权的会话来登录（一体机授权员工登录），密码错的次数会随报错回滚（第 851 条）。
+    @com.complex.platform.access.DoesNotConsumeSingleUseGrant
     @PostMapping("/login")
     public ApiResponse<AuthService.LoginResponse> login(
             @RequestBody @jakarta.validation.Valid AuthService.LoginRequest request,

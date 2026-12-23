@@ -160,6 +160,14 @@ class PartnerServiceTests {
         verify(repository).createSubordinate(any(), org.mockito.ArgumentMatchers.isNull());
     }
 
+    // 第十八批 FJ 段第 852 条：手机号是员工的登录号，合作方给下属开号也不能拿它当登录名。
+    @Test
+    void createSubordinateRejectsPhoneAsLoginName() {
+        when(repository.findOrgById(ORG)).thenReturn(Optional.of(org(3, "active", null)));
+        assertThatThrownBy(() -> service.createSubordinate(new PartnerSubordinateRequest("k", "+86 13900000852")))
+                .isInstanceOf(ApiException.class).hasMessage("登录名不能填手机号");
+    }
+
     @Test
     void createSubordinateRejectsExpiredOrg() {
         when(repository.findOrgById(ORG)).thenReturn(Optional.of(org(5, "active", Instant.parse("2020-01-01T00:00:00Z"))));

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.54
+// 文件版本：V0.55
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -18,6 +18,7 @@ import com.complex.platform.access.dto.TemporaryGrantRequest;
 import com.complex.platform.access.dto.UserPermissionOverrideRequest;
 import com.complex.platform.access.dto.UserPositionAssignmentRequest;
 import com.complex.platform.access.dto.UserScopeChangeRequest;
+import com.complex.platform.common.PhoneMask;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -1869,7 +1870,7 @@ public class AccessService {
                     request.idempotencyKey(),
                     request,
                     () -> {
-                        String username = requireText(request.username(), "username");
+                        String username = PhoneMask.requireNotPhone(requireText(request.username(), "username"));
                         String accountType = normalizeAccountType(trimToDefault(request.accountType(), "staff"));
                         if (!ALLOWED_ACCOUNT_TYPES.contains(accountType)) {
                             throw ApiException.badRequest("INVALID_ACCOUNT_TYPE",

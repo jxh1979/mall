@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -198,10 +198,10 @@ class M738CrossProjectJdbcIntegrationTests {
         profile("hrc", entityC, entityC, null);
         String rg = profileId("rgc");
         jdbcTemplate.update("""
-                INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, company_id, staff_level_id, registration_status,
+                INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, phone, company_id, staff_level_id, registration_status,
                         registration_source, status, created_at, updated_at)
-                VALUES (?, ?, ?, NULL, 'M738', ?, 'lvl_m1_lower', 'submitted', 'merchant_submitted', 'active', now(), now())
-                """, rg, entityB, merchant("mc", entityC), entityC);
+                VALUES (?, ?, ?, NULL, 'M738', ?, ?, 'lvl_m1_lower', 'submitted', 'merchant_submitted', 'active', now(), now())
+                """, rg, entityB, merchant("mc", entityC), StaffTestActors.phone(), entityC);
 
         // 修复前红：403 CROSS_ORG_FORBIDDEN
         postJson(hrC, "/api/v1/staff/registrations/" + rg + "/review", """
@@ -951,9 +951,9 @@ class M738CrossProjectJdbcIntegrationTests {
     /** 一条「已提交」的员工注册：还没有账号，登记项目＝所属公司＝该主体，发起人为空。 */
     private String registration(String tag, String entity) {
         jdbcTemplate.update("""
-                INSERT INTO staff_profiles (id, project_id, user_id, name, company_id, registration_status, status, created_at, updated_at)
-                VALUES (?, ?, NULL, 'M738', ?, 'submitted', 'active', now(), now())
-                """, profileId(tag), entity, entity);
+                INSERT INTO staff_profiles (id, project_id, user_id, name, phone, company_id, registration_status, status, created_at, updated_at)
+                VALUES (?, ?, NULL, 'M738', ?, ?, 'submitted', 'active', now(), now())
+                """, profileId(tag), entity, StaffTestActors.phone(), entity);
         return profileId(tag);
     }
 
