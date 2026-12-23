@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -666,10 +666,18 @@ public class TicketOrderService {
         ));
         // FS-013（BSM L755；裁决 2026-10-19 第 3 条「售出月」）：父票已建、paid_at 已定，结算域据此逐票锁定单一酒吧门票综合服务费。
         eventPublisher.publishEvent(new TicketRewardFacts.Issued(order.id()));
-        // P0 清单#2：支付成功（订单转 paid）→ 发积分入账事件，customer 域写 pending（幂等 source_doc=ticket_order/orderId）。
-        // 无会员订单（customerId 为空）由消费者侧跳过。基础分=实付金额按后台可配的积分累计率折算（出厂默认每元 1 分，V340）。
-        // 出票不产生奖励；实际使用事实由核销链提交。
+        // 第 884 条：会员域听同一事件给付款人记待确认积分（无会员订单等 claimOrders 归集后再记）；成长值由核销链提交。
         return issued;
+    }
+
+    /**
+     * ROOT-03-R29 注册成功后（同一事务）：把该手机号此前买的、尚未归属会员的第三方渠道票与一体机票归到新会员，返回归集单数。
+     * 第 884 条 884-R4：逐单发布 Claimed（不重发 Issued，免得综合服务费与通票池快照再跑一遍）。
+     */
+    int claimOrders(String phone, String customerId) {
+        List<String> claimed = repository.linkUnclaimedOrdersToMember(phone, customerId, MEMBER_LINKABLE_CHANNELS, Instant.now());
+        claimed.forEach(orderId -> eventPublisher.publishEvent(new TicketRewardFacts.Claimed(orderId)));
+        return claimed.size();
     }
 
     IssuedTicketResponse issueEntitlements(String ticketTypeId, TicketIssueRequest request) {

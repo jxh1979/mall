@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TicketRewardConfigPage } from "./TicketRewardConfigPage";
@@ -28,6 +28,18 @@ it("未批准配置不能发布，缺少数值上下限不能提交",async()=>{
   expect(screen.getByLabelText("会员全部待追回积分豁免线")).toHaveValue(100);
   fireEvent.click(screen.getByText("提交审批"));
   await screen.findByText("请填写豁免线下限");expect(posts).toHaveLength(0);
+});
+
+// 第 884 条（BSM:746；规矩 83）：积分归付款人、付款成功即记待确认，等待期从付款起算；成长值归实际使用的会员。
+it("页头说明与等待时长写明积分归付款人、付款成功后起算",async()=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({success:true,code:"OK",data:[]}),{headers:{"Content-Type":"application/json"}})));
+  const props:AdminPageProps={api:new AdminApi("test"),user:{id:"u",username:"admin",accountType:"platform_admin"},setActionResult:vi.fn(),setGlobalError:vi.fn(),effectivePermissions:{status:"ready",value:{grants:["ticket.reward.config.view","ticket.reward.config.manage"],denies:[],wildcard:false}}};
+  render(<TicketRewardConfigPage {...props}/>);
+  await waitFor(()=>expect(screen.getByTestId("ticket-reward-config-page")).toHaveTextContent("配置审批通过后须在生效前发布。积分和成长值分别设置；积分归付款人，付款成功即记待确认；成长值归实际入场使用的会员；发行费由合同确认的销售方承担。"));
+  expect(screen.getByTestId("ticket-reward-config-page")).not.toHaveTextContent("积分归实际使用会员");
+  fireEvent.change(screen.getByLabelText("配置类型"),{target:{value:"national"}});
+  await waitFor(()=>expect(screen.queryByLabelText("付款成功后等待小时数")).not.toBeNull());
+  expect(screen.queryByLabelText("核销后等待小时数")).toBeNull();
 });
 
 // 第十一批 TK-04-R1（BSM L822「按商户业态可配，须同时配置上下限」；操作员 2026-10-21 裁决补充第 4 条「按商户业态分别配置」）：

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import java.util.List;
 import java.util.Map;
@@ -547,10 +547,10 @@ public interface TicketingRepository {
     default Optional<String> findMemberIdByPhone(String phone) { return Optional.empty(); }
     /**
      * 注册时把尚未归属会员、按该手机号购买的 salesChannels 渠道订单归到本人：订单 customer_id、父票购票人与持有人、各人员权益组持有人。
-     * 返回归集的订单数。default 0（测试双子）。
+     * 返回归集的订单编号。default 空（测试双子）。
      */
-    default int linkUnclaimedOrdersToMember(String phone, String customerId, java.util.Set<String> salesChannels,
-            java.time.Instant now) { return 0; }
+    default List<String> linkUnclaimedOrdersToMember(String phone, String customerId, java.util.Set<String> salesChannels,
+            java.time.Instant now) { return List.of(); }
     /** 一张票（权益）的使用记录：原核销记录（成功或已被冲正），新到旧。default 空（测试双子）。 */
     default List<CustomerTicketUsageResponse> listTicketUsages(String entitlementId) { return List.of(); }
     /** 第三方渠道售票能力开关（V071 integration.ticket_channel.sync 全局行）是否开启。default 关。 */

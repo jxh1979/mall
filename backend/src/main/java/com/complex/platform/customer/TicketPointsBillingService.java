@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.customer.TicketPointsBilling.*;
@@ -226,16 +226,16 @@ public class TicketPointsBillingService {
         return true;
     }
     public List<Map<String,Object>> objections(String id){requireReadable(find(id));return jdbc.queryForList("SELECT id,reason,submitted_at,status,resolution,resolved_at FROM ticket_points_bill_objections WHERE bill_id=? ORDER BY submitted_at",id);}
-    /** 账单明细：门票行取原票／人份／次份，商户消费行取来源消费单据（ENUM L77 从单据可反查）。 */
+    /** 账单明细：门票行取原票／人份／含几次，商户消费行取来源消费单据（ENUM L77 从单据可反查）。 */
     public List<FeeLine> items(String id){requireReadable(find(id));return jdbc.query("""
-            SELECT f.*,r.parent_ticket_id,r.slot_index,r.use_index,'ticket_use' AS source_type,r.parent_ticket_id AS source_id
+            SELECT f.*,r.parent_ticket_id,r.slot_index,r.use_index,r.use_count,'ticket_use' AS source_type,r.parent_ticket_id AS source_id
               FROM ticket_points_monthly_bill_items i JOIN ticket_points_issuance_fees f ON f.reward_id=i.reward_id JOIN ticket_use_rewards r ON r.id=f.reward_id WHERE i.bill_id=?
             UNION ALL
             SELECT f.reward_id,f.price_version_id,f.seller_entity_id,f.seller_merchant_id,f.receiver_entity_id,f.project_id,f.points,f.unit_price_cent,f.amount_cent,f.confirmed_at,
-                   NULL,0,0,r.source_type,r.source_id
+                   NULL,0,0,0,r.source_type,r.source_id
               FROM merchant_points_monthly_bill_items i JOIN merchant_points_issuance_fees f ON f.reward_id=i.reward_id JOIN merchant_consumption_rewards r ON r.id=f.reward_id WHERE i.bill_id=?
             ORDER BY confirmed_at,reward_id
-            """,(rs,n)->new FeeLine(rs.getString("reward_id"),rs.getString("parent_ticket_id"),rs.getInt("slot_index"),rs.getInt("use_index"),rs.getLong("points"),rs.getBigDecimal("unit_price_cent"),rs.getLong("amount_cent"),rs.getString("price_version_id"),rs.getTimestamp("confirmed_at").toInstant(),rs.getString("source_type"),rs.getString("source_id")),id,id);}
+            """,(rs,n)->new FeeLine(rs.getString("reward_id"),rs.getString("parent_ticket_id"),rs.getInt("slot_index"),rs.getInt("use_index"),rs.getInt("use_count"),rs.getLong("points"),rs.getBigDecimal("unit_price_cent"),rs.getLong("amount_cent"),rs.getString("price_version_id"),rs.getTimestamp("confirmed_at").toInstant(),rs.getString("source_type"),rs.getString("source_id")),id,id);}
     @Transactional public CaseReceipt resolveUnchanged(String objectionId,ResolutionRequest r) {
         national(MANAGE);nationalApprover(r.finalApproverId());requireText(r.resolution(),"resolution");
         return idem.execute("ticketPointsObjectionResolution:"+objectionId,requireText(r.idempotencyKey(),"idempotency_key"),r,()->{

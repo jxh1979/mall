@@ -1,4 +1,4 @@
-// 文件版本：V0.94
+// 文件版本：V0.95
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1243,6 +1243,7 @@ export const FIELD_LABELS: Record<string, string> = {
   cancel_requested_by: "申请取消人",
   cancelled_at: "取消时间",
   cancelled_by: "取消人",
+  cancelled_recovery: "取消追偿的积分",
   candidate_count: "候选数",
   candidate_no: "候选编号",
   candidates: "候选",
@@ -2366,6 +2367,7 @@ export const FIELD_LABELS: Record<string, string> = {
   recorded_at: "记录时间",
   recorded_by: "记录人",
   recorded_quantity: "记录数量",
+  recovered_points: "已扣回积分",
   recovery_amount_cent: "追回金额",
   recovery_ar_ap_item_id: "追回应收应付明细",
   recovery_evidence_ids: "追回证据",
@@ -2962,6 +2964,7 @@ export const FIELD_LABELS: Record<string, string> = {
   upstream_amount_cent: "上游金额",
   usage_mode: "使用方式",
   usage_scope: "使用范围",
+  use_count: "所含次数",
   use_index: "使用序号",
   use_until: "可用至",
   used_at: "使用时间",

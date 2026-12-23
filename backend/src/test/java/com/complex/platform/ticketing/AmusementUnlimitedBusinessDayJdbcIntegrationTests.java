@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -179,16 +179,17 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
                 String.class,entitlement)).isEqualTo("reversed");
     }
 
-    @Test void dynamicMemberAdmissionCreatesOnlyOneRewardWithTwentyFourHourWait() throws Exception {
+    // 第 884 条（BSM:746「票务成长值归实际使用的会员」；规矩 83 积分归付款人）：会员出示动态码入场只得成长值、直接已确认，没有积分；同营业日再入场不重复。
+    @Test void dynamicMemberAdmissionCreatesOnlyOneGrowthReward() throws Exception {
         seed(2);
         String member=rewardMember();
         var firstCredential=verifications.refreshCredential(entitlement,member);
         var first=enterWithCredential("member_first",firstCredential.credentialToken());
-        var pending=rewards.list(member).getFirst();
-        assertThat(pending.status()).isEqualTo("pending");
-        assertThat(pending.points()).isEqualTo(100);
-        assertThat(pending.availableAt()).isEqualTo(pending.verifiedAt().plusSeconds(86400));
-        assertThat(rewards.release(pending.id())).isFalse();
+        var growth=rewards.list(member).getFirst();
+        assertThat(growth.kind()).isEqualTo("growth");
+        assertThat(growth.status()).isEqualTo("confirmed");
+        assertThat(growth.points()).isZero();
+        assertThat(growth.growth()).isEqualTo(7);
         assertThat(customers.findPointsByCustomerId(member).orElseThrow().balance()).isZero();
         amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         var secondCredential=verifications.refreshCredential(entitlement,member);
@@ -198,11 +199,6 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_reward_uses WHERE verification_id=?",
                 Integer.class,ticketFor(second.id()))).isZero();
         assertThat(customers.findPointsByCustomerId(member).orElseThrow().keepThresholdProgress()).isEqualTo(7);
-        assertThat((Boolean)org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                rewards,"release",pending.id(),pending.availableAt())).isTrue();
-        assertThat(customers.findPointsByCustomerId(member).orElseThrow().balance()).isEqualTo(100);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_points_issuance_fees WHERE reward_id=?",
-                Integer.class,pending.id())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM ticket_credentials WHERE id=?",
                 String.class,secondCredential.id())).isEqualTo("consumed");
         assertThat(used()).isEqualTo(1);
@@ -224,12 +220,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         jdbc.update("UPDATE issued_entitlements SET parent_ticket_id=?,slot_index=1 WHERE id=?",parent,ent2);
         http(verifications.refreshCredential(entitlement,member).credentialToken(),"dg460_day1_ride1");
         assertThat(rewardIndexes(parent)).containsExactly(1);
-        // 第一天的营业日激活整体前移一天，模拟次日。
-        jdbc.update("""
-            UPDATE entitlement_business_day_activations SET business_date=business_date-1,
-                business_start_at=business_start_at-interval '1 day',business_end_at=business_end_at-interval '1 day',
-                first_activated_at=first_activated_at-interval '1 day' WHERE entitlement_id=?
-            """,entitlement);
+        previousBusinessDay(entitlement);
         String secondDay=http(verifications.refreshCredential(ent2,member).credentialToken(),"dg460_day2_ride2");
         assertThat(rewardIndexes(parent)).as("隔天换设施是新的一个入场营业日，另记一份").containsExactly(1,2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_growth_ledger WHERE customer_id=? AND change_type='earn'",
@@ -265,7 +256,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
             new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(httpActor,"fixture",List.of()));
         verifications.reverseVerification(firstDay,"误核销冲正","test");
         assertThat(jdbc.queryForObject("SELECT status FROM ticket_use_rewards WHERE parent_ticket_id=? AND use_index=1",
-                String.class,parent)).isEqualTo("cancelled");
+                String.class,parent)).isEqualTo("reversed");
         previousBusinessDay(entitlement,ent2);
         String thirdDay=http(verifications.refreshCredential(entitlement,member).credentialToken(),"dg460r_day3_ride1");
         assertThat(rewardIndexes(parent)).as("被冲正的营业日仍占号，第三天另记一份").containsExactly(2,3);
@@ -274,13 +265,16 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
                 Integer.class,member)).isEqualTo(3);
         assertThat(customers.findPointsByCustomerId(member).orElseThrow().keepThresholdProgress()).isEqualTo(14);
     }
-    /** 把这些权益的营业日激活整体前移一天，模拟次日。 */
+    /** 把这些权益的营业日激活与入场所锁营业日整体前移一天，模拟次日。 */
     private void previousBusinessDay(String... entitlementIds){
-        for(String id:entitlementIds) jdbc.update("""
-            UPDATE entitlement_business_day_activations SET business_date=business_date-1,
-                business_start_at=business_start_at-interval '1 day',business_end_at=business_end_at-interval '1 day',
-                first_activated_at=first_activated_at-interval '1 day' WHERE entitlement_id=?
-            """,id);
+        for(String id:entitlementIds){
+            jdbc.update("""
+                UPDATE entitlement_business_day_activations SET business_date=business_date-1,
+                    business_start_at=business_start_at-interval '1 day',business_end_at=business_end_at-interval '1 day',
+                    first_activated_at=first_activated_at-interval '1 day' WHERE entitlement_id=?
+                """,id);
+            jdbc.update("UPDATE amusement_verifications SET business_date=business_date-1 WHERE entitlement_id=?",id);
+        }
     }
 
     private com.complex.platform.access.AccessActor httpActor;
@@ -302,7 +296,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         return json.readTree(response).path("data").path("id").asText();
     }
     private List<Integer> rewardIndexes(String parent){
-        return jdbc.queryForList("SELECT use_index FROM ticket_use_rewards WHERE parent_ticket_id=? AND status='pending' ORDER BY use_index",Integer.class,parent);
+        return jdbc.queryForList("SELECT use_index FROM ticket_use_rewards WHERE parent_ticket_id=? AND kind='growth' AND status='confirmed' ORDER BY use_index",Integer.class,parent);
     }
     private Integer rewardIndexOf(String verification){
         return jdbc.queryForObject("SELECT r.use_index FROM ticket_reward_uses u JOIN ticket_use_rewards r ON r.id=u.reward_id WHERE u.verification_id=?",Integer.class,verification);
@@ -360,12 +354,10 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
                 "dynamic_qr",payload,null,null,Map.of("project_id",ride,"session_id",session,"staff_id","gate")));
     }
 
-    // 第 853 条（积分 PRD「缺少对应有效规则时该项不计算」）：票种漏配积分或成长值规则，会员出示动态码照样核销，只是不发这份奖励并留痕。
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"points","growth"})
-    void memberIsAdmittedWithoutRewardWhenARewardRuleIsMissing(String missing) throws Exception {
+    // 第 853 条（积分 PRD「缺少对应有效规则时该项不计算」）：票种漏配成长值规则，会员出示动态码照样核销，只是不发这份奖励并留痕（第 884 条起核销只记成长值）。
+    @Test void memberIsAdmittedWithoutRewardWhenGrowthRuleIsMissing() throws Exception {
         seed(2);
-        String member=rewardMember(missing);
+        String member=rewardMember("growth");
         String payload=verifications.refreshCredential(entitlement,member).credentialToken();
         var result=new java.util.concurrent.atomic.AtomicReference<VerificationResponse>();
         assertThatCode(()->result.set(tickets.createVerification(new VerificationRequest("no_rule_"+key,"qr",

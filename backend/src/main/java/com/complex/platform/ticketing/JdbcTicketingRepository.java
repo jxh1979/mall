@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -45,11 +45,11 @@ class JdbcTicketingRepository implements TicketingRepository {
     }
 
     @Override
-    public int linkUnclaimedOrdersToMember(String phone, String customerId, java.util.Set<String> salesChannels,
+    public List<String> linkUnclaimedOrdersToMember(String phone, String customerId, java.util.Set<String> salesChannels,
             java.time.Instant now) {
         String hash = blindIndex.hash(phone);
         if (hash == null || salesChannels.isEmpty()) {
-            return 0;
+            return List.of();
         }
         MapSqlParameterSource params = new MapSqlParameterSource("hash", hash).addValue("customer_id", customerId)
                 .addValue("channels", salesChannels).addValue("now", java.sql.Timestamp.from(now));
@@ -59,7 +59,7 @@ class JdbcTicketingRepository implements TicketingRepository {
                 RETURNING id
                 """, params, String.class);
         if (orderIds.isEmpty()) {
-            return 0;
+            return orderIds;
         }
         params.addValue("order_ids", orderIds);
         jdbcTemplate.update("""
@@ -73,7 +73,7 @@ class JdbcTicketingRepository implements TicketingRepository {
                  WHERE ti.order_id IN (:order_ids)
                 ON CONFLICT (parent_ticket_id, slot_index) DO NOTHING
                 """, params);
-        return orderIds.size();
+        return orderIds;
     }
 
     @Override

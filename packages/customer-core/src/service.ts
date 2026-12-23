@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 // 客人端业务服务层（三端共用）：封装客人用到的真实端点（客人接口 customer 前缀等），接口以 docs/openapi/openapi-p0.yaml 为准。
 // 请求经注入的 CustomerApi 发出（各端自带 transport），本文件不依赖浏览器。
 
@@ -56,7 +56,8 @@ import type {
   VoucherTransfer,
 } from "./types";
 
-export type TicketUseReward = { id: string; parentTicketId: string; slotIndex: number; useIndex: number; points: number; growth: number; waitingHours: number; verifiedAt: string; availableAt: string; status: string };
+// 第 884 条（BSM:746；规矩 83）：kind=points 积分行归付款人（有 paidAt、availableAt，一行含 useCount 次）；kind=growth 成长值行归实际使用的会员（有 verifiedAt）。
+export type TicketUseReward = { id: string; kind: "points" | "growth"; parentTicketId: string; slotIndex: number; useIndex: number; useCount: number; points: number; growth: number; waitingHours: number; paidAt: string | null; verifiedAt: string | null; availableAt: string | null; status: string };
 export type TicketRewardSummary = { rewards: TicketUseReward[]; pendingRecovery: number };
 // 第十一批 TK-04-R5（BSM L877 客人端只展示结果；ENUM L77 与消费单据双向可查）：商户消费积分与成长值结果（已扣除已退部分）。
 export type MerchantConsumptionReward = { id: string; sourceType: string; sourceId: string; sourceNo: string; merchantName: string; points: number; growth: number; status: string; completedAt: string; availableAt: string | null; confirmedAt: string | null };

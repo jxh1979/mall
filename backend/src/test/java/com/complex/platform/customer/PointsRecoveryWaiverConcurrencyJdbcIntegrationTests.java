@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,8 +100,7 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             jdbc.update("UPDATE customer_points_accounts SET balance=60 WHERE customer_id=?", first.member());
             customers.savePointsLedger(new CustomerPointsLedgerRecord("spent_scope_"+first.member(),first.member(),-80,60,"deduct","scope_spend_"+first.member(),"两票合计140分中已消费80分",null,null,false,Instant.now()));
-            jdbc.update("UPDATE ticket_verifications SET status='reversed' WHERE id=?", first.verification());
-            rewards.reversed(new TicketRewardFacts.Reversed(first.verification()));
+            refund(first.order(), first.entitlement());
         });
         assertThat(recoveries.outstanding(first.member())).isEqualTo(40);
         String reader="reader_"+UUID.randomUUID().toString().replace("-", ""), role="role_"+reader;
@@ -131,8 +130,7 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
             int readPid=readerPid.get(1,TimeUnit.SECONDS);
             Object written=transact(second,()->{
                 assertThat(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class)).isNotEqualTo(readPid);
-                jdbc.update("UPDATE ticket_verifications SET status='reversed' WHERE id=?",second.verification());
-                rewards.reversed(new TicketRewardFacts.Reversed(second.verification()));
+                refund(second.order(),second.entitlement());
                 assertThat(recoveries.outstanding(first.member())).isEqualTo(80);
                 return waiverServiceAt(second.at()).waive(first.member(),new PointsRecoveryWaiverService.Request(
                         "scope_"+first.member(),second.waiverConfig(),80,"两项目全部待追回积分统一豁免"));
@@ -264,6 +262,14 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
         return seed(null,true);
     }
 
+    /** 整张退款成功，付款人的积分冲回（第 884 条）。 */
+    private void refund(String order,String entitlement) {
+        String id="refund_"+UUID.randomUUID().toString().replace("-", "");
+        jdbc.update("INSERT INTO ticket_refunds(id,target_id,refund_amount_cent,reason,refund_channel,status,requested_by,created_at,updated_at) VALUES(?,?,10000,'批准的退款','original','success','test',now(),now())",id,order);
+        jdbc.update("INSERT INTO ticket_refund_lines(id,refund_id,order_id,entitlement_id,entitlement_type,line_type,refund_amount_cent,remaining_times_before,used_times_before,status,created_at,updated_at) VALUES(?,?,?,?,'ticket','entitlement',10000,1,0,'approved',now(),now())","line_"+id,id,order,entitlement);
+        rewards.refunded(new TicketRewardFacts.Refunded(id));
+    }
+
     private Seed seed(Seed existingMember,boolean reverseImmediately) {
         return new TransactionTemplate(transactionManager).execute(status -> {
             String key = UUID.randomUUID().toString().replace("-", "");
@@ -282,26 +288,21 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
             addConfig("national", null, null, values(null, entity, BigDecimal.ONE), at.minusSeconds(120));
             addConfig("sales_contract", type, project, new TicketRewardConfig.Values(null,null,null,null,null,null,null,null,null,null,entity,null,"合同-"+key,List.of()), at.minusSeconds(120));
             String waiverConfig = addConfig("recovery_waiver", null, null, new TicketRewardConfig.Values(100L,0L,200L,null,null,null,null,null,null,null,null,null,null,List.of()), at.minusSeconds(120));
-            jdbc.update("INSERT INTO ticket_orders(id,order_no,ticket_type_id,quantity,sales_channel,amount_cent,pay_status,issue_status,status,created_at,updated_at,project_id,customer_id) VALUES(?,?,?,1,'web',10000,'paid','issued','created',?,?,?,?)", order,order,type,Timestamp.from(at.minusSeconds(60)),Timestamp.from(at),project,member);
+            jdbc.update("INSERT INTO ticket_orders(id,order_no,ticket_type_id,quantity,sales_channel,amount_cent,pay_status,issue_status,status,created_at,updated_at,paid_at,project_id,customer_id) VALUES(?,?,?,1,'web',10000,'paid','issued','created',?,?,?,?,?)", order,order,type,Timestamp.from(at.minusSeconds(60)),Timestamp.from(at),Timestamp.from(at),project,member);
             rewards.orderCreated(new TicketRewardFacts.OrderCreated(order));
             tickets.saveTicketInstance(new TicketInstanceRecord(parent,parent,order,type,1,1,1,member,member,"active",null,null,at,at));
             tickets.upsertSlotHolder(parent,1,member,at);
-            String entitlement="e_"+key,template="et_"+key,device="dev_"+key,verification="v_"+key,credential="cred_"+key;
-            jdbc.update("INSERT INTO entitlement_templates(id,name,entitlement_type,default_total_times,default_value_cent,status,created_at,updated_at) VALUES(?,'并发核销','ticket',1,100,'active',now(),now())",template);
-            tickets.saveIssuedEntitlement(new IssuedEntitlementRecord(entitlement,entitlement,type,order,template,"ticket",null,null,null,1,1,100L,"active",at.minusSeconds(60),at.plusSeconds(360000),at,at,1,null,null,null,null,null,parent,1,null,null));
-            jdbc.update("INSERT INTO terminal_devices(id,device_id,device_code,terminal_type,binding_scope,status,created_at,updated_at) VALUES(?,?,?,'kiosk','venue','bound',now(),now())",device,device,device);
-            tickets.saveTicketCredential(new TicketCredentialRecord(credential,entitlement,order,credential,"n_"+key,"h_"+key,"dynamic_qr",at,at.plusSeconds(60),"consumed",1,at,at,60,at,null,null));
-            rewards.presented(new TicketRewardFacts.CredentialPresented(credential,member));
-            tickets.saveVerification(new VerificationRecord(verification,verification,entitlement,entitlement,"dynamic_qr",credential,device,"gate","success",null,"android_terminal_online",null,at,"n_"+key,null,null,true,true,1,null,null,null,100L));
-            rewards.used(new TicketRewardFacts.Used(verification,credential));
+            String entitlement="e_"+key,template="et_"+key;
+            jdbc.update("INSERT INTO entitlement_templates(id,name,entitlement_type,default_total_times,default_value_cent,status,created_at,updated_at) VALUES(?,'并发入场','ticket',1,100,'active',now(),now())",template);
+            tickets.saveIssuedEntitlement(new IssuedEntitlementRecord(entitlement,entitlement,type,order,template,"ticket",null,null,null,1,0,100L,"active",at.minusSeconds(60),at.plusSeconds(360000),at,at,1,null,null,null,null,null,parent,1,null,null));
+            rewards.paid(new TicketRewardFacts.Issued(order));
             String reward = rewards.list(member).getFirst().id();
             assertThat(rewards.release(reward,at.plusSeconds(86400))).isTrue();
             if(reverseImmediately) {
-                // 建立此前已使用 40 分的前置事实，随后由真实核销冲正产生 40 分待追回。
+                // 建立此前已使用 40 分的前置事实，随后由真实退款冲回产生 40 分待追回。
                 jdbc.update("UPDATE customer_points_accounts SET balance=60 WHERE customer_id=?",member);
                 customers.savePointsLedger(new CustomerPointsLedgerRecord("spent_"+key,member,-40,60,"deduct","prior_spend_"+key,"已发生消费夹具",null,null,false,at.plusSeconds(86401)));
-                jdbc.update("UPDATE ticket_verifications SET status='reversed' WHERE id=?",verification);
-                rewards.reversed(new TicketRewardFacts.Reversed(verification));
+                refund(order,entitlement);
                 assertThat(recoveries.outstanding(member)).isEqualTo(40);
             }
             String actor="u_"+key,role="r_"+key;
@@ -309,7 +310,7 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
             jdbc.update("INSERT INTO roles(id,role_name,created_at) VALUES(?,?,now())",role,"积分并发测试角色"+new java.math.BigInteger(role.substring(role.lastIndexOf('_')+1),16));
             for(String permission:List.of(PointsRecoveryWaiverService.VIEW,PointsRecoveryWaiverService.WAIVE))jdbc.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,?)",role,permission);
             jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)",actor,role);
-            return new Seed(member,entity,actor,reward,waiverConfig,"earn_"+key,at,project,verification);
+            return new Seed(member,entity,actor,reward,waiverConfig,"earn_"+key,at,project,order,entitlement);
         });
     }
 
@@ -326,5 +327,5 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
         return id;
     }
 
-    private record Seed(String member,String entity,String actor,String reward,String waiverConfig,String earnSource,Instant at,String project,String verification) {}
+    private record Seed(String member,String entity,String actor,String reward,String waiverConfig,String earnSource,Instant at,String project,String order,String entitlement) {}
 }
