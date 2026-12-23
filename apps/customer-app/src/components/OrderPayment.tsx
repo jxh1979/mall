@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { Alert, Button, Input, Modal, Select, Space, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
@@ -148,6 +148,10 @@ export function OrderPayment({ service, order, onChange }: {
         <Text data-testid="order-payment-remaining">
           应付 {yuan(order.amountCent)} · 已付 {yuan(order.amountCent - remaining)} · 还需支付 {yuan(remaining)}（全部付清才算完成）
         </Text>
+        {order.faultNotices?.length ? (
+          <Alert type="warning" showIcon data-testid="order-fault-notices"
+            message={order.faultNotices.map((notice) => <div key={notice}>{notice}</div>)} />
+        ) : null}
         <Space wrap>
           <Button onClick={() => void openStoredValue()} disabled={online.busy}>储值余额支付</Button>
           <Button type="primary" onClick={() => void payOnline()} loading={online.busy} data-testid="order-pay-online">

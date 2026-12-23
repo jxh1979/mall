@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -57,6 +57,9 @@ function sessionStatusLabel(status: string | null | undefined): string {
   return status === "closed" ? "已结束" : formatBusinessStatus(status);
 }
 
+/** 第 536 条 536-R3：项目开放状态按 ENUM:140「未开放、准备中、开放中、暂停、检修中、已关闭、异常」用词（共享码表 open 是「进行中」、maintenance 是「维保中」）。 */
+const PROJECT_OPEN_STATUS: Record<string, string> = { open: "开放中", paused: "暂停", closed: "已关闭", maintenance: "检修中" };
+
 function display(value: unknown) {
   if (value === null || value === undefined || value === "") return "-";
   if (typeof value === "number" || typeof value === "string") return String(value);
@@ -114,6 +117,7 @@ function SessionEndingHistory({ api, sessionId }: { api: AdminPageProps["api"]; 
 
 export function AmusementSessionsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
   const [projects, setProjects] = React.useState<AmusementProjectRow[]>([]);
+  const [stoppedProjectIds, setStoppedProjectIds] = React.useState<string[]>([]);
   const [sessions, setSessions] = React.useState<AmusementSessionRow[]>([]);
   const [verifications, setVerifications] = React.useState<AmusementVerificationRow[]>([]);
   const [sessionName, setSessionName] = React.useState("");
@@ -273,12 +277,14 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
   const { loading, error, reload } = useAdminResource(
     async () => {
       const canViewVerifications = hasPermissions(effectivePermissions, ["amusement.verification.view"]);
-      const [nextProjects, nextSessions, nextVerifications] = await Promise.all([
+      const [nextProjects, board, nextSessions, nextVerifications] = await Promise.all([
         api.get<AmusementProjectRow[]>("/api/v1/amusement/projects"),
+        api.get<Array<{ projectId: string; stopped: boolean }>>("/api/v1/amusement/projects/status-board"),
         api.get<AmusementSessionRow[]>("/api/v1/amusement/sessions"),
         canViewVerifications ? api.get<AmusementVerificationRow[]>("/api/v1/amusement/verifications") : Promise.resolve([]),
       ]);
       setProjects(nextProjects);
+      setStoppedProjectIds(board.filter((row) => row.stopped).map((row) => row.projectId));
       setSessions(nextSessions);
       setVerifications(nextVerifications);
     },
@@ -411,6 +417,11 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
 
   const pagedSessions = usePagedRows(sessions, 10);
 
+  // 营业态仍是开放、但因设备停用、整个项目故障或巡检不合格已停止新增核销的，写「停止运行」（BSM:1272「整个游乐项目停止新增核销并停止运行」）。
+  function projectStatusLabel(row: AmusementProjectRow): string {
+    return row.openStatus === "open" && stoppedProjectIds.includes(row.id) ? "停止运行" : PROJECT_OPEN_STATUS[row.openStatus ?? ""] ?? "-";
+  }
+
   function openProjectDetail(row: AmusementProjectRow) {
     setDetail({
       title: `项目明细 · ${row.projectName ?? row.id}`,
@@ -418,7 +429,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
         { label: "项目", value: display(row.projectName) },
         { label: "编码", value: display(row.projectCode) },
         { label: "容量", value: display(row.capacity) },
-        { label: "状态", value: formatBusinessStatus(row.status) },
+        { label: "状态", value: projectStatusLabel(row) },
         { label: "项目编号", value: row.id },
       ],
     });
@@ -459,7 +470,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
       {priceRefError ? <div className="admin-form-error" data-testid="amusement-price-ref-error">{priceRefError}</div> : null}
       <AmusementProjectMerchantChange api={api} setActionResult={setActionResult} effectivePermissions={effectivePermissions} projects={projects} merchants={selectableMerchants} merchantNames={amusementMerchants} isMaster={isMaster} userId={user.id} onChanged={reload} />
       </>}
-      <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th>{platformSide ? <th>所属游乐商户</th> : null}<th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td>{platformSide ? <td>{merchantLabel(row.merchantId)}</td> : null}<td>{formatBusinessStatus(row.status)}</td><td>{selfOperated(row.merchantId) ? "自营（视同公司自有，不做域内结算）" : (row.catalogItemCode || "不引用（不参与域内结算）")}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
+      <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th>{platformSide ? <th>所属游乐商户</th> : null}<th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td>{platformSide ? <td>{merchantLabel(row.merchantId)}</td> : null}<td>{projectStatusLabel(row)}</td><td>{selfOperated(row.merchantId) ? "自营（视同公司自有，不做域内结算）" : (row.catalogItemCode || "不引用（不参与域内结算）")}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
       <AmusementOverCapacityPolicySection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} projects={projects} />
     </>
   );

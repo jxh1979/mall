@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 // 客人端响应类型（对齐后端 customer 域 record，camelCase 化后口径）
 
 export type TicketProduct = {
@@ -23,6 +23,8 @@ export type TicketProduct = {
   ageLimitText?: string | null;
   // PGM「可以按全局、综合体……开关」：票种所属综合体（与下单同一口径，不唯一为空），购票请求带 X-Project-Id。
   projectId?: string | null;
+  // 第 476 条（ENUM「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）：所含游乐项目当前的故障提示，只展示、不拦下单。
+  faultNotices?: string[];
 };
 
 // 1.8 我的票：订单内票实例安全投影（后端 CustomerTicketResponse）。
@@ -108,6 +110,8 @@ export type TicketOrder = {
   paidAmountCent?: number;
   remainingCent?: number;
   payments?: { channel: string; amountCent: number; status: string; paidAt: string | null }[];
+  // 第 476 条：待付订单所含游乐项目当前的故障提示，继续付款前展示。
+  faultNotices?: string[];
 };
 
 // ROOT-03-R3：当前会员条款与隐私条款（版本随正文变化，注册时回传两份版本）。

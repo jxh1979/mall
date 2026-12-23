@@ -1,4 +1,4 @@
-# P1 游乐安全告知、电子免责与事故工单 API 契约 V0.15
+# P1 游乐安全告知、电子免责与事故工单 API 契约 V0.16
 
 文档类型：Implementation / API Contract
 
@@ -34,8 +34,8 @@
 |---|---|---|
 | 安全告知 | `notice_type` | `safety_notice`/`waiver`/`risk_disclosure` |
 | 安全告知 | `status` | `active`/`inactive`/`archived` |
-| 事故 | `severity` | `low` 提醒/`medium` 警告/`high` 阻断/`critical` 重大（ENUM:149）；`fault` 不分级、不填，服务端记 `high`（第十八批裁决 97⑬） |
-| 事故 | `incident_type` | 登记只收 `accident`（事故，不传即此）/`fault`（设备故障）；`over_capacity` 由系统写（第十八批 CV 段第 444 条） |
+| 事故 | `severity` | `low` 提醒/`medium` 警告/`high` 阻断/`critical` 重大（ENUM:149）；`fault` 不分级、不填，服务端记 `high`（第十八批裁决 97⑬）；`complaint` 不分级、不填，服务端记 `low`、不显示（第十八批 EF 段第 474 条） |
+| 事故 | `incident_type` | 登记只收 `accident`（事故，不传即此）/`fault`（设备故障）/`complaint`（游客争议，第十八批 EF 段第 474 条，不进统一异常表）；`over_capacity` 由系统写（第十八批 CV 段第 444 条） |
 | 事故 | `status` | `created`/`processing`/`pending_external`/`resolved`/`closed`/`cancelled` |
 | 事故动作 | `action_type` | `created`/`commented`/`status_changed`/`closed`/`device_changed`（主管改登记设备，第十八批裁决 97⑮）/`reopen_approved`（事故暂停后批准恢复营业，第十八批裁决 97⑭） |
 
@@ -87,11 +87,12 @@
 | `evidence_attachment_ids` | 否 | string[] | 现场照片等证据附件编号（选填），先经 `uploadEvidenceAttachment` 上传，`business_type` 填 `amusement_incident`（第十八批裁决 97⑪） |
 | `project_id` | 是 | string | 游乐项目 ID：须是已登记的游乐项目（否则 404 `PROJECT_NOT_FOUND`），有商户范围的账号只能报本商户的项目（否则 403 `CROSS_MERCHANT_FORBIDDEN`）；不挂商户的账号（平台管理员、最高权限除外）须该游乐项目所属综合体在 `amusement.incident.create` 可触及范围内（含可跨项目角色勾选的综合体），否则 403 `CROSS_PROJECT_FORBIDDEN`，游乐项目没有唯一综合体归属 409 `AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED`，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`；处理、关闭同此（入口码 `amusement.incident.process`、`amusement.incident.close`，在幂等之前核）（第十八批 DE 段第 462 条补做 462-R8）；事故归属取项目所属商户 |
 | `amusement_project_id` | 否 | string | 不再读取，游乐项目取 `project_id` |
-| `incident_type` | 否 | enum | `accident` 事故（不传即此）、`fault` 设备故障；其他取值 400 `VALIDATION_FAILED` |
+| `incident_type` | 否 | enum | `accident` 事故（不传即此）、`fault` 设备故障、`complaint` 游客争议（第十八批 EF 段第 474 条）；其他取值 400 `VALIDATION_FAILED` |
 | `session_id` | 否 | string | 场次 |
-| `device_id` | 否 | string | 设备码；`incident_type=fault` 不传即整个项目（停止该项目新增核销，第十八批裁决 97⑩），传了须是该项目已登记的设备（否则 404 `DEVICE_NOT_FOUND`）；`accident` 选填，只作关联记录、不停该台（第十八批裁决 97⑪） |
+| `device_id` | 否 | string | 设备码；`incident_type=fault` 不传即整个项目（停止该项目新增核销，第十八批裁决 97⑩），传了须是该项目已登记的设备（否则 404 `DEVICE_NOT_FOUND`）；`accident`、`complaint` 选填，只作关联记录、不停该台（第十八批裁决 97⑪） |
 | `customer_id` | 否 | string | 游客 |
-| `severity` | 否（事故必填） | enum | 事故严重度（提醒、警告、阻断、重大）；`high`（阻断）/`critical`（重大）的事故自动停运整个项目；设备故障不分级、不填，服务端记 `high` 只作统一异常表风险级、不显示，停用范围按设备分级判（第十八批裁决 97⑬） |
+| `severity` | 否（事故必填） | enum | 事故严重度（提醒、警告、阻断、重大）；`high`（阻断）/`critical`（重大）的事故自动停运整个项目；设备故障不分级、不填，服务端记 `high` 只作统一异常表风险级、不显示，停用范围按设备分级判（第十八批裁决 97⑬）；游客争议同样不填 |
+| `evacuation_required` | 否 | boolean | 是否需要组织退场（BSM:1264）；工作手机与后台登记设备故障时必选，不传即否；只有 `fault` 能为真，否则 400 `VALIDATION_FAILED`；登记时系统按发生时刻算出当时场内人数 `onsite_people_count`，请求不能填（BSM:1265；第十八批 EF 段第 475 条） |
 | `title` | 是 | string | 事故标题 |
 | `description` | 是 | string | 事故描述 |
 | `reported_channel` | 是 | string | 上报渠道 |
@@ -106,6 +107,8 @@
 | `evidence_attachment_ids` | 否 | string[] | 证据引用 |
 | `target_status` | 处理必填 | enum | `processing`/`pending_external`/`resolved` |
 | `resolution` | 关闭必填 | string | 结论和处理结果 |
+| `evacuation_required` | 否 | boolean | 只用于处理：改正是否需要组织退场，不传即不改；只有设备故障能带 |
+| `evacuated_at` | 否 | instant | 只用于处理：全部人员实际退出时刻，不早于发生时刻（按分钟比）、不晚于当时，也不能同时传 `evacuation_required` 为否，否则 400 `VALIDATION_FAILED`；填了即视为需要组织退场；本次 `operator_note` 即应急处置经过，一单以最近一次登记的为准（第十八批 EF 段第 475 条） |
 
 改登记设备（`changeAmusementIncidentDevice`，第十八批裁决 97⑮）：请求体 `idempotency_key`、`reason`（修改理由，写进处置记录 `device_changed`、不进审计）必填，`device_id` 不传或为空即整个项目，传了须是该项目已登记的设备（否则 404 `DEVICE_NOT_FOUND`）；只限设备故障（否则 400 `VALIDATION_FAILED`），已关闭的单也可改；有商户范围的账号只能改本商户的单（403 `CROSS_MERCHANT_FORBIDDEN`）；登记或处理过本单的人 409 `SINGLE_HAND_CLOSE_FORBIDDEN`（最高权限本人除外）；与现登记设备相同 400 `VALIDATION_FAILED`。改过登记设备的人算处理过本单，不能自己关单。
 
@@ -135,6 +138,7 @@
 | 事故已关闭 | 409 | `INCIDENT_CLOSED` | 拒绝继续处理 |
 | 登记或处理过本单的人关闭事故（最高权限本人除外） | 409 | `SINGLE_HAND_CLOSE_FORBIDDEN` | 拒绝关闭，须由其他人或最高权限关闭 |
 | 登记或处理过这起事故的人批准恢复营业（最高权限本人除外） | 409 | `SINGLE_HAND_CLOSE_FORBIDDEN` | 拒绝批准，须由其他主管或最高权限批准 |
+| 需要组织退场的设备故障没登记全部人员实际退出时刻就关闭 | 409 | `EVACUATION_NOT_RECORDED` | 拒绝关闭，先登记退出时刻（第十八批 EF 段第 475 条） |
 | 批准恢复营业的不是阻断、重大级别事故 | 409 | `INCIDENT_REOPEN_NOT_APPLICABLE` | 拒绝批准 |
 | 批准恢复营业时开放条件未满足 | 409 | `SAFETY_BLOCKED` | 拒绝批准，项目保持暂停 |
 | 批准恢复营业时项目不在事故自动暂停中 | 409 | `PROJECT_NOT_INCIDENT_PAUSED` | 拒绝批准，营业态不动 |

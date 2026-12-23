@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 购票与组合支付：购票前展示门票守则与我的价格（BSM「购票前须以门票守则的形式向客人告知该票的规则，包括能否退款、有效期、年龄限制与可使用范围」）；
 // 储值先扣、余下在线补足（操作员原话「一个订单可分多个渠道支付，但最终必须完成一次支付才算完成」）；在线付款只把后端签发的小程序微信支付参数
 // 原样交给 wx.requestPayment，未配置显示「支付暂不可用，未扣款」；拉起后一律查单，付清才显示支付成功。
@@ -64,6 +64,21 @@ test("buyShowsTicketRulesAndMyPriceBeforeOrdering", async () => {
   expect(rules).toContain("全场通用");
   expect(rules).toContain("入场、游乐一次");
   expect(text(q(page, "#my-price"))).toContain("我的价格 ¥78.00（会员价），系统已按您的资格自动取最低价");
+});
+
+// 第 476 条（ENUM:148「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）：提示随所选票种变，不拦下单。
+test("faultNoticesFollowTheSelectedTicketBeforeOrdering", async () => {
+  const notice = "「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩";
+  installWx({ "GET /api/v1/customer/ticket-products": ok([{ ...PRODUCTS[0], fault_notices: [notice] }, { ...PRODUCTS[1], fault_notices: [] }]) }, TOKEN);
+  const page = mount("pages/buy/index");
+  await flush();
+  fire(page, ["#product-picker"], "change", { value: "0" });
+  await flush();
+  expect(text(q(page, "#fault-notices"))).toBe(notice);
+  fire(page, ["#product-picker"], "change", { value: "1" });
+  await flush();
+  expect(q(page, "#fault-notices")).toBeNull();
+  expect(q(page, "#submit")).not.toBeNull();
 });
 
 test("lockedBarEntryListsThatBarAndOrdersWithBarId", async () => {

@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -151,6 +151,7 @@ public class AmusementService {
      * 领取、状态检查和异常提示都要记录设备、点位和时间。」）：游乐设施状态看板，与项目列表同权限同范围。每行在玩人数取项目维容量快照（没有即 0），排队人数取
      * 排队中，维护设备数取设备状态为维护，故障数取在役设备上还没放行的设备故障（第十八批裁决 97⑧以设备放行为准，按单计，故障单状态不影响；放行口径同停用设备；裁决 97⑩登记为整个项目的故障未放行也算一起），
      * 安全提醒取当前生效的安全提示标题；不出客人编号与排队号。
+     * 第 536 条：因设备停用、整个项目故障或项目级巡检不合格已停止运行的 stopped 为真，营业态 open_status 不改。
      * 读取留痕即状态检查记录：记可信终端类型、设备号与绑定点位（时间即留痕时间）。
      */
     public PageResponse<AmusementProjectStatusRecord> listProjectStatusBoard() {
@@ -177,7 +178,9 @@ public class AmusementService {
                     project.id(), project.projectName(), project.openStatus(), project.capacity(),
                     occupied.getOrDefault(project.id(), 0), waiting.getOrDefault(project.id(), 0),
                     maintenance.getOrDefault(project.id(), 0L).intValue(), faults.getOrDefault(project.id(), 0),
-                    notices.getOrDefault(project.id(), List.of()))).toList();
+                    notices.getOrDefault(project.id(), List.of()),
+                    (deviceStopScope != null && !deviceStopScope.projectReasons(project.id(), now).isEmpty())
+                            || (inspectionDayGate != null && inspectionDayGate.reopenPending(project.id())))).toList();
             metadata.put("count", rows.size());
             auditEventService.recordSuccess("amusement.status_board.viewed", "amusement.session.view", "amusement_project", "all",
                     null, null, metadata);

@@ -1,6 +1,6 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AmusementSafetyPage } from "./AmusementSafetyPage";
@@ -24,13 +24,19 @@ const STOPS = [{ device_id: "dev-2", device_code: "RIDE-2", name: "排队闸机"
   { device_id: "dev-4", device_code: "RIDE-4", name: "主轴", safety_class: "critical", dependency: "dependent", reasons: ["inspection_failed"],
     stopped_at: "2026-11-19T02:00:00Z", latest_judgement: null },
   { device_id: "dev-5", device_code: "RIDE-5", name: "制动器", safety_class: "critical", dependency: "independent", reasons: ["fault"],
-    stopped_at: "2026-11-21T02:00:00Z", latest_judgement: null }];
+    stopped_at: "2026-11-21T02:00:00Z", latest_judgement: null },
+  // 第十八批 EF 段第 537 条：停用后已有判定的辅助设备。
+  { device_id: "dev-6", device_code: "RIDE-6", name: "围栏", safety_class: "auxiliary", reasons: ["fault"], stopped_at: "2026-11-21T03:00:00Z",
+    latest_judgement: { id: "jdg-2", device_id: "dev-6", conclusion: "stop", conditions: ["围栏缺口未封"], judged_by: "usr-safe", judged_by_name: null,
+      judged_at: "2026-11-21T03:20:00Z" } }];
 // 第十八批 CV 段第 443 条 443-R2：停运与停用记录（一条已恢复的关键设备故障停运、一条未恢复的辅助设备超期停用）。
 const EVENTS = [
   { id: "ase-1", device_id: "dev-4", device_code: "RIDE-4", stop_kind: "critical", reasons: ["fault"], stopped_at: "2026-11-19T02:00:00Z",
     project_stopped: true, judgement_id: null, recovered_at: "2026-11-20T03:00:00Z", recovery_inspection_id: "insp-9", recovery_approved_by: "usr-sup" },
   { id: "ase-2", device_id: "dev-2", device_code: "RIDE-2", stop_kind: "auxiliary", reasons: ["expired"], stopped_at: "2026-11-19T00:10:00Z",
     project_stopped: false, project_stop_started_at: "2026-11-19T00:10:00Z", project_stop_ended_at: "2026-11-19T00:50:00Z", judgement_id: "jdg-1",
+    judgement: { id: "jdg-1", device_id: "dev-2", conclusion: "continue", conditions: ["其余关键安全设备运行正常", "已设隔离围挡"], judged_by: "usr-eng",
+      judged_by_name: "王工", judged_at: "2026-11-19T00:50:00Z" },
     recovered_at: null, recovery_inspection_id: null, recovery_approved_by: null },
   { id: "ase-3", device_id: "dev-5", device_code: "RIDE-5", stop_kind: "critical", reasons: ["inspection_failed"], stopped_at: "2026-11-18T02:00:00Z",
     project_stopped: true, judgement_id: null, recovered_at: "2026-11-18T09:00:00Z", recovery_inspection_id: "insp-7", recovery_approved_by: "usr-boss",
@@ -176,8 +182,8 @@ describe("AmusementDeviceLedgerSection 游乐设备台账", () => {
   });
 
   // 第十八批 CV 段第 443 条 J443-26（PGM:272「平台内展示的所有数据、单据、对象以及涉及的人员与角色，都必须可点击、可追溯」；操作员已-15 选
-  // 「改成店名、人名、单号、百分比」）：恢复批准人显示姓名（取不到姓名退回账号编号）并可点进该账号，恢复依据巡检与判定显示单号并可点进原单。
-  it("恢复批准人显示姓名并可点进账号，恢复依据巡检与判定可点进原单", async () => {
+  // 「改成店名、人名、单号、百分比」）：恢复批准人显示姓名（取不到姓名退回账号编号）并可点进该账号，恢复依据巡检显示单号并可点进原单。
+  it("恢复批准人显示姓名并可点进账号，恢复依据巡检可点进原单", async () => {
     const navigateTo = vi.fn();
     renderPage({ navigateTo });
     await selectProject();
@@ -188,8 +194,35 @@ describe("AmusementDeviceLedgerSection 游乐设备台账", () => {
     fireEvent.click(screen.getByTestId("trace-link-ADM-AMU-003-insp-9"));
     await waitFor(() => expect(screen.queryByTestId("row-detail-title")?.textContent).toBe("安全巡检明细 · insp-9"));
     expect(navigateTo).not.toHaveBeenCalledWith("ADM-AMU-003", "insp-9");
-    fireEvent.click(screen.getByTestId("trace-link-ADM-AMU-003-jdg-1"));
-    expect(navigateTo).toHaveBeenLastCalledWith("ADM-AMU-003", "jdg-1");
+  });
+
+  // 第十八批 EF 段第 537 条 537-R1（BSM:1272「判断结论必须留痕，记下是谁判的、什么时间判的、依据了哪几项条件」；PGM:272「都必须可点击、可追溯」；
+  // 规矩 40「姓名（账号）」）：停运记录与「最近判定」里的判定单号都在本页打开判定明细。
+  it("点停运记录的判定单号：本页打开判定明细，判定人可点进账号", async () => {
+    const navigateTo = vi.fn();
+    renderPage({ navigateTo });
+    await selectProject();
+    await waitFor(() => expect(screen.getByTestId("amusement-device-stop-event-ase-2").textContent).toContain("判定 jdg-1"));
+    fireEvent.click(within(screen.getByTestId("amusement-device-stop-event-ase-2")).getByTestId("trace-link-ADM-AMU-003-jdg-1"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-title")?.textContent).toBe("继续运行判定 · jdg-1"));
+    expect([...screen.getByTestId("row-detail-drawer").querySelectorAll("dd")].map((dd) => dd.textContent)).toEqual([
+      "jdg-1", "RIDE-2", "可继续运行", "其余关键安全设备运行正常；已设隔离围挡", "王工（usr-eng）", "2026年11月19日 08:50"]);
+    expect(navigateTo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("trace-link-ADM-ACC-001-usr-eng"));
+    expect(navigateTo).toHaveBeenLastCalledWith("ADM-ACC-001", "usr-eng");
+    fireEvent.click(screen.getByTestId("row-detail-close"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")).toBeNull());
+  });
+
+  it("「最近判定」写判定人与判定单号，点单号打开同一份判定明细；没有员工档案的只写账号", async () => {
+    renderPage({ navigateTo: vi.fn() });
+    await selectProject();
+    await waitFor(() => expect(screen.getByTestId("amusement-device-stop-dev-6").querySelectorAll("td")[4]?.textContent)
+      .toBe("停止运行：围栏缺口未封（usr-safe，2026年11月21日 11:20，判定 jdg-2）"));
+    fireEvent.click(within(screen.getByTestId("amusement-device-stop-dev-6")).getByTestId("trace-link-ADM-AMU-003-jdg-2"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-title")?.textContent).toBe("继续运行判定 · jdg-2"));
+    expect([...screen.getByTestId("row-detail-drawer").querySelectorAll("dd")].map((dd) => dd.textContent)).toEqual([
+      "jdg-2", "RIDE-6", "停止运行", "围栏缺口未封", "usr-safe", "2026年11月21日 11:20"]);
   });
 
   it("从恢复依据巡检下钻回本页：按下钻编号打开该巡检明细", async () => {

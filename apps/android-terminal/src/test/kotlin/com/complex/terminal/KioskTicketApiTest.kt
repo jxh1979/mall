@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -14,6 +14,8 @@ import kotlin.test.assertTrue
  * 给客人手机号发绑定码、按一体机渠道带验证码与售票原因下单、出票、取消，订单查询带客人手机号参数；请求按蛇形键发。
  */
 class KioskTicketApiTest {
+  private companion object { const val FAULT = "「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩" }
+
   private data class Req(val method: String, val path: String, val query: String?, val body: String)
 
   private fun withServer(block: (TerminalApiClient, List<Req>) -> Unit) {
@@ -25,12 +27,12 @@ class KioskTicketApiTest {
       requests += Req(method, path, exchange.requestURI.rawQuery, exchange.requestBody.readBytes().toString(Charsets.UTF_8))
       val data = when {
         path == "/api/v1/customer/ticket-products" ->
-          """{"items":[{"ticket_type_id":"tt_bar_a","ticket_name":"酒吧门票","weekday_price_cent":8000,"weekend_price_cent":9000,"holiday_price_cent":9900,"bar_id":"bar_a","refundable":true,"validity_days":1,"usage_scope":"A 酒吧"}]}"""
+          """{"items":[{"ticket_type_id":"tt_bar_a","ticket_name":"酒吧门票","weekday_price_cent":8000,"weekend_price_cent":9000,"holiday_price_cent":9900,"bar_id":"bar_a","refundable":true,"validity_days":1,"usage_scope":"A 酒吧","fault_notices":["$FAULT"]}]}"""
         path == "/api/v1/ticketing/kiosk-bind-codes" -> """{"phone_masked":"138****8000"}"""
         path == "/api/v1/ticketing/orders" && method == "POST" ->
           """{"id":"ord_1","order_no":"TO1","quantity":2,"amount_cent":16000,"buyer_phone":"138****8000","pay_status":"unpaid","issue_status":"not_issued","status":"created"}"""
         path == "/api/v1/ticketing/orders" ->
-          """{"items":[{"id":"ord_1","order_no":"TO1","quantity":2,"amount_cent":16000,"buyer_phone":"138****8000","pay_status":"paid","issue_status":"issued","status":"created"}]}"""
+          """{"items":[{"id":"ord_1","order_no":"TO1","ticket_type_id":"tt_bar_a","quantity":2,"amount_cent":16000,"buyer_phone":"138****8000","pay_status":"paid","issue_status":"issued","status":"created"}]}"""
         path.endsWith("/issue") -> """{"issued_entitlements":[{"entitlement_code":"E1"}]}"""
         else -> """{"id":"ord_1","status":"cancelled"}"""
       }
@@ -68,9 +70,22 @@ class KioskTicketApiTest {
     assertEquals("buyer_phone=13800138000", requests[5].query)
     assertEquals(9900L, product.holidayPriceCent)
     assertEquals("A 酒吧", product.usageScope)
+    assertEquals(listOf(FAULT), product.faultNotices)
+    assertEquals("tt_bar_a", found.single().ticketTypeId)
     assertEquals(16000L, order.amountCent)
     assertEquals("paid", found.single().payStatus)
     assertEquals("issued", found.single().issueStatus)
+  }
+
+  /** 第 476 条 476-R3（ENUM:148「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）：订单查询里待付的订单继续收款前就带出所买票种的故障提示。 */
+  @Test
+  fun pendingOrderCarriesFaultNoticesOfItsTicketTypeUntilPaidOrCancelled() {
+    val products = listOf(KioskTicketProduct(ticketTypeId = "tt_other"), KioskTicketProduct(ticketTypeId = "tt_bar_a", faultNotices = listOf(FAULT)))
+    val pending = TicketOrderRow(id = "ord_1", ticketTypeId = "tt_bar_a", payStatus = "unpaid", status = "created")
+
+    assertEquals(listOf(listOf(FAULT), emptyList(), emptyList(), emptyList()),
+      listOf(pending, pending.copy(payStatus = "paid"), pending.copy(status = "cancelled"), pending.copy(ticketTypeId = "tt_other"))
+        .map { kioskOrderFaultNotices(it, products) })
   }
 
   @Test

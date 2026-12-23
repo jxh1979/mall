@@ -1,4 +1,4 @@
-// 文件版本：V0.91
+// 文件版本：V0.92
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -489,6 +489,7 @@ export const FIELD_LABELS: Record<string, string> = {
   conclusion: "判定结论",
   conditions: "判定依据条件",
   judged_by: "判定人",
+  judged_by_name: "判定人姓名",
   judged_at: "判定时间",
   reasons: "停用原因",
   stopped_at: "停用起点",
@@ -1771,6 +1772,12 @@ export const FIELD_LABELS: Record<string, string> = {
   imported: "已导入",
   in_transit: "在途",
   incident_type: "事件类型",
+  evacuation_required: "需要组织退场",
+  evacuation_required_from: "需要组织退场（改前）",
+  evacuation_required_to: "需要组织退场（改后）",
+  onsite_people_count: "当时场内人数",
+  evacuated_at: "全部人员实际退出时刻",
+  evacuation_note: "应急处置经过",
   include_inventory_cost: "计入库存成本",
   include_only_table_sales: "只计桌台销售",
   income_base_bps: "收入基数比例（万分比）",
@@ -2038,6 +2045,8 @@ export const FIELD_LABELS: Record<string, string> = {
   maintenance_device_count: "维护中设备数",
   fault_count: "未结故障数",
   safety_notices: "安全提醒",
+  stopped: "已停止运行",
+  fault_notices: "故障提示",
   offset_receivable_cent: "抵扣应收",
   ok: "成功",
   old_final_value: "旧表终值",
@@ -4066,6 +4075,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   variant_type: { new_customer: "新人票", student: "学生票", group: "多人票", channel: "渠道价", member: "会员价" },
   voucher_kind: { merchant_discount: "商户折扣券", in_store_goods: "店内实物券" },
   redeem_method: { in_store_staff: "店员核销", onsite_code: "场内扫码" },
+  // 第十八批 EF 段第 474 条（JEF-26）：游客争议是现场记录，不是客诉「投诉」。
+  incident_type: { fault: "设备故障", complaint: "游客争议" },
   settlement_mode: { none: "不结算", internal_price: "内部结算价挂应付" },
   movement_type: { outbound: "出库", transfer: "调拨", redeem_consume: "积分兑换消耗", gift_claim_consume: "礼物领取消耗" },
   // 第十八批 CX 段收尾复核（PGM:287；ENUM:162 库存流水类型「调拨」）：调拨结果的出入库类型 transfer；后台登记的库存流水业务类型 manual

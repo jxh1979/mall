@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 public record CustomerTicketProductResponse(
         String ticketTypeId,
@@ -26,7 +26,9 @@ public record CustomerTicketProductResponse(
         java.util.List<String> entitlements,
         String ageLimitText,
         // PGM 第 736 行「可以按全局、综合体……开关」：票种所属综合体，客人端购票带 X-Project-Id（与下单同一口径，不唯一为空）。
-        String projectId
+        String projectId,
+        // 第 476 条（ENUM:148「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）：所含游乐项目当前的故障提示，没有为空数组；不影响能否购买。
+        java.util.List<String> faultNotices
 ) {
     // AUD-076 7 参兼容构造（无 bar）→ barId/barName=null（既有测试/控制器 mock 零改动）。
     public CustomerTicketProductResponse(
@@ -40,6 +42,6 @@ public record CustomerTicketProductResponse(
             String ticketTypeId, String ticketName, Long weekdayPriceCent, Long weekendPriceCent,
             Long holidayPriceCent, String currency, String status, String barId, String barName) {
         this(ticketTypeId, ticketName, weekdayPriceCent, weekendPriceCent, holidayPriceCent, currency, status,
-                barId, barName, null, null, false, null, null, java.util.List.of(), null, null);
+                barId, barName, null, null, false, null, null, java.util.List.of(), null, null, java.util.List.of());
     }
 }

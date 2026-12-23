@@ -19,7 +19,7 @@ import { AmusementIncidentSection } from "./AmusementIncidentSection";
 
 const TEXT = {
   title: "安全巡检/事故",
-  description: "覆盖游乐项目开放前安全巡检、提交、整改、复检和重开审批；事故与设备故障在下方查看、登记、处理、关闭；事故自动暂停后由主管批准恢复营业。",
+  description: "覆盖游乐项目开放前安全巡检、提交、整改、复检和重开审批；事故、设备故障与游客争议在下方查看、登记、处理、关闭；事故自动暂停后由主管批准恢复营业。",
   loadFailed: "安全巡检数据读取失败",
   actionFailed: "安全巡检操作失败",
   noInspection: "当前没有可操作巡检。",
@@ -36,7 +36,7 @@ const TEXT = {
   pendingRectification: "待整改",
   recheckPending: "待复检/审批",
   selected: "选中巡检",
-  boundary: "事故与设备故障在下方查看、登记、处理、关闭；事故自动暂停后由主管批准恢复营业；高风险整改必须保留附件证据和重开审批留痕。",
+  boundary: "事故、设备故障与游客争议在下方查看、登记、处理、关闭；事故自动暂停后由主管批准恢复营业；高风险整改必须保留附件证据和重开审批留痕。",
   createTitle: "检查项说明",
   rectifyNote: "整改说明",
   create: "创建巡检",

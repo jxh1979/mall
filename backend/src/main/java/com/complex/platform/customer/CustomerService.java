@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarRepository;
@@ -24,6 +24,7 @@ import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.inventory.InventoryService;
 import com.complex.platform.inventory.dto.StockMovementRequest;
 import com.complex.platform.ticketing.TicketCredentialResponse;
+import com.complex.platform.ticketing.TicketFaultNotices;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketTypeRecord;
 import com.complex.platform.ticketing.TicketingService;
@@ -104,6 +105,9 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
     // 第十三批 D 段：其余客人接口同样按业务对象所属综合体判（无容器的单测为 null 不判）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CustomerProjectSwitch projectSwitch;
+    // 第 476 条：付款前的游乐设备、项目故障提示。字段注入：无容器的单测为 null 即不提示。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TicketFaultNotices ticketFaultNotices;
 
     /** ROOT-03-R3 操作员裁决（第十三批第 3 条）「满 18 周岁（推荐）：与入场年龄一致，生日算下来不满 18 周岁不能注册」。 */
     static final int MIN_MEMBER_AGE = 18;
@@ -411,14 +415,21 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                 "customer.ticket_products_view_failed",
                 "public",
                 "ticket_product",
-                () -> ticketingService.listTicketTypes().items().stream()
-                        // AUD-015：公开列表只认已发布（过了权益绑定发布闸）的票种；历史 active 行由 V293 一次性归位。
-                        // 第十八批 AW 段 299-R1（ENUM:30）：只列售卖中，暂停售卖、待启用、已结束的不露出。
-                        .filter(ticketType -> "on_sale".equals(ticketType.saleStatus()))
-                        .filter(ticketType -> barFilter == null || barFilter.equals(ticketType.barId()))
-                        .map(ticketType -> toTicketProduct(ticketType, eligible == null ? null
-                                : ticketingService.quoteCustomerPrice(ticketType.id(), null, terminal, eligible)))
-                        .toList()
+                () -> {
+                    List<TicketTypeRecord> onSale = ticketingService.listTicketTypes().items().stream()
+                            // AUD-015：公开列表只认已发布（过了权益绑定发布闸）的票种；历史 active 行由 V293 一次性归位。
+                            // 第十八批 AW 段 299-R1（ENUM:30）：只列售卖中，暂停售卖、待启用、已结束的不露出。
+                            .filter(ticketType -> "on_sale".equals(ticketType.saleStatus()))
+                            .filter(ticketType -> barFilter == null || barFilter.equals(ticketType.barId()))
+                            .toList();
+                    Map<String, List<String>> faultNotices = ticketFaultNotices == null ? Map.of()
+                            : ticketFaultNotices.notices(onSale.stream().map(TicketTypeRecord::id).toList());
+                    return onSale.stream()
+                            .map(ticketType -> toTicketProduct(ticketType, eligible == null ? null
+                                    : ticketingService.quoteCustomerPrice(ticketType.id(), null, terminal, eligible),
+                                    faultNotices.getOrDefault(ticketType.id(), List.of())))
+                            .toList();
+                }
         );
     }
 
@@ -518,10 +529,12 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
         );
     }
 
-    /** ROOT-03-R20/R27 客人订单视图：已付、待付、已收各笔与全部命中资格价。 */
+    /** ROOT-03-R20/R27 客人订单视图：已付、待付、已收各笔与全部命中资格价；待付的另带当前故障提示（第 476 条，继续付款前也要提示）。 */
     public com.complex.platform.customer.dto.CustomerTicketOrderResponse orderView(TicketOrderRecord order) {
+        List<String> faultNotices = ticketFaultNotices == null || !"unpaid".equals(order.payStatus()) || "cancelled".equals(order.status())
+                ? List.of() : ticketFaultNotices.notices(List.of(order.ticketTypeId())).getOrDefault(order.ticketTypeId(), List.of());
         return com.complex.platform.customer.dto.CustomerTicketOrderResponse.of(order,
-                ticketingService.listOrderPayments(order.id()), ticketingService.listOrderPriceHits(order.id()));
+                ticketingService.listOrderPayments(order.id()), ticketingService.listOrderPriceHits(order.id()), faultNotices);
     }
 
     /** 1.8 我的票：订单内票实例列表（先过账号状态闸与订单归属校验，无需手输票 id）。 */
@@ -1638,7 +1651,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
     }
 
     private CustomerTicketProductResponse toTicketProduct(TicketTypeRecord ticketType,
-            com.complex.platform.ticketing.TicketPricingService.CustomerPrice myPrice) {
+            com.complex.platform.ticketing.TicketPricingService.CustomerPrice myPrice, List<String> faultNotices) {
         return new CustomerTicketProductResponse(
                 ticketType.id(),
                 ticketType.ticketName(),
@@ -1657,7 +1670,8 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                 ticketType.barId() == null ? "综合体通票" : ticketingService.resolveBarName(ticketType.barId()),
                 ticketingService.ticketTypeEntitlementNames(ticketType.id()),
                 AGE_LIMIT_TEXT,
-                ticketingService.saleProjectIdOf(ticketType.id())
+                ticketingService.saleProjectIdOf(ticketType.id()),
+                faultNotices
         );
     }
 

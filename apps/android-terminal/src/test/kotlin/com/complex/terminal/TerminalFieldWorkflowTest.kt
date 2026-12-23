@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -290,6 +290,52 @@ class TerminalFieldWorkflowTest {
     listOf("created", "processing", "pending_external", "resolved", "closed").forEach {
       assertFalse(Regex("[A-Za-z]").containsMatchIn(amusementIncidentStatusZh(it)), it)
     }
+  }
+
+  // 第十八批 EF 段第 474 条 474-R2（BSM:1273「记录巡检、暂停、关闭、故障、超容和游客争议。」）：工作手机登记游客争议不带严重度与退场两项，类型中文名「游客争议」。
+  @Test
+  fun amusementComplaintOmitsSeverityAndEvacuation() {
+    val bodies = mutableListOf<String>()
+    val api = newApi { req ->
+      bodies += req.body
+      okJson("""{"id":"ami_3","project_id":"amu-1","severity":"low","incident_type":"complaint","status":"created","title":"排队争执"}""")
+    }
+
+    val created = api.createAmusementIncident(AmusementIncidentCreateRequest("k-1", "amu-1", "complaint", title = "排队争执", description = "插队争执"))
+
+    assertTrue("\"incident_type\":\"complaint\"" in bodies.single(), bodies.single())
+    assertFalse("\"severity\"" in bodies.single(), bodies.single())
+    assertFalse("evacuat" in bodies.single(), bodies.single())
+    assertEquals("游客争议", amusementIncidentTypeZh(created.incidentType))
+    assertEquals("", amusementEvacuationText(created))
+  }
+
+  // 第十八批 EF 段第 475 条 475-R3（BSM:1264「……须留存故障与阻断时刻、当时场内人数、应急处置经过、全部人员实际退出时刻……」）：
+  // 登记设备故障带 evacuation_required，处理时带退出时刻与改正，不填不发；选中故障显示退场留存。
+  @Test
+  fun amusementFaultEvacuationIsSentAndShown() {
+    val bodies = mutableListOf<String>()
+    val api = newApi { req ->
+      bodies += req.body
+      okJson("""{"id":"ami_1","project_id":"amu-1","severity":"high","incident_type":"fault","status":"processing","title":"制动器异响",
+        "created_at":"2026-12-04T01:05:00Z","evacuation_required":true,"onsite_people_count":7,"evacuated_at":"2026-12-04T01:12:00Z",
+        "evacuation_note":"停机后逐座引导离场"}""")
+    }
+
+    api.createAmusementIncident(AmusementIncidentCreateRequest("k-1", "amu-1", "fault", "RIDE-1", null, "制动器异响", "已停机", evacuationRequired = true))
+    val handled = api.addAmusementIncidentAction("ami_1",
+      AmusementIncidentActionRequest("k-2", "processing", "停机后逐座引导离场", evacuatedAt = "2026-12-04T01:12:00Z"))
+    api.addAmusementIncidentAction("ami_1", AmusementIncidentActionRequest("k-3", "processing", "现场核实无人在玩", evacuationRequired = false))
+    api.addAmusementIncidentAction("ami_1", AmusementIncidentActionRequest("k-4", "processing", "补拍照片"))
+
+    assertTrue("\"evacuation_required\":true" in bodies[0], bodies[0])
+    assertTrue("\"evacuated_at\":\"2026-12-04T01:12:00Z\"" in bodies[1], bodies[1])
+    assertFalse("\"evacuation_required\"" in bodies[1], bodies[1])
+    assertTrue("\"evacuation_required\":false" in bodies[2], bodies[2])
+    assertFalse("evacuat" in bodies[3], bodies[3])
+    val shown = amusementEvacuationText(handled)
+    listOf("阻断时刻：${localTimeZh("2026-12-04T01:05:00Z")}", "当时场内人数：7 人", "需要组织退场：是",
+      "全部人员实际退出时刻：${localTimeZh("2026-12-04T01:12:00Z")}", "应急处置经过：停机后逐座引导离场").forEach { assertTrue(it in shown, shown) }
   }
 
   // 第十八批裁决 97⑬（ENUM:149 安全严重度「提醒、警告、阻断、重大」）：事故严重度中文名，对应存值 low、medium、high、critical，不含英文。

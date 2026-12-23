@@ -1,10 +1,11 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { PermissionButton } from "../security/Can";
-import { cnDate } from "../components/RowDetailDrawer";
+import { cnDate, RowDetailDrawer } from "../components/RowDetailDrawer";
 import { TraceLink } from "../components/TraceLink";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import type { AdminPageProps } from "../types";
+import { person } from "./retro/PoolOverflowApply";
 
 // 第十八批 CF 段第 407 条 407-R3（BSM:1271「每个游乐项目可以关联多台设备，并区分「关键安全设备」与「辅助设备」……每台关键安全设备属于哪一种，须在设备台账中
 // 登记……登记内容变更须经工程或安全审批。项目上线后要把某台关键安全设备改为辅助设备……只能在该项目停运后生效」「判断结论必须留痕，记下是谁判的、什么时间判的、
@@ -13,6 +14,7 @@ import type { AdminPageProps } from "../types";
 // 第十八批 CV 段第 443 条 443-R2（决策台账「关键设备停运事件与辅助设备停用事件必须分别记录设备、原因、时间、处置和恢复审批」）：停运与停用记录；
 // 第 444 条 444-R2：停用原因多「设备故障」。J443-26（PGM:272「平台内展示的所有数据、单据、对象以及涉及的人员与角色，都必须可点击、可追溯」；操作员已-15 选
 // 「改成店名、人名、单号、百分比」）：恢复批准人显示姓名（取不到退回账号编号）并可点进该账号，恢复依据巡检与判定显示单号并可点进安全巡检页。
+// 第十八批 EF 段第 537 条（BSM:1272「判断结论必须留痕，记下是谁判的、什么时间判的、依据了哪几项条件」；规矩 40）：判定单号点开在本页看判定明细，判定人写「姓名（账号）」。
 // 第十八批裁决 97⑥（J443-11「另记整项目停止起止」）：处置格附整项目停止起止，未解除写「未解除」，从没整项目停过不显示。
 
 type Props = Pick<AdminPageProps, "api" | "setActionResult" | "setGlobalError" | "effectivePermissions" | "navigateTo"> & {
@@ -24,12 +26,12 @@ type Device = { id: string; deviceCode?: string; name?: string | null; safetyChe
   dependency?: string | null; lastPassInspectionAt?: string | null };
 type Change = { id: string; deviceId?: string; fromClass?: string | null; fromDependency?: string | null; toClass?: string; toDependency?: string | null;
   reason?: string; status?: string; requestedBy?: string; requestedAt?: string; decidedBy?: string | null; decidedAt?: string | null };
-type Judgement = { conclusion?: string; conditions?: string[]; judgedBy?: string; judgedAt?: string };
+type Judgement = { id: string; conclusion?: string; conditions?: string[]; judgedBy?: string; judgedByName?: string | null; judgedAt?: string };
 type Stop = { deviceId: string; deviceCode?: string; name?: string | null; safetyClass?: string | null; dependency?: string | null; reasons?: string[]; stoppedAt?: string;
   latestJudgement?: Judgement | null };
 type ClassForm = { safetyClass: string; dependency: string; reason: string; finalApproverId: string };
 type StopEvent = { id: string; deviceId?: string; deviceCode?: string; stopKind?: string; reasons?: string[]; stoppedAt?: string; projectStopped?: boolean;
-  projectStopStartedAt?: string | null; projectStopEndedAt?: string | null; judgementId?: string | null; recoveredAt?: string | null; recoveryInspectionId?: string | null; recoveryApprovedBy?: string | null;
+  projectStopStartedAt?: string | null; projectStopEndedAt?: string | null; judgement?: Judgement | null; recoveredAt?: string | null; recoveryInspectionId?: string | null; recoveryApprovedBy?: string | null;
   recoveryApprovedByName?: string | null };
 
 const MANAGE = "amusement.device.manage";
@@ -92,6 +94,7 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
   const [changeTarget, setChangeTarget] = React.useState<Device | null>(null);
   const [change, setChange] = React.useState<ClassForm>(EMPTY_CLASS);
   const [judgements, setJudgements] = React.useState<Record<string, { conclusion: string; conditions: string }>>({});
+  const [judgementDetail, setJudgementDetail] = React.useState<{ device: string; judgement: Judgement } | null>(null);
 
   const base = (id: string) => `/api/v1/amusement/projects/${encodeURIComponent(id)}/devices`;
 
@@ -162,6 +165,9 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
 
   const pending = (deviceId: string) => changes.some((row) => row.deviceId === deviceId && row.status === "pending_review");
   const deviceCode = (deviceId?: string) => devices.find((row) => row.id === deviceId)?.deviceCode ?? deviceId ?? "—";
+  const judgementLink = (row: { deviceId?: string; deviceCode?: string }, judgement: Judgement) => (
+    <TraceLink navigateTo={() => setJudgementDetail({ device: row.deviceCode ?? row.deviceId ?? "—", judgement })} pageId="ADM-AMU-003"
+      objectId={judgement.id}>{judgement.id}</TraceLink>);
   const downgrade = changeTarget?.safetyClass === "critical" && change.safetyClass === "auxiliary";
 
   return (
@@ -237,7 +243,7 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
                     <tr key={row.deviceId} data-testid={`amusement-device-stop-${row.deviceId}`}>
                       <td>{row.deviceCode ?? row.deviceId}{row.name ? `（${row.name}）` : ""}</td><td>{classText(row.safetyClass, row.dependency)}</td>
                       <td>{(row.reasons ?? []).map(label).join("、")}</td><td>{cnDate(row.stoppedAt)}</td>
-                      <td>{row.safetyClass !== "auxiliary" ? "—" : judged ? `${label(judged.conclusion)}：${(judged.conditions ?? []).join("；")}（${judged.judgedBy ?? "—"}，${cnDate(judged.judgedAt)}）` : "未判定（按停止运行处理）"}</td>
+                      <td>{row.safetyClass !== "auxiliary" ? "—" : judged ? <>{label(judged.conclusion)}：{(judged.conditions ?? []).join("；")}（{person(judged.judgedByName, judged.judgedBy)}，{cnDate(judged.judgedAt)}，判定 {judgementLink(row, judged)}）</> : "未判定（按停止运行处理）"}</td>
                       <td>{row.safetyClass === "auxiliary" ? (
                         <span className="admin-form-row">
                           <select data-testid={`amusement-device-judge-conclusion-${row.deviceId}`} value={form.conclusion}
@@ -266,8 +272,7 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
                   <tr key={row.id} data-testid={`amusement-device-stop-event-${row.id}`}>
                     <td>{row.deviceCode ?? row.deviceId ?? "—"}</td><td>{STOP_KINDS[row.stopKind ?? ""] ?? "—"}</td>
                     <td>{(row.reasons ?? []).map(label).join("、")}</td><td>{cnDate(row.stoppedAt)}</td>
-                    <td>{row.projectStopped ? "整项目停止运行" : "只停该台"}{row.judgementId ? <>（判定 <TraceLink navigateTo={navigateTo} pageId="ADM-AMU-003"
-                      objectId={row.judgementId}>{row.judgementId}</TraceLink>）</> : ""}{row.projectStopStartedAt
+                    <td>{row.projectStopped ? "整项目停止运行" : "只停该台"}{row.judgement ? <>（判定 {judgementLink(row, row.judgement)}）</> : ""}{row.projectStopStartedAt
                       ? `；整项目停止 ${cnDate(row.projectStopStartedAt)}～${row.projectStopEndedAt ? cnDate(row.projectStopEndedAt) : "未解除"}` : ""}</td>
                     <td>{row.recoveredAt ? cnDate(row.recoveredAt) : "未恢复"}</td>
                     <td><TraceLink navigateTo={(_pageId, id) => openInspection(id)} pageId="ADM-AMU-003" objectId={row.recoveryInspectionId}>{row.recoveryInspectionId ?? "—"}</TraceLink></td>
@@ -279,6 +284,17 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
             </table>
           </div>
         </>
+      ) : null}
+      {judgementDetail ? (
+        <RowDetailDrawer open title={`继续运行判定 · ${judgementDetail.judgement.id}`} onClose={() => setJudgementDetail(null)} fields={[
+          { label: "判定单号", value: judgementDetail.judgement.id },
+          { label: "设备", value: judgementDetail.device },
+          { label: "结论", value: label(judgementDetail.judgement.conclusion) },
+          { label: "依据条件", value: (judgementDetail.judgement.conditions ?? []).join("；") },
+          { label: "判定人", value: <TraceLink navigateTo={navigateTo} pageId="ADM-ACC-001" objectId={judgementDetail.judgement.judgedBy}>
+            {person(judgementDetail.judgement.judgedByName, judgementDetail.judgement.judgedBy)}</TraceLink> },
+          { label: "判定时间", value: cnDate(judgementDetail.judgement.judgedAt) },
+        ]} />
       ) : null}
     </div>
   );

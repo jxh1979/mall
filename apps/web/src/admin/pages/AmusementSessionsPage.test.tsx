@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -121,6 +121,37 @@ describe("AmusementSessionsPage KPI 聚焦视图", () => {
     expect(table.textContent).toContain("2026年6月20日 18:15");
     expect(table.textContent).not.toContain("2026-06-20T10:15:00Z");
     expect(table.textContent).toContain("上午场");
+  });
+});
+
+// 第 536 条 536-R3：项目开放状态按 ENUM:140「未开放、准备中、开放中、暂停、检修中、已关闭、异常」用词；营业态仍是开放、但因设备停用、整个项目故障或
+// 巡检不合格已停止新增核销的（状态看板 stopped），写「停止运行」（BSM:1272「整个游乐项目停止新增核销并停止运行」）。
+describe("AmusementSessionsPage 项目开放状态与停止运行", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("表格与明细抽屉都按营业态加停止运行显示", async () => {
+    const cases: Array<[string, string, boolean, string]> = [
+      ["amuse-1", "open", true, "停止运行"], ["amuse-2", "open", false, "开放中"], ["amuse-3", "paused", true, "暂停"],
+      ["amuse-4", "maintenance", false, "检修中"], ["amuse-5", "closed", false, "已关闭"],
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/amusement/projects/status-board")) {
+        return Promise.resolve(envelope(cases.map(([id, , stopped]) => ({ project_id: id, stopped }))));
+      }
+      if (url.includes("/amusement/projects?") || url.endsWith("/amusement/projects")) {
+        return Promise.resolve(envelope(cases.map(([id, status]) => ({ id, project_name: `项目${id.slice(-1)}`, capacity: 30, open_status: status }))));
+      }
+      return Promise.resolve(envelope([]));
+    }));
+    render(<AmusementSessionsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("amusement-project-row-amuse-1")).not.toBeNull());
+    // 平台侧列序：项目、编码、容量、所属游乐商户、状态。
+    expect(cases.map(([id]) => screen.queryByTestId(`amusement-project-row-${id}`)?.querySelectorAll("td")[4]?.textContent))
+      .toEqual(cases.map(([, , , label]) => label));
+    fireEvent.click(screen.getByTestId("amusement-project-row-amuse-1"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("停止运行");
   });
 });
 

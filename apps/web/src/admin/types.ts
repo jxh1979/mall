@@ -1,4 +1,4 @@
-// 文件版本：V0.50
+// 文件版本：V0.51
 export type AdminUser = {
   id: string;
   username: string;
@@ -609,7 +609,7 @@ export type AmusementProjectRow = {
   projectCode?: string;
   projectName?: string;
   capacity?: number | string;
-  status?: string;
+  openStatus?: string;
   /** 第十八批 BR 段 357-R1：游乐公司为该项目引用的所属商户内部结算价目录条目；空＝不参与域内结算。 */
   catalogItemCode?: string | null;
   /** 第十八批 DA 段 435-R1：项目所属游乐商户（18CC 起列表与新建返回带该字段）。 */

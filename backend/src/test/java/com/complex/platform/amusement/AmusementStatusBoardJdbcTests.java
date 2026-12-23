@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -132,6 +132,8 @@ class AmusementStatusBoardJdbcTests {
         assertThat(row.path("maintenance_device_count").asInt()).isEqualTo(1);
         // 第十八批裁决 97⑧（以设备放行为准）：处理中、已关闭两张在役设备的故障都还没放行，都数；事故不数。
         assertThat(row.path("fault_count").asInt()).isEqualTo(2);
+        // 第 536 条 536-R1：辅助设备故障停用后没有「可继续运行」判定，项目停止运行；营业态仍是 open。
+        assertThat(row.path("stopped").asBoolean()).isTrue();
         assertThat(row.path("safety_notices")).hasSize(1);
         assertThat(row.path("safety_notices").get(0).asText()).isEqualTo("身高 1.2 米以下须家长陪同");
         assertThat(body).doesNotContain("customer_id").doesNotContain("queue_no").doesNotContain("cust_asb_");
@@ -141,6 +143,38 @@ class AmusementStatusBoardJdbcTests {
                         + " metadata->>'point_id' AS point_id FROM audit_events WHERE event_name = 'amusement.status_board.viewed'"
                         + " AND actor_id = ? ORDER BY occurred_at DESC LIMIT 1", "usr_asb_staff_" + s))
                 .containsEntry("device_id", kioskDevice).containsEntry("terminal_type", "kiosk").containsEntry("point_id", space);
+    }
+
+    /**
+     * 第 536 条 536-R1（BSM:1299 有未复检阻断项则拒绝核销；决策台账「故障、巡检不合格、人工紧急停机等安全事件才触发设施停止运行」）：项目级巡检不合格还没复检的，
+     * 看板 stopped=true；商户在两个综合体经营、项目还没有唯一综合体归属时，商户员工看板照常列出全部项目。
+     */
+    @Test
+    void failedProjectInspectionStopsTheProjectAndUnassignedProjectStillListed() throws Exception {
+        String second = "prj_asb_n_" + s;
+        jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', '第二综合体', 'active', now(), now())", second);
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", merchant, second);
+        String failed = "amp_asb_f_" + s;
+        String unassigned = "amp_asb_n_" + s;
+        jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, merchant_id, created_at, updated_at)"
+                + " VALUES (?, '海盗船', 20, 'open', ?, now(), now())", failed, merchant);
+        jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, merchant_id, created_at, updated_at)"
+                + " VALUES (?, '碰碰车', 20, 'open', ?, now(), now())", unassigned, merchant);
+        String template = "ast_asb_" + s;
+        jdbc.update("INSERT INTO amusement_safety_templates(id,template_name,items_json,status,created_at,updated_at)"
+                + " VALUES(?,'看板巡检','[{\"name\":\"restraint\",\"required\":true}]'::jsonb,'active',now(),now())", template);
+        jdbc.update("INSERT INTO amusement_safety_inspections(id,project_id,template_id,items_json,overall_result,inspection_status,"
+                + "rectification_status,reopen_status,inspected_at,submitted_at,created_at,updated_at)"
+                + " VALUES(?,?,?,'[{\"name\":\"restraint\",\"result\":\"fail\"}]'::jsonb,'fail','submitted','pending','pending',now(),now(),now(),now())",
+                "asi_asb_" + s, failed, template);
+        JsonNode items = json.readTree(mockMvc.perform(get("/api/v1/amusement/projects/status-board").with(staff))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data").path("items");
+        Map<String, JsonNode> byProject = new java.util.HashMap<>();
+        items.forEach(item -> byProject.put(item.path("project_id").asText(), item));
+        assertThat(byProject.get(failed).path("open_status").asText()).isEqualTo("open");
+        assertThat(byProject.get(failed).path("stopped").asBoolean()).isTrue();
+        assertThat(byProject.get(unassigned).path("stopped").isBoolean()).isTrue();
+        assertThat(byProject.get(unassigned).path("stopped").asBoolean()).isFalse();
     }
 
     @Test
