@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing.dto;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.util.List;
 
@@ -22,7 +22,7 @@ public record TicketRefundRequest(
         // 「五种情形之外只能由持授权 U 盘密钥的最高权限逐笔放行」）：ticket_type_rule / event_cancelled / service_unavailable /
         // duplicate_charge / legal_requirement / master_override 之一，必填。通票安全例外走安全事件审批入口，不在此提交。
         String reasonCode,
-        // BSM:806「记录退款原因、责任主体」：主体主数据中在用的法律主体；每笔退款必填。
+        // BSM:806「记录退款原因、责任主体」：主体主数据中的法律主体；每笔退款必填。
         String responsibleEntityId
 ) {
 }

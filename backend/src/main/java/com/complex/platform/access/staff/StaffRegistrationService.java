@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -200,10 +200,11 @@ public class StaffRegistrationService {
 
     private List<BusinessEntityRecord> companyChain(MerchantRecord merchant) {
         // 商户的经营主体公司＝生效绑定的运营主体，否则档案上的 business_entity_id；单层，不再沿已删除的父链向上收集。
+        // 775-R3：公司暂停、拉黑后名下在营的店照常办，不核公司在用。
         String id = platform.findActiveBusinessEntityBindingByMerchantId(merchant.id())
                 .map(b -> b.operationEntityId()).orElse(merchant.businessEntityId());
         List<BusinessEntityRecord> companies = platform.listBusinessEntities().stream()
-                .filter(e -> e.id().equals(id) && "active".equals(e.status()) && COMPANY_ROLES.contains(e.entityRole())).toList();
+                .filter(e -> e.id().equals(id) && COMPANY_ROLES.contains(e.entityRole())).toList();
         if (companies.isEmpty()) throw ApiException.conflict("REGISTRATION_COMPANY_UNRESOLVED", "该商户尚未维护有效的经营主体公司归属");
         return companies;
     }

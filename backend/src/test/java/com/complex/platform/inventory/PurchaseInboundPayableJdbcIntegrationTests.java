@@ -112,6 +112,15 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   assertThat(string("SELECT status FROM inventory_purchase_requests WHERE id=?",purchase)).isEqualTo("ordered");
  }
 
+ /** 第十八批 EV 段 775-R3（规矩 12）：我方公司暂停后，在营的店照已批准的供应合同采购、送审；用这家公司新签供应合同仍拒。 */
+ @Test void suspendedCompanyKeepsPurchasingUnderApprovedContractButCannotSignNewOne(){
+  String contract=approvedContract("credit_term","each_receipt",30);
+  jdbc.update("UPDATE business_entities SET status='suspended' WHERE id=?",entity);
+  assertThatCode(()->submit(createPurchase(contract,10),contract)).doesNotThrowAnyException();
+  assertThat(string("SELECT status FROM inventory_purchase_requests WHERE supply_contract_id=?",contract)).isEqualTo("submitted");
+  assertThatThrownBy(()->draftContract("credit_term","each_receipt",30)).isInstanceOf(ApiException.class).hasMessageContaining("有效公司");
+ }
+
  @Test void partialAcceptanceRejectsOnlyBadQuantityAndApprovedTerminationClosesOriginalQuantity(){
   String purchase=ordered("credit_term","all_fulfilled",30,100);
   receive(purchase,80,70,10,1500L);

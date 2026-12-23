@@ -1,4 +1,4 @@
-// 文件版本：V0.29
+// 文件版本：V0.30
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -72,6 +72,8 @@ export const REVIEW_LABELS: Record<string, string> = {
   "leasing.blacklist_exception": "黑名单例外放行", leasing_blacklist_exception: "黑名单例外放行单",
   "leasing.intent.key_stage": "招商意向关键阶段确认", leasing_intent: "招商意向",
   "merchant.project.add": "商户加经营项目", merchant_project_request: "加经营项目申请",
+  // 第 775 条 775-R2（规矩 101）：公司改状态，暂停与黑名单走运营审核线，其余走直接上级。
+  "governance.business_entity.suspend": "公司暂停或列入黑名单", "governance.business_entity.status_change": "公司改状态", business_entity_status_request: "公司改状态申请",
   amusement_project_merchant_change_request: "游乐项目所属商户改正申请",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）
   "compliance.expiry_item.grace": "证照宽限期申请", compliance_expiry_item: "证照",
   // 第十八批 H 段第 23 条 23-R4（PGM:687）：导出文件可编辑版申请。

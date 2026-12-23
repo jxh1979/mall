@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -149,9 +149,9 @@ public class TicketRefundService {
                     "该票种不支持退款");
         }
         String responsibleEntityId = trimToDefault(actual.responsibleEntityId(), "");
-        if (responsibleEntityId.isEmpty() || !repository.isActiveBusinessEntity(responsibleEntityId)) {
+        if (responsibleEntityId.isEmpty() || !repository.businessEntityExists(responsibleEntityId)) {
             throw ApiException.badRequest("REFUND_RESPONSIBLE_ENTITY_REQUIRED",
-                    "请填写退款责任主体（主体主数据中在用的法律主体）");
+                    "请填写退款责任主体（主体主数据中的法律主体）");
         }
         List<TicketInstanceRecord> allInstances = repository.listTicketInstancesByOrderId(targetId);
         if (allInstances.isEmpty()) {

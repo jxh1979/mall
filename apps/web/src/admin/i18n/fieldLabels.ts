@@ -1,4 +1,4 @@
-// 文件版本：V1.02
+// 文件版本：V1.03
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -554,6 +554,10 @@ export const FIELD_LABELS: Record<string, string> = {
   review_id: "复核单号",
   forwarded_to: "转交对象",
   final_approver_id: "最终审批人",
+  pending_approver_id: "当前审批人",
+  pending_approver_name: "当前审批人姓名",
+  in_use: "名下有在营店",
+  shops: "名下在营店",
   line_code: "审批线",
   line_name: "审批线名称",
   required_line_codes: "必需审批线",
@@ -3662,6 +3666,10 @@ export const VALUE_LABELS: Record<string, string> = {
   merchant_profile_created: "商户档案已创建",
   // 第十八批 DV 段第 722 条 722-R2、722-R3。
   counterparty_company_created: "对方公司已创建",
+  business_entity_updated: "公司资料已保存",
+  business_entity_status_requested: "公司改状态申请已提交",
+  business_entity_status_withdrawn: "公司改状态申请已撤回",
+  pending_admission: "待准入",
   merchant_entity_binding_created: "四类主体绑定已建立",
   merchant_write_failed: "商户保存失败",
   merchant_archived: "商户已存档",

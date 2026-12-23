@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -237,7 +237,7 @@ public class FinancePayrollService {
         if(ids.isEmpty())return Set.of();
         String slots=String.join(",",Collections.nCopies(ids.size(),"?"));
         List<Object> args=new ArrayList<>(ids);args.addAll(ids);
-        String sql="SELECT ar_ap_item_id FROM staff_payroll_statements WHERE ar_ap_item_id IS NOT NULL AND project_id IN ("+slots+") AND payer_company_id IN ("+slots+")";
+        String sql="SELECT ar_ap_item_id FROM staff_payroll_statements WHERE ar_ap_item_id IS NOT NULL AND project_id IN ("+slots+") AND (merchant_id IS NOT NULL OR payer_company_id IN ("+slots+"))";
         if(s.merchant()!=null) {sql+=" AND merchant_id=?";args.add(s.merchant());}
         return new HashSet<>(jdbc.queryForList(sql,String.class,args.toArray()));
     }
@@ -267,8 +267,9 @@ public class FinancePayrollService {
         auth.requirePermissions(permissions);var actor=auth.currentActor();
         return new Scope(actor.id(),actor.merchantId(),auth.projectReach(actor,permissions));
     }
+    /** 第十八批 EV 段 771-R1（PGM:659）：可触及范围不含对方公司，挂商户的员工按项目与商户判，不核发薪公司（visiblePayableIds 同）。 */
     private void checkScope(Wage w,Scope s) {
-        if(!s.reach().covers(w.project()) || !s.reach().covers(w.payer())
+        if(!s.reach().covers(w.project()) || (w.merchant()==null && !s.reach().covers(w.payer()))
                 || (!s.reach().platformAdmin() && s.merchant()!=null && !s.merchant().equals(w.merchant())))
             throw ApiException.forbidden("PAYROLL_FINANCE_SCOPE_MISMATCH","无权读取或付款该项目、商户与发薪主体的工资");
     }

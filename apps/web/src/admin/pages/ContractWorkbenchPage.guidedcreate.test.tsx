@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +30,7 @@ function makeApi(posts?: CapturedPost[], contracts?: unknown[], projects?: unkno
     if (url.includes("/contracts/approval-flow")) return Promise.resolve(envelope([]));
     if (url.includes("/contracts/expiry-color-rules")) return Promise.resolve(envelope([]));
     if (url.includes("/contracts/space-rental-status")) return Promise.resolve(envelope(spaces));
-    if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "subject-1", entityName: "测试主体1" }]));
+    if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "subject-1", entityName: "测试主体1", status: "active" }, { id: "subject-2", entityName: "已暂停主体", status: "suspended" }]));
     if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "merchant-1", displayName: "测试商户1" }]));
     if (url.includes("/platform/projects")) return Promise.resolve(envelope(projects ?? []));
     if (url.includes("/changes") || url.includes("/settlements")) return Promise.resolve(envelope([]));
@@ -86,6 +86,7 @@ describe("ContractWorkbenchPage 引导式起草合同", () => {
     // 补齐合同主体与所租铺位 → 步进到租期步。
     fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
     await waitFor(() => expect(screen.queryByRole("option", { name: /A-101/ })).not.toBeNull());
+    expect(screen.queryAllByRole("option", { name: /已暂停主体/ })).toHaveLength(0);   // 775-R4：不在用的公司不能新签
     pickSpaces("contract-draft-spaces", "sp_a");
     fireEvent.click(screen.getByTestId("contract-draft-next"));
     // 步2 租期：填生效/到期日期（CnDatePicker 受控，直接改 state 走不通，用组件内交互）。

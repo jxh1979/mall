@@ -1,5 +1,5 @@
 package com.complex.platform.access;
-// 文件版本：V0.26
+// 文件版本：V0.27
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -591,6 +591,7 @@ class JdbcAccessRepository implements AccessRepository {
 
     // M736：项目表与城市项目公司不加状态条件，只有域主管公司取在用的（操作员 2026-10-01 所选选项原文「（只算在用的）」说的是域主管公司）。
     // 顶层平台主体不在其中。三类各自成条，按项目、城市项目公司、域主管公司的次序，同类按名称。
+    // 第十八批 EV 段 771-R1（PGM:419、PGM:659）：同登记为 management_company 的对方公司不是域主管公司，不列、不可触及。
     @Override
     public List<RoleProjectOption> listRoleProjectOptions() {
         return jdbcTemplate.query("""
@@ -601,9 +602,9 @@ class JdbcAccessRepository implements AccessRepository {
                        CASE entity_role WHEN 'project_company' THEN 2 ELSE 3 END AS kind_order
                   FROM business_entities
                  WHERE entity_role = 'project_company'
-                    OR (entity_role = 'management_company' AND status = 'active')
+                    OR (id IN (:domain_companies) AND status = 'active')
                  ORDER BY kind_order, name, id
-                """, (resultSet, rowNumber) -> new RoleProjectOption(
+                """, Map.of("domain_companies", com.complex.platform.governance.MerchantOperationEntityGate.DOMAIN_COMPANIES), (resultSet, rowNumber) -> new RoleProjectOption(
                 resultSet.getString("id"), resultSet.getString("name"), resultSet.getString("kind")));
     }
 

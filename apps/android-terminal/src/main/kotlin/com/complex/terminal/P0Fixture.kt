@@ -17,6 +17,17 @@ data class UserResponse(
 )
 
 @Serializable
+data class RuleVersionResponse(
+  val status: String = "",
+  val reviewId: String? = null,
+)
+
+@Serializable
+data class RuleVersionPage(
+  val items: List<RuleVersionResponse> = emptyList(),
+)
+
+@Serializable
 data class IssuedEntitlementResponse(
   val entitlementCode: String = "",
 )
@@ -40,15 +51,35 @@ data class P0FixtureData(
 class P0Fixture(
   private val api: TerminalApiClient,
   private val stamp: Long,
+  private val approverUsername: String? = System.getenv("P0_APPROVER_USERNAME"),
+  private val approverPassword: String? = System.getenv("P0_APPROVER_PASSWORD"),
 ) {
   private val testPassword = System.getenv("P0_TEST_PASSWORD") ?: "P0-$stamp-${System.nanoTime()}-Aa1!"
 
   fun create(): P0FixtureData {
+    // 第十八批裁决 74：不挂单店的票要由对应域主管公司的人批准才上架；造数前先核账号，免得造到一半才停。
+    val approver = api.login(
+      requireNotNull(approverUsername?.takeIf { it.isNotBlank() }) { "P0_APPROVER_USERNAME is required to approve the ticket type" },
+      requireNotNull(approverPassword?.takeIf { it.isNotBlank() }) { "P0_APPROVER_PASSWORD is required to approve the ticket type" },
+    )
+    val venue = api.postJson<IdResponse>(
+      "/api/v1/platform/projects",
+      obj(
+        "venue_type" to "complex",
+        "name" to "P0 Android Venue $stamp",
+        "code" to "p0-android-venue-$stamp",
+        "floor" to "1F",
+        "capacity" to 120,
+        "status" to "active",
+        *fixtureMutationMetadata("project"),
+      ),
+    )
     val organization = api.postJson<IdResponse>(
       "/api/v1/platform/business-entities",
       obj(
+        "project_id" to venue.id,
         "entity_name" to "P0 Android Org $stamp",
-        "entity_role" to "operation",
+        "entity_role" to "management_company",
         "unified_social_credit_code" to "p0-android-org-$stamp",
         "legal_representative" to "P0 Android",
         "bank_account_ref" to "vault://complex/p0/android-org",
@@ -59,26 +90,17 @@ class P0Fixture(
     val merchant = api.postJson<IdResponse>(
       "/api/v1/platform/merchants",
       obj(
+        "project_id" to venue.id,
         "business_entity_id" to organization.id,
+        "contract_entity_id" to organization.id,
+        "settlement_entity_id" to organization.id,
         "merchant_name" to "P0 Android Merchant $stamp",
-        "merchant_type" to "other",
+        // 传媒业态：酒吧通票要先配平台出资赠酒，游乐有全园故障闸，「其他」要另指定主管公司。
+        "merchant_type" to "media",
         "contact_name" to "P0 Android",
         "contact_phone" to "18800000011",
         "status" to "active",
         *fixtureMutationMetadata("merchant"),
-      ),
-    )
-    val venue = api.postJson<IdResponse>(
-      "/api/v1/platform/projects",
-      obj(
-        "merchant_id" to merchant.id,
-        "venue_type" to "complex",
-        "name" to "P0 Android Venue $stamp",
-        "code" to "p0-android-venue-$stamp",
-        "floor" to "1F",
-        "capacity" to 120,
-        "status" to "active",
-        *fixtureMutationMetadata("project"),
       ),
     )
     val area = api.postJson<IdResponse>(
@@ -113,8 +135,9 @@ class P0Fixture(
       obj(
         "username" to "p0_android_staff_$stamp",
         "password" to testPassword,
-        "accountType" to "staff",
-        "organizationId" to organization.id,
+        // 员工账号只能由注册审批生成（STAFF_REGISTRATION_REQUIRED），后台直接建账号只收外包人员。
+        "accountType" to "outsourced_vendor",
+        "organizationId" to venue.id,
         "merchantId" to merchant.id,
         "status" to "active",
         *fixtureMutationMetadata("access_user"),
@@ -126,8 +149,8 @@ class P0Fixture(
         "ticket_name" to "P0 Android Pass $stamp",
         "base_calendar_price_mode" to "weekday_weekend_holiday",
         "weekday_price_cent" to 9900,
-        "weekend_price_cent" to 11900,
-        "holiday_price_cent" to 12900,
+        "weekend_price_cent" to 9900,
+        "holiday_price_cent" to 9900,
         "stock_required" to false,
         // AUD-015：建票固定 draft，绑权益后经发布闸上架（status 字段服务端不再采信）。
         *fixtureMutationMetadata("ticket_type"),
@@ -155,6 +178,7 @@ class P0Fixture(
         "quantity" to 1,
         "total_times" to 2,
         "value_amount_cent" to 9900,
+        "component_price_cent" to 9900,
         *fixtureMutationMetadata("ticket_type_entitlement"),
       ),
     )
@@ -163,9 +187,22 @@ class P0Fixture(
       "/api/v1/ticketing/ticket-types/${product.id}/publish",
       obj(
         "reason" to "P0 fixture publish",
+        "final_approver_id" to approver.user.id,
         *fixtureMutationMetadata("ticket_type_publish"),
       ),
     )
+    val reviewId = api.get<RuleVersionPage>("/api/v1/ticketing/ticket-types/${product.id}/rule-versions")
+      .items.first { it.status == "pending_review" }.reviewId
+    api.staffToken.set(approver.accessToken)
+    api.postJson<JsonObject>(
+      "/api/v1/platform/supervisor-review/$reviewId/approve",
+      obj(
+        "decision" to "approved",
+        "comment" to "P0 fixture approve",
+        *fixtureMutationMetadata("ticket_type_approve"),
+      ),
+    )
+    api.staffToken.remove()
     val order = api.postJson<IdResponse>(
       "/api/v1/ticketing/orders",
       obj(

@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -234,6 +234,17 @@ describe("M012 本次绑定回归", () => {
     expect(screen.queryByTestId("row-detail-drawer")).toBeNull();
     fireEvent.keyDown(screen.getByTestId("subject-bindings-row-b-2"), { key: "Enter" });
     expect(screen.getByTestId("row-detail-drawer")).toBeTruthy();
+  });
+
+  // 第 770 条 770-R2：没有结束日的 inactive 是待生效，不写成停用；到了生效日还没启用的写明没成。
+  it("待生效与停用分开写：生效日在以后写待生效，到了生效日还没启用写未能自动生效，有结束日的才写停用", async () => {
+    renderPage((_url, init) => init?.method === "POST" ? undefined : envelope([
+      { ...BINDINGS[0], id: "b-3", status: "inactive", effective_from: "2099-01-01", effective_to: null },
+      { ...BINDINGS[0], id: "b-4", status: "inactive", effective_from: "2020-01-01", effective_to: null }, BINDINGS[1]]));
+    await waitFor(() => expect(screen.queryByTestId("subject-bindings-row-b-3")?.textContent).toContain("待生效"));
+    expect(screen.getByTestId("subject-bindings-row-b-3").textContent).not.toContain("停用");
+    expect(screen.getByTestId("subject-bindings-row-b-4").textContent).toContain("已到生效日，未能自动生效");
+    expect(screen.getByTestId("subject-bindings-row-b-2").textContent).toContain("停用");
   });
 
   it("绑定暂停状态不会显示成封禁", async () => {

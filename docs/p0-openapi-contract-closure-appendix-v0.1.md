@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.80
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.81
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1514 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1519 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3028 | 人工事件矩阵正文未覆盖 2979 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1514 | 人工任务映射正文未逐项覆盖 1508 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 931 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3038 | 人工事件矩阵正文未覆盖 2989 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1519 | 人工任务映射正文未逐项覆盖 1513 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 934 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -230,8 +230,8 @@
 | `energy.meter.manage` | staff-token | platform | 10 | listEnergyMeters, createEnergyMeter, updateEnergyMeter, initializeEnergyMeter, replaceEnergyMeter, energyMeterHistory, listEnergyReviewSettings, configureEnergyReviewSettings, readEnergyMeterAttachment, retireEnergyMeter | OpenAPI 补充，以本附录为准 |
 | `energy.reading.approve` | staff-token | platform | 2 | assignEnergyVerifier, listEnergyEscalations | OpenAPI 补充，以本附录为准 |
 | `energy.reading.manage` | staff-token | platform | 10 | listEnergyReadings, recordEnergyReading, reviewEnergyReading, getEnergyMeterDifference, settleEnergyFee, settleEnergyFeeShortcut, listAbnormalReadings, verifyEnergyReading, listEnergyActualCharges, recordEnergyActualCharge | OpenAPI 补充，以本附录为准 |
-| `entity.binding.manage` | staff-token | project-merchant | 4 | createBusinessEntity, associateBusinessEntityProject, createBusinessEntityBinding, changeBusinessEntityBinding | 已在权限矩阵正文出现 |
-| `entity.binding.view` | staff-token | project-merchant | 2 | listBusinessEntities, listBusinessEntityBindings | 已在权限矩阵正文出现 |
+| `entity.binding.manage` | staff-token | project-merchant | 7 | createBusinessEntity, updateBusinessEntity, associateBusinessEntityProject, requestBusinessEntityStatus, withdrawBusinessEntityStatusRequest, createBusinessEntityBinding, changeBusinessEntityBinding | 已在权限矩阵正文出现 |
+| `entity.binding.view` | staff-token | project-merchant | 4 | listBusinessEntities, getBusinessEntityShopsInUse, listBusinessEntityStatusRequests, listBusinessEntityBindings | 已在权限矩阵正文出现 |
 | `evidence.attachment.create` | staff-token | merchant, project-object | 4 | createEvidenceAttachmentUploadIntent, bindEvidenceAttachment, completeEvidenceAttachmentUpload, uploadEvidenceAttachment | 已在权限矩阵正文出现 |
 | `evidence.event.create` | staff-token | project-device | 1 | createEvidenceEvents | 已在权限矩阵正文出现 |
 | `evidence.event.view` | staff-token | project-object | 1 | listEvidenceEvents | 已在权限矩阵正文出现 |
@@ -1103,7 +1103,14 @@
 | `business_entity.changed` | success | `createBusinessEntity` | `POST` | `/api/v1/platform/business-entities` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
 | `business_entity.project_associate_failed` | failure | `associateBusinessEntityProject` | `POST` | `/api/v1/platform/business-entities/{entity_id}/projects` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
 | `business_entity.project_associated` | success | `associateBusinessEntityProject` | `POST` | `/api/v1/platform/business-entities/{entity_id}/projects` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
+| `business_entity.status_change.request_failed` | failure | `requestBusinessEntityStatus` | `POST` | `/api/v1/platform/business-entities/{entity_id}/status-requests` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
+| `business_entity.status_change.requested` | success | `requestBusinessEntityStatus` | `POST` | `/api/v1/platform/business-entities/{entity_id}/status-requests` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
+| `business_entity.status_change.withdraw_failed` | failure | `withdrawBusinessEntityStatusRequest` | `POST` | `/api/v1/platform/business-entities/status-requests/{request_id}/withdraw` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
+| `business_entity.status_change.withdrawn` | success | `withdrawBusinessEntityStatusRequest` | `POST` | `/api/v1/platform/business-entities/status-requests/{request_id}/withdraw` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
+| `business_entity.update_failed` | failure | `updateBusinessEntity` | `PUT` | `/api/v1/platform/business-entities/{entity_id}` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
+| `business_entity.updated` | success | `updateBusinessEntity` | `PUT` | `/api/v1/platform/business-entities/{entity_id}` | GOV-平台治理 | `entity.binding.manage` | 接口级事件，以本附录为准 |
 | `business_entity.viewed` | success | `listBusinessEntities` | `GET` | `/api/v1/platform/business-entities` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
+| `business_entity.viewed` | success | `listBusinessEntityStatusRequests` | `GET` | `/api/v1/platform/business-entities/status-requests` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
 | `complaint.classified` | success | `classifyComplaint` | `PUT` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `complaint.classify_failed` | failure | `classifyComplaint` | `PUT` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `complaint.loop_confirm_failed` | failure | `confirmComplaintLoop` | `POST` | `/api/v1/complaint-followups/{chain}/{work_order_id}/loop-confirm` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
@@ -2351,6 +2358,8 @@
 | `not_applicable` | failure | `getBarReservationInvitation` | `GET` | `/api/v1/bar/reservations/{id}/invitation` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | OPS-生产前置 | `governance.project.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | OPS-生产前置 | `governance.project.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getBusinessEntityShopsInUse` | `GET` | `/api/v1/platform/business-entities/{entity_id}/shops-in-use` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getBusinessEntityShopsInUse` | `GET` | `/api/v1/platform/business-entities/{entity_id}/shops-in-use` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getComplaintFollowup` | `GET` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getComplaintFollowup` | `GET` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getContractDepositMonths` | `GET` | `/api/v1/contracts/deposit-months` | P0-待归类 | `contract.deposit_months.manage` | 接口级事件，以本附录为准 |
@@ -2481,6 +2490,7 @@
 | `not_applicable` | success | `listBarVoidReasonCodes` | `GET` | `/api/v1/bar/void-reason-codes` | BAR-酒吧经营 | `bar.order_item.void` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listBarVoidReasonCodes` | `GET` | `/api/v1/bar/void-reason-codes` | BAR-酒吧经营 | `bar.order_item.void` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listBusinessEntities` | `GET` | `/api/v1/platform/business-entities` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listBusinessEntityStatusRequests` | `GET` | `/api/v1/platform/business-entities/status-requests` | GOV-平台治理 | `entity.binding.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listComplianceExpiryItems` | `GET` | `/api/v1/compliance/expiry-items` | P0-待归类 | `compliance.expiry_item.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listComplianceItemTypeConfigs` | `GET` | `/api/v1/compliance/item-type-configs` | P0-待归类 | `compliance.expiry_item.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listComplianceItemTypeConfigs` | `GET` | `/api/v1/compliance/item-type-configs` | P0-待归类 | `compliance.expiry_item.view` | 接口级事件，以本附录为准 |
@@ -4169,6 +4179,7 @@
 | GOV-平台治理 | `deleteSpaceType` | `DELETE` | `/api/v1/platform/space-types/{id}` | 直接删除空间种类（已停用） | `governance.space.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `evaluateSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/evaluate` | 评估业务动作是否需要主管复核 | `governance.supervisor_review.manage` | `governance.supervisor_review.evaluated` / `governance.supervisor_review.evaluate_failed` | web | operation 级补充 |
 | GOV-平台治理 | `forwardSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/forward` | 把待复核单的当前节点转交给指定人 | `governance.supervisor_review.approve` | `governance.supervisor_review.forwarded` / `not_applicable` | web | operation 级补充 |
+| GOV-平台治理 | `getBusinessEntityShopsInUse` | `GET` | `/api/v1/platform/business-entities/{entity_id}/shops-in-use` | 公司名下在营的店 | `entity.binding.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | 查询商户经营项目与加经营项目申请 | `merchant.profile.view` | `merchant.viewed` / `merchant.view_failed` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantPendingClearAlert` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | 查询酒吧待清台提醒时限 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantPourLossRate` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | 查询酒吧损耗率阈值 | `merchant.profile.view` | `merchant.viewed` / `merchant.view_failed` | web | operation 级补充 |
@@ -4179,6 +4190,7 @@
 | GOV-平台治理 | `listApprovalDeadlines` | `GET` | `/api/v1/platform/approval-deadlines` | 查询各审批类型的审批时限 | `governance.supervisor_review.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntities` | `GET` | `/api/v1/platform/business-entities` | 查询经营、运营、合同、结算主体档案 | `entity.binding.view` | `business_entity.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntityBindings` | `GET` | `/api/v1/platform/business-entity-bindings` | 查询四类主体绑定 | `entity.binding.view` | `entity_binding.viewed` / `entity_binding.view_failed` | web | operation 级补充 |
+| GOV-平台治理 | `listBusinessEntityStatusRequests` | `GET` | `/api/v1/platform/business-entities/status-requests` | 公司改状态申请清单 | `entity.binding.view` | `business_entity.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listMerchants` | `GET` | `/api/v1/platform/merchants` | 查询商户 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | GOV-平台治理 | `listPendingSupervisorReviews` | `GET` | `/api/v1/platform/supervisor-review/pending` | 待复核清单（到期与升级、转交状态） | `governance.supervisor_review.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listProjects` | `GET` | `/api/v1/platform/projects` | 查询综合体项目 | `governance.project.view` | `project.viewed` / `not_applicable` | web | operation 级补充 |
@@ -4188,6 +4200,7 @@
 | GOV-平台治理 | `listVenueBusinessHours` | `GET` | `/api/v1/platform/venue-business-hours` | 查询场地营业时间 | `governance.space.view` | `venue_business_hours.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `readSupervisorReviewOriginal` | `GET` | `/api/v1/platform/supervisor-review/{review_id}` | 按编号读取有权查看的主管复核原件 | `governance.supervisor_review.view` | `governance.supervisor_review.original_viewed` / `governance.supervisor_review.original_view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | GOV-平台治理 | `regenerateSupervisorReviewChain` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/chain/regenerate` | 组织层级补齐后重生成审批链 | `governance.supervisor_review.manage` | `governance.supervisor_review.chain_regenerated` / `not_applicable` | web | operation 级补充 |
+| GOV-平台治理 | `requestBusinessEntityStatus` | `POST` | `/api/v1/platform/business-entities/{entity_id}/status-requests` | 申请改公司状态 | `entity.binding.manage` | `business_entity.status_change.requested` / `business_entity.status_change.request_failed` | web | operation 级补充 |
 | GOV-平台治理 | `requestDeleteMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/delete-request` | 申请删除商户 | `merchant.profile.manage` | `merchant.delete_requested` / `merchant.delete_request_failed` | web | operation 级补充 |
 | GOV-平台治理 | `requestDeleteSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/delete-request` | 申请删除空间种类 | `governance.space.manage` | `space_type.delete_requested` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `requestMerchantOperatingProject` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | 申请商户加经营项目(须审批生效) | `merchant.profile.manage` | `merchant.operating_project.requested` / `merchant.operating_project.request_failed` | web | operation 级补充 |
@@ -4197,8 +4210,10 @@
 | GOV-平台治理 | `unarchiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/unarchive` | 取消存档商户 | `merchant.profile.manage` | `merchant.unarchived` / `merchant.unarchive_failed` | web | operation 级补充 |
 | GOV-平台治理 | `unarchiveSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/unarchive` | 取消存档空间种类 | `governance.space.manage` | `space_type.unarchived` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | 配置一种审批类型的审批时限（时限与上下限同配） | `admission.policy.manage` | `governance.approval_deadline.changed` / `governance.approval_deadline.change_failed` | web | operation 级补充 |
+| GOV-平台治理 | `updateBusinessEntity` | `PUT` | `/api/v1/platform/business-entities/{entity_id}` | 修改公司（经营主体）资料 | `entity.binding.manage` | `business_entity.updated` / `business_entity.update_failed` | web | operation 级补充 |
 | GOV-平台治理 | `updateMerchant` | `PUT` | `/api/v1/platform/merchants/{merchant_id}` | 修改商户 | `merchant.profile.manage` | `merchant.updated` / `merchant.update_failed` | web | operation 级补充 |
 | GOV-平台治理 | `updateSpace` | `PUT` | `/api/v1/platform/spaces/{space_id}` | 修改场馆、区域、点位 | `governance.space.manage` | `space.updated` / `space.update_failed` | web | operation 级补充 |
+| GOV-平台治理 | `withdrawBusinessEntityStatusRequest` | `POST` | `/api/v1/platform/business-entities/status-requests/{request_id}/withdraw` | 撤回待审批的公司改状态申请 | `entity.binding.manage` | `business_entity.status_change.withdrawn` / `business_entity.status_change.withdraw_failed` | web | operation 级补充 |
 | GOV-平台治理 | `withdrawMerchantOperatingProjectRequest` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw` | 撤回待审批的商户加经营项目申请 | `merchant.profile.manage` | `merchant.operating_project.withdrawn` / `merchant.operating_project.withdraw_failed` | web | operation 级补充 |
 | INT-第三方集成 | `archiveIntegrationChannelStoreMap` | `POST` | `/api/v1/integration/channel-store-maps/{id}/archive` | 停用渠道门店映射 | `integration.channel_store_map.manage` | `integration.channel_store_map.archived` / `integration.channel_store_map.archive_failed` | web | operation 级补充 |
 | INT-第三方集成 | `archiveIntegrationChannelTicketTypeMap` | `POST` | `/api/v1/integration/channel-ticket-type-maps/{id}/archive` | 停用渠道票种映射 | `integration.channel_store_map.manage` | `integration.channel_ticket_type_map.archived` / `integration.channel_ticket_type_map.archive_failed` | web | operation 级补充 |

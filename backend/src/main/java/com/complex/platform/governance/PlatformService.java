@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -667,7 +667,7 @@ public class PlatformService {
         return requireActive(requireMerchant(id, code));
     }
 
-    private static MerchantRecord requireActive(MerchantRecord merchant) {
+    static MerchantRecord requireActive(MerchantRecord merchant) {
         if (merchant.archivedAt() != null || "approved".equals(merchant.deleteStatus())) {
             throw ApiException.badRequest("MERCHANT_ARCHIVED", "商户已存档或已删除，不能再用于新的项目、空间或主体绑定");
         }
@@ -1263,10 +1263,11 @@ public class PlatformService {
         if (!platformWide() && !repository.businessEntityInProject(id, projectId)) {
             throw ApiException.forbidden("PROJECT_SCOPE_MISMATCH", "该主体未关联该商户所在项目");
         }
+        MerchantOperationEntityGate.requireInUse(repository, id);
         return id;
     }
 
-    private void requireUnchangedFinancialSubjects(MerchantRecord merchant, String operationId,
+    void requireUnchangedFinancialSubjects(MerchantRecord merchant, String operationId,
             String contractId, String settlementId) {
         boolean unbound = merchant.businessEntityId() == null && merchant.contractEntityId() == null
                 && merchant.settlementEntityId() == null;
@@ -1285,7 +1286,7 @@ public class PlatformService {
     }
 
     /** M009-008：PGM-026「合同、结算、权限、看板、第三方接入都引用同一组绑定」——生效绑定是商户三个主体列的唯一来源，激活时同步投影。 */
-    private void syncMerchantEntities(BusinessEntityBindingRecord binding) {
+    void syncMerchantEntities(BusinessEntityBindingRecord binding) {
         repository.findMerchantById(binding.merchantId()).ifPresent(merchant -> repository.saveMerchant(
                 merchant.withEntities(binding.operationEntityId(), binding.contractEntityId(),
                         binding.settlementEntityId(), Instant.now())));

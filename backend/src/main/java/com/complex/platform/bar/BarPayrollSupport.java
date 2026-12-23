@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AccessActor;
@@ -64,7 +64,9 @@ class BarPayrollSupport {
         if(!Objects.equals(project,m.projectId()))throw invalid("商户须先确认所属综合体");
         String company=platform.findActiveBusinessEntityBindingByMerchantId(merchant)
             .map(b->b.operationEntityId()).orElse(m.businessEntityId());
-        requireCompanyProject(company,project);
+        // 775-R3：公司暂停、拉黑后名下在营的店照常营业，这里不核公司在用，只核与综合体有关联。
+        if(company==null || jdbc.queryForObject("SELECT count(*) FROM business_entity_projects WHERE business_entity_id=? AND project_id=?",
+                Integer.class,company,project)!=1)throw invalid("经营公司须具有该综合体的经营主体关联");
         return company;
     }
     String settlementCompany(String merchant) {

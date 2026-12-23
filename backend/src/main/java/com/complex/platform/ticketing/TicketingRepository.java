@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import java.util.List;
 import java.util.Map;
@@ -128,8 +128,8 @@ public interface TicketingRepository {
         return 0;
     }
 
-    /** TK-05（BSM:806「记录退款原因、责任主体」）：主体主数据中在用（active）的法律主体。default false（无库支撑=不放行）。 */
-    default boolean isActiveBusinessEntity(String id) {
+    /** TK-05（BSM:806「记录退款原因、责任主体」）：主体主数据中的法律主体；公司暂停、终止后仍可记（775-R3）。default false（无库支撑=不放行）。 */
+    default boolean businessEntityExists(String id) {
         return false;
     }
 

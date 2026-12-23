@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -837,7 +837,7 @@ describe("OrganizationMerchantPage 对方公司与建主体绑定（第 722 条�
     expect(screen.getByTestId("counterparty-company-project")).toHaveDisplayValue("请选择所属项目");
   });
 
-  it("商户行「建主体绑定」：有生效中绑定的置灰并写明须经财税权责变更审核，有待生效绑定的置灰并写明到生效日后去启用；绑定已结束的可点，建好后重取绑定", async () => {
+  it("商户行「建主体绑定」：有生效中绑定的置灰并写明须经财税权责变更审核，有待生效绑定的置灰并写明到生效日自动生效；绑定已结束的可点，建好后重取绑定", async () => {
     const merchants = [MERCHANTS[0], { ...MERCHANTS[0], id: "m-4", merchant_name: "待生效商户丁" }, { ...MERCHANTS[0], id: "m-5", merchant_name: "无绑定商户戊" }];
     const subjects = { operation_entity_id: "org-1", contract_entity_id: "org-1", settlement_entity_id: "org-1" };
     renderPage((url, init) => {
@@ -853,7 +853,7 @@ describe("OrganizationMerchantPage 对方公司与建主体绑定（第 722 条�
     const bindingReads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes("business-entity-bindings") && (init as RequestInit | undefined)?.method !== "POST").length;
     await waitFor(() => expect(screen.getByTestId("merchant-actions-m-1")).toBeInTheDocument());
     await waitFor(() => expect(bindingReads()).toBe(1));
-    for (const [id, hint] of [["m-1", "已有生效中的主体绑定，换主体须经财税权责变更审核"], ["m-4", "已有待生效的主体绑定，到生效日后到四类主体绑定页启用"]] as const) {
+    for (const [id, hint] of [["m-1", "已有生效中的主体绑定，换主体须经财税权责变更审核"], ["m-4", "已有待生效的主体绑定，到生效日自动生效"]] as const) {
       fireEvent.click(screen.getByTestId(`merchant-actions-${id}`));
       await waitFor(() => expect(screen.getByTestId(`merchant-entity-binding-${id}`).getAttribute("title")).toBe(hint));
       expect(screen.getByTestId(`merchant-entity-binding-${id}`).closest("li")?.className).toContain("disabled");
@@ -900,6 +900,26 @@ describe("商户档案指定老板账号", () => {
     fireEvent.change(box, { target: { value: "u1" } });
     fireEvent.click(screen.getByTestId("merchant-owner-save"));
     await waitFor(() => expect(writes).toEqual([{ owner_user_id: "u1", idempotency_key: expect.any(String) }]));
+  });
+
+  // 第 775 条 775-R4。
+  it("经营主体表的操作列：对方公司有改资料、改状态，待审批的写等谁审批；没有主体管理权限的没有操作列", async () => {
+    const respond = (url: string) => {
+      if (url.includes("/status-requests")) return envelope([{ id: "besr_1", business_entity_id: "org-1", to_status: "suspended", status: "pending_approval",
+        requested_by: "u9", pending_approver_id: "usr_ops", pending_approver_name: "王运营" }]);
+      return undefined;
+    };
+    renderPage(respond);
+    await waitFor(() => expect(screen.queryByTestId("business-entity-actions-org-1")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("business-entity-pending-org-1")?.textContent).toBe("申请改为暂停，待王运营（usr_ops）审批"));
+    fireEvent.click(screen.getByTestId("business-entity-actions-org-1"));
+    await waitFor(() => expect(screen.queryByTestId("business-entity-edit-org-1")).not.toBeNull());
+    expect(screen.getByTestId("business-entity-status-org-1").getAttribute("title")).toBe("已有待审批的改状态申请");
+    cleanup();
+    renderPage(respond, { effectivePermissions: { status: "ready", value: { wildcard: false, denies: [], grants: ["entity.binding.view", "merchant.profile.view"] } } });
+    await waitFor(() => expect(screen.queryByTestId("organization-entity-row-org-1")).not.toBeNull());
+    expect(screen.getByTestId("organization-entities-table").textContent).not.toContain("操作");
+    expect(screen.queryByTestId("business-entity-pending-org-1")).toBeNull();
   });
 
   it("未直接挂店的主理人不进入候选，不展示姓名，酒吧仍提示生效方案优先", async () => {

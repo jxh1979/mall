@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -47,7 +47,7 @@ public class BarPayrollRuleService {
         if("allocation".equals(r.ruleKind()) && r.merchantId()==null)throw invalid("分配规则须明确商户");
         requireText(r.reason(),"reason");validate(r.ruleKind(),r.values(),r.projectId(),r.merchantId());
         String company="allocation".equals(r.ruleKind())?p.operationCompany(r.projectId(),r.merchantId()):requireText(r.platformCompanyId(),"platform_company_id");
-        p.requireCompanyProject(company,r.projectId());
+        if("charge".equals(r.ruleKind()))p.requireCompanyProject(company,r.projectId());
         if(r.platformCompanyId()!=null && !company.equals(r.platformCompanyId()))throw invalid("平台主管公司须与商户当前经营主体一致");
         return idem.execute("barPayrollRuleDraft",requireText(r.idempotencyKey(),"idempotency_key"),r,()->{
             p.lock("rule:"+r.projectId()+":"+r.merchantId()+":"+r.ruleKind());
