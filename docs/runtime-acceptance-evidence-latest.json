@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-24T04:13:50.100Z",
+  "generated_at": "2026-12-24T06:46:50.415Z",
   "git": {
-    "head": "5b495449b01019069e1fff8886976ee70297f548",
-    "head_short": "5b495449b",
-    "branch": "feature/business-code-batch193-20261106",
+    "head": "e795a2a16c99effdf61a4ac8cede2bea761221ec",
+    "head_short": "e795a2a16",
+    "branch": "feature/business-code-batch204-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "2839f79c91f74e0503531075cb245f448120fe3ef233665c150703d200840c71",
-    "source_fingerprint_file_count": 4403,
+    "source_fingerprint": "8ab0df2e702225d980fb21442205e1457ab351a379822f471299237d9e0d6b85",
+    "source_fingerprint_file_count": 4419,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 951,
-    "tests": 9810,
+    "suites": 958,
+    "tests": 9867,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-24T04:13:49.381Z",
+    "latest_mtime": "2026-12-24T06:46:49.747Z",
     "passed": true
   },
   "web_unit_source": {
@@ -85,6 +85,7 @@
       "apps/web/src/admin/components/AdminDataState.test.tsx",
       "apps/web/src/admin/components/AiPrefillReview.test.tsx",
       "apps/web/src/admin/components/BarVenueSelect.test.tsx",
+      "apps/web/src/admin/components/BoundsInputs.test.tsx",
       "apps/web/src/admin/components/CnDatePicker.test.tsx",
       "apps/web/src/admin/components/CounterpartyCompanyCreateModal.test.tsx",
       "apps/web/src/admin/components/FormModal.test.tsx",
@@ -353,6 +354,7 @@
       "apps/web/src/admin/pages/OrgHierarchyPage.test.tsx",
       "apps/web/src/admin/pages/OrganizationMerchantPage.arrivedHold.test.tsx",
       "apps/web/src/admin/pages/OrganizationMerchantPage.entityProjects.test.tsx",
+      "apps/web/src/admin/pages/OrganizationMerchantPage.reviewLevel.test.tsx",
       "apps/web/src/admin/pages/OrganizationMerchantPage.test.tsx",
       "apps/web/src/admin/pages/OverviewPage.datepicker.test.tsx",
       "apps/web/src/admin/pages/OverviewPage.dayclose.test.tsx",
@@ -511,8 +513,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 449,
-    "test_count_from_source": 2890
+    "file_count": 451,
+    "test_count_from_source": 2907
   },
   "web_build": {
     "dist_index_exists": true,
@@ -530,18 +532,18 @@
         "exists": true
       }
     ],
-    "asset_count": 198,
+    "asset_count": 199,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-Dk8pu6gT.js",
+        "path": "apps/web/dist/assets/main-Co_q_2w6.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-24T03:56:51.497Z"
+        "mtime": "2026-12-24T06:29:15.372Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-24T03:56:51.501Z"
+      "mtime": "2026-12-24T06:29:15.375Z"
     },
     "no_main_bundle_warning_expected": true
   },
