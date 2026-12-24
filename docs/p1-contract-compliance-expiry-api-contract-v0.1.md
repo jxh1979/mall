@@ -1,4 +1,4 @@
-# P1 合同关键日期与证照到期 API 合同 V0.17
+# P1 合同关键日期与证照到期 API 合同 V0.18
 
 ## 1. 定位与边界
 
@@ -6,7 +6,7 @@
 
 本模块不做 OCR、电子签章、保险理赔、法务审查自动化，也不自动修改商户、合同、游乐项目、库存或财务状态。系统只生成 `blocking_suggested` 建议，真正阻断或放行仍由对应业务域和审批流执行。
 
-AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_suggestion` 和 `human_confirmed` 字段，但 AI 结果必须人工确认后才能进入正式台账。
+AI 辅助识别：证照新建与续期可先由本机 AI 从粘贴的文字里给出建议，由人逐条确认后走 §3.4、§3.9 原接口（第十八批 GA 段第 888 条 888-R7，2026-12-24）；合同关键日期的补录没有接。`source_type=ai_suggestion` 和 `human_confirmed` 照常记录，AI 结果必须人工确认后才能进入正式台账。
 
 ## 2. 权限
 
@@ -110,6 +110,8 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 `expiry_action`：`remind_only`、`block_operation`、`supervisor_approval`。
 
+`source_type`：`manual`、`ai_suggestion`、`imported`，不填按 `manual`。后台「AI 预填证照」新建的，有一项取到过建议的记 `ai_suggestion`，全由人填的记 `manual`；证照表的「来源」列写中文（第十八批 GA 段第 888 条 888-R7）。
+
 ### 3.5 查询到期提醒
 
 `GET /api/v1/compliance/reminders`
@@ -160,7 +162,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 ### 3.9 证照续期登记
 
-`POST /api/v1/compliance/expiry-items/{id}/renewal`（权限 `compliance.expiry_item.manage`，须幂等键）：请求体 `idempotency_key`、`valid_to`（必填，须晚于原有效期止，否则 400）、`valid_from`、`document_no`、`evidence_attachment_ids`（不填沿用原值）。按原条目商户判，范围同 §3.4（第十八批 DF 段第 493 条）：闸在幂等之前；外部人员账号 403 `MERCHANT_SCOPE_REQUIRED`、没有项目归属 403 `PROJECT_SCOPE_REQUIRED` 先于条目是否存在（不存在 404 `COMPLIANCE_EXPIRY_ITEM_NOT_FOUND`）；最高权限与平台管理员不限范围；商户账号只能更新本商户条目（403 `CROSS_MERCHANT_FORBIDDEN`）；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 `CROSS_PROJECT_FORBIDDEN`。更新后清空宽限申请，新到期可重新申请。
+`POST /api/v1/compliance/expiry-items/{id}/renewal`（权限 `compliance.expiry_item.manage`，须幂等键）：请求体 `idempotency_key`、`valid_to`（必填，须晚于原有效期止，否则 400）、`valid_from`、`document_no`、`evidence_attachment_ids`（不填沿用原值）。按原条目商户判，范围同 §3.4（第十八批 DF 段第 493 条）：闸在幂等之前；外部人员账号 403 `MERCHANT_SCOPE_REQUIRED`、没有项目归属 403 `PROJECT_SCOPE_REQUIRED` 先于条目是否存在（不存在 404 `COMPLIANCE_EXPIRY_ITEM_NOT_FOUND`）；最高权限与平台管理员不限范围；商户账号只能更新本商户条目（403 `CROSS_MERCHANT_FORBIDDEN`）；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 `CROSS_PROJECT_FORBIDDEN`。更新后清空宽限申请，新到期可重新申请。「AI 预填证照」选了给哪张续期的也走这个接口，不改原条目的 `source_type`（第十八批 GA 段第 888 条 888-R7）。
 
 ### 3.10 到期阻断
 

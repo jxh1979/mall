@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.76
+// 文件版本：V0.77
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1163,6 +1163,18 @@ public final class FieldLabels {
         p("result_id", "结果记录");
         p("rows", "行");
         p("confirmed_at", "确认时间");
+        p("options", "下拉选项");
+        p("field_key", "字段");
+        p("choices", "可选值");
+        p("value", "取值");
+        p("missing_count", "没取到建议的条数");
+        p("input", "整批输入");
+        p("optional", "候选");
+        p("position_name", "岗位或角色名称");
+        p("duties", "职责说明");
+        p("party_text", "写着公司和店的句子");
+        p("date_text", "写着日期的句子");
+        p("checked", "勾选");
     }
 
     /** 字段键（snake 或 camel）→ 中文业务名；认不出返回 null。 */

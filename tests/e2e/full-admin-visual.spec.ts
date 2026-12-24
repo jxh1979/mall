@@ -69,5 +69,21 @@ test.describe("full admin visual and responsive acceptance", () => {
       fullPage: true,
       animations: "disabled",
     });
+
+    // 第 888 条：证照预填的「办理方式」选项带店名、证照名和日期，很长，不能撑出面板。
+    const choice = { value: "cei-1", label: "给「海港城星光西餐厅·食品经营许可证」登记续期（现到2027年12月31日）" };
+    const batch = { id: "b1", scene: "expiry_item", status: "reviewing", owner_name: "张三", model: null, pending_count: 0, missing_count: 0, options: [{ field_key: "handling", choices: [choice] }],
+      rows: [{ row_key: "1", title: "第 1 张", suggest_status: "suggested", decision: null, revision: 0, unchanged: false,
+        fields: [{ key: "handling", label: "办理方式", type: "choice", required: true, read_only: false, current: null, suggested: choice, value: choice }] }] };
+    await page.route("**/api/v1/ai-prefill/batches/current**", (route) =>
+      route.fulfill({ json: { success: true, code: "OK", data: { ai_enabled: true, can_start: true, cannot_start_reason: null, batch } } }));
+    await page.getByTestId("admin-nav-toggle").click();
+    await page.getByTestId("admin-nav-ADM-COMP-001").click();
+    await page.getByRole("tab", { name: /证照/ }).first().click();
+    await page.getByTestId("ai-prefill-open").click();
+    const handling = page.getByTestId("ai-prefill-table").getByRole("combobox");
+    await expect(handling).toBeVisible();
+    const right = (one: import("@playwright/test").Locator) => one.evaluate((element) => element.getBoundingClientRect().right);
+    expect(await right(handling)).toBeLessThanOrEqual(await right(page.getByTestId("ai-prefill-panel")));
   });
 });

@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import React from "react";
 import { ReceiptDestination } from "./ReceiptLocation";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
@@ -7,6 +7,7 @@ import { InventoryDispatchIssuePanel } from "./InventoryDispatchIssuePanel";
 import { InventoryDamageReportModal } from "./InventoryDamageReportModal";
 import { InventoryDamageReportPanel } from "./InventoryDamageReportPanel";
 import { AdminDataState } from "../components/AdminDataState";
+import { AiPrefillPaste, AiPrefillReview, type AiPrefillRow } from "../components/AiPrefillReview";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { formatLocation } from "../i18n/locationLabels";
@@ -407,6 +408,24 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
     }
   }
 
+  /** 第 888 条 888-R6：AI 预填确认过的一条，走原新建接口。 */
+  async function submitPrefilled(row: AiPrefillRow, idempotencyKey: string): Promise<string> {
+    const value = (key: string) => {
+      const found = row.fields.find((field) => field.key === key)?.value ?? null;
+      return typeof found === "object" ? found?.value ?? null : found;
+    };
+    const created = await api.post<InventoryItemRow>("/api/v1/inventory/items", {
+      // 须写驼峰：写成 idempotency_key 会被客户端另取的编号盖掉。
+      idempotencyKey,
+      itemName: value("item_name"),
+      category: value("category"),
+      unit: value("unit"),
+      minQuantity: value("min_quantity"),
+      specVolumeMl: value("spec_volume_ml"),
+    });
+    return created.id;
+  }
+
   async function queryConsumption() {
     setConsumptionLoading(true);
     setConsumptionError("");
@@ -692,6 +711,14 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       <InventoryQuarantinePanel api={api} canRead={canReadQuarantine} canManage={canManageQuarantine} canPurchase={canPurchase} onChanged={error ? undefined : reload} />
       {canManageWarehouse ? <InventoryWarehousePanel api={api} setActionResult={setActionResult} /> : null}
       <InventoryDispatchIssuePanel api={api} user={user} effectivePermissions={effectivePermissions} reportViewedObjects={reportViewedObjects} />
+      {/* 888-R6：放在台账外面，提交后重读台账时复核区不收起。 */}
+      {kpiFocus ? null : (
+        <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} scene="stock_item"
+          target={merchantOnlyReason ? null : "new"} noTargetHint={merchantOnlyReason} label="AI 预填新物料"
+          start={(create, busy) => <AiPrefillPaste hint="一行一个商品，请从电子菜单或货品清单复制文字；系统不识别图片" label="菜单或货品清单文字"
+            max={100_000} busy={busy} onStart={(text) => create({ input: { text } })} />}
+          submitRow={submitPrefilled} onSubmitted={() => void reload()} />
+      )}
       <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <>

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -291,7 +291,9 @@ class InternalPricePrefillProdHttpTests {
         read(web.staff("usr_aip_otherbar_" + s, "staff", otherProject, otherBar, AUDIT, VIEW), id).andExpect(status().isForbidden());
         read(auditor("甲综合体稽核", project, AUDIT, VIEW), id).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.rows[0].reason").value("没有进货价查看权限，不显示理由"))
-                .andExpect(jsonPath("$.data.owner_name").value("预填员工（usr_aip_clerk_" + s + "）"));
+                .andExpect(jsonPath("$.data.owner_name").value("预填员工（usr_aip_clerk_" + s + "）"))
+                .andExpect(jsonPath("$.data.options").isEmpty()).andExpect(jsonPath("$.data.input").isEmpty())
+                .andExpect(jsonPath("$.data.missing_count").value(0));
         read(auditor("甲综合体稽核二", project, AUDIT, VIEW, COST), id).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.rows[0].reason").value("比上一版略高"));
         read(auditor("乙综合体稽核", otherProject, AUDIT, VIEW), id).andExpect(status().isForbidden());

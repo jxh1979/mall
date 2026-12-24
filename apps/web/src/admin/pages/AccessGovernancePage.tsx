@@ -1,7 +1,8 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
+import { AiPrefillReview, type AiPrefillReport } from "../components/AiPrefillReview";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { Tabs } from "antd";
 import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
@@ -15,6 +16,7 @@ import { groupPermissionsByMenuModule, permissionCode } from "../adminRoutes";
 import { MasterKeyPanel } from "./MasterKeyPanel";
 import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow } from "../types";
 import { directGrantBlock, EXTERNAL_AUDIT_ROLE, MASTER_TEMPLATE_EDIT_NOTE } from "./permissionTemplateApproval";
+import { groupPrefillRows, PermissionPrefillStart, prefilledCodes } from "./permissionPrefill";
 
 type BoundedInt = { value: number; min: number; max: number };
 type GrantPolicy = { windowDays: BoundedInt; positionThreshold: BoundedInt; userThreshold: BoundedInt;
@@ -243,6 +245,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const [roleCreateOpen, setRoleCreateOpen] = React.useState(false);
   const [roleCreateError, setRoleCreateError] = React.useState("");
   const [newRole, setNewRole] = React.useState(NEW_ROLE);
+  // 第 888 条 888-R5：AI 预填填到新建弹窗后，创建成功要回报的那一批；开关弹窗就丢掉。
+  const roleReport = React.useRef<AiPrefillReport | null>(null);
   const [newRoleProjectsOpen, setNewRoleProjectsOpen] = React.useState(false);
   const [rolePermissions, setRolePermissions] = React.useState<PermissionDefinitionRow[]>([]);
   // 684-R1：外审数据时段，null＝没读到（无权或失败），此时不预判外审。
@@ -256,6 +260,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const [roleEditError, setRoleEditError] = React.useState("");
   const roleEditDelta = roleEdit ? viewableProjectsDelta(roleEdit.base, roleEdit.viewAll, roleEdit.ids) : null;
   const groupedRolePermissions = React.useMemo(() => groupPermissionsByMenuModule(rolePermissions), [rolePermissions]);
+  const groupPrefilledRole = React.useMemo(() => groupPrefillRows(rolePermissions), [rolePermissions]);
 
   // 无权限副资源不请求（根因修）：授权列表/概要卡需 access.grant_request.view、用户清单需 access.user.view、角色清单需 access.role.view，
   // 本页 gate 为 access.role.assign 或 access.role.manage 其一（M736-F08），不含这三码——缺权限裸 await 会 403 reject 整个 Promise.all 致整页报错，故一并门控
@@ -581,6 +586,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   }
 
   async function openRoleCreate() {
+    roleReport.current = null;
     setNewRole(NEW_ROLE);
     setNewRoleProjectsOpen(false);
     setRoleCreateError("");
@@ -620,7 +626,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         viewableProjectIds: newRole.viewAllProjects ? undefined : newRole.viewableProjectIds,
         operatorNote: "后台新建角色",
       });
-      setActionResult(`角色已创建：${saved.id}`);
+      const unreported = await roleReport.current?.(saved.id);
+      setActionResult(`角色已创建：${saved.id}${unreported ? `；${unreported}` : ""}`);
       setRoleCreateOpen(false);
       await reload();
     } catch (actionError) {
@@ -960,6 +967,16 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         {canRoleCreate ? <div className="admin-form-row" data-testid="access-role-create-row">
           <PermissionButton permissionsState={effectivePermissions} permissions={ROLE_CREATE} data-testid="access-role-create-open" onClick={() => void openRoleCreate()}>＋ 新建角色</PermissionButton>
         </div> : null}
+        {canRoleCreate ? <div data-testid="access-role-ai-new">
+          <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={ROLE_CREATE} scene="permission_codes" target="role:new" noTargetHint=""
+            label="AI 预填新角色" group={groupPrefilledRole} start={(create, busy) => <PermissionPrefillStart name="" busy={busy} create={create} />}
+            fillForm={(filled, input, report) => {
+              // 弹窗先清空再读字典，清空那一步是同步的，接着就填。
+              void openRoleCreate();
+              setNewRole({ ...NEW_ROLE, roleName: input.positionName ?? "", description: input.duties ?? "", permissionCodes: prefilledCodes([], filled) });
+              roleReport.current = report;
+            }} />
+        </div> : null}
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="access-roles-table">
             <thead><tr><th>角色名称</th><th>状态</th><th>权限点</th><th>可以查看全部项目</th><th>可查看项目</th><th>详情</th></tr></thead>
@@ -1107,7 +1124,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         submitLabel="创建角色"
         submitting={writeBusy}
         error={roleCreateError || undefined}
-        onClose={() => setRoleCreateOpen(false)}
+        onClose={() => { roleReport.current = null; setRoleCreateOpen(false); }}
         onSubmit={() => void runWrite(createRole, "新建角色失败")}
         steps={[
           {

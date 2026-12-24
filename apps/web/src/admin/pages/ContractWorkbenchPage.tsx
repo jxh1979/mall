@@ -1,6 +1,7 @@
-// 文件版本：V0.29
+// 文件版本：V0.30
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
+import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { Tabs } from "antd";
@@ -229,6 +230,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   // 引导式流程 phase-2：起草合同收起为主按钮，点击弹出分步引导（GuidedFlowModal）。
   const [createOpen, setCreateOpen] = React.useState(false);
   const [draftError, setDraftError] = React.useState("");
+  // 第 888 条 888-R7：AI 预填填到起草弹窗后，起草成功要回报的那一批；手工点起草或关掉弹窗就丢掉，免得把别的合同记到它上面。
+  const draftReport = React.useRef<AiPrefillReport | null>(null);
   // 第四轮裁决第 4 条「合同草稿可编辑补录」：草稿行补录/修改租金条款（字段沿用起草表单），纯提成录约定押金。
   // 第十八批 DV 段 583-R3（JDV-19）：草稿编辑另可改所租铺位（回填已绑的，只列合同所属项目的商铺摊位）。
   const [termsEdit, setTermsEdit] = React.useState<(RentTermsForm & { id: string; depositYuan: string; spaceIds: string[]; projectId: string }) | null>(null);
@@ -284,6 +287,20 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusObjectId, contracts.length]);
 
+  // 只动 AI 预填的八项：确认的填上，点「不要这条」的清空；租金、押金、铺位不动。
+  function fillDraft(rows: AiPrefillRow[], report: AiPrefillReport) {
+    const value = (key: string) => {
+      const found = rows.flatMap((row) => row.fields).find((field) => field.key === key)?.value;
+      return String((typeof found === "object" ? found?.value : found) ?? "");
+    };
+    setDraft((old) => ({ ...old, merchantId: value("merchant_id"), contractSubjectId: value("contract_subject_id"), settlementSubjectId: value("settlement_subject_id"),
+      effectiveDate: value("effective_date"), expiryDate: value("expiry_date"), fitoutDeadline: value("fitout_deadline"),
+      rentFreeIncrease: { ...old.rentFreeIncrease, rentFreeStart: value("rent_free_start"), rentFreeEnd: value("rent_free_end") } }));
+    setDraftError("");
+    draftReport.current = report;
+    setCreateOpen(true);
+  }
+
   async function createDraft() {
     // 双保险：步内已校验，提交前再挡一次（起草需填商户/合同主体/生效/到期日期）。
     if (!draft.merchantId.trim() || !draft.contractSubjectId.trim() || !draft.effectiveDate || !draft.expiryDate) {
@@ -292,7 +309,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     }
     const rentTerms = rentTermsOf(draft);
     try {
-      await api.post("/api/v1/contracts", {
+      const saved = await api.post<ContractRow>("/api/v1/contracts", {
         merchantId: draft.merchantId.trim(),
         contractSubjectId: draft.contractSubjectId.trim(),
         settlementSubjectId: (draft.settlementSubjectId.trim() || draft.contractSubjectId.trim()),
@@ -308,7 +325,9 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         ...(draft.projectId ? { projectId: draft.projectId } : {}),
         spaceIds: draft.spaceIds,   // 583-R1（J437-13）：起草即绑定所租铺位，审批全部通过起算已签待交
       });
-      setActionResult({ action: "contract_drafted", merchantId: draft.merchantId.trim() });
+      const unreported = await draftReport.current?.(saved.id);
+      draftReport.current = null;
+      setActionResult({ action: "contract_drafted", merchantId: draft.merchantId.trim(), ...(unreported ? { notice: unreported } : {}) });
       setDraft({ ...draft, merchantId: "", baseRentYuan: "", perSqmYuan: "", parkingMonthlyYuan: "", businessScope: "", allowedCategories: [], depositYuan: "", fitoutDeadline: "", spaceIds: [],
         rentFreeIncrease: NO_RENT_FREE_INCREASE });
       setCreateOpen(false);
@@ -865,7 +884,14 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         {/* 引导式流程 phase-2：起草合同入口按钮（权限门在入口），点击弹出分步引导。 */}
         <div className="admin-form-row">
           <PermissionButton permissionsState={effectivePermissions} permissions={DRAFT}
-            data-testid="contract-draft-open" onClick={() => { setDraftError(""); setCreateOpen(true); }}>＋ 起草合同</PermissionButton>
+            data-testid="contract-draft-open" onClick={() => { setDraftError(""); draftReport.current = null; setCreateOpen(true); }}>＋ 起草合同</PermissionButton>
+        </div>
+        <div data-testid="contract-draft-ai">
+          <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={DRAFT} scene="contract_draft" target="new" noTargetHint=""
+            label="AI 预填新合同" fillForm={(rows, _input, report) => fillDraft(rows, report)}
+            start={(create, busy) => <AiPrefillPaste label="合同文字" max={100000} busy={busy} onStart={(text) => create({ input: { text } })}
+              hint="系统不识别扫描件和图片，请从电子稿复制文字。请先去掉个人姓名和住址。" />} />
+          <p className="admin-muted-action">AI 预填不找租金、押金和铺位；所租铺位也是必填，请在表单里选。</p>
         </div>
         <GuidedFlowModal
           open={createOpen}
@@ -874,7 +900,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           submitTestId="contract-draft-create"
           submitLabel="起草合同"
           error={draftError}
-          onClose={() => setCreateOpen(false)}
+          onClose={() => { draftReport.current = null; setCreateOpen(false); }}
           onSubmit={() => void createDraft()}
           steps={[
             {

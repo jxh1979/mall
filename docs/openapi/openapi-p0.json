@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.92",
+    "version": "V1.93",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -19272,7 +19272,7 @@
         ],
         "operationId": "createAiPrefillBatch",
         "summary": "发起一批 AI 预填",
-        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目和手填的新条目建一批，全部行待取建议。登录即可调用，权限按场景核。现只有内部结算价 internal_price 一个场景：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目、手填的新条目或粘贴的文字建一批，全部行待取建议。登录即可调用，权限按场景核，共六个场景（见 AiPrefillBatch.scene）。内部结算价 internal_price：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。内部结算价一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。 第十八批 GA 段第 888 条 888-R5～R7 加五个场景，原录入接口、原权限、原审批都不变；缺下列权限码的一律 403 PERMISSION_DENIED。权限勾选 permission_codes：须持 access.permission.view，改模板与新建模板另须 access.permission_template.manage，新建角色另须 access.role.manage；改模板时 updatePermissionTemplate 必拒的先按同一错误码拒绝（404 TEMPLATE_NOT_FOUND、403 CROSS_ORG_FORBIDDEN、403 CROSS_MERCHANT_FORBIDDEN、409 TEMPLATE_REAUTHORIZATION_REQUIRED），新建模板、新建角色时平台管理员以外的账号没有项目归属 403 PROJECT_SCOPE_REQUIRED；改模板的候选里不列本人没有的、须审批的（最高权限除外）和外部审计模板里非查看类的权限，新建角色只列本人有的。酒吧商品 bar_product：须持 bar.product.manage，挂商户的账号只能给本店做（403 CROSS_MERCHANT_FORBIDDEN），平台管理员任选酒吧，其他不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED；内部结算价条目、扣哪个库存两项另须本人持 bar.internal_settlement_price.view、inventory.stock.view，没有的不出这一项。库存物料 stock_item：须持 inventory.stock.move，归属同 createInventoryItem，不挂商户的账号里只有平台管理员能做，其他 403 MERCHANT_SCOPE_REQUIRED。合同起草 contract_draft：须持 contract.draft.manage、merchant.profile.view、entity.binding.view，商户账号与外部人员账号 403 PLATFORM_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；固定八条。证照录入 expiry_item：须持 compliance.expiry_item.manage，外部人员账号 403 MERCHANT_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；空一行算下一张。文字没填或超过上限（见 AiPrefillBatchCreateRequest.input）400 VALIDATION_FAILED。粘贴的文字先隐去个人信息再存（PGM:686）：岗位职责、菜单与货品清单隐去手机号、证件号、账号、邮箱，合同与证照另按标签隐去姓名、住址、账户；合同只存写着公司和店的句子与写着日期的句子，整份不存。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19287,6 +19287,13 @@
           "PERMISSION_DENIED",
           "INTERNAL_PRICE_FORBIDDEN",
           "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "PROJECT_SCOPE_REQUIRED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_ORG_FORBIDDEN",
+          "TEMPLATE_NOT_FOUND",
+          "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_DISABLED"
         ],
         "requestBody": {
@@ -19328,6 +19335,9 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -19344,7 +19354,7 @@
         ],
         "operationId": "getCurrentAiPrefillBatch",
         "summary": "查询本人在某个对象上没做完的 AI 预填批次",
-        "description": "第十八批 FR 段第 888 条 888-R2（第 888 条「关掉再开从没确认的接着来」；规矩 36）：页面打开时调用，给按钮能不能点、为什么不能点，以及本人没做完的批次。缺权限或够不着这家提供方时不回 403，回 can_start=false 与中文原因，不带批次。本机 AI 没开时 ai_enabled=false、can_start=false，原因「本机 AI 没开，请照常手填」，没做完的批次照样返回，可打开继续确认与提交。场景不认识 400 VALIDATION_FAILED。只读，不记审计事件。",
+        "description": "第十八批 FR 段第 888 条 888-R2（第 888 条「关掉再开从没确认的接着来」；规矩 36）：页面打开时调用，给按钮能不能点、为什么不能点，以及本人没做完的批次。缺权限或够不着这个对象时不回 403，回 can_start=false 与中文原因，不带批次。本机 AI 没开时 ai_enabled=false、can_start=false，原因「本机 AI 没开，请照常手填」，没做完的批次照样返回，可打开继续确认与提交。场景不认识 400 VALIDATION_FAILED。只读，不记审计事件。 第十八批 GA 段第 888 条：六个场景同样，酒吧商品没选酒吧的回 can_start=false、原因「请先选定酒吧」。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19365,10 +19375,15 @@
             "schema": {
               "type": "string",
               "enum": [
-                "internal_price"
+                "internal_price",
+                "permission_codes",
+                "bar_product",
+                "stock_item",
+                "contract_draft",
+                "expiry_item"
               ]
             },
-            "description": "场景：internal_price 内部结算价。"
+            "description": "场景：internal_price 内部结算价、permission_codes 权限勾选、bar_product 酒吧商品、stock_item 库存物料、contract_draft 合同起草、expiry_item 证照录入。"
           },
           {
             "name": "target",
@@ -19377,7 +19392,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "对象：merchant:商户编号 或 entity:经营主体编号。"
+            "description": "对象：内部结算价为 merchant:商户编号 或 entity:经营主体编号；权限勾选为 template:模板编号、template:new 或 role:new；酒吧商品为 bar:酒吧编号；库存物料、合同起草、证照录入固定为 new。"
           }
         ],
         "responses": {
@@ -19422,7 +19437,7 @@
         ],
         "operationId": "getAiPrefillBatch",
         "summary": "查看一批 AI 预填",
-        "description": "第十八批 FR 段第 888 条 888-R2（PGM:899「谁发起……结果是什么，都要能查到」；BSM:1672「未获价格权限的……也无权查看或修改；查看与修改分别授权」；ENUM:235）：本人可看；别人须持 audit.operation_log.view，且该批次的操作留痕在其可见范围内（商户、综合体、外审数据时段口径同 queryAuditOperationEvents），否则 403 AI_PREFILL_OWNER_ONLY；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。两种人都再过场景的查看闸，内部结算价场景看不了这家提供方的价格 403 INTERNAL_PRICE_FORBIDDEN。别人没有 inventory.cost.view 或够不着该商户时，每行 reason 换成「没有进货价查看权限，不显示理由」。只读，不记审计事件。",
+        "description": "第十八批 FR 段第 888 条 888-R2（PGM:899「谁发起……结果是什么，都要能查到」；BSM:1672「未获价格权限的……也无权查看或修改；查看与修改分别授权」；ENUM:235）：本人可看；别人须持 audit.operation_log.view，且该批次的操作留痕在其可见范围内（商户、综合体、外审数据时段口径同 queryAuditOperationEvents），否则 403 AI_PREFILL_OWNER_ONLY；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。两种人都再过场景的查看闸，内部结算价场景看不了这家提供方的价格 403 INTERNAL_PRICE_FORBIDDEN。别人没有 inventory.cost.view 或够不着该商户时，每行 reason 换成「没有进货价查看权限，不显示理由」。只读，不记审计事件。 第十八批 GA 段第 888 条 888-R5～R7：五个新场景的查看码或提交码有一个即可，都没有 403 PERMISSION_DENIED——权限勾选为 access.permission_template.view 或 access.permission_template.manage（新建角色的为 access.role.view 或 access.role.manage），另须 access.permission.view；酒吧商品为 bar.product.view 或 bar.product.manage；库存物料为 inventory.stock.view 或 inventory.stock.move；合同起草为 contract.view 或 contract.draft.manage；证照录入为 compliance.expiry_item.view 或 compliance.expiry_item.manage。酒吧商品、商户的库存物料、商户自己建的证照批次另核够不够得着那家商户，否则 403 CROSS_MERCHANT_FORBIDDEN 或 CROSS_PROJECT_FORBIDDEN。可选项 options 与整批输入 input 只给本人，没有建议的候选只计入 missing_count、不给内容。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19436,6 +19451,9 @@
           "AI_PREFILL_OWNER_ONLY",
           "AI_PREFILL_BATCH_NOT_FOUND",
           "PROJECT_SCOPE_REQUIRED",
+          "PERMISSION_DENIED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
           "INTERNAL_PRICE_FORBIDDEN"
         ],
         "parameters": [
@@ -19486,7 +19504,7 @@
         ],
         "operationId": "suggestAiPrefillBatch",
         "summary": "取一小批建议",
-        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「AI 不可用时，照常由人工填写」；PGM:532）：一次调用只向本机模型要一小批，页面循环调用直到 pending_count 为 0；取的过程中可以同时确认别的行，已确认的行不会被晚到的建议盖掉。超时或答非所问时下一次的条数减半，只剩一条仍失败的标为没有建议；连不上模型，或只剩一条连续三次失败，剩下的全部标为没有建议、由人自己填，并记 ai_prefill.failed。单条漏答、价格不大于 0、多于两位小数或大到换不成分的，只有那一条没有建议。送模型的只有业态、条目名称、品类、每份件数、上一版价格、同类条目价格；只有本人持 inventory.cost.view 且够得着该商户时才带每份进货成本；不送商户与公司的名称、编号和条目编码，个人信息先隐去。retry_missing=true 时先把没确认又没有建议的行改回待取。每次都重核本人与场景权限（口径同 createAiPrefillBatch）；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「AI 不可用时，照常由人工填写」；PGM:532）：一次调用只向本机模型要一小批，页面循环调用直到 pending_count 为 0；取的过程中可以同时确认别的行，已确认的行不会被晚到的建议盖掉。超时或答非所问时下一次的条数减半，只剩一条仍失败的标为没有建议；连不上模型，或只剩一条连续三次失败，剩下的全部标为没有建议、由人自己填，并记 ai_prefill.failed。单条漏答、价格不大于 0、多于两位小数或大到换不成分的，只有那一条没有建议。内部结算价送模型的只有业态、条目名称、品类、每份件数、上一版价格、同类条目价格；只有本人持 inventory.cost.view 且够得着该商户时才带每份进货成本；不送商户与公司的名称、编号和条目编码，个人信息先隐去。retry_missing=true 时先把没确认又没有建议的行改回待取。每次都重核本人与场景权限（口径同 createAiPrefillBatch）；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。 第十八批 GA 段第 888 条 888-R9：候选（optional）里模型没提到的从批次去掉；问过、没取到建议的留着，只计入 missing_count。888-R5～R7 送模型的内容：权限勾选只送岗位或角色名称、职责说明、权限的名称与编码、现在勾没勾、勾了它的启用中模板与角色名称（只取本人看得到的，每个权限最多 5 个），不送员工、账号、人数和商户名；酒吧商品、库存物料只送隐去手机号等以后的原文行和可选的类别名，对客售价、安全库存没有建议（BSM:1035「对客零售价由店长或主理人填写维护」），原文写了的容量没带进名称的不给名称建议（ENUM:79），内部结算价条目与扣哪个库存由系统按同名且唯一带出、不经模型；合同起草只送隐去个人信息后的句子和要找的项目名；证照录入只送隐去个人信息后的那张文字和九类证照的中文名，办理方式由系统定（没有同类型的新建，同类型同名正好一张的续期，其余由人选）。不送商户与公司的档案、编号和操作人。合同与证照的名称、日期须与原文对得上：日期只认原文写着的完整年月日，推算出来的不算；商户、公司须与档案逐字相同（空白和全半角不计，商户也比它绑定的公司全称）且只对上一家，不在用的公司不给建议。对不上的那一条没有建议，reason 写明原因。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19500,6 +19518,13 @@
           "PERMISSION_DENIED",
           "INTERNAL_PRICE_FORBIDDEN",
           "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "PROJECT_SCOPE_REQUIRED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_ORG_FORBIDDEN",
+          "TEMPLATE_NOT_FOUND",
+          "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_OWNER_ONLY",
           "AI_PREFILL_BATCH_NOT_FOUND",
           "AI_PREFILL_BATCH_CLOSED"
@@ -19565,7 +19590,7 @@
         ],
         "operationId": "decideAiPrefillRow",
         "summary": "确认一条、不要这条或改回未确认",
-        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由人工逐条确认或修改，全部确认后才能提交」；规矩 98「全部逐条确认」）：一次只处理一条，没有一次确认多条的操作。decision 为 accept 时按 values 存确认值（只读字段以批次里的为准，没带的字段沿用当前 value），值不合要求 400 VALIDATION_FAILED、不落库；skip 为不要这条；空为改回未确认。内部结算价可填 0 元。确认值与现有值相同、又没有待批草案或待生效版本的，unchanged=true，不用提交。每确认一次 revision 加一。提交中的批次，没交成功的行仍可改：改回未确认则批次退回复核中，改成不要后没有要交的则批次转已完成。这条已提交成功 409 AI_PREFILL_ROW_SUBMITTED；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。每次都重核本人与场景权限（口径同 createAiPrefillBatch）。不单独记审计事件，逐条的决定与时刻留在批次里。",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由人工逐条确认或修改，全部确认后才能提交」；规矩 98「全部逐条确认」）：一次只处理一条，没有一次确认多条的操作。decision 为 accept 时按 values 存确认值（只读字段以批次里的为准，没带的字段沿用当前 value），值不合要求 400 VALIDATION_FAILED、不落库；skip 为不要这条；空为改回未确认。内部结算价可填 0 元。确认值与现有值相同、又没有待批草案或待生效版本的，unchanged=true，不用提交。每确认一次 revision 加一。提交中的批次，没交成功的行仍可改：改回未确认则批次退回复核中，改成不要后没有要交的则批次转已完成。这条已提交成功 409 AI_PREFILL_ROW_SUBMITTED；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。每次都重核本人与场景权限（口径同 createAiPrefillBatch）。不单独记审计事件，逐条的决定与时刻留在批次里。 第十八批 GA 段第 888 条：单选（choice）交原值 value，不在可选项里的 400 VALIDATION_FAILED；酒吧商品的每杯出酒量、库存物料的规格容量不收 0，没有就留空；证照选了给哪张续期的，那张须是同一家商户的同一类证照，否则 400 VALIDATION_FAILED。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19580,6 +19605,13 @@
           "PERMISSION_DENIED",
           "INTERNAL_PRICE_FORBIDDEN",
           "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "PROJECT_SCOPE_REQUIRED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_ORG_FORBIDDEN",
+          "TEMPLATE_NOT_FOUND",
+          "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_OWNER_ONLY",
           "AI_PREFILL_BATCH_NOT_FOUND",
           "AI_PREFILL_ROW_SUBMITTED",
@@ -19658,7 +19690,7 @@
         ],
         "operationId": "submitAiPrefillBatch",
         "summary": "全部确认后转提交中",
-        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「全部确认后才能提交……提交后仍按该事项原有的审批执行」）：还有没确认的 409 AI_PREFILL_UNCONFIRMED，message 写还差几条。每次调用都先重读还没交的行的现有值与提醒，被别人改过的行更新现有值、退回未确认，批次回到复核中（已落库），409 AI_PREFILL_CURRENT_CHANGED，页面重取批次看是哪几条。通过后转提交中并记 ai_prefill.batch.confirmed；没有要提交的（全部不要或与现有相同）直接转已完成。交到一半停在提交中的再调同样先重读，没有变化的原样返回、不重复留痕。本接口不写业务数据：页面随后对 decision=accept、unchanged=false、result_id 为空的行逐条调 settlementConfigUpsertInternalPriceItem，照旧落草案、按原审批转正，成一条回报一条（reportAiPrefillSubmitted）。每次都重核本人与场景权限（口径同 createAiPrefillBatch）；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「全部确认后才能提交……提交后仍按该事项原有的审批执行」）：还有没确认的，或还有候选没问过 AI 的 409 AI_PREFILL_UNCONFIRMED，message 写还差几条。每次调用都先重读还没交的行的现有值与提醒，被别人改过的行更新现有值、退回未确认，批次回到复核中（已落库），409 AI_PREFILL_CURRENT_CHANGED，页面重取批次看是哪几条。通过后转提交中并记 ai_prefill.batch.confirmed；没有要提交的（全部不要或与现有相同）直接转已完成。交到一半停在提交中的再调同样先重读，没有变化的原样返回、不重复留痕。本接口不写业务数据：页面随后对 decision=accept、unchanged=false、result_id 为空的行逐条调原录入接口，成一条回报一条（reportAiPrefillSubmitted）：内部结算价调 settlementConfigUpsertInternalPriceItem，照旧落草案、按原审批转正；第十八批 GA 段第 888 条起酒吧商品调 createBarProduct，库存物料调 createInventoryItem，证照按办理方式调 createComplianceExpiryItem 或 renewComplianceExpiryItem。权限勾选与合同起草不逐条调：确认值先填进页面原来的表单，由人看过再点原来的保存（createPermissionTemplate、updatePermissionTemplate、createRole、createContractDraft），保存成功后整批回报。每次都重核本人与场景权限（口径同 createAiPrefillBatch）；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19672,6 +19704,13 @@
           "PERMISSION_DENIED",
           "INTERNAL_PRICE_FORBIDDEN",
           "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "PROJECT_SCOPE_REQUIRED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_ORG_FORBIDDEN",
+          "TEMPLATE_NOT_FOUND",
+          "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_OWNER_ONLY",
           "AI_PREFILL_BATCH_NOT_FOUND",
           "AI_PREFILL_UNCONFIRMED",
@@ -19729,7 +19768,7 @@
         ],
         "operationId": "reportAiPrefillSubmitted",
         "summary": "回报哪几条已经提交成功",
-        "description": "第十八批 FR 段第 888 条 888-R2（PGM:899「结果是什么，都要能查到」）：原录入接口保存成功后回报结果编号（内部结算价为 settlementConfigUpsertInternalPriceItem 返回的 item_code），全部交完批次转已完成。同一结果重复回报不报错。没写行键或结果编号、行不用提交或已经提交过、结果编号不是这家提供方的条目或对不上这一条 400 VALIDATION_FAILED；批次不在提交中 409 AI_PREFILL_UNCONFIRMED。只核本人，不再核提交权限：单次授权这时已被原录入接口用掉。",
+        "description": "第十八批 FR 段第 888 条 888-R2（PGM:899「结果是什么，都要能查到」）：原录入接口保存成功后回报结果编号（内部结算价为 settlementConfigUpsertInternalPriceItem 返回的 item_code；第十八批 GA 段第 888 条起权限勾选为模板或角色编号，酒吧商品、库存物料、合同起草、证照录入为商品、物料、合同、证照编号），全部交完批次转已完成。同一结果重复回报不报错。没写行键或结果编号、行不用提交或已经提交过、结果编号不是这家提供方的条目或对不上这一条（改模板须是那份模板，商品须属于这家酒吧，物料须与批次同归属，合同须仍在起草中，证照须与确认的商户、类型、办理方式一致）400 VALIDATION_FAILED；批次不在提交中 409 AI_PREFILL_UNCONFIRMED。只核本人，不再核提交权限：单次授权这时已被原录入接口用掉。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -41743,7 +41782,7 @@
                   },
                   "source_type": {
                     "type": "string",
-                    "description": "来源类型。",
+                    "description": "来源：manual 人工录入（不填按此）、ai_suggestion 智能识别建议、imported 批量导入。第十八批 GA 段第 888 条 888-R7 起后台「AI 预填证照」新建的，有一项取到过建议的传 ai_suggestion，全由人填的传 manual。",
                     "maxLength": 255
                   },
                   "human_confirmed": {
@@ -107590,7 +107629,7 @@
           },
           "can_start": {
             "type": "boolean",
-            "description": "能不能发起；缺权限、够不着这家提供方或本机 AI 没开时为 false。"
+            "description": "能不能发起；缺权限、够不着这个对象或本机 AI 没开时为 false。"
           },
           "cannot_start_reason": {
             "type": "string",
@@ -107620,7 +107659,9 @@
           "status",
           "owner_name",
           "pending_count",
+          "missing_count",
           "rows",
+          "options",
           "created_at"
         ],
         "properties": {
@@ -107631,13 +107672,18 @@
           "scene": {
             "type": "string",
             "enum": [
-              "internal_price"
+              "internal_price",
+              "permission_codes",
+              "bar_product",
+              "stock_item",
+              "contract_draft",
+              "expiry_item"
             ],
-            "description": "场景：internal_price 内部结算价。"
+            "description": "场景：internal_price 内部结算价、permission_codes 权限勾选、bar_product 酒吧商品、stock_item 库存物料、contract_draft 合同起草、expiry_item 证照录入。"
           },
           "target": {
             "type": "string",
-            "description": "对象：merchant:商户编号 或 entity:经营主体编号。"
+            "description": "对象：内部结算价为 merchant:商户编号 或 entity:经营主体编号；权限勾选为 template:模板编号、template:new 或 role:new；酒吧商品为 bar:酒吧编号；库存物料、合同起草、证照录入固定为 new。"
           },
           "status": {
             "type": "string",
@@ -107660,13 +107706,32 @@
           },
           "pending_count": {
             "type": "integer",
-            "description": "还没取建议的行数；大于 0 就继续调 suggestAiPrefillBatch。"
+            "description": "还没取建议的行数（含还没问过的候选）；大于 0 就继续调 suggestAiPrefillBatch。"
+          },
+          "missing_count": {
+            "type": "integer",
+            "description": "问过 AI、没取到建议的候选条数；这些候选不在 rows 里，由人在原表单自己核对，或再试一次（第十八批 GA 段第 888 条 888-R9）。"
           },
           "rows": {
             "type": "array",
-            "description": "逐条内容，次序固定。",
+            "description": "逐条内容，次序固定；还没有建议的候选不在里面。",
             "items": {
               "$ref": "#/components/schemas/AiPrefillRow"
+            }
+          },
+          "options": {
+            "type": "array",
+            "description": "单选字段的可选项；只给本人，批次已结束或场景没有单选字段的为空清单（第十八批 GA 段第 888 条 888-R9）。",
+            "items": {
+              "$ref": "#/components/schemas/AiPrefillOptions"
+            }
+          },
+          "input": {
+            "type": "object",
+            "nullable": true,
+            "description": "整批共用的输入，已隐去个人信息，建批时存、之后不改；只给本人。权限勾选为 position_name、duties，合同起草为 party_text（写着公司和店的句子）、date_text（写着日期的句子），其余场景为空（第十八批 GA 段第 888 条 888-R9）。",
+            "additionalProperties": {
+              "type": "string"
             }
           },
           "confirmed_at": {
@@ -107692,7 +107757,8 @@
           "fields",
           "suggest_status",
           "revision",
-          "unchanged"
+          "unchanged",
+          "optional"
         ],
         "properties": {
           "row_key": {
@@ -107702,11 +107768,11 @@
           "object_id": {
             "type": "string",
             "nullable": true,
-            "description": "业务对象编号（内部结算价为条目编码），提交时用，不显示；新条目为空。"
+            "description": "业务对象编号（内部结算价为条目编码，权限勾选为权限码），提交时用，不显示；新条目为空。"
           },
           "title": {
             "type": "string",
-            "description": "条目名称。"
+            "description": "条目名称；权限勾选为权限中文名，酒吧商品、库存物料为粘贴的那一行原文，合同起草为项目名，证照录入为第几张。"
           },
           "fields": {
             "type": "array",
@@ -107717,7 +107783,7 @@
           "reason": {
             "type": "string",
             "nullable": true,
-            "description": "建议的中文理由，最长 30 字；没有建议时为空。"
+            "description": "建议的中文理由，模型写的最长 30 字，前面可能带系统的提醒（如「已有同名物料」）；没有建议的写明原因，或为空。"
           },
           "suggest_status": {
             "type": "string",
@@ -107731,7 +107797,7 @@
           "notice": {
             "type": "string",
             "nullable": true,
-            "description": "提醒：这条已有待生效的价格或待批草案。"
+            "description": "提醒：内部结算价为这条已有待生效的价格或待批草案；新建模板、新建角色为这个权限须审批；证照录入为隐去个人信息后的那张原文。"
           },
           "decision": {
             "type": "string",
@@ -107760,12 +107826,16 @@
             "type": "string",
             "nullable": true,
             "description": "原录入接口保存成功后的结果编号；没提交成功为空。"
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "是不是候选：现在没勾、由 AI 建议勾上的权限为 true，其余为 false（第十八批 GA 段第 888 条 888-R9）。"
           }
         }
       },
       "AiPrefillField": {
         "type": "object",
-        "description": "一条里的一个填写项。内部结算价场景有 category 品类、item_name 条目名称、pack_quantity 每份件数、price_cent 内部结算价、effective_from 生效起始日期，AI 只给 price_cent 的建议。",
+        "description": "一条里的一个填写项。内部结算价场景有 category 品类、item_name 条目名称、pack_quantity 每份件数、price_cent 内部结算价、effective_from 生效起始日期，AI 只给 price_cent 的建议。第十八批 GA 段第 888 条起另有：权限勾选 checked 勾选（yes、no）；酒吧商品 product_name、category 粗类别、category_id 菜单分类、standard_pour_volume 每杯出酒量、price_cent 对客售价（没有建议）、catalog_item_code 内部结算价条目、stock 扣哪个库存；库存物料 item_name、category 大类、unit、spec_volume_ml、min_quantity 安全库存（没有建议）；合同起草一条一项，merchant_id、contract_subject_id、settlement_subject_id、effective_date、expiry_date、fitout_deadline、rent_free_start、rent_free_end；证照录入 merchant_id、item_type、item_name、valid_from、valid_to、document_no、handling 办理方式。",
         "additionalProperties": false,
         "required": [
           "key",
@@ -107777,7 +107847,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "字段键，同原录入接口的请求字段。"
+            "description": "字段键，同原录入接口的请求字段；另三个由页面换成原接口的字段：checked 勾进或去掉权限码，stock 的值为「物料编号|库位编号」、空着就是不扣库存，handling 的值为 new 新建或要续期的证照编号。"
           },
           "label": {
             "type": "string",
@@ -107789,9 +107859,10 @@
               "text",
               "amount",
               "date",
-              "number"
+              "number",
+              "choice"
             ],
-            "description": "text 文字、amount 金额（整数分）、date 日期（年-月-日）、number 整数。"
+            "description": "text 文字、amount 金额（整数分）、date 日期（年-月-日）、number 整数、choice 单选（值为 AiPrefillChoice，确认时只交原值）。"
           },
           "required": {
             "type": "boolean",
@@ -107808,6 +107879,9 @@
               },
               {
                 "type": "integer"
+              },
+              {
+                "$ref": "#/components/schemas/AiPrefillChoice"
               }
             ],
             "nullable": true,
@@ -107820,6 +107894,9 @@
               },
               {
                 "type": "integer"
+              },
+              {
+                "$ref": "#/components/schemas/AiPrefillChoice"
               }
             ],
             "nullable": true,
@@ -107832,10 +107909,54 @@
               },
               {
                 "type": "integer"
+              },
+              {
+                "$ref": "#/components/schemas/AiPrefillChoice"
               }
             ],
             "nullable": true,
             "description": "先是建议值或现有值，确认后为确认值；品类为原编码，提交用它。"
+          }
+        }
+      },
+      "AiPrefillChoice": {
+        "type": "object",
+        "description": "单选的一项（第十八批 GA 段第 888 条 888-R9）。",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "原值。"
+          },
+          "label": {
+            "type": "string",
+            "description": "中文名；随值存下，选项后来没了仍看得到当时选的是什么。"
+          }
+        }
+      },
+      "AiPrefillOptions": {
+        "type": "object",
+        "description": "一个单选字段的可选项（第十八批 GA 段第 888 条 888-R9）。",
+        "additionalProperties": false,
+        "required": [
+          "field_key",
+          "choices"
+        ],
+        "properties": {
+          "field_key": {
+            "type": "string",
+            "description": "字段键，对应 AiPrefillField.key。"
+          },
+          "choices": {
+            "type": "array",
+            "description": "可选的各项；内部结算价条目、扣哪个库存、商户、公司和可续期的证照只列本人看得到的。",
+            "items": {
+              "$ref": "#/components/schemas/AiPrefillChoice"
+            }
           }
         }
       },
@@ -107850,36 +107971,56 @@
           "scene": {
             "type": "string",
             "enum": [
-              "internal_price"
+              "internal_price",
+              "permission_codes",
+              "bar_product",
+              "stock_item",
+              "contract_draft",
+              "expiry_item"
             ],
-            "description": "场景：internal_price 内部结算价。"
+            "description": "场景：internal_price 内部结算价、permission_codes 权限勾选、bar_product 酒吧商品、stock_item 库存物料、contract_draft 合同起草、expiry_item 证照录入。"
           },
           "target": {
             "type": "string",
-            "description": "对象：merchant:商户编号 或 entity:经营主体编号。"
+            "description": "对象：内部结算价为 merchant:商户编号 或 entity:经营主体编号；权限勾选为 template:模板编号、template:new 或 role:new；酒吧商品为 bar:酒吧编号；库存物料、合同起草、证照录入固定为 new。"
           },
           "input": {
             "type": "object",
             "additionalProperties": false,
-            "description": "整批共用的输入。",
+            "description": "整批共用的输入：内部结算价填 effective_from；权限勾选填 position_name、duties；酒吧商品、库存物料、合同起草、证照录入填 text。",
             "properties": {
               "effective_from": {
                 "type": "string",
                 "format": "date",
                 "description": "生效起始日期，带到每一条、逐条可改；不得早于提供方当前营业日。"
+              },
+              "position_name": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "岗位或角色名称，权限勾选必填。"
+              },
+              "duties": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "职责说明，权限勾选必填。"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 100000,
+                "description": "粘贴的文字，后四个场景必填：酒吧商品、库存物料一行一条，最多 500 行；证照录入空一行算下一张，最多 100 张、每张最多 1000 字；合同起草为合同文字。"
               }
             }
           },
           "item_keys": {
             "type": "array",
-            "description": "勾选的已有条目编码，须是这家提供方现有的条目；与 new_items 合计 1 至 500 条。",
+            "description": "内部结算价勾选的已有条目编码，须是这家提供方现有的条目；与 new_items 合计 1 至 500 条。",
             "items": {
               "type": "string"
             }
           },
           "new_items": {
             "type": "array",
-            "description": "手填的新条目。",
+            "description": "内部结算价手填的新条目。",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -107933,7 +108074,7 @@
           },
           "values": {
             "type": "object",
-            "description": "确认时的最终值，键为字段键 key；金额传整数分，日期传年-月-日。只读字段可不带。",
+            "description": "确认时的最终值，键为字段键 key；金额传整数分，日期传年-月-日，单选传原值。只读字段可不带。",
             "additionalProperties": {
               "oneOf": [
                 {
