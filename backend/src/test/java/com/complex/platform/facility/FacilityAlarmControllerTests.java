@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
@@ -47,7 +47,7 @@ class FacilityAlarmControllerTests {
 
         assertThatThrownBy(() -> controller.assignDuty(new FacilityAlarmDutyRequest("shift_1", "primary", "13800000000", "k_d")))
                 .isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> controller.savePolicy(new FacilityAlarmPolicyRequest("elevator", "urgent", 5, true, "k_p")))
+        assertThatThrownBy(() -> controller.savePolicy(new FacilityAlarmPolicyRequest("elevator", "urgent", 5, 1, 30, true, "k_p")))
                 .isInstanceOf(ApiException.class);
         assertThatThrownBy(controller::list).isInstanceOf(ApiException.class);
         verify(service, never()).assignDuty(org.mockito.ArgumentMatchers.any());

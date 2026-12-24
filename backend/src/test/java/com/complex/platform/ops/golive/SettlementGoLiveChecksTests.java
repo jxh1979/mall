@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -188,6 +188,10 @@ class SettlementGoLiveChecksTests {
         TaxRateFixture.platformDefaults(jdbc);
         jdbc.update("INSERT INTO invoice_subject_rules(id,source_key,income_type,invoice_item_name,tax_category,effective_from) VALUES(?,'partner_voucher','ticket',"
                 + "'内部价券','服务费',DATE '2026-01-01'),(?,'amusement_domain_settlement','game','游乐收入','文化服务',DATE '2026-01-01')", "b200_i1_" + s, "b200_i2_" + s);
+        // 1100-R3（BSM:521「各种税率与计税档位」「未填写上下限的参数不得上线」）：有这笔费用的税率还要有上下限，「没有这笔费用」的不要。
+        assertThat(missing("tax_and_invoice")).containsExactly("「长沙项目公司」的这些税率还没定上限和下限：平台通票 / 门票综合服务费（增值税、文化事业建设费）、"
+                + "通票可分配池分账（增值税）、非散台服务费（增值税、文化事业建设费）、订台低消 / 二次消费 / 额外酒水（增值税）、商业租赁 / 市集摊位（增值税）");
+        jdbc.update("UPDATE settlement_tax_configs SET min_rate_bps = 0, max_rate_bps = 2000 WHERE status = 'active' AND applicable");
         assertThat(missing("tax_and_invoice")).isEmpty();
         jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive' WHERE income_type = 'parking' AND tax_type = 'vat'");
         assertThat(missing("tax_and_invoice")).containsExactly("「长沙项目公司」还没有这些税率：停车费（增值税）");
@@ -200,6 +204,35 @@ class SettlementGoLiveChecksTests {
                 + "'b200',now(),now() - interval '3 minutes')", "b200_nat_" + s, company);
         assertThat(missing("tax_and_invoice")).containsExactly(
                 "「长沙项目公司」还没有这些税率：停车费（增值税）、积分发行费（增值税、文化事业建设费、附加税）");
+    }
+
+    /** 1100-R3：按业务算税同一先后（先看本公司自己的，再看平台默认）找到实际会用的那一版，逐家公司列。 */
+    @Test
+    void taxRatesNeedTheirBoundsCompanyByCompany() {
+        jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive'");
+        TaxRateFixture.platformDefaults(jdbc);
+        jdbc.update("UPDATE settlement_tax_configs SET applicable = TRUE, rate_bps = 2500 WHERE tax_type = 'corporate_income' AND status = 'active'");
+        String canteen = "b200_can_" + s;
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at)"
+                + " VALUES(?,'长沙餐饮公司','management_company','active',now(),now())", canteen);
+        jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)", canteen, project);
+        String lacking = "的这些税率还没定上限和下限：全部收入（企业所得税）";
+        assertThat(rateLines()).containsExactlyInAnyOrder("「长沙项目公司」" + lacking, "「长沙餐饮公司」" + lacking);
+
+        ownIncomeTax(canteen, true, 1500, 500, 2500);
+        assertThat(rateLines()).as("餐饮公司用自己那版，带着上下限").containsExactly("「长沙项目公司」" + lacking);
+        ownIncomeTax(company, false, 0, null, null);
+        assertThat(rateLines()).as("项目公司没有这笔费用").isEmpty();
+    }
+
+    private List<String> rateLines() {
+        return missing("tax_and_invoice").stream().filter(line -> line.contains("税率")).toList();
+    }
+
+    private void ownIncomeTax(String entity, boolean applicable, int bps, Integer min, Integer max) {
+        jdbc.update("INSERT INTO settlement_tax_configs(id,business_entity_id,income_type,tax_type,applicable,rate_bps,min_rate_bps,max_rate_bps,rounding_mode,"
+                + "effective_from,status,is_draft,reason,updated_at) VALUES(?,?,'all','corporate_income',?,?,?,?,'HALF_UP',DATE '2026-01-01','active',FALSE,"
+                + "'上线核对',now())", "b200_cit_" + System.nanoTime(), entity, applicable, bps, min, max);
     }
 
     /** 1091-R7（ENUM:230「场地租金归对应城市项目公司；中央餐饮供货货款归中央餐饮公司」）：没定归哪家公司的收入，既不进公司收入，也不会报缺税率。 */

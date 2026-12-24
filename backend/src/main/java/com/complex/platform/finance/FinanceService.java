@@ -1,9 +1,10 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.80
+// 文件版本：V0.81
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.money.MoneyRounding;
@@ -1378,16 +1379,26 @@ public class FinanceService implements TerminationSettlementPort {
     @com.complex.platform.gate.GuardedAction(capability = "finance.property_fee.manage")
     @Transactional
     public PropertyFeeRateRecord createPropertyFeeRate(PropertyFeeRateRequest request) {
-        return executeWrite(
+        // 1100-R2：成功审计写明单价和上下限；审计元数据不收空值，停用没填上下限的不写。
+        Map<String, Object> audited = new java.util.LinkedHashMap<>();
+        return operations.executeWrite(
                 "createPropertyFeeRate",
                 request == null ? null : request.idempotencyKey(),
                 request,
                 PropertyFeeRateRecord.class,
-                "finance_property_fee.rate_set",
-                "finance_property_fee.rate_set_failed",
-                "finance.property_fee.manage",
-                "property_fee_rate",
-                () -> createPropertyFeeRateInternal(request));
+                AuditedOperation.of("finance_property_fee.rate_set", "finance_property_fee.rate_set_failed", "finance.property_fee.manage",
+                        "property_fee_rate"),
+                () -> {
+                    PropertyFeeRateRecord saved = createPropertyFeeRateInternal(request);
+                    audited.put("rate_per_square_meter_cent", saved.ratePerSquareMeterCent());
+                    if (saved.minRatePerSquareMeterCent() != null) {
+                        audited.put("min_rate_per_square_meter_cent", saved.minRatePerSquareMeterCent());
+                        audited.put("max_rate_per_square_meter_cent", saved.maxRatePerSquareMeterCent());
+                    }
+                    return saved;
+                },
+                this::businessId,
+                audited);
     }
 
     /**
@@ -4327,11 +4338,17 @@ public class FinanceService implements TerminationSettlementPort {
         String effectivePeriod = trimToNull(actual.effectivePeriod());   // null=该项目默认费率
         String status = requireEnum(trimToDefault(actual.status(), "active"),
                 Set.of("active", "inactive"), "status");
+        Long min = actual.minRatePerSquareMeterCent();
+        Long max = actual.maxRatePerSquareMeterCent();
+        // 第 1100 条 1100-R2（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）：在用的必填；停用的可以都不填，填了照核。
+        if ("active".equals(status) || min != null || max != null) {
+            ParameterBounds.require("物业费单价（分每平方米每月）", 0, min, rateBoxed, max, null);
+        }
         Instant now = Instant.now();
         String id = "pfr_" + stableToken("property_fee_rate",
                 projectId + "|" + (effectivePeriod == null ? "__default__" : effectivePeriod));
         return repository.savePropertyFeeRate(new PropertyFeeRateRecord(
-                id, projectId, effectivePeriod, rateBoxed, status, now, now));
+                id, projectId, effectivePeriod, rateBoxed, min, max, status, now, now));
     }
 
     private List<PropertyFeeBillRecord> billPropertyFeeInternal(PropertyFeeBillRequest request) {

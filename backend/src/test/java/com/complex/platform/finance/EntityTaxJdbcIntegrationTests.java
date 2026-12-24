@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -1028,7 +1028,7 @@ class EntityTaxJdbcIntegrationTests {
         return mockMvc.perform(post("/api/v1/finance/entity-taxes/rates").with(finance).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + key + "\"," + (entityId == null ? "" : "\"business_entity_id\":\"" + entityId + "\",")
                         + "\"income_type\":\"" + incomeType + "\",\"tax_type\":\"" + taxType + "\",\"applicable\":" + applicable + ",\"rate_bps\":" + bps
-                        + ",\"rounding_mode\":\"HALF_UP\""
+                        + (applicable ? ",\"min_rate_bps\":0,\"max_rate_bps\":10000" : "") + ",\"rounding_mode\":\"HALF_UP\""
                         + ",\"effective_from\":\"" + from + "\",\"reason\":\"按税务口径调整税率\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }
 

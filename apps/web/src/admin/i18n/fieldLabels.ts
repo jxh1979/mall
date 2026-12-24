@@ -1,4 +1,4 @@
-// 文件版本：V1.16
+// 文件版本：V1.17
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3348,6 +3348,31 @@ export const FIELD_LABELS: Record<string, string> = {
   radius_meters: "授权半径（米）",
   min_radius_meters: "半径下限（米）",
   max_radius_meters: "半径上限（米）",
+  // 第 1100 条：影响钱和业务判断的参数的上下限（同后端 FieldLabels.java）；费用、层级的单位跟着所在那一项走。
+  min_rate_per_square_meter_cent: "每平方米单价下限",
+  max_rate_per_square_meter_cent: "每平方米单价上限",
+  min_rate_bps: "比例下限（万分比）",
+  max_rate_bps: "比例上限（万分比）",
+  min_fee_value: "费用下限",
+  max_fee_value: "费用上限",
+  min_limit_amount_cent: "单笔额度下限",
+  max_limit_amount_cent: "单笔额度上限",
+  min_upgrade_threshold: "升级门槛下限",
+  max_upgrade_threshold: "升级门槛上限",
+  min_point_multiplier_basis_points: "积分倍率下限（万分比）",
+  max_point_multiplier_basis_points: "积分倍率上限（万分比）",
+  min_multiplier_basis_points: "倍率下限（万分比）",
+  max_multiplier_basis_points: "倍率上限（万分比）",
+  min_award_points: "奖励积分下限",
+  max_award_points: "奖励积分上限",
+  min_threshold_days: "提前天数下限",
+  max_threshold_days: "提前天数上限",
+  min_handle_minutes: "处理时长下限（分钟）",
+  max_handle_minutes: "处理时长上限（分钟）",
+  min_response_minutes: "响应时长下限（分钟）",
+  max_response_minutes: "响应时长上限（分钟）",
+  min_level: "层级下限",
+  max_level: "层级上限",
   // 第 124 条 124-R4 结算单人工过账留痕（同后端 FieldLabels.java）。
   posted_count: "过账笔数",
   // 第十八批 Y 段第 181 条 181-R1 对账差异四态（同后端 FieldLabels.java）。
@@ -3808,6 +3833,7 @@ export const VALUE_LABELS: Record<string, string> = {
   merchant_pour_loss_rate_configured: "酒吧损耗率阈值已配置",
   merchant_table_transfer_limit_configured: "转台次数上限已配置",
   merchant_arrived_hold_extension_configured: "酒吧到店顺延时长已配置",
+  merchant_adjustment_review_level_configured: "账单调整复核层级已配置",
   bar_staff_booking_restored: "员工代订权限已恢复",
   bar_sales_backfill_submitted: "销售归属补录已提交，待店长复核",
   bar_table_session_attribution_reassigned: "客人来源与销售已改派",

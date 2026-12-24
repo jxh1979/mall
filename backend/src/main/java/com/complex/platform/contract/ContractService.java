@@ -1,9 +1,10 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.41
+// 文件版本：V0.42
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -1504,25 +1505,30 @@ public class ContractService implements com.complex.platform.finance.Termination
     /**
      * 386-R3（BSM:1354 同句：着色分类的分类名、颜色、提前天数可配；括号只把六种铺位租赁状态排除在后台增删之外）：带编号即改本综合体在用的这一条
      * （平台默认行、别的综合体的行、已移除的行 404），active=false 即移除（停用；本综合体最后一条移除后回落平台默认）。
+     * 1100-R8（BSM:521「未填写上下限的参数不得上线」；规矩 112）：在用的提前天数连同上下限一起核；移除不要求，原来的两个值留着。
      */
     private SpaceExpiryColorRuleRecord saveColorRuleOnce(SpaceExpiryColorRuleRequest actual, String projectId) {
+        boolean active = actual.active() == null || actual.active();
         int days = actual.thresholdDays() == null ? 0 : actual.thresholdDays();
-        if (days <= 0) {
+        if (active) {
+            ParameterBounds.require("提前天数（天）", 1, actual.minThresholdDays(), actual.thresholdDays(), actual.maxThresholdDays(), null);
+        } else if (days <= 0) {
             throw ApiException.badRequest("VALIDATION_FAILED", "提醒天数必须大于 0");
         }
         String ruleId = trimToNull(actual.id());
-        if (ruleId != null && repository.listColorRules(projectId).stream()
-                .noneMatch(r -> ruleId.equals(r.id()) && projectId.equals(r.projectId()))) {
-            throw ApiException.notFound("NOT_FOUND", "着色分类不存在");
-        }
-        boolean active = actual.active() == null || actual.active();
+        SpaceExpiryColorRuleRecord current = ruleId == null ? null : repository.listColorRules(projectId).stream()
+                .filter(r -> ruleId.equals(r.id()) && projectId.equals(r.projectId())).findFirst()
+                .orElseThrow(() -> ApiException.notFound("NOT_FOUND", "着色分类不存在"));
+        boolean removing = !active && current != null;
         SpaceExpiryColorRuleRecord saved = repository.saveColorRule(new SpaceExpiryColorRuleRecord(
                 ruleId == null ? "secr_" + UUID.randomUUID() : ruleId, projectId,
                 requireText(actual.categoryName(), "category_name"), requireText(actual.color(), "color"),
-                days, actual.seq() == null ? 0 : actual.seq(), active));
+                days, removing ? current.minThresholdDays() : actual.minThresholdDays(),
+                removing ? current.maxThresholdDays() : actual.maxThresholdDays(), actual.seq() == null ? 0 : actual.seq(), active));
         auditEventService.recordSuccess("contract.color_rule_saved", "contract.space.color.manage",
                 "space_expiry_color_rule", saved.id(), null, actual.idempotencyKey(),
-                Map.of("threshold_days", days, "active", active));
+                active ? Map.of("threshold_days", days, "min_threshold_days", saved.minThresholdDays(),
+                        "max_threshold_days", saved.maxThresholdDays(), "active", true) : Map.of("threshold_days", days, "active", false));
         return saved;
     }
 

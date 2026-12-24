@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -8,6 +8,7 @@ import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.Hashing;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.contract.ContractScopeGuard;
@@ -231,11 +232,13 @@ public class SettlementConfigWriteService {
         if (cap != null) {
             requireNonNegative(cap, "monthly_cap_amount_cent");
         }
+        ParameterBounds.require(fixed == null ? "综合服务费率（万分比）" : "综合服务费固定额（分）", 0, req.minFeeValue(),
+                fixed == null ? feeBps : fixed, req.maxFeeValue(), fixed == null ? 10000 : null);
         LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(req.merchantId())
                 + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertComprehensiveServiceFeeDraft(draftId("csfc_d_", scopeKey, idem),
-                req.projectId(), req.merchantId(), ticketTypeId, feeBps, fixed, cap, effectiveFrom, actorId);
+                req.projectId(), req.merchantId(), ticketTypeId, feeBps, fixed, cap, req.minFeeValue(), req.maxFeeValue(), effectiveFrom, actorId);
         // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
         // 第 600 条：最高权限本人提交即转正，在转正时试（负池照拦，超池直接生效并自动记批准）。
         List<OverflowLine> poolOverflow = masterSelf(auth, actorId) ? List.of() : poolFloor.requireDraft(SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, landedId, actorId);
@@ -247,6 +250,7 @@ public class SettlementConfigWriteService {
                         "fee_bps", String.valueOf(feeBps),
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed),
                         "monthly_cap_amount_cent", cap == null ? "-" : String.valueOf(cap),
+                        "min_fee_value", req.minFeeValue().toString(), "max_fee_value", req.maxFeeValue().toString(),
                         "effective_from", effectiveFrom.toString()));
         activateOwn("comprehensive_service_fee", landedId, actorId);
         return new PoolOverflowResult(landedId, poolOverflow);
@@ -330,17 +334,20 @@ public class SettlementConfigWriteService {
             throw ApiException.badRequest("VALIDATION_FAILED", "route".equals(feeLayer)
                     ? "通路费比例(fee_bps)必须大于 0" : "指明渠道的销售渠道费,比例(fee_bps)与每张票固定金额(fixed_amount_cent)至少一个大于 0");
         }
+        ParameterBounds.require(fixed != null ? "每张票固定金额（分）" : "route".equals(feeLayer) ? "通路费率（万分比）" : "销售渠道费率（万分比）",
+                fallbackRow ? 0 : 1, req.minFeeValue(), fixed == null ? feeBps : fixed, req.maxFeeValue(), fixed == null ? 10000 : null);
         LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + feeLayer + "|" + channelScope(req.channel());
         String landedId = writeRepository.upsertChannelFeeDraft(draftId("cfc_d_", scopeKey, idem),
-                req.projectId(), feeLayer, req.channel(), feeBps, fixed, effectiveFrom, actorId);
+                req.projectId(), feeLayer, req.channel(), feeBps, fixed, req.minFeeValue(), req.maxFeeValue(), effectiveFrom, actorId);
         // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
         // 第 600 条：最高权限本人提交即转正，在转正时试（负池照拦，超池直接生效并自动记批准）。
         List<OverflowLine> poolOverflow = masterSelf(auth, actorId) ? List.of() : poolFloor.requireDraft(SingleRowConfig.CHANNEL_FEE, landedId, actorId);
         audit("settlement.config.channel_fee_configs.updated", "channel_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "fee_layer", feeLayer,
                         "channel", channelScope(req.channel()), "fee_bps", String.valueOf(feeBps),
-                        "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed), "effective_from", effectiveFrom.toString()));
+                        "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed), "effective_from", effectiveFrom.toString(),
+                        "min_fee_value", req.minFeeValue().toString(), "max_fee_value", req.maxFeeValue().toString()));
         activateOwn("channel_fee", landedId, actorId);
         return new PoolOverflowResult(landedId, poolOverflow);
     }

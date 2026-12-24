@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第十八批 AW 段 338-R3（BSM:782「会员价、渠道价、动态价都在对应基础价上按打折/减免/加价/固定额派生」；PGM:287「界面全中文（所有终端零英文）」）：
 // 派生价定价方式与「折扣/价格」的中文显示，票务策略页派生价表、行明细与规则版本表共用（键同后端 TicketCatalogService.PRICE_MODES）。
 type PriceModeRow = { priceMode: string; discountRate: number | string | null; weekdayPriceCent: number | null; adjustmentAmountCent?: number | null };
@@ -17,4 +17,11 @@ export function priceModeValue(row: PriceModeRow): string {
     return `${amount < 0 ? "减" : "加"} ¥${yuan(Math.abs(amount))}`;
   }
   return row.discountRate != null ? `${Number(row.discountRate)}%` : "—";
+}
+
+/** 1100-R10（BSM:2013）：派生价的下限、上限，折扣按 %、固定价与加减金额按元；没填过的不写。 */
+export function priceBounds(row: { priceMode: string; minValue?: number | string | null; maxValue?: number | string | null }): string {
+  if (row.minValue == null || row.maxValue == null) return "";
+  const text = (value: number | string) => (row.priceMode === "derive_from_calendar_price" ? `${Number(value)}%` : `${yuan(Number(value))} 元`);
+  return `（下限 ${text(row.minValue)}，上限 ${text(row.maxValue)}）`;
 }

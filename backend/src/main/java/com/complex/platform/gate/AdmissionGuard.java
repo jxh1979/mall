@@ -197,12 +197,15 @@ public class AdmissionGuard {
                 throw admissionBlocked(pendingReview.get());
             }
         }
+        // 1100-R12（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核（业务参数，按酒吧可配…）」）：该店没配的照策略上的层级。
+        String approvalLevel = "bar.bill_waiver".equals(actionType)
+                ? factRepository.billAdjustmentReviewLevel(objectId).orElse(policy.approvalLevel()) : policy.approvalLevel();
         Supplier<SupervisorReviewDecisionRecord> block = () -> supervisorReviewService.blockForAdmission(
                 policy.policyCode(),
                 actionType,
                 objectType,
                 objectId,
-                policy.approvalLevel(),
+                approvalLevel,
                 policy.requiredLevel()
         );
         SupervisorReviewDecisionRecord pending = independentTransaction == null

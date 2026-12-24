@@ -1,9 +1,10 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.CustomerTerms;
+import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.finance.PaymentConfirmationService;
 import com.complex.platform.finance.RefundAuthorizationService;
 import com.complex.platform.finance.RefundAuthorizationService.RefundTier;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +39,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
     private static final String LIVE = "t.archived_at IS NULL AND t.delete_status = 'none' AND (t.sale_ends_at IS NULL OR t.sale_ends_at > now())";
 
     /** 本综合体在售票种：已上架，含还没到开售时间和暂停售卖的；上架时票种必已记下所属综合体。 */
-    private static final String ON_SALE = LIVE + " AND t.status = 'published' AND t.project_id = ?";
+    static final String ON_SALE = LIVE + " AND t.status = 'published' AND t.project_id = ?";
 
     /** 同 TicketRewardConfigService.effectiveOptional：已批准、生效前已公告、已到生效时间。 */
     static final String IN_FORCE = "c.status = 'approved' AND c.published_at < c.effective_at AND c.effective_at <= now()";
@@ -61,9 +63,10 @@ class SalesGoLiveChecks implements GoLiveChecks {
     private final JdbcSettlementBillRepository bills;
     private final RefundAuthorizationService refunds;
     private final PermissionHolders holders;
+    private final AuditDisplayNames names;
 
     SalesGoLiveChecks(JdbcTemplate jdbc, SingleBarServiceFeeConfigPort serviceFees, InternalSettlementPriceResolver prices, CustomerTerms terms,
-            JdbcSettlementBillRepository bills, RefundAuthorizationService refunds, PermissionHolders holders) {
+            JdbcSettlementBillRepository bills, RefundAuthorizationService refunds, PermissionHolders holders, AuditDisplayNames names) {
         this.jdbc = jdbc;
         this.serviceFees = serviceFees;
         this.prices = prices;
@@ -71,6 +74,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
         this.bills = bills;
         this.refunds = refunds;
         this.holders = holders;
+        this.names = names;
     }
 
     @Override
@@ -130,27 +134,36 @@ class SalesGoLiveChecks implements GoLiveChecks {
     }
 
     private List<String> memberLevels(String projectId) {
-        record Level(String name, long threshold) {
+        record Level(String name, long threshold, String unbounded) {
         }
-        List<Level> levels = jdbc.query("SELECT level_name, upgrade_threshold FROM customer_member_levels WHERE status = 'active' ORDER BY level_rank, id",
-                (rs, n) -> new Level(rs.getString("level_name"), rs.getLong("upgrade_threshold")));
+        List<Level> levels = jdbc.query("SELECT level_name, upgrade_threshold, concat_ws('、', CASE WHEN min_upgrade_threshold IS NULL THEN '升级门槛' END,"
+                + " CASE WHEN min_point_multiplier_basis_points IS NULL THEN '积分倍率' END) AS unbounded FROM customer_member_levels WHERE status = 'active'"
+                + " ORDER BY level_rank, id", (rs, n) -> new Level(rs.getString("level_name"), rs.getLong("upgrade_threshold"), rs.getString("unbounded")));
         List<String> missing = new ArrayList<>();
         if (levels.size() < MEMBER_LEVELS) {
             missing.add("会员等级要配满六个，现在在用的有 " + levels.size() + " 个");
         }
         // 倍率库里必填且大于 0；起始等级的门槛就是 0，往上各级是 0 就是没填。
         levels.stream().skip(1).filter(level -> level.threshold() == 0).forEach(level -> missing.add("「" + level.name() + "」没填升级门槛"));
-        if (jdbc.queryForObject("SELECT count(*) FROM customer_birthday_rules WHERE status = 'active'", Integer.class) == 0) {
+        levels.stream().filter(level -> !level.unbounded().isEmpty()).forEach(level -> missing.add("「" + level.name() + "」还没定上限和下限：" + level.unbounded()));
+        List<Boolean> birthdays = jdbc.queryForList("SELECT min_multiplier_basis_points IS NOT NULL FROM customer_birthday_rules WHERE status = 'active'", Boolean.class);
+        if (birthdays.isEmpty()) {
             missing.add("没有在用的生日倍率");
+        } else if (birthdays.contains(false)) {
+            missing.add("生日倍率还没定上限和下限");
         }
         // 签到发奖固定取全平台的档位（PointsWalletService.dailyCheckIn），只按综合体建的发不出来。
-        if (jdbc.queryForObject("SELECT count(*) FROM customer_check_in_tiers WHERE status = 'active' AND project_id IS NULL", Integer.class) == 0) {
+        List<Boolean> tiers = jdbc.queryForList("SELECT min_award_points IS NOT NULL FROM customer_check_in_tiers WHERE status = 'active' AND project_id IS NULL",
+                Boolean.class);
+        if (tiers.isEmpty()) {
             missing.add("没有在用的连续签到奖励档位，不送就建一档填 0 分");
+        } else if (tiers.contains(false)) {
+            missing.add("连续签到奖励还没定上限和下限");
         }
         return missing;
     }
 
-    /** 上架本身就卡这一项，所以没上架的单店票也查；先按酒吧查一次，酒吧没配通用的才逐票看。 */
+    /** 上架本身就卡这一项，所以没上架的单店票也查；先按酒吧查一次，酒吧没配通用的才逐票看。配了的再按结算取数看上下限，通票只看含酒吧权益的（BSM:755）。 */
     private List<String> ticketServiceFee(String projectId) {
         record SingleBarTicket(String id, String name, String bar, String barName) {
         }
@@ -159,10 +172,33 @@ class SalesGoLiveChecks implements GoLiveChecks {
                 (rs, n) -> new SingleBarTicket(rs.getString("id"), rs.getString("ticket_name"), rs.getString("bar_id"), rs.getString("merchant_name")),
                 projectId, projectId, projectId);
         Map<String, Boolean> wholeBar = new HashMap<>();
-        return tickets.stream()
-                .filter(ticket -> !wholeBar.computeIfAbsent(ticket.bar(), bar -> feeConfigured(bar, null, projectId)))
-                .filter(ticket -> !feeConfigured(ticket.bar(), ticket.id(), projectId))
-                .map(ticket -> "「" + ticket.barName() + "」的「" + ticket.name() + "」没有已生效的综合服务费").toList();
+        List<String> missing = new ArrayList<>();
+        Map<String, List<String>> usedBy = new LinkedHashMap<>();
+        for (SingleBarTicket ticket : tickets) {
+            String name = "「" + ticket.barName() + "」的「" + ticket.name() + "」";
+            if (wholeBar.computeIfAbsent(ticket.bar(), bar -> feeConfigured(bar, null, projectId)) || feeConfigured(ticket.bar(), ticket.id(), projectId)) {
+                usedBy.computeIfAbsent(bills.findComprehensiveServiceFee(projectId, ticket.bar(), ticket.id()).id(), id -> new ArrayList<>()).add(name);
+            } else {
+                missing.add(name + "没有已生效的综合服务费");
+            }
+        }
+        barPasses(projectId).forEach(pass -> usedBy.computeIfAbsent(bills.findComprehensiveServiceFee(projectId, null, pass.getKey()).id(),
+                id -> new ArrayList<>()).add("通票「" + pass.getValue() + "」"));
+        missing.addAll(unbounded("comprehensive_service_fee_configs", usedBy, "的综合服务费"));
+        return missing;
+    }
+
+    /** 在售、含酒吧权益的通票：编号、票名。 */
+    private List<Map.Entry<String, String>> barPasses(String projectId) {
+        return jdbc.query("SELECT t.id, t.ticket_name FROM ticket_types t WHERE " + ON_SALE + " AND t.bar_id IS NULL AND " + HAS_BAR_BENEFIT + " ORDER BY t.ticket_name",
+                (rs, n) -> Map.entry(rs.getString("id"), rs.getString("ticket_name")), projectId);
+    }
+
+    /** usedBy：实际取到的配置行编号 → 用它的票或渠道；几个共用一行只列一次。 */
+    private List<String> unbounded(String table, Map<String, List<String>> usedBy, String what) {
+        return usedBy.entrySet().stream()
+                .filter(row -> jdbc.queryForObject("SELECT min_fee_value IS NULL FROM " + table + " WHERE id = ?", Boolean.class, row.getKey()))
+                .map(row -> String.join("、", row.getValue()) + what + "还没定上限和下限").toList();
     }
 
     private boolean feeConfigured(String bar, String ticketType, String projectId) {
@@ -198,8 +234,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
                 missing.add("「" + one.ticket() + "」里的「" + one.name() + "」没有获批生效的内部结算价");
             }
         }
-        jdbc.query("SELECT t.id, t.ticket_name FROM ticket_types t WHERE " + ON_SALE + " AND t.bar_id IS NULL AND " + HAS_BAR_BENEFIT + " ORDER BY t.ticket_name",
-                (rs, n) -> Map.entry(rs.getString("id"), rs.getString("ticket_name")), projectId).stream()
+        barPasses(projectId).stream()
                 .filter(ticket -> UNSET_GIFT_COST.equals(bills.findPassGiftCostConfig(projectId, ticket.getKey()).id()))
                 .forEach(ticket -> missing.add("通票「" + ticket.getValue() + "」还没定赠送权益预估成本"));
         return List.copyOf(missing);
@@ -216,20 +251,34 @@ class SalesGoLiveChecks implements GoLiveChecks {
 
     /**
      * 五种收款方式每个综合体都要有通路费（规矩 111、511-R9）；第三方平台只看已和本综合体票种对应上的，它的通路费和销售渠道费两样都要。
-     * 通路费没有通用默认行，销售渠道费可以用通用那行；没配和填 0 都算没有。
+     * 通路费没有通用默认行，销售渠道费可以用通用那行；没配和填 0 都算没有，配了的还要有上下限（BSM:521）。
      */
     private List<String> routeFees(String projectId) {
         List<String> platforms = jdbc.queryForList("SELECT DISTINCT x.channel FROM integration_channel_ticket_type_map x JOIN ticket_types t ON t.id = x.ticket_type_id"
                 + " WHERE x.status = 'active' AND x.channel NOT IN ('internal', 'unknown') AND t.project_id = ? ORDER BY 1", String.class, projectId);
-        List<String> missing = new ArrayList<>(Stream.concat(Stream.of("wechat", "alipay", "unionpay", "aggregate_pay", "pos"), platforms.stream())
-                .filter(channel -> bills.findRouteFee(projectId, channel).feeBps() == 0)
-                .map(channel -> "「" + PaymentConfirmationService.channelLabel(channel) + "」没有已生效的通路费").toList());
-        platforms.forEach(channel -> {
-            JdbcSettlementBillRepository.ChannelFeeConfig fee = bills.findChannelFee(projectId, channel);
-            if (fee.feeBps() == 0 && (fee.fixedAmountCent() == null || fee.fixedAmountCent() == 0)) {
-                missing.add("「" + PaymentConfirmationService.channelLabel(channel) + "」没有已生效的销售渠道费");
+        List<String> missing = new ArrayList<>();
+        Map<String, List<String>> routes = new LinkedHashMap<>();
+        Stream.concat(Stream.of("wechat", "alipay", "unionpay", "aggregate_pay", "pos"), platforms.stream()).forEach(channel -> {
+            String name = "「" + PaymentConfirmationService.channelLabel(channel) + "」";
+            JdbcSettlementBillRepository.RouteFee fee = bills.findRouteFee(projectId, channel);
+            if (fee.feeBps() == 0) {
+                missing.add(name + "没有已生效的通路费");
+            } else {
+                routes.put(fee.configId(), List.of(name));
             }
         });
+        Map<String, List<String>> commissions = new LinkedHashMap<>();
+        platforms.forEach(channel -> {
+            String name = "「" + PaymentConfirmationService.channelLabel(channel) + "」";
+            JdbcSettlementBillRepository.ChannelFeeConfig fee = bills.findChannelFee(projectId, channel);
+            if (fee.feeBps() == 0 && (fee.fixedAmountCent() == null || fee.fixedAmountCent() == 0)) {
+                missing.add(name + "没有已生效的销售渠道费");
+            } else {
+                commissions.computeIfAbsent(fee.id(), id -> new ArrayList<>()).add(name);
+            }
+        });
+        missing.addAll(unbounded("channel_fee_configs", routes, "的通路费"));
+        missing.addAll(unbounded("channel_fee_configs", commissions, "的销售渠道费"));
         return missing;
     }
 
@@ -245,6 +294,14 @@ class SalesGoLiveChecks implements GoLiveChecks {
         }
         if (!mayRefund(holdings, "finance.refund.create", "finance", projectId)) {
             missing.add("财务退款：本综合体还没有哪个能办财务退款的在用账号填了退款额度");
+        }
+        // 取数同 RefundAuthorizationRepository.findActiveLimit：本综合体单独定的先于全平台的。
+        List<String> unbounded = jdbc.queryForList("SELECT subject_id FROM (SELECT DISTINCT ON (subject_id, refund_domain) subject_id, min_limit_amount_cent"
+                + " FROM refund_authority_limits WHERE subject_type = 'staff' AND status = 'active' AND (project_id = ? OR project_id IS NULL)"
+                + " ORDER BY subject_id, refund_domain, (project_id IS NULL)) l WHERE min_limit_amount_cent IS NULL", String.class, projectId);
+        List<String> users = holdings.stream().map(Holding::userId).distinct().filter(unbounded::contains).toList();
+        if (!users.isEmpty()) {
+            missing.add("退款额度还没定上限和下限：" + GoLiveChecks.people(names, users));
         }
         return missing;
     }

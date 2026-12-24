@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -114,7 +114,8 @@ class PropertyFeeRateProjectScopeJdbcIntegrationTests {
 
     private ResultActions create(RequestPostProcessor who, String project, String key) throws Exception {
         return mockMvc.perform(post(RATES).with(who).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"idempotency_key\":\"" + key + "\",\"project_id\":\"" + project + "\",\"rate_per_square_meter_cent\":500}"));
+                .content("{\"idempotency_key\":\"" + key + "\",\"project_id\":\"" + project + "\",\"rate_per_square_meter_cent\":500,"
+                        + "\"min_rate_per_square_meter_cent\":0,\"max_rate_per_square_meter_cent\":10000}"));
     }
 
     private static RequestPostProcessor session(AccessActor actor) {

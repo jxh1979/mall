@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -100,7 +100,7 @@ const globalTables = new Set([
 function readMigrations() {
   return readdirSync(migrationDir)
     .filter((name) => name.endsWith(".sql"))
-    .sort()
+    .sort((a, b) => Number(a.match(/^V(\d+)/)[1]) - Number(b.match(/^V(\d+)/)[1]))
     .map((name) => ({ name, text: readFileSync(join(migrationDir, name), "utf8") }));
 }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -127,7 +127,7 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
     void projectRowFollowsTheComplexBusinessDay() throws Exception {
         projectBusinessDayApartFromPlatformDefault();
         LocalDate today = businessDays.businessDate(project, null, Instant.now());
-        IntFunction<String> routeFee = days -> body("\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"wechat\", \"fee_bps\": 70"
+        IntFunction<String> routeFee = days -> body("\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"wechat\", \"fee_bps\": 70, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(project), today.plusDays(days));
         save("channel-fee", routeFee.apply(-1)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
@@ -193,7 +193,7 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
                         .formatted(project, v == 1 ? 6 : 9), projectNext),
                 () -> bills.findSpecialApprovalTerm(project).label(), "6 天", "9 天");
         twoVersions("comprehensive-service-fee", "comprehensive_service_fee", "comprehensive_service_fee_configs",
-                v -> body("\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"fee_bps\": %d".formatted(project, bar, v == 1 ? 300 : 500), barNext),
+                v -> body("\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"fee_bps\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000".formatted(project, bar, v == 1 ? 300 : 500), barNext),
                 () -> bills.findComprehensiveServiceFee(project, bar, null).feeBps(), 300, 500);
         twoVersions("pass-gift-cost", "pass_gift_cost", "pass_gift_cost_configs",
                 v -> body(("\"project_id\": \"%s\", \"prededuct_mode\": \"by_ticket_amount\", \"ticket_gift_amount_cent\": %d,"
@@ -204,11 +204,11 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
                         .formatted(v == 1 ? 300 : 400), platformNext),
                 () -> bills.findComboDiscountConfig().roundingToleranceCent(), 300L, 400L);
         twoVersions("channel-fee", "channel_fee", "channel_fee_configs",
-                v -> body("\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"wechat\", \"fee_bps\": %d"
+                v -> body("\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"wechat\", \"fee_bps\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                         .formatted(project, v == 1 ? 60 : 80), projectNext),
                 () -> bills.findRouteFee(project, "wechat").feeBps(), 60, 80);
         twoVersions("channel-fee", "channel_fee", "channel_fee_configs",
-                v -> body("\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": %d"
+                v -> body("\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                         .formatted(project, v == 1 ? 500 : 700), projectNext),
                 () -> bills.findChannelFee(project, "meituan").feeBps(), 500, 700);
     }
@@ -226,7 +226,7 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
         jdbc.update("INSERT INTO channel_fee_configs (id, project_id, fee_layer, channel, fee_bps, status, is_draft, version_no)"
                 + " VALUES (?, ?, 'sales', 'douyin', 900, 'active', FALSE, 5)", "cfc_c360_dy_" + s, project);
         LocalDate next = businessDays.businessDate(project, null, Instant.now()).plusDays(1);
-        IntFunction<String> meituan = bps -> body("\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": %d"
+        IntFunction<String> meituan = bps -> body("\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(project, bps), next);
 
         String v2 = approveDated("channel-fee", "channel_fee", "channel_fee_configs", meituan.apply(1200));

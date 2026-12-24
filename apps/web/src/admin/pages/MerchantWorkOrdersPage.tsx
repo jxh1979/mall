@@ -2,6 +2,7 @@ import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { BoundsInputs, boundsText, inWholeBounds } from "../components/BoundsInputs";
 import { useAdminResource } from "../hooks/useAdminResource";
 import { useAdminAction } from "../hooks/useAdminAction";
 import { useSelectedRow } from "../hooks/useSelectedRow";
@@ -38,7 +39,7 @@ type MerchantWorkOrderCloseMethodRow = { workOrderType: string; closeMethod: str
 type OwnerCandidate = { userId: string; username?: string; staffName?: string; outsourced?: boolean };
 
 // 第 77 条 77-R3：处理时限按「工单类型×优先级」后台配置（BSM:1385），商户单只有处理时限、没有响应时限。
-type MerchantWorkOrderPolicyRow = { workOrderType: string; priority: string; handleMinutes: number };
+type MerchantWorkOrderPolicyRow = { workOrderType: string; priority: string; handleMinutes: number; minHandleMinutes?: number | null; maxHandleMinutes?: number | null };
 
 const TEXT = {
   title: "商户服务工单",
@@ -86,7 +87,7 @@ const TEXT = {
   policyTitle: "处理时限",
   policyHint: "按工单类型×优先级配置，建单时截止时间＝建单时刻＋处理时限；未配置的组合不设截止时间、不超时升级。超时后通知持派单权限、能管到该商户经营项目的主管。",
   handleMinutes: "处理时限（分钟）",
-  policyMinutesRequired: "处理时限必须是大于 0 的整数分钟。",
+  policyMinutesRequired: "请填写处理时限和它的下限和上限（分钟，大于 0 的整数），处理时限须在上下限内。",
   policySave: "保存处理时限",
 };
 
@@ -156,7 +157,7 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
   // 行明细抽屉：整行可点 → 该工单完整字段（枚举中文·截止时间中文·引用 TraceLink）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
   const [policies, setPolicies] = React.useState<MerchantWorkOrderPolicyRow[]>([]);
-  const [policyForm, setPolicyForm] = React.useState({ workOrderType: "repair", priority: "high", handleMinutes: "" });
+  const [policyForm, setPolicyForm] = React.useState({ workOrderType: "repair", priority: "high", handleMinutes: "", minMinutes: "", maxMinutes: "" });
   const canSetPolicy = useCan(effectivePermissions, WO_ASSIGN);
   const [closeMethods, setCloseMethods] = React.useState<MerchantWorkOrderCloseMethodRow[]>([]);
   const [closeMethodForm, setCloseMethodForm] = React.useState({ workOrderType: "repair", closeMethod: "staff_acceptance" });
@@ -309,8 +310,8 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
   }
 
   async function savePolicy() {
-    const handleMinutes = Number(policyForm.handleMinutes);
-    if (!Number.isInteger(handleMinutes) || handleMinutes <= 0) {
+    // 1100-R9（BSM:521；规矩 112）：处理时限连同上下限一起填。
+    if (!inWholeBounds(policyForm.handleMinutes, policyForm.minMinutes, policyForm.maxMinutes, 1)) {
       setFormError(TEXT.policyMinutesRequired);
       return;
     }
@@ -318,7 +319,9 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
       idempotencyKey: nextKey("merchant-work-order-policy"),
       workOrderType: policyForm.workOrderType,
       priority: policyForm.priority,
-      handleMinutes,
+      handleMinutes: Number(policyForm.handleMinutes),
+      minHandleMinutes: Number(policyForm.minMinutes),
+      maxHandleMinutes: Number(policyForm.maxMinutes),
     };
     await runAction("merchant_work_order_policy_saved", request, () => api.put(POLICIES, request));
   }
@@ -403,12 +406,13 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
             <select data-testid="merchant-work-order-policy-type" aria-label={TEXT.type} value={policyForm.workOrderType} onChange={(event) => setPolicyForm({ ...policyForm, workOrderType: event.target.value })}>{TYPE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
             <select data-testid="merchant-work-order-policy-priority" aria-label={TEXT.priority} value={policyForm.priority} onChange={(event) => setPolicyForm({ ...policyForm, priority: event.target.value })}>{PRIORITY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
             <input data-testid="merchant-work-order-policy-minutes" aria-label={TEXT.handleMinutes} placeholder={TEXT.handleMinutes} type="number" min="1" value={policyForm.handleMinutes} onChange={(event) => setPolicyForm({ ...policyForm, handleMinutes: event.target.value })} />
+            <BoundsInputs name="处理时限" unit="分钟" min={policyForm.minMinutes} max={policyForm.maxMinutes} testId="merchant-work-order-policy-minutes" onChange={(minMinutes, maxMinutes) => setPolicyForm({ ...policyForm, minMinutes, maxMinutes })} />
             <PermissionButton permissionsState={effectivePermissions} permissions={WO_ASSIGN} data-testid="merchant-work-order-policy-save" disabled={busyAction !== ""} onClick={() => void savePolicy()}>{TEXT.policySave}</PermissionButton>
           </div>
           <div className="admin-table-scroll">
             <table className="admin-table" data-testid="merchant-work-order-policies-table">
               <thead><tr><th>{TEXT.type}</th><th>{TEXT.priority}</th><th>{TEXT.handleMinutes}</th></tr></thead>
-              <tbody>{policies.map((row) => <tr key={`${row.workOrderType}-${row.priority}`} data-testid={`merchant-work-order-policy-${row.workOrderType}-${row.priority}`}><td>{typeName(row.workOrderType)}</td><td>{formatBusinessStatus(row.priority)}</td><td>{row.handleMinutes}</td></tr>)}</tbody>
+              <tbody>{policies.map((row) => <tr key={`${row.workOrderType}-${row.priority}`} data-testid={`merchant-work-order-policy-${row.workOrderType}-${row.priority}`}><td>{typeName(row.workOrderType)}</td><td>{formatBusinessStatus(row.priority)}</td><td>{row.handleMinutes}{boundsText(row.minHandleMinutes, row.maxHandleMinutes)}</td></tr>)}</tbody>
             </table>
           </div>
           <h4>{TEXT.closeMethodTitle}</h4>

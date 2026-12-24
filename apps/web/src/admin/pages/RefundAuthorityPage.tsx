@@ -1,6 +1,7 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { BoundsInputs, inBounds } from "../components/BoundsInputs";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps } from "../types";
 import { PermissionButton } from "../security/Can";
@@ -15,6 +16,8 @@ type RefundLimitRow = {
   subjectId: string;
   refundDomain: string;
   limitAmountCent: number;
+  minLimitAmountCent?: number | null;
+  maxLimitAmountCent?: number | null;
   status: string;
 };
 type RefundRuleRow = {
@@ -27,6 +30,10 @@ type RefundRuleRow = {
 
 const DOMAINS = ["ticket", "bar", "finance", "all"];
 const MANAGE = ["refund.authority.manage"];
+const BLANK_LIMIT = { subjectId: "", refundDomain: "all", limitYuan: "", min: "", max: "" };
+// 第 1100 条 1100-R6（BSM:521；规矩 112）：上下限空＝还没填。
+const boundsText = (row: RefundLimitRow) => row.minLimitAmountCent == null || row.maxLimitAmountCent == null
+  ? "没填" : `${(row.minLimitAmountCent / 100).toFixed(2)}～${(row.maxLimitAmountCent / 100).toFixed(2)}`;
 
 /**
  * 退款分级授权配置页（ADM-FIN-003，Stage C，审计 A2 闭环）：平台管理员维护员工自助退款额度 + 自动放行规则，
@@ -38,7 +45,7 @@ export function RefundAuthorityPage({ api, setActionResult, setGlobalError, effe
   const [rules, setRules] = React.useState<RefundRuleRow[]>([]);
   // 行明细抽屉：整行可点 -> 该额度/规则完整字段（主体/退款域/规则类型均中文·金额¥）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
-  const [limitForm, setLimitForm] = React.useState({ subjectId: "", refundDomain: "all", limitYuan: "" });
+  const [limitForm, setLimitForm] = React.useState(BLANK_LIMIT);
   const [ruleForm, setRuleForm] = React.useState({ refundDomain: "all", ruleType: "" });
   // 引导式流程 phase-6：新增退款规则收起为主按钮 + 分步引导弹窗（退款额度表单不动）。
   const [ruleOpen, setRuleOpen] = React.useState(false);
@@ -63,15 +70,21 @@ export function RefundAuthorityPage({ api, setActionResult, setGlobalError, effe
       setGlobalError("请填写员工编号与非负的单笔额度（元）");
       return;
     }
+    if (!inBounds(limitForm.limitYuan, limitForm.min, limitForm.max)) {
+      setGlobalError("请填写单笔额度的下限和上限（元），下限不小于 0，额度须在上下限内");
+      return;
+    }
     await api.post("/api/v1/finance/refund-authority/limits", {
       subjectType: "staff",
       subjectId: limitForm.subjectId.trim(),
       refundDomain: limitForm.refundDomain,
       limitAmountCent: cent,
+      minLimitAmountCent: Math.round(Number(limitForm.min) * 100),
+      maxLimitAmountCent: Math.round(Number(limitForm.max) * 100),
       status: "active",
     });
     setActionResult({ action: "refund_limit_saved", subjectId: limitForm.subjectId.trim(), limitAmountCent: cent });
-    setLimitForm({ subjectId: "", refundDomain: "all", limitYuan: "" });
+    setLimitForm(BLANK_LIMIT);
     reload();
   }
 
@@ -130,6 +143,7 @@ export function RefundAuthorityPage({ api, setActionResult, setGlobalError, effe
         { label: "员工编号", value: row.subjectId },
         { label: "退款域", value: formatBusinessStatus(row.refundDomain) },
         { label: "单笔额度（元）", value: `¥${(row.limitAmountCent / 100).toFixed(2)}` },
+        { label: "额度上下限（元）", value: boundsText(row) },
         { label: "状态", value: formatBusinessStatus(row.status) },
         { label: "配置编号", value: row.id },
       ],
@@ -165,6 +179,7 @@ export function RefundAuthorityPage({ api, setActionResult, setGlobalError, effe
                 <th>员工编号</th>
                 <th>退款域</th>
                 <th>单笔额度（元）</th>
+                <th>上下限（元）</th>
                 <th>状态</th>
               <th>详情</th></tr>
             </thead>
@@ -178,6 +193,7 @@ export function RefundAuthorityPage({ api, setActionResult, setGlobalError, effe
                   <td>{row.subjectId}</td>
                   <td>{formatBusinessStatus(row.refundDomain)}</td>
                   <td>{(row.limitAmountCent / 100).toFixed(2)}</td>
+                  <td>{boundsText(row)}</td>
                   <td>{formatBusinessStatus(row.status)}</td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看员工自助退款额度详情" onClick={(event) => { event.stopPropagation(); openLimitDetail(row); }}>查看详情</button></td></tr>
               ))}
@@ -210,6 +226,7 @@ export function RefundAuthorityPage({ api, setActionResult, setGlobalError, effe
             value={limitForm.limitYuan}
             onChange={(event) => setLimitForm({ ...limitForm, limitYuan: event.target.value })}
           />
+          <BoundsInputs name="额度" unit="元" min={limitForm.min} max={limitForm.max} testId="refund-limit" onChange={(min, max) => setLimitForm({ ...limitForm, min, max })} />
           <PermissionButton
             permissionsState={effectivePermissions}
             permissions={MANAGE}

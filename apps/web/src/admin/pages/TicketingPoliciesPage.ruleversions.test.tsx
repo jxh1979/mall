@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -53,7 +53,7 @@ function version(no: number, status: string, extra: string, rules = '"price_rule
 const EFFECTIVE = version(1, "effective", '"review_id":"review_1","price_check":null');
 // 297-R4：草稿版里的会员价九折与网页端每张加 10 元的动态价。
 const PRICED_RULES = '"price_rules":[{"id":"pr-1","variant_type":"member","price_mode":"derive_from_calendar_price","weekday_price_cent":null,'
-  + '"weekend_price_cent":null,"holiday_price_cent":null,"discount_rate":90,"channel_id":null,"eligibility_rule":{},"created_at":"2026-11-01T00:00:00Z"}],'
+  + '"weekend_price_cent":null,"holiday_price_cent":null,"discount_rate":90,"min_value":60,"max_value":95,"channel_id":null,"eligibility_rule":{},"created_at":"2026-11-01T00:00:00Z"}],'
   + '"dynamic_pricing_rules":[{"id":"dp-1","rule_name":"旺季加价","priority":10,"effective_from":"2026-11-01","effective_to":"2026-11-30",'
   + '"sales_channel":"web","adjustment_type":"fixed_delta","adjustment_rate":null,"adjustment_amount_cent":1000,"min_price_cent":null,'
   + '"max_price_cent":null,"condition_rule":{}}]';
@@ -254,6 +254,9 @@ describe("TicketingPoliciesPage 297-R4 规则版本里的派生价与动态价",
   async function createPriceRule(ticketTypeId: string) {
     await waitFor(() => expect(screen.queryByTestId("price-rule-form")?.querySelector(`option[value="${ticketTypeId}"]`) ?? null).not.toBeNull());
     fireEvent.change(within(screen.getByTestId("price-rule-form")).getByLabelText("派生票种"), { target: { value: ticketTypeId } });
+    // 第 1100 条 1100-R10（BSM:2013）：默认的新人票须连同上下限一起填。
+    fireEvent.change(screen.getByTestId("price-rule-bounds-min"), { target: { value: "60" } });
+    fireEvent.change(screen.getByTestId("price-rule-bounds-max"), { target: { value: "95" } });
     fireEvent.click(screen.getByTestId("price-rule-create"));
   }
 
@@ -263,7 +266,7 @@ describe("TicketingPoliciesPage 297-R4 规则版本里的派生价与动态价",
     stubBackend(sent, { versions: { "tt-eff": `${draft},${EFFECTIVE}` } });
     await selectCombo("tt-eff");
     await waitFor(() => expect(screen.queryByTestId("rule-versions-table")?.textContent ?? "").toContain("派生价规则"));
-    expect(versionCells("派生价规则")).toEqual(["无", "会员价 · 按基础价 90% · 全部渠道"]);
+    expect(versionCells("派生价规则")).toEqual(["无", "会员价 · 按基础价 90%（下限 60%，上限 95%） · 全部渠道"]);
     expect(versionCells("动态价规则")).toEqual(["无", "旺季加价 · 2026-11-01～2026-11-30 · 网页端 · 加价 ¥10.00 · 优先级 10"]);
   });
 
@@ -314,7 +317,7 @@ describe("TicketingPoliciesPage 297-R4 规则版本里的派生价与动态价",
     expect(screen.queryByTestId("rule-version-submit")).toBeNull();
     await createPriceRule("tt-eff");
     await waitFor(() => expect(screen.queryByTestId("rule-version-submit")).not.toBeNull());
-    expect(versionCells("派生价规则")).toEqual(["无", "会员价 · 按基础价 90% · 全部渠道"]);
+    expect(versionCells("派生价规则")).toEqual(["无", "会员价 · 按基础价 90%（下限 60%，上限 95%） · 全部渠道"]);
   });
 
   it("最高权限本人提交草稿版：不填最终审批人，提示新版已直接生效", async () => {

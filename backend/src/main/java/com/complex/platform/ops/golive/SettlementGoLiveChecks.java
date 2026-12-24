@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.dividend.DividendRepository;
@@ -52,11 +52,12 @@ class SettlementGoLiveChecks implements GoLiveChecks {
     }
 
     /**
-     * 本综合体各在用公司会有的收入类型 × 税种，没有已生效税率版本的那些（取版本同 JdbcSettlementInvoiceRepository.findTaxRateVersion：主体特例或平台默认都算）。
+     * 本综合体各在用公司会有的收入类型 × 税种，没有已生效税率版本的（absent），和会用到的那一版有这笔费用、却没填上下限的
+     * （取版本同 JdbcSettlementInvoiceRepository.findTaxRateVersion：主体特例先于平台默认，再取生效日最近的）。
      * 收入类型照 EntityIncomeService 归集：收入归属配置、城市项目公司的停车费与餐饮零售通票份额、酒吧与游乐商户的经营主体；企业所得税每家公司都要。
      * 另加只开票、不进收入汇总的两类：有酒吧时娱乐平台公司（通票收入归属主体）的人员报酬拨付，全国积分参数里收款公司的积分发行费。
      */
-    private static final String MISSING_RATES = """
+    private static final String RATE_GAPS = """
             WITH companies AS (SELECT e.id, e.entity_name, e.entity_role FROM business_entities e JOIN business_entity_projects p ON p.business_entity_id = e.id
                                 WHERE p.project_id = :p AND e.status = 'active'),
             shops AS (SELECT m.merchant_type, COALESCE((SELECT b.operation_entity_id FROM business_entity_bindings b WHERE b.merchant_id = m.id
@@ -80,10 +81,13 @@ class SettlementGoLiveChecks implements GoLiveChecks {
             needs AS (SELECT c.id, c.entity_name, i.income, t.tax FROM companies c JOIN incomes i ON i.company = c.id
                           CROSS JOIN (VALUES ('vat'), ('cultural_fee'), ('surcharge')) t(tax)
                   UNION ALL SELECT id, entity_name, 'all', 'corporate_income' FROM companies)
-            SELECT n.entity_name, n.income, n.tax FROM needs n
-             WHERE NOT EXISTS (SELECT 1 FROM settlement_tax_configs r WHERE r.income_type = n.income AND r.tax_type = n.tax AND r.status = 'active' AND NOT r.is_draft
-                   AND (r.effective_from IS NULL OR r.effective_from <= :today) AND (r.business_entity_id = n.id OR r.business_entity_id IS NULL))
-             ORDER BY n.entity_name, n.id,
+            SELECT n.entity_name, n.income, n.tax, r.id IS NULL AS absent FROM needs n
+              LEFT JOIN LATERAL (SELECT c.id, c.applicable, c.min_rate_bps FROM settlement_tax_configs c WHERE c.income_type = n.income AND c.tax_type = n.tax
+                   AND c.status = 'active' AND NOT c.is_draft AND (c.effective_from IS NULL OR c.effective_from <= :today)
+                   AND (c.business_entity_id = n.id OR c.business_entity_id IS NULL)
+                   ORDER BY (c.business_entity_id IS NOT NULL) DESC, c.effective_from DESC NULLS LAST LIMIT 1) r ON TRUE
+             WHERE r.id IS NULL OR r.applicable AND r.min_rate_bps IS NULL
+             ORDER BY n.entity_name, n.id, r.id IS NOT NULL,
                    array_position(ARRAY['ticket', 'spv_service', 'nonstd_service', 'catering', 'retail', 'game', 'show', 'rent', 'parking', 'goods',
                           'staff_remuneration', 'points_issuance', 'all'], n.income),
                    array_position(ARRAY['vat', 'cultural_fee', 'surcharge', 'corporate_income'], n.tax)
@@ -169,8 +173,9 @@ class SettlementGoLiveChecks implements GoLiveChecks {
     /** 收入没指定归哪家公司时，下面的税率核对也看不见它，要先列；在本类查，不走打开开关后会报错的归属解析。 */
     private List<String> taxAndInvoice(String projectId) {
         Map<String, Map<String, List<String>>> companies = new LinkedHashMap<>();
-        new NamedParameterJdbcTemplate(jdbc).query(MISSING_RATES, Map.of("p", projectId, "today", today()), rs -> {
-            companies.computeIfAbsent(rs.getString("entity_name"), k -> new LinkedHashMap<>())
+        new NamedParameterJdbcTemplate(jdbc).query(RATE_GAPS, Map.of("p", projectId, "today", today()), rs -> {
+            companies.computeIfAbsent("「" + rs.getString("entity_name") + "」" + (rs.getBoolean("absent") ? "还没有这些税率：" : "的这些税率还没定上限和下限："),
+                            k -> new LinkedHashMap<>())
                     .computeIfAbsent(EntityTaxService.INCOME_LABELS.get(rs.getString("income")), k -> new ArrayList<>())
                     .add(EntityTaxService.TAX_LABELS.get(rs.getString("tax")));
         });
@@ -180,7 +185,7 @@ class SettlementGoLiveChecks implements GoLiveChecks {
                 missing.add(stream.getValue() + "还没指定归哪家公司");
             }
         });
-        companies.forEach((company, incomes) -> missing.add("「" + company + "」还没有这些税率：" + incomes.entrySet().stream()
+        companies.forEach((company, incomes) -> missing.add(company + incomes.entrySet().stream()
                 .map(income -> income.getKey() + "（" + String.join("、", income.getValue()) + "）").collect(Collectors.joining("、"))));
         if (invoices.findRule(null, "partner_voucher", today()) == null) {
             missing.add("内部价券结算还没有已生效的开票规则");

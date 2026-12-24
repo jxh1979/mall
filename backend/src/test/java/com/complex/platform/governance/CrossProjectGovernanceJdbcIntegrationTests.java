@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -133,16 +133,16 @@ class CrossProjectGovernanceJdbcIntegrationTests {
         mockMvc.perform(get("/api/v1/loyalty/config/check-in-tiers?project_id=" + projectC).with(ticked))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
         send(ticked, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10}")
+                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
-        send(ticked, post("/api/v1/loyalty/config/check-in-tiers"), "{\"streak_days\":8,\"award_points\":10}")
+        send(ticked, post("/api/v1/loyalty/config/check-in-tiers"), "{\"streak_days\":8,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_check_in_tiers WHERE project_id IN (?, ?) AND streak_days IN (7, 8)",
                 Integer.class, projectA, projectC)).isZero();
 
         RequestPostProcessor plain = staffOfA("lp", plainRole("lp", "customer.loyalty.view", "customer.loyalty.manage"));
         send(plain, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10}")
+                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectA));
     }
 
@@ -244,7 +244,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
         assertThat(failures("leasing.brand.create_failed", "lbc-" + suffix)).containsExactly(Map.of("actor_id", userId("c"),
                 "business_id", "new", "error_code", "CROSS_PROJECT_FORBIDDEN"));
         send(ticked, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectB + "\",\"streak_days\":5,\"award_points\":10}")
+                "{\"project_id\":\"" + projectB + "\",\"streak_days\":5,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
     }
 

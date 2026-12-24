@@ -1,4 +1,4 @@
-// 文件版本：V0.58
+// 文件版本：V0.59
 export type AdminUser = {
   id: string;
   username: string;
@@ -1110,6 +1110,8 @@ export type PropertyFeeRateRow = {
   projectId?: string;
   effectivePeriod?: string | null;
   ratePerSquareMeterCent?: number;
+  minRatePerSquareMeterCent?: number | null;
+  maxRatePerSquareMeterCent?: number | null;
   status?: string;
   createdAt?: string;
   updatedAt?: string;

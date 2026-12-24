@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 // 文件版本：V0.04
 
@@ -1151,7 +1151,7 @@ class TicketingServiceTests {
                 8900L,
                 null,
                 "miniapp",
-                Map.of("student", "verified")
+                Map.of("student", "verified"), null, new BigDecimal("6000"), new BigDecimal("9000")
         );
 
         TicketPriceRuleRecord first = service.createTicketPriceRule(request);
@@ -4934,7 +4934,7 @@ class TicketingServiceTests {
         TicketTypeRecord ticketType = createTicketType("holiday-price");   // 平日 99、周末 119、节假日 129 元
         TicketPriceRuleRecord fixed = service.createTicketPriceRule(new TicketPriceRuleRequest(
                 "holiday-price-rule", "student fixed", List.of(), ticketType.id(), "student", "fixed_price",
-                6900L, 7900L, 8900L, null, "miniapp", Map.of("student", "verified")));
+                6900L, 7900L, 8900L, null, "miniapp", Map.of("student", "verified"), null, new BigDecimal("6000"), new BigDecimal("9000")));
         LocalDate holidayWednesday = LocalDate.parse("2026-06-24");
         LocalDate holidaySaturday = LocalDate.parse("2026-06-27");
         LocalDate plainWednesday = LocalDate.parse("2026-07-01");
@@ -4964,7 +4964,7 @@ class TicketingServiceTests {
         assertThat(pricingService.lowestUnitPriceCent(ticketType.id(), today)).isEqualTo(9900L);
         service.createTicketPriceRule(new TicketPriceRuleRequest(
                 "holiday-lowest-rule", "student fixed", List.of(), ticketType.id(), "student", "fixed_price",
-                6900L, 7900L, 8900L, null, "miniapp", Map.of("student", "verified")));
+                6900L, 7900L, 8900L, null, "miniapp", Map.of("student", "verified"), null, new BigDecimal("6000"), new BigDecimal("9000")));
         assertThat(pricingService.lowestUnitPriceCent(ticketType.id(), today)).isEqualTo(6900L);
     }
 
@@ -5010,7 +5010,7 @@ class TicketingServiceTests {
 
     private TicketPriceRuleRecord amountDeltaRule(TicketTypeRecord ticketType, String key, String variant, long amountCent) {
         return service.createTicketPriceRule(new TicketPriceRuleRequest(key, "amount delta", List.of(), ticketType.id(), variant,
-                "amount_delta", null, null, null, null, null, Map.of(), amountCent));
+                "amount_delta", null, null, null, null, null, Map.of(), amountCent, new BigDecimal("-20000"), new BigDecimal("500")));
     }
 
     @Test

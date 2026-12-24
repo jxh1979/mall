@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -103,7 +103,7 @@ class SettlementWriteFailureAuditJdbcIntegrationTests {
         String key = "r4_rl_" + suffix;
         send("/api/v1/finance/refund-authority/limits", staff("r4_rl_" + suffix, "refund.authority.view"),
                 "{\"idempotency_key\":\"" + key + "\",\"subject_type\":\"staff\",\"subject_id\":\"r4_op_" + suffix
-                        + "\",\"refund_domain\":\"ticket\",\"limit_amount_cent\":50000,\"status\":\"active\"}")
+                        + "\",\"refund_domain\":\"ticket\",\"limit_amount_cent\":50000,\"min_limit_amount_cent\":0,\"max_limit_amount_cent\":100000,\"status\":\"active\"}")
                 .andExpect(status().isForbidden());
 
         assertThat(failuresByKey("refund_authority.change_failed", key))
@@ -160,7 +160,7 @@ class SettlementWriteFailureAuditJdbcIntegrationTests {
                 + " VALUES (?, '综合服务费草案票种', 'fixed_price', FALSE, 'active', now(), now())", ticketType);
         RequestPostProcessor manager = staff("r3_csf_" + suffix, "settlement.config.manage");
         // 第十八批 BQ 段第 371 条 371-R1：生效起始日期必填（按本项目营业日，次日）。
-        String body = "{\"idempotency_key\":\"%s\",\"project_id\":\"" + project + "\",\"ticket_type_id\":\"%s\",\"fee_bps\":1000,"
+        String body = "{\"idempotency_key\":\"%s\",\"project_id\":\"" + project + "\",\"ticket_type_id\":\"%s\",\"fee_bps\":1000,\"min_fee_value\":0,\"max_fee_value\":10000,"
                 + "\"monthly_cap_amount_cent\":5000,\"effective_from\":\""
                 + businessDays.businessDate(project, null, java.time.Instant.now()).plusDays(1) + "\"}";
 

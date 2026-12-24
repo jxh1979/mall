@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -198,6 +198,8 @@ final class JdbcTicketingParameterSource {
                 .addValue("delete_requested_at", timestampWithTimeZone(rule.deleteRequestedAt()))
                 .addValue("delete_reason", rule.deleteReason())
                 .addValue("adjustment_amount_cent", rule.adjustmentAmountCent())
+                .addValue("min_value", rule.minValue())
+                .addValue("max_value", rule.maxValue())
                 .addValue("created_at", timestampWithTimeZone(rule.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(rule.updatedAt()));
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -39,7 +39,7 @@ class LoyaltyConfigConflictAndReversibleTests {
 
     private static CustomerMemberLevelRecord level(String id, String code, String status) {
         Instant now = Instant.now();
-        return new CustomerMemberLevelRecord(id, code, "名", 1, 0L, 10000, status, now, now);
+        return new CustomerMemberLevelRecord(id, code, "名", 1, 0L, null, null, 10000, null, null, status, now, now);
     }
 
     private void nationwide() {
@@ -56,7 +56,7 @@ class LoyaltyConfigConflictAndReversibleTests {
                 .thenReturn(List.of(level("member_level_old", "gold", "archived")));
 
         assertThatThrownBy(() -> service.saveMemberLevel(new MemberLevelConfigRequest(
-                null, "gold", "金卡", 2, 5000L, 15000, "active")))
+                null, "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.status()).isEqualTo(HttpStatus.CONFLICT));
         // 冲突时不得落库。
@@ -70,10 +70,10 @@ class LoyaltyConfigConflictAndReversibleTests {
                 .thenReturn(AuthorizationService.ProjectReach.ownOnly("prj_A"));
         Instant now = Instant.now();
         when(repository.listCheckInTiersByProject("prj_A")).thenReturn(List.of(
-                new CustomerCheckInTierRecord("check_in_tier_old", "prj_A", 7, 100L, "active", now, now)));
+                new CustomerCheckInTierRecord("check_in_tier_old", "prj_A", 7, 100L, null, null, "active", now, now)));
 
         assertThatThrownBy(() -> service.saveCheckInTier(new CheckInTierConfigRequest(
-                null, "prj_A", 7, 200L, "active")))
+                null, "prj_A", 7, 200L, 0L, 500L, "active")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.status()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -83,10 +83,10 @@ class LoyaltyConfigConflictAndReversibleTests {
         nationwide();
         Instant now = Instant.now();
         when(repository.listAllBirthdayRules()).thenReturn(List.of(
-                new CustomerBirthdayRuleRecord("birthday_rule_old", "生日双倍", "birthday_day", 20000, "active", now, now)));
+                new CustomerBirthdayRuleRecord("birthday_rule_old", "生日双倍", "birthday_day", 20000, null, null, "active", now, now)));
 
         assertThatThrownBy(() -> service.saveBirthdayRule(new BirthdayRuleConfigRequest(
-                null, "生日双倍", "birthday_day", 20000, "active")))
+                null, "生日双倍", "birthday_day", 20000, 15000, 30000, "active")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.status()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -99,7 +99,7 @@ class LoyaltyConfigConflictAndReversibleTests {
         when(repository.saveMemberLevel(any())).thenAnswer(inv -> inv.getArgument(0));
 
         CustomerMemberLevelRecord saved = service.saveMemberLevel(new MemberLevelConfigRequest(
-                null, "gold", "金卡", 2, 5000L, 15000, "active"));
+                null, "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active"));
 
         assertThat(saved.levelCode()).isEqualTo("gold");
         assertThat(saved.id()).startsWith("member_level_");
@@ -116,7 +116,7 @@ class LoyaltyConfigConflictAndReversibleTests {
         when(repository.saveMemberLevel(any())).thenAnswer(inv -> inv.getArgument(0));
 
         CustomerMemberLevelRecord saved = service.saveMemberLevel(new MemberLevelConfigRequest(
-                "member_level_x", "gold", "金卡", 2, 5000L, 15000, "active"));
+                "member_level_x", "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active"));
 
         assertThat(saved.id()).isEqualTo("member_level_x");
         assertThat(saved.status()).isEqualTo("active"); // 停用项被改回 active（可逆）
@@ -129,11 +129,11 @@ class LoyaltyConfigConflictAndReversibleTests {
         when(authorization.allowsPlatformScope(any(), any())).thenReturn(false);
 
         assertThatThrownBy(() -> service.saveMemberLevel(new MemberLevelConfigRequest(
-                null, "gold", "金卡", 2, 5000L, 15000, "active")))
+                null, "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.status()).isEqualTo(HttpStatus.FORBIDDEN));
         assertThatThrownBy(() -> service.saveBirthdayRule(new BirthdayRuleConfigRequest(
-                null, "生日双倍", "birthday_day", 20000, "active")))
+                null, "生日双倍", "birthday_day", 20000, 15000, 30000, "active")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.status()).isEqualTo(HttpStatus.FORBIDDEN));
         verify(repository, org.mockito.Mockito.never()).saveMemberLevel(any());

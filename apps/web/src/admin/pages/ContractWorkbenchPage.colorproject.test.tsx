@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -9,7 +9,7 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 // 第十八批 BW 段第 386 条 386-R2、386-R3（BSM:1354「分类、颜色和提前天数按综合体后台可配」）：
 // 合同工作台着色分类区块选综合体、列表按所选综合体显示并标明是否平台默认、新增带综合体；本综合体的行可改、可移除，平台默认行不能。
 const DEFAULT_RULES = [{ id: "secr_default_30", project_id: null, category_name: "即将到期", color: "#F59E0B", threshold_days: 30 }];
-const A_RULES = [{ id: "clr-a", project_id: "proj-a", category_name: "A临期", color: "#DC2626", threshold_days: 15 }];
+const A_RULES = [{ id: "clr-a", project_id: "proj-a", category_name: "A临期", color: "#DC2626", threshold_days: 15, min_threshold_days: 7, max_threshold_days: 60 }];
 const PROJECTS = [{ id: "proj-a", name: "综合体甲" }, { id: "proj-b", name: "综合体乙" }];
 
 function envelope(data: unknown): Response {
@@ -68,6 +68,11 @@ function colorGetAfterPost(fetchMock: ReturnType<typeof vi.fn>): string | null {
 
 const colorTable = () => within(screen.getByTestId("contract-color-table"));
 
+function fillDayBounds() {
+  fireEvent.change(screen.getByTestId("contract-color-days-min"), { target: { value: "5" } });
+  fireEvent.change(screen.getByTestId("contract-color-days-max"), { target: { value: "90" } });
+}
+
 // 页面加载落定（默认列表已上屏、综合体下拉已出现）后选综合体甲，等甲自己的行上屏。
 async function pickProjectA() {
   await waitFor(() => expect(colorTable().queryByText("即将到期")).not.toBeNull());
@@ -104,9 +109,10 @@ describe("ContractWorkbenchPage 铺位到期着色分类按综合体（386-R2、
     const form = within(screen.getByTestId("contract-color-form"));
     fireEvent.change(form.getByLabelText("分类名"), { target: { value: "甲临期红" } });
     fireEvent.change(form.getByLabelText("提前天数"), { target: { value: "20" } });
+    fillDayBounds();
     fireEvent.click(screen.getByTestId("contract-color-add"));
     await waitFor(() => expect(colorPost(fetchMock)).not.toBeNull());
-    expect(colorPost(fetchMock)).toMatchObject({ project_id: "proj-a", category_name: "甲临期红", threshold_days: 20 });
+    expect(colorPost(fetchMock)).toMatchObject({ project_id: "proj-a", category_name: "甲临期红", threshold_days: 20, min_threshold_days: 5, max_threshold_days: 90 });
     expect(colorPost(fetchMock)?.id).toBeUndefined();
     await waitFor(() => expect(colorGetAfterPost(fetchMock)).not.toBeNull());
     expect(colorGetAfterPost(fetchMock)).toContain("/contracts/expiry-color-rules?project_id=proj-a");
@@ -119,6 +125,7 @@ describe("ContractWorkbenchPage 铺位到期着色分类按综合体（386-R2、
     const form = within(screen.getByTestId("contract-color-form"));
     fireEvent.change(form.getByLabelText("分类名"), { target: { value: "临期红" } });
     fireEvent.change(form.getByLabelText("提前天数"), { target: { value: "20" } });
+    fillDayBounds();
     fireEvent.click(screen.getByTestId("contract-color-add"));
     await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith(expect.stringContaining("必须指定综合体项目")));
   });
@@ -144,7 +151,20 @@ describe("ContractWorkbenchPage 铺位到期着色分类按综合体（386-R2、
     fireEvent.change(form.getByLabelText("提前天数"), { target: { value: "10" } });
     fireEvent.click(screen.getByTestId("contract-color-add"));
     await waitFor(() => expect(colorPost(fetchMock)).not.toBeNull());
-    expect(colorPost(fetchMock)).toMatchObject({ id: "clr-a", project_id: "proj-a", threshold_days: 10 });
+    expect(colorPost(fetchMock)).toMatchObject({ id: "clr-a", project_id: "proj-a", threshold_days: 10, min_threshold_days: 7, max_threshold_days: 60 });
+  });
+
+  // 第 1100 条 1100-R8（BSM:521「未填写上下限的参数不得上线」；BSM:1355 提前天数按综合体可配）。
+  it("1100-R8 列表写出上下限；提前天数漏填上下限不发请求", async () => {
+    const { props, fetchMock } = makeProps();
+    render(<ContractWorkbenchPage {...props} />);
+    await pickProjectA();
+    await waitFor(() => expect(screen.getByTestId("contract-color-clr-a").textContent).toContain("15（7～60）"));
+    fireEvent.click(screen.getByTestId("contract-color-edit-clr-a"));
+    fireEvent.change(screen.getByTestId("contract-color-days-max"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("contract-color-add"));
+    expect(props.setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("下限和上限"));
+    expect(colorPost(fetchMock)).toBeNull();
   });
 
   it("点「改」后又移除同一条：表单回到新增，之后新增的请求体不带已移除的编号", async () => {

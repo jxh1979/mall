@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -108,7 +108,7 @@ class ContractOneShotConcurrencyJdbcIntegrationTests {
     @Test
     void doubleClickedColorRuleSavesOneRule() throws Exception {
         String id = race("/api/v1/contracts/expiry-color-rules", "{\"idempotency_key\":\"b16c-clr-" + s + "\",\"project_id\":\"" + project
-                + "\",\"category_name\":\"" + category + "\",\"color\":\"#ff8800\",\"threshold_days\":30,\"seq\":1}");
+                + "\",\"category_name\":\"" + category + "\",\"color\":\"#ff8800\",\"threshold_days\":30,\"min_threshold_days\":1,\"max_threshold_days\":90,\"seq\":1}");
         assertThat(jdbc.queryForList("SELECT id FROM space_expiry_color_rules WHERE category_name = ?", String.class, category))
                 .containsExactly(id);
     }

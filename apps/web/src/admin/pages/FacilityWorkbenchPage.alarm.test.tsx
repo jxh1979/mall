@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -100,6 +100,74 @@ describe("FacilityWorkbenchPage 设备接警（HP-F01）", () => {
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/alarms/falm-1/disposition",
       expect.objectContaining({ judgement: "停用该梯，等维保到场" })));
+  });
+
+  // 第 1100 条 1100-R9（BSM:521「未填写上下限的参数不得上线」；BSM:1386、BSM:1418 时限按类型×优先级配置）。
+  it("1100-R9 告警响应时限漏填上下限不发请求；补齐后一起提交，矩阵写出上下限", async () => {
+    const post = vi.fn(async (_url: string, body: unknown) => body);
+    const setGlobalError = vi.fn();
+    renderPage(makeApi(post), setGlobalError);
+    await waitFor(() => expect(screen.queryByTestId("facility-alarm-policy-form")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("facility-alarm-policy-minutes"), { target: { value: "15" } });
+    fireEvent.click(screen.getByTestId("facility-alarm-policy-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith(expect.stringContaining("下限和上限")));
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("facility-alarm-policy-minutes-min"), { target: { value: "5" } });
+    fireEvent.change(screen.getByTestId("facility-alarm-policy-minutes-max"), { target: { value: "60" } });
+    fireEvent.click(screen.getByTestId("facility-alarm-policy-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/alarms/policies",
+      expect.objectContaining({ responseMinutes: 15, minResponseMinutes: 5, maxResponseMinutes: 60 })));
+    await waitFor(() => expect(screen.getByTestId("facility-alarm-policies-table").textContent).toContain("15 分钟（5～60）"));
+  });
+
+  // 保存是整格覆盖：表单不预填时限和验收方，只补上下限就保存会把这一格原来的时限和验收方改掉。
+  const setPolicy = (values: Record<string, string>) => Object.entries(values).forEach(([field, value]) =>
+    fireEvent.change(screen.getByTestId(`facility-policy-${field}`), { target: { value } }));
+  const POLICY_BOUNDS = { "response-min": "10", "response-max": "120", "handle-min": "60", "handle-max": "1440" };
+
+  it("1100-R9 设施工单只补上下限、不填时限或验收方不发请求；填齐后一起提交，矩阵写出上下限", async () => {
+    const post = vi.fn(async (_url: string, body: unknown) => body);
+    const setGlobalError = vi.fn();
+    renderPage(makeApi(post), setGlobalError);
+    await waitFor(() => expect(screen.queryByTestId("facility-work-order-policy-form")).not.toBeNull());
+    setPolicy(POLICY_BOUNDS);
+    fireEvent.click(screen.getByTestId("facility-policy-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("响应时限和它的下限和上限")));
+
+    setPolicy({ response: "60" });
+    fireEvent.click(screen.getByTestId("facility-policy-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("处理时限和它的下限和上限")));
+
+    setPolicy({ handle: "720" });
+    fireEvent.click(screen.getByTestId("facility-policy-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenLastCalledWith("请选择验收方"));
+    expect(post).not.toHaveBeenCalled();
+
+    setPolicy({ "acceptance-by": "supervisor" });
+    fireEvent.click(screen.getByTestId("facility-policy-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/work-orders/policies", expect.objectContaining({
+      responseMinutes: 60, minResponseMinutes: 10, maxResponseMinutes: 120, handleMinutes: 720, minHandleMinutes: 60, maxHandleMinutes: 1440,
+      acceptanceBy: "supervisor" })));
+    await waitFor(() => expect(screen.getByTestId("facility-work-order-policy-repair-normal").textContent).toContain("60（10～120） / 720（60～1440）"));
+  });
+
+  it.each([["类型", "type", "cleaning"], ["优先级", "priority", "high"]])("1100-R9 设施工单保存一格后换%s，上一格填的不带过去，直接点保存不发请求", async (_label, field, value) => {
+    const post = vi.fn(async (_url: string, body: unknown) => body);
+    const setGlobalError = vi.fn();
+    renderPage(makeApi(post), setGlobalError);
+    await waitFor(() => expect(screen.queryByTestId("facility-work-order-policy-form")).not.toBeNull());
+    setPolicy({ ...POLICY_BOUNDS, response: "60", handle: "720", "acceptance-by": "supervisor" });
+    fireEvent.click(screen.getByTestId("facility-policy-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+
+    setPolicy({ [field]: value });
+    for (const input of ["response", "handle", "acceptance-by", ...Object.keys(POLICY_BOUNDS)]) {
+      expect((screen.getByTestId(`facility-policy-${input}`) as HTMLInputElement).value).toBe("");
+    }
+    fireEvent.click(screen.getByTestId("facility-policy-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("响应时限和它的下限和上限")));
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   // OBS-13-06（PGM L823「告警来源支持人工上报与远程/物联自动采集两种」）：后台是员工人工上报，不提供物联网来源手选。

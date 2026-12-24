@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -64,6 +64,11 @@ afterEach(() => vi.restoreAllMocks());
 // 第十八批 BQ 段第 371 条 371-R2、371-R3（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」）：涉钱配置草案填生效起始日期。
 function fillEffectiveFrom(value = "2026-12-01") {
   fireEvent.change(screen.getByTestId("settlement-config-field-effectiveFrom"), { target: { value } });
+}
+// 第 1100 条 1100-R4、1100-R5（BSM:521；规矩 112）：渠道费与综合服务费连同下限、上限一起填，单位跟计费方式。
+function fillFeeBounds(min = "1", max = "10000") {
+  fireEvent.change(screen.getByTestId("settlement-config-field-minFeeValue"), { target: { value: min } });
+  fireEvent.change(screen.getByTestId("settlement-config-field-maxFeeValue"), { target: { value: max } });
 }
 
 describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
@@ -267,13 +272,14 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
 
     fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
     fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "60" } });
+    fillFeeBounds("40", "80");
     fillEffectiveFrom();
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith(
       "/api/v1/settlement/config/channel-fee",
-      expect.objectContaining({ feeLayer: "route", channel: "wechat", feeBps: 60, fixedAmountCent: null, idempotencyKey: expect.any(String),
-        effectiveFrom: "2026-12-01" }),
+      expect.objectContaining({ feeLayer: "route", channel: "wechat", feeBps: 60, fixedAmountCent: null, minFeeValue: 40, maxFeeValue: 80,
+        idempotencyKey: expect.any(String), effectiveFrom: "2026-12-01" }),
     ));
   });
 
@@ -299,10 +305,79 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     expect(post).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "" } });
+    fillFeeBounds("0", "0");
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/channel-fee",
-      expect.objectContaining({ feeLayer: "sales", channel: null, feeBps: 0 })));
+      expect.objectContaining({ feeLayer: "sales", channel: null, feeBps: 0, minFeeValue: 0, maxFeeValue: 0 })));
+  });
+
+  // 第 1100 条 1100-R4（BSM:521「未填写上下限的参数不得上线」；BSM:749「不得减免」）。
+  it("1100-R4：渠道费用漏填上下限、通路费下限填 0 都不提交；换成每张票固定金额后上下限按分填，确认页与请求体都带", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-channel_fee")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-channel_fee"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-minFeeValue")?.closest("label")?.textContent).toBe("费用下限（万分比）"));
+    fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "60" } });
+    fillEffectiveFrom();
+    const refused = "费用下限、上限须同时填写整数（万分比），且 1 ≤ 下限 ≤ 取值 ≤ 上限 ≤ 10000。";
+    for (const [min, max] of [["40", ""], ["0", "80"], ["40", "50"], ["40", "10001"]] as const) {
+      fillFeeBounds(min, max);
+      fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+      await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent).toBe(refused));
+    }
+
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeLayer"), { target: { value: "sales" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "meituan" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-fixedAmountCent"), { target: { value: "12000" } });
+    await waitFor(() => expect(screen.getByTestId("settlement-config-field-maxFeeValue").closest("label")?.textContent).toBe("费用上限（分）"));
+    fillFeeBounds("100", "20000");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(document.body.textContent).toContain("下限 100，上限 20000"));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/channel-fee",
+      expect.objectContaining({ feeLayer: "sales", channel: "meituan", feeBps: 0, fixedAmountCent: 12000, minFeeValue: 100, maxFeeValue: 20000 })));
+  });
+
+  // 第 1100 条 1100-R5（BSM:521；BSM:755「按比例与按固定金额两种逐票计费方式互斥」）。
+  it("1100-R5：门票综合服务费漏填上下限不提交；按比例填万分比、按固定额填分，确认页与请求体都带", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
+    const fill = async (feeBps: string, fixed: string, unit: string) => {
+      await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-comprehensive_service_fee")).not.toBeNull());
+      fireEvent.click(screen.getByTestId("settlement-config-edit-comprehensive_service_fee"));
+      await waitFor(() => expect(screen.queryByTestId("settlement-config-field-minFeeValue")).not.toBeNull());
+      fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: feeBps } });
+      fireEvent.change(screen.getByTestId("settlement-config-field-fixedAmountCent"), { target: { value: fixed } });
+      fillEffectiveFrom();
+      await waitFor(() => expect(screen.getByTestId("settlement-config-field-minFeeValue").closest("label")?.textContent).toBe(`费用下限（${unit}）`));
+    };
+    await fill("500", "", "万分比");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent)
+      .toBe("费用下限、上限须同时填写整数（万分比），且 0 ≤ 下限 ≤ 取值 ≤ 上限 ≤ 10000。"));
+    fillFeeBounds("0", "900");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(document.body.textContent).toContain("下限 0，上限 900"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/comprehensive-service-fee",
+      expect.objectContaining({ feeBps: 500, fixedAmountCent: null, minFeeValue: 0, maxFeeValue: 900 })));
+
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-feeBps")).toBeNull());
+    await fill("", "12000", "分");
+    fillFeeBounds("0", "11999");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent)
+      .toBe("费用下限、上限须同时填写整数（分），且 0 ≤ 下限 ≤ 取值 ≤ 上限。"));
+    fillFeeBounds("0", "20000");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(await screen.findByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith("/api/v1/settlement/config/comprehensive-service-fee",
+      expect.objectContaining({ feeBps: 0, fixedAmountCent: 12000, minFeeValue: 0, maxFeeValue: 20000 })));
   });
 
   // 18B 复核后裁决第 11 条「对，下线两个选项（推荐）」（ENUM 第 52 行「预扣数与日后实付数的差额也留在娱乐平台公司」）。
@@ -1191,6 +1266,7 @@ async function saveRouteFee() {
   fireEvent.change(screen.getByTestId("settlement-config-field-feeLayer"), { target: { value: "route" } });
   fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
   fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "60" } });
+  fillFeeBounds();
   fillEffectiveFrom();
   fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
   fireEvent.click(screen.getByTestId("settlement-config-submit"));
@@ -1377,6 +1453,7 @@ describe("SettlementConfigPage 超池审批申请（第 512 条 512-R4）", () =
     fireEvent.change(screen.getByTestId("settlement-config-field-feeLayer"), { target: { value: "route" } });
     fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
     fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "60" } });
+    fillFeeBounds("40", "80");
     fillEffectiveFrom();
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     fireEvent.click(screen.getByTestId("settlement-config-submit"));

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -314,6 +314,36 @@ class EntityTaxRateRequiredWebTests {
                 .andExpect(jsonPath("$.data.review_status").value("approved"));
     }
 
+    /**
+     * 第 1100 条 1100-R3（BSM:521「还必须写明取值的上限与下限，超出该区间的配置一律拒绝生效」，首句点名「各种税率与计税档位」；规矩 112）：有这笔费用的税率版本
+     * 漏送下限、下限高于比例、上限超过 100% 都 400 且不留审批单；「没有这笔费用」送了上下限 400、不送 200；送齐后复核单写明上下限，三审与最高确认生效后列表读回。
+     */
+    @Test
+    void applicableRateNeedsBoundsAndNoFeeRejectsThem() throws Exception {
+        rate("etr-b1-" + s, "ticket", "vat", true, 600, "HALF_UP", ",\"max_rate_bps\":1300").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        rate("etr-b2-" + s, "ticket", "vat", true, 600, "HALF_UP", ",\"min_rate_bps\":601,\"max_rate_bps\":1300").andExpect(status().isBadRequest());
+        rate("etr-b3-" + s, "ticket", "vat", true, 600, "HALF_UP", ",\"min_rate_bps\":300,\"max_rate_bps\":10001").andExpect(status().isBadRequest());
+        rate("etr-b4-" + s, "ticket", "vat", false, 0, "HALF_UP", ",\"min_rate_bps\":0,\"max_rate_bps\":0").andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_tax_configs WHERE business_entity_id = ?", Integer.class, entity)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_decisions WHERE object_type = 'entity_tax_rate' AND reason LIKE ?",
+                Integer.class, "%" + entityName + "%")).isZero();
+        rate("etr-b5-" + s, "ticket", "cultural_fee", false, 0, "HALF_UP", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.min_rate_bps").doesNotExist());
+
+        String body = rate("etr-b6-" + s, "ticket", "vat", true, 600, "HALF_UP", ",\"min_rate_bps\":300,\"max_rate_bps\":1300").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String id = JsonPath.read(body, "$.data.id");
+        String review = JsonPath.read(body, "$.data.review_id");
+        assertThat(mockMvc.perform(get("/api/v1/platform/supervisor-review/" + review).with(financeReviewer)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("→ 新版本 有，6.00%（上下限 3.00%～13.00%），舍入方式");
+        approveAll(review);
+        List<Map<String, Object>> rows = JsonPath.read(mockMvc.perform(get("/api/v1/finance/entity-taxes/rates").with(finance))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data");
+        assertThat(rows).filteredOn(row -> id.equals(row.get("id"))).singleElement()
+                .satisfies(row -> assertThat(row).containsEntry("status", "approved").containsEntry("min_rate_bps", 300).containsEntry("max_rate_bps", 1300));
+    }
+
     // ---------- 夹具 ----------
 
     /** 该月已确认月度分账单：门票综合服务费 100.09 元归本主体。 */
@@ -347,11 +377,17 @@ class EntityTaxRateRequiredWebTests {
                         + ",\"reason\":\"按税务申报表登记\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }
 
-    /** 「税率配置」页签「提交税率版本」弹窗的真实请求形状（蛇形键），本主体特例、2026-03-01 起生效。 */
+    /** 有这笔费用的带上下限 0%～100%。 */
     private ResultActions rate(String key, String incomeType, String taxType, boolean applicable, int bps, String roundingMode) throws Exception {
+        return rate(key, incomeType, taxType, applicable, bps, roundingMode, applicable ? ",\"min_rate_bps\":0,\"max_rate_bps\":10000" : "");
+    }
+
+    /** 「税率配置」页签「提交税率版本」弹窗的真实请求形状（蛇形键），本主体特例、2026-03-01 起生效；bounds 以逗号开头。 */
+    private ResultActions rate(String key, String incomeType, String taxType, boolean applicable, int bps, String roundingMode, String bounds)
+            throws Exception {
         return mockMvc.perform(post("/api/v1/finance/entity-taxes/rates").with(finance).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + key + "\",\"business_entity_id\":\"" + entity + "\",\"income_type\":\"" + incomeType
-                        + "\",\"tax_type\":\"" + taxType + "\",\"applicable\":" + applicable + ",\"rate_bps\":" + bps + ",\"rounding_mode\":\"" + roundingMode
+                        + "\",\"tax_type\":\"" + taxType + "\",\"applicable\":" + applicable + ",\"rate_bps\":" + bps + bounds + ",\"rounding_mode\":\"" + roundingMode
                         + "\",\"effective_from\":\"2026-03-01\",\"reason\":\"按税务口径配置税率\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }
 

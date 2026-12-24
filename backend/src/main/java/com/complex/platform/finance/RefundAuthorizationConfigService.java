@@ -1,11 +1,13 @@
 package com.complex.platform.finance;
 
 import com.complex.platform.common.Hashing;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.dto.RefundAuthorityLimitRequest;
 import com.complex.platform.finance.dto.RefundAutoRuleRequest;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,17 +49,28 @@ public class RefundAuthorizationConfigService {
         String refundDomain = requireText(actual.refundDomain(), "refund_domain");
         long limitAmountCent = requireNonNegative(actual.limitAmountCent(), "limit_amount_cent");
         String status = trimToDefault(actual.status(), "active");
+        Long min = actual.minLimitAmountCent();
+        Long max = actual.maxLimitAmountCent();
+        // 第 1100 条 1100-R6（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）：在用的必填；停用的可以都不填，填了照核。
+        if ("active".equals(status) || min != null || max != null) {
+            ParameterBounds.require("退款额度（分）", 0, min, limitAmountCent, max, null);
+        }
         // B1d② id 含 project 维度，使不同综合体（及全局）同 subject/domain 的额度互不覆盖。
         String projectId = trimToNullProject(actual.projectId());
         RefundAuthorityLimitRecord saved = repository.saveLimit(new RefundAuthorityLimitRecord(
                 "refund_limit_" + slug(subjectType + "_" + subjectId + "_" + refundDomain
                         + "_" + (projectId == null ? "global" : projectId)),
-                subjectType, subjectId, refundDomain, limitAmountCent, projectId, status, null, null));
+                subjectType, subjectId, refundDomain, limitAmountCent, min, max, projectId, status, null, null));
+        Map<String, Object> audited = new LinkedHashMap<>(Map.of("subject_type", subjectType, "subject_id", subjectId, "refund_domain", refundDomain,
+                "limit_amount_cent", limitAmountCent));
+        // 审计元数据不收空值，停用没填上下限的不写。
+        if (min != null) {
+            audited.put("min_limit_amount_cent", min);
+            audited.put("max_limit_amount_cent", max);
+        }
         auditEventService.recordSuccess(
                 "refund_authority.changed", "refund.authority.manage", "refund_authority_limit", saved.id(),
-                null, actual.idempotencyKey(),
-                Map.of("subject_type", subjectType, "subject_id", subjectId, "refund_domain", refundDomain,
-                        "limit_amount_cent", limitAmountCent));
+                null, actual.idempotencyKey(), audited);
         return saved;
     }
 

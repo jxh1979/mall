@@ -7,6 +7,7 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.EmployeeNoticeRecord;
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffProfileRecord;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -869,16 +870,16 @@ public class MerchantServiceService {
             }
             String type = normalizeAllowed(request.workOrderType(), "work_order_type", TYPES);
             String priority = normalizeAllowed(request.priority(), "priority", PRIORITIES);
-            if (request.handleMinutes() == null || request.handleMinutes() <= 0) {
-                throw ApiException.badRequest("VALIDATION_FAILED", "handle_minutes 必须大于 0");
-            }
+            // 1100-R9（BSM:521「未填写上下限的参数不得上线」；规矩 112）：这张表没有停用，一律连同上下限一起核。
+            ParameterBounds.require("处理时限（分钟）", 1, request.minHandleMinutes(), request.handleMinutes(), request.maxHandleMinutes(), null);
             return idempotencyService.execute("saveMerchantWorkOrderPolicy:" + type + ":" + priority, request.idempotencyKey(), request,
                     () -> {
                         MerchantWorkOrderPolicyRecord saved = repository.savePolicy(new MerchantWorkOrderPolicyRecord(
-                                type, priority, request.handleMinutes(), actorId(), Instant.now()));
+                                type, priority, request.handleMinutes(), request.minHandleMinutes(), request.maxHandleMinutes(), actorId(), Instant.now()));
                         auditEventService.recordSuccess("merchant_service.work_order_policy_saved", "merchant.service_work_order.assign",
                                 "merchant_service_work_order_policy", type + ":" + priority, requestId(), request.idempotencyKey(),
-                                Map.of("handle_minutes", saved.handleMinutes()));
+                                Map.of("handle_minutes", saved.handleMinutes(), "min_handle_minutes", saved.minHandleMinutes(),
+                                        "max_handle_minutes", saved.maxHandleMinutes()));
                         return saved;
                     }, MerchantWorkOrderPolicyRecord.class);
         } catch (RuntimeException exception) {

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -181,6 +181,7 @@ class EntityTaxRoundingJdbcTests {
         return mockMvc.perform(post("/api/v1/finance/entity-taxes/rates").with(finance).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + key + "\"," + (entityId == null ? "" : "\"business_entity_id\":\"" + entityId + "\",")
                         + "\"income_type\":\"" + incomeType + "\",\"tax_type\":\"" + taxType + "\",\"applicable\":" + applicable + ",\"rate_bps\":" + bps
+                        + (applicable ? ",\"min_rate_bps\":0,\"max_rate_bps\":10000" : "")
                         + (roundingMode == null ? "" : ",\"rounding_mode\":\"" + roundingMode + "\"")
                         + ",\"effective_from\":\"" + from + "\",\"reason\":\"按税务口径调整税率\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }

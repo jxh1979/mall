@@ -1,7 +1,8 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { BoundsInputs, inBounds } from "../components/BoundsInputs";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { cnDate } from "../components/RowDetailDrawer";
 import { TablePager } from "../components/TablePager";
@@ -79,6 +80,8 @@ type Rate = {
   taxType: string;
   applicable: boolean;
   rateBps: number;
+  minRateBps?: number | null;
+  maxRateBps?: number | null;
   roundingMode: string;
   effectiveFrom?: string | null;
   status: string;
@@ -109,8 +112,10 @@ const INCOME_LABELS: Record<string, string> = KEY_VALUE_LABELS.income_type ?? {}
 const RATE_INCOME_TYPES = Object.keys(INCOME_LABELS).filter((code) => code !== "all");
 // 第十八批 DN 段第 695 条 695-R1（PGM:302「其计算精度、舍入方式……一律按照……专业财税、开票系统要求执行」）：舍入方式随版本、必选。
 const ROUNDING_LABELS: Record<string, string> = KEY_VALUE_LABELS.rounding_mode ?? {};
-const EMPTY_RATE_FORM = { businessEntityId: "", taxType: "vat", incomeType: "", applicable: true, percent: "", roundingMode: "", effectiveFrom: "", reason: "" };
+const EMPTY_RATE_FORM = { businessEntityId: "", taxType: "vat", incomeType: "", applicable: true, percent: "", min: "", max: "", roundingMode: "", effectiveFrom: "", reason: "" };
 const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+// 第 1100 条 1100-R3（BSM:521；规矩 112）：上下限空＝还没填。
+const rateText = (r: Rate) => `${percent(r.rateBps)}（${r.minRateBps == null || r.maxRateBps == null ? "上下限没填" : `上下限 ${percent(r.minRateBps)}～${percent(r.maxRateBps)}`}）`;
 // 233-R6 成本分项中文（字典 KEY_VALUE_LABELS.cost_type）与汇总口径说明（第十八批裁决 60）。
 const COST_LABELS: Record<string, string> = KEY_VALUE_LABELS.cost_type ?? {};
 const PROFIT_BASIS_TEXT: Record<string, string> = {
@@ -328,6 +333,7 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
     if (!rateForm.incomeType) return "请选择收入类型。";
     const value = Number(rateForm.percent);
     if (rateForm.applicable && (!rateForm.percent.trim() || !Number.isFinite(value) || value < 0 || value > 100)) return "请填写比例（0～100%）。";
+    if (rateForm.applicable && (!inBounds(rateForm.percent, rateForm.min, rateForm.max) || Number(rateForm.max) > 100)) return "请填写比例的下限和上限（0～100%），比例须在上下限内。";
     if (!rateForm.roundingMode) return "请选择舍入方式。";
     if (!rateForm.effectiveFrom) return "请填写生效起始日期。";
     if (!rateForm.reason.trim()) return "请填写原因（如依据哪份税务文件调整）。";
@@ -347,6 +353,7 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
       taxType: rateForm.taxType,
       applicable: rateForm.applicable,
       rateBps: rateForm.applicable ? Math.round(Number(rateForm.percent) * 100) : 0,
+      ...(rateForm.applicable ? { minRateBps: cents(rateForm.min), maxRateBps: cents(rateForm.max) } : {}),
       roundingMode: rateForm.roundingMode,
       effectiveFrom: rateForm.effectiveFrom,
       reason: rateForm.reason.trim(),
@@ -430,7 +437,7 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
                     <td>{INCOME_LABELS[r.incomeType] ?? r.incomeType}</td>
                     <td>{TAX_LABELS[r.taxType] ?? r.taxType}</td>
                     <td>{r.applicable ? "有" : "没有"}</td>
-                    <td className="admin-num" style={{ textAlign: "right" }}>{r.applicable ? percent(r.rateBps) : "—"}</td>
+                    <td className="admin-num" style={{ textAlign: "right" }}>{r.applicable ? rateText(r) : "—"}</td>
                     <td>{ROUNDING_LABELS[r.roundingMode] ?? r.roundingMode}</td>
                     <td>{r.effectiveFrom ?? "自始有效"}</td>
                     <td>{RATE_STATUS_LABELS[r.status] ?? r.status}</td>
@@ -560,7 +567,12 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
                   )}
                 </select></label>
                 <label><input data-testid="entity-tax-rate-applicable" type="checkbox" checked={rateForm.applicable} onChange={(event) => setRateForm({ ...rateForm, applicable: event.target.checked })} />有这笔费用</label>
-                {rateForm.applicable ? <label>比例（%）<input data-testid="entity-tax-rate-percent" type="number" step="0.01" min="0" max="100" value={rateForm.percent} onChange={(event) => setRateForm({ ...rateForm, percent: event.target.value })} /></label> : null}
+                {rateForm.applicable ? (
+                  <>
+                    <label>比例（%）<input data-testid="entity-tax-rate-percent" type="number" step="0.01" min="0" max="100" value={rateForm.percent} onChange={(event) => setRateForm({ ...rateForm, percent: event.target.value })} /></label>
+                    <BoundsInputs name="比例" unit="%" min={rateForm.min} max={rateForm.max} testId="entity-tax-rate" onChange={(min, max) => setRateForm({ ...rateForm, min, max })} />
+                  </>
+                ) : null}
                 <label>舍入方式<select data-testid="entity-tax-rate-rounding" value={rateForm.roundingMode} onChange={(event) => setRateForm({ ...rateForm, roundingMode: event.target.value })}>
                   <option value="">请选择</option>
                   {Object.entries(ROUNDING_LABELS).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
@@ -582,7 +594,7 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
           { label: "收入类型", value: rateForm.incomeType ? INCOME_LABELS[rateForm.incomeType] ?? rateForm.incomeType : "未选择" },
           { label: "税种", value: TAX_LABELS[rateForm.taxType] ?? rateForm.taxType },
           { label: "有没有这笔费用", value: rateForm.applicable ? "有" : "没有" },
-          { label: "比例", value: rateForm.applicable ? `${rateForm.percent || "—"}%` : "—" },
+          { label: "比例", value: rateForm.applicable ? `${rateForm.percent || "—"}%（上下限 ${rateForm.min}%～${rateForm.max}%）` : "—" },
           { label: "舍入方式", value: ROUNDING_LABELS[rateForm.roundingMode] ?? "未选择" },
           { label: "生效起始日期", value: rateForm.effectiveFrom || "未填写" },
           { label: "原因", value: rateForm.reason.trim() || "未填写" },

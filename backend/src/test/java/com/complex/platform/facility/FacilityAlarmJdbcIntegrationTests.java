@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -101,7 +101,7 @@ class FacilityAlarmJdbcIntegrationTests {
                 VALUES (?, '1号客梯', 'elevator', 'sp_lobby', ?, 'normal', ?)""", equipmentId, owner, project);
         TestSecurityActors.asPlatformAdmin();
         alarms.savePolicy(json.readValue("""
-                {"alarm_type":"elevator","priority":"urgent","response_minutes":5,"idempotency_key":"pol_%s"}
+                {"alarm_type":"elevator","priority":"urgent","response_minutes":5,"min_response_minutes":1,"max_response_minutes":60,"idempotency_key":"pol_%s"}
                 """.formatted(key), FacilityAlarmPolicyRequest.class));
     }
 
@@ -435,7 +435,7 @@ class FacilityAlarmJdbcIntegrationTests {
     @Test
     void savePolicyIdempotentAndAuditsFailure() throws Exception {
         String body = """
-                {"alarm_type":"hvac","priority":"high","response_minutes":15,"idempotency_key":"polk_%s"}
+                {"alarm_type":"hvac","priority":"high","response_minutes":15,"min_response_minutes":1,"max_response_minutes":60,"idempotency_key":"polk_%s"}
                 """.formatted(key);
         alarms.savePolicy(json.readValue(body, FacilityAlarmPolicyRequest.class));
         assertThat(alarms.savePolicy(json.readValue(body, FacilityAlarmPolicyRequest.class)).responseMinutes()).isEqualTo(15);

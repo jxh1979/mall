@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -56,21 +56,25 @@ class JdbcFacilityAlarmRepository {
 
     Optional<FacilityAlarmPolicyRecord> findActivePolicy(String alarmType, String priority) {
         return jdbc.query("""
-                SELECT alarm_type, priority, response_minutes, active, created_at, updated_at
+                SELECT alarm_type, priority, response_minutes, min_response_minutes, max_response_minutes, active, created_at, updated_at
                   FROM facility_alarm_response_policies
                  WHERE alarm_type = :type AND priority = :priority AND active = TRUE
                 """, Map.of("type", alarmType, "priority", priority), this::mapPolicy).stream().findFirst();
     }
 
-    FacilityAlarmPolicyRecord savePolicy(String alarmType, String priority, int responseMinutes, boolean active, Instant now) {
+    FacilityAlarmPolicyRecord savePolicy(String alarmType, String priority, int responseMinutes, Integer minResponseMinutes, Integer maxResponseMinutes,
+            boolean active, Instant now) {
         return jdbc.queryForObject("""
-                INSERT INTO facility_alarm_response_policies (alarm_type, priority, response_minutes, active, created_at, updated_at)
-                VALUES (:type, :priority, :minutes, :active, :now, :now)
+                INSERT INTO facility_alarm_response_policies (alarm_type, priority, response_minutes, min_response_minutes, max_response_minutes,
+                    active, created_at, updated_at)
+                VALUES (:type, :priority, :minutes, :min_minutes, :max_minutes, :active, :now, :now)
                 ON CONFLICT (alarm_type, priority) DO UPDATE SET
-                    response_minutes = EXCLUDED.response_minutes, active = EXCLUDED.active, updated_at = EXCLUDED.updated_at
-                RETURNING alarm_type, priority, response_minutes, active, created_at, updated_at
+                    response_minutes = EXCLUDED.response_minutes, min_response_minutes = EXCLUDED.min_response_minutes,
+                    max_response_minutes = EXCLUDED.max_response_minutes, active = EXCLUDED.active, updated_at = EXCLUDED.updated_at
+                RETURNING alarm_type, priority, response_minutes, min_response_minutes, max_response_minutes, active, created_at, updated_at
                 """, new MapSqlParameterSource().addValue("type", alarmType).addValue("priority", priority)
-                .addValue("minutes", responseMinutes).addValue("active", active)
+                .addValue("minutes", responseMinutes).addValue("min_minutes", minResponseMinutes)
+                .addValue("max_minutes", maxResponseMinutes).addValue("active", active)
                 .addValue("now", timestampWithTimeZone(now)), this::mapPolicy);
     }
 
@@ -400,7 +404,8 @@ class JdbcFacilityAlarmRepository {
 
     private FacilityAlarmPolicyRecord mapPolicy(ResultSet rs, int n) throws SQLException {
         return new FacilityAlarmPolicyRecord(rs.getString("alarm_type"), rs.getString("priority"),
-                rs.getInt("response_minutes"), rs.getBoolean("active"), nullableInstant(rs, "created_at"),
+                rs.getInt("response_minutes"), rs.getObject("min_response_minutes", Integer.class),
+                rs.getObject("max_response_minutes", Integer.class), rs.getBoolean("active"), nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
     }
 

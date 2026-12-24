@@ -787,7 +787,7 @@ class MerchantServiceJdbcIntegrationTests {
 
     private ResultActions savePolicy(RequestPostProcessor who, String type, String priority, int minutes) throws Exception {
         return mockMvc.perform(put(POLICIES).with(who).contentType(MediaType.APPLICATION_JSON).content("""
-                {"work_order_type":"%s","priority":"%s","handle_minutes":%d,"idempotency_key":"%s"}
+                {"work_order_type":"%s","priority":"%s","handle_minutes":%d,"min_handle_minutes":1,"max_handle_minutes":10080,"idempotency_key":"%s"}
                 """.formatted(type, priority, minutes, UUID.randomUUID())));
     }
 

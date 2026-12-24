@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -633,7 +633,7 @@ class PassPoolOverflowGateProdTests {
     }
 
     private String meituan(long fixedCent) {
-        return "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": 0, \"fixed_amount_cent\": %d"
+        return "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": 0, \"fixed_amount_cent\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(fx.project, fixedCent);
     }
 

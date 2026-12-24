@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -8,6 +8,7 @@ import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.EmployeeNoticeRecord;
 import com.complex.platform.access.staff.JdbcStaffRepository;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -764,13 +765,22 @@ public class FacilityWorkOrderService {
         String acceptanceBy = normalizeAllowed(request.acceptanceBy(), "acceptance_by", ACCEPTANCE_BY);
         int responseMinutes = positive(request.responseMinutes(), "response_minutes");
         int handleMinutes = positive(request.handleMinutes(), "handle_minutes");
+        boolean active = request.active() == null || request.active();
+        if (active) {
+            // 1100-R9（BSM:521「未填写上下限的参数不得上线」；规矩 112）：停用的格子不要求。
+            ParameterBounds.require("响应时限（分钟）", 1, request.minResponseMinutes(), responseMinutes, request.maxResponseMinutes(), null);
+            ParameterBounds.require("处理时限（分钟）", 1, request.minHandleMinutes(), handleMinutes, request.maxHandleMinutes(), null);
+        }
         Instant now = Instant.now();
         FacilityWorkOrderPolicyRecord saved = repository.savePolicy(new FacilityWorkOrderPolicyRecord(
-                "fwop_" + type + "_" + priority, type, priority, responseMinutes, handleMinutes,
-                Boolean.TRUE.equals(request.requiresAcceptance()), acceptanceBy,
-                request.active() == null || request.active(), now, now));
+                "fwop_" + type + "_" + priority, type, priority, responseMinutes, request.minResponseMinutes(), request.maxResponseMinutes(),
+                handleMinutes, request.minHandleMinutes(), request.maxHandleMinutes(),
+                Boolean.TRUE.equals(request.requiresAcceptance()), acceptanceBy, active, now, now));
         auditEventService.recordSuccess("facility.work_order_policy_saved", PERM, "facility_work_order_policy",
-                saved.id(), null, request.idempotencyKey(), Map.of("type", type, "priority", priority));
+                saved.id(), null, request.idempotencyKey(), active ? Map.of("type", type, "priority", priority,
+                        "response_minutes", responseMinutes, "min_response_minutes", saved.minResponseMinutes(), "max_response_minutes", saved.maxResponseMinutes(),
+                        "handle_minutes", handleMinutes, "min_handle_minutes", saved.minHandleMinutes(), "max_handle_minutes", saved.maxHandleMinutes())
+                        : Map.of("type", type, "priority", priority));
         return saved;
     }
 

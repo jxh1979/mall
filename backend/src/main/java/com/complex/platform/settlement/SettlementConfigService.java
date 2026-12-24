@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.evidence.AuditDisplayNames;
@@ -67,8 +67,13 @@ public class SettlementConfigService {
         defaults.add(new ConfigItem("通票分账", "special_approval_term", "短期经营激励单次有效期上限",
                 configRepository.findSpecialApprovalTerm(null).label()));
         var svcFee = configRepository.findComprehensiveServiceFee(null, null, null);
+        // 1100-R5（BSM:521；规矩 112）：连同上下限显示，单位跟计费方式。
+        String feeUnit = svcFee.fixedAmountCent() != null ? " 分" : " 万分比";
         defaults.add(new ConfigItem("门票综合服务费", "comprehensive_service_fee", "综合服务费(比例或固定额)",
-                svcFee.fixedAmountCent() != null ? "固定额 " + svcFee.fixedAmountCent() + " 分" : svcFee.feeBps() + " 万分比"));
+                (svcFee.fixedAmountCent() != null ? "固定额 " + svcFee.fixedAmountCent() : svcFee.feeBps()) + feeUnit
+                        + jdbcTemplate.queryForObject("SELECT min_fee_value, max_fee_value FROM comprehensive_service_fee_configs WHERE id = ?",
+                                (r, n) -> r.getObject(1) == null ? "（上下限未配置）"
+                                        : "（下限 " + r.getLong(1) + feeUnit + "～上限 " + r.getLong(2) + feeUnit + "）", svcFee.id())));
         // S6:赠送权益预估成本预扣(池前扣、归娱乐平台公司)。平台默认生效值:两模式二选一。
         var giftCost = configRepository.findPassGiftCostConfig(null, null);
         defaults.add(new ConfigItem("赠送权益预估成本", "pass_gift_cost", "预扣模式(按件计/按票计)",

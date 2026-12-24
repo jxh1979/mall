@@ -87,6 +87,22 @@ class AdmissionGuardTests {
         verify(reviewService).blockForAdmission("p_block", "bar.bill_waiver", "bar_bill", "b1", "one_level_up", 2);
     }
 
+    // 1100-R12（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核（业务参数，按酒吧可配…）」）：账单调整按该店配的层级送审，required_level 不变；
+    // 该店没配的沿用策略上的层级（上一条用例），别的动作不看这个配置
+    @Test
+    void billAdjustmentUsesTheReviewLevelConfiguredByItsBar() {
+        when(factRepo.billAdjustmentReviewLevel("b1")).thenReturn(Optional.of("two_levels_up"));
+        when(reviewService.blockForAdmission(any(), any(), any(), any(), any(), anyInt())).thenReturn(decision("review_x"));
+        for (String action : List.of("bar.bill_waiver", "bar.bill_reopen")) {
+            when(policyRepo.findEnabledPolicy(any(), any())).thenReturn(Optional.of(new AdmissionPolicyRecord(
+                    "p_block", action, "bar_bill", "always", "block", "one_level_up", 2, true)));
+            assertThatThrownBy(() -> guard.check(action, "bar_bill", "b1"))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("ADMISSION_BLOCKED"));
+        }
+        verify(reviewService).blockForAdmission("p_block", "bar.bill_waiver", "bar_bill", "b1", "two_levels_up", 2);
+        verify(reviewService).blockForAdmission("p_block", "bar.bill_reopen", "bar_bill", "b1", "one_level_up", 2);
+    }
+
     // 第 559 条（规矩 3：12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」；BSM:576/577）：最高权限本人过 block 策略直接放行——
     // 不求值、不用放行单、不建复核单；恒命中的 always 与要求值的 over_space 都一样。修复前 always 照样建单拦下
     @Test

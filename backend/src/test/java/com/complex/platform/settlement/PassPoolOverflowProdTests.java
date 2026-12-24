@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -221,7 +221,7 @@ class PassPoolOverflowProdTests {
         assertThat(rejected.path("decision_note").asText()).isEqualTo("已核对");
         assertRefused(isolated(() -> decide(drafter, id, "withdraw")), 409, "INCENTIVE_APPLICATION_NOT_PENDING");
 
-        data(save(drafter, "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"ctrip\", \"fee_bps\": 0, \"fixed_amount_cent\": 1100"
+        data(save(drafter, "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"ctrip\", \"fee_bps\": 0, \"fixed_amount_cent\": 1100, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(fx.project), e.plusDays(1)));
         String ctrip = jdbc.queryForObject("SELECT id FROM channel_fee_configs WHERE project_id = ? AND channel = 'ctrip' AND is_draft AND status = 'active'",
                 String.class, fx.project);
@@ -310,7 +310,7 @@ class PassPoolOverflowProdTests {
     }
 
     private String meituan(long fixedCent) {
-        return "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": 0, \"fixed_amount_cent\": %d"
+        return "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": 0, \"fixed_amount_cent\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(fx.project, fixedCent);
     }
 

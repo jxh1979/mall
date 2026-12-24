@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -100,11 +100,14 @@ public record TicketTypeRuleVersionView(
             Map<String, Object> eligibilityRule,
             Instant createdAt,
             // 第十八批 AW 段 338-R1：按基础价加减金额（分，带符号），只在 amount_delta 时有值。
-            Long adjustmentAmountCent
+            Long adjustmentAmountCent,
+            // 第 1100 条 1100-R10：下限、上限，单位跟定价方式；空＝没填过。
+            BigDecimal minValue,
+            BigDecimal maxValue
     ) {
         static PriceRule of(TicketPriceRuleRecord r) {
             return new PriceRule(r.id(), r.variantType(), r.priceMode(), r.weekdayPriceCent(), r.weekendPriceCent(), r.holidayPriceCent(),
-                    r.discountRate(), r.channelId(), r.eligibilityRule(), r.createdAt(), r.adjustmentAmountCent());
+                    r.discountRate(), r.channelId(), r.eligibilityRule(), r.createdAt(), r.adjustmentAmountCent(), r.minValue(), r.maxValue());
         }
     }
 

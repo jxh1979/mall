@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -935,14 +935,14 @@ class JdbcTicketingRepository implements TicketingRepository {
                     holiday_price_cent, discount_rate, channel_id, currency, status, eligibility_rule,
                     created_at, updated_at,
                     archived_at, archived_by, delete_status, delete_requested_by, delete_requested_at, delete_reason,
-                    adjustment_amount_cent
+                    adjustment_amount_cent, min_value, max_value
                 )
                 VALUES (
                     :id, :ticket_type_id, :variant_type, :price_mode, :weekday_price_cent, :weekend_price_cent,
                     :holiday_price_cent, :discount_rate, :channel_id, :currency, :status, CAST(:eligibility_rule AS jsonb),
                     :created_at, :updated_at,
                     :archived_at, :archived_by, :delete_status, :delete_requested_by, :delete_requested_at, :delete_reason,
-                    :adjustment_amount_cent
+                    :adjustment_amount_cent, :min_value, :max_value
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     ticket_type_id = EXCLUDED.ticket_type_id,
@@ -963,6 +963,8 @@ class JdbcTicketingRepository implements TicketingRepository {
                     delete_requested_at = EXCLUDED.delete_requested_at,
                     delete_reason = EXCLUDED.delete_reason,
                     adjustment_amount_cent = EXCLUDED.adjustment_amount_cent,
+                    min_value = EXCLUDED.min_value,
+                    max_value = EXCLUDED.max_value,
                     updated_at = EXCLUDED.updated_at
                 """, parameterSource.priceRuleParameters(rule));
         return rule;
@@ -975,7 +977,7 @@ class JdbcTicketingRepository implements TicketingRepository {
                        holiday_price_cent, discount_rate, channel_id, currency, status,
                        eligibility_rule::text AS eligibility_rule, created_at, updated_at,
                        archived_at, archived_by, delete_status, delete_requested_by, delete_requested_at, delete_reason,
-                       adjustment_amount_cent, archive_reason
+                       adjustment_amount_cent, archive_reason, min_value, max_value
                   FROM ticket_price_rules
                  WHERE (:include_archived OR archived_at IS NULL)
                    AND delete_status <> 'approved'
@@ -995,7 +997,7 @@ class JdbcTicketingRepository implements TicketingRepository {
                        holiday_price_cent, discount_rate, channel_id, currency, status,
                        eligibility_rule::text AS eligibility_rule, created_at, updated_at,
                        archived_at, archived_by, delete_status, delete_requested_by, delete_requested_at, delete_reason,
-                       adjustment_amount_cent, archive_reason
+                       adjustment_amount_cent, archive_reason, min_value, max_value
                   FROM ticket_price_rules
                  WHERE id = :id
                 """, Map.of("id", id), rowMapper::mapPriceRule).stream().findFirst();

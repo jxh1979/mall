@@ -1,8 +1,9 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.customer.dto.BirthdayRuleConfigRequest;
@@ -10,6 +11,7 @@ import com.complex.platform.customer.dto.CheckInTierConfigRequest;
 import com.complex.platform.customer.dto.MemberLevelConfigRequest;
 import com.complex.platform.evidence.AuditEventService;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -88,18 +90,30 @@ public class LoyaltyConfigAdminService {
             }
             Instant now = Instant.now();
             String id = resolveId(r.id(), "member_level_", x -> all.stream().anyMatch(level -> x.equals(level.id())));
-            CustomerMemberLevelRecord saved = repository.saveMemberLevel(new CustomerMemberLevelRecord(
+            CustomerMemberLevelRecord level = new CustomerMemberLevelRecord(
                     id,
                     levelCode,
                     requireText(r.levelName(), "level_name"),
                     (int) requireMin(r.levelRank(), 0, "level_rank"),
                     requireMinLong(r.upgradeThreshold(), 0, "upgrade_threshold"),
+                    r.minUpgradeThreshold(),
+                    r.maxUpgradeThreshold(),
                     (int) requireMin(r.pointMultiplierBasisPoints(), 1, "point_multiplier_basis_points"),
+                    r.minPointMultiplierBasisPoints(),
+                    r.maxPointMultiplierBasisPoints(),
                     normalizeStatus(r.status(), LEVEL_STATUSES),
                     now,
-                    now));
+                    now);
+            requireBounds(level.status(), "升级门槛（成长值）", 0, level.minUpgradeThreshold(), level.upgradeThreshold(), level.maxUpgradeThreshold());
+            requireBounds(level.status(), "积分倍率（万分比）", 1, level.minPointMultiplierBasisPoints(), level.pointMultiplierBasisPoints(),
+                    level.maxPointMultiplierBasisPoints());
+            CustomerMemberLevelRecord saved = repository.saveMemberLevel(level);
             auditEventService.recordSuccess("customer.member_level.saved", MANAGE, BT_LEVEL, saved.id(),
-                    null, null, Map.of("level_code", saved.levelCode()));
+                    null, null, trail("level_code", saved.levelCode(), "upgrade_threshold", saved.upgradeThreshold(),
+                            "min_upgrade_threshold", saved.minUpgradeThreshold(), "max_upgrade_threshold", saved.maxUpgradeThreshold(),
+                            "point_multiplier_basis_points", saved.pointMultiplierBasisPoints(),
+                            "min_point_multiplier_basis_points", saved.minPointMultiplierBasisPoints(),
+                            "max_point_multiplier_basis_points", saved.maxPointMultiplierBasisPoints()));
             return saved;
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.member_level.save_failed", MANAGE, BT_LEVEL,
@@ -133,17 +147,21 @@ public class LoyaltyConfigAdminService {
             }
             Instant now = Instant.now();
             String id = resolveId(r.id(), "check_in_tier_", x -> findTierInProject(x, projectId));
-            CustomerCheckInTierRecord saved = repository.saveCheckInTier(new CustomerCheckInTierRecord(
+            CustomerCheckInTierRecord tier = new CustomerCheckInTierRecord(
                     id,
                     projectId,
                     streakDays,
                     requireMinLong(r.awardPoints(), 0, "award_points"),
+                    r.minAwardPoints(),
+                    r.maxAwardPoints(),
                     normalizeStatus(r.status(), TIER_STATUSES),
                     now,
-                    now));
+                    now);
+            requireBounds(tier.status(), "签到奖励（积分）", 0, tier.minAwardPoints(), tier.awardPoints(), tier.maxAwardPoints());
+            CustomerCheckInTierRecord saved = repository.saveCheckInTier(tier);
             auditEventService.recordSuccess("customer.check_in_tier.saved", MANAGE, BT_TIER, saved.id(),
-                    null, null, projectId == null ? Map.of("streak_days", saved.streakDays())
-                            : Map.of("project_id", projectId, "streak_days", saved.streakDays()));
+                    null, null, trail("project_id", projectId, "streak_days", saved.streakDays(), "award_points", saved.awardPoints(),
+                            "min_award_points", saved.minAwardPoints(), "max_award_points", saved.maxAwardPoints()));
             return saved;
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.check_in_tier.save_failed", MANAGE, BT_TIER,
@@ -175,16 +193,21 @@ public class LoyaltyConfigAdminService {
             }
             Instant now = Instant.now();
             String id = resolveId(r.id(), "birthday_rule_", x -> all.stream().anyMatch(rule -> x.equals(rule.id())));
-            CustomerBirthdayRuleRecord saved = repository.saveBirthdayRule(new CustomerBirthdayRuleRecord(
+            CustomerBirthdayRuleRecord rule = new CustomerBirthdayRuleRecord(
                     id,
                     ruleName,
                     requireEnum(r.windowType(), BIRTHDAY_WINDOWS, "window_type"),
                     (int) requireMin(r.multiplierBasisPoints(), 10001, "multiplier_basis_points"),
+                    r.minMultiplierBasisPoints(),
+                    r.maxMultiplierBasisPoints(),
                     normalizeStatus(r.status(), BIRTHDAY_STATUSES),
                     now,
-                    now));
+                    now);
+            requireBounds(rule.status(), "生日倍率（万分比）", 10001, rule.minMultiplierBasisPoints(), rule.multiplierBasisPoints(), rule.maxMultiplierBasisPoints());
+            CustomerBirthdayRuleRecord saved = repository.saveBirthdayRule(rule);
             auditEventService.recordSuccess("customer.birthday_rule.saved", MANAGE, BT_BIRTHDAY, saved.id(),
-                    null, null, Map.of("window_type", saved.windowType()));
+                    null, null, trail("window_type", saved.windowType(), "multiplier_basis_points", saved.multiplierBasisPoints(),
+                            "min_multiplier_basis_points", saved.minMultiplierBasisPoints(), "max_multiplier_basis_points", saved.maxMultiplierBasisPoints()));
             return saved;
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.birthday_rule.save_failed", MANAGE, BT_BIRTHDAY,
@@ -270,6 +293,24 @@ public class LoyaltyConfigAdminService {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
         }
         return request;
+    }
+
+    /** 1100-R7（BSM:521「未填写上下限的参数不得上线」；规矩 112）：在用的连同上下限一起核；停用的可以都不填，填了照核。 */
+    private static void requireBounds(String status, String name, int floor, Number min, Number value, Number max) {
+        if ("active".equals(status) || min != null || max != null) {
+            ParameterBounds.require(name, floor, min, value, max, null);
+        }
+    }
+
+    /** 操作记录的键值，空的不记（停用的可以没有上下限，全平台档位没有综合体）。 */
+    private static Map<String, Object> trail(Object... pairs) {
+        Map<String, Object> trail = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            if (pairs[i + 1] != null) {
+                trail.put((String) pairs[i], pairs[i + 1]);
+            }
+        }
+        return trail;
     }
 
     private long requireMin(Integer value, int min, String field) {

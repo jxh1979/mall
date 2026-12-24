@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -665,7 +665,7 @@ public class AmusementService {
 
     /**
      * P0 清单#6 配置（幂等 upsert）「超容处置策略」（V104 写入侧）。
-     * 校验 project 存在/归属、disposal_mode 枚举、operating_capacity>=0；按 project_id 幂等 upsert。
+     * 校验 project 存在/归属、disposal_mode 枚举、operating_capacity（启用时 1～项目安全容量）；按 project_id 幂等 upsert。
      * 权限点 amusement.over_capacity_policy.configure（risk 偏高）；审计 amusement.over_capacity_policy.configured。
      */
     @com.complex.platform.gate.GuardedAction(capability = "amusement.over_capacity_policy.configure")
@@ -689,7 +689,7 @@ public class AmusementService {
     private AmusementOverCapacityPolicy configureOverCapacityPolicyInternal(
             String projectId, ConfigureOverCapacityPolicyRequest request) {
         ConfigureOverCapacityPolicyRequest actual = requireRequest(request);
-        repository.findProjectById(projectId)
+        AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
         checkProjectOwnership(projectId);
         int operatingCapacity = nonNegativeOrDefault(actual.operatingCapacity(), 0, "operating_capacity");
@@ -699,6 +699,10 @@ public class AmusementService {
                 Set.of(AmusementOverCapacityPolicy.MODE_BLOCK_HARD, AmusementOverCapacityPolicy.MODE_WARN_ONLY),
                 "disposal_mode");
         boolean enabled = actual.enabled() == null || actual.enabled();
+        // 第 1100 条 1100-R11（ENUM:145、ENUM:154；BSM:1296）：安全容量就是软上限的上限，不另填一对。
+        if (enabled && (operatingCapacity < 1 || operatingCapacity > project.capacity())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "软上限须在 1 人到项目安全容量 " + project.capacity() + " 人之间");
+        }
         return repository.saveOverCapacityPolicy(new AmusementOverCapacityPolicy(
                 projectId, operatingCapacity, disposalMode, enabled));
     }

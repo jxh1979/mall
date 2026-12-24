@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -169,7 +169,7 @@ class SingleBarServiceFeePublishGate294Tests {
         return mockMvc.perform(post("/api/v1/settlement/config/comprehensive-service-fee").with(drafter)
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"idempotency_key": "c294-fee-%s-%s", "project_id": "%s", "merchant_id": %s, "fee_bps": %d,
-                         "fixed_amount_cent": %s, "effective_from": "%s"}
+                         "fixed_amount_cent": %s, "min_fee_value": 0, "max_fee_value": 10000, "effective_from": "%s"}
                         """.formatted(tag, s, project, merchantId == null ? "null" : "\"" + merchantId + "\"", feeBps,
                         fixedAmountCent == null ? "null" : fixedAmountCent, (merchantId == null
                                 ? businessDays.businessDate(project, null, java.time.Instant.now())

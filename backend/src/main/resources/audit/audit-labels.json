@@ -2244,6 +2244,8 @@
     "member.level_changed": "手动触发会员等级评估",
     "member.level_notice.read": "会员等级通知标记已读",
     "member.level_notice.read_failed": "会员等级通知标记已读失败",
+    "merchant.adjustment_review_level_config_failed": "配置酒吧账单调整复核层级失败",
+    "merchant.adjustment_review_level_configured": "配置酒吧账单调整复核层级",
     "merchant.archive_failed": "存档商户失败",
     "merchant.archived": "存档商户",
     "merchant.arrived_hold_extension_config_failed": "配置酒吧到店顺延时长失败",
