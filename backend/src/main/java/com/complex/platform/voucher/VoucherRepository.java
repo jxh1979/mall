@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.PageResponse;
 import java.time.Instant;
@@ -58,7 +58,7 @@ public interface VoucherRepository {
 
     /**
      * CAS 状态迁移：status=expectFrom 时置为 toStatus（redeemed/expired 落 redeemed_at/
-     * revoked 落 revoked_at+reason），返回受影响行数（0＝并发已被别人迁走）。
+     * revoked 落 revoked_at+reason；issued 清 redeemed_at——停车续缴后不再需要的券退回未用），返回受影响行数（0＝并发已被别人迁走）。
      */
     int updateInstanceStatus(String id, String expectFrom, String toStatus, Instant at, String revokeReason);
 

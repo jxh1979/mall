@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -149,6 +149,7 @@ describe("OccupancyAnalyticsPage KPI 聚焦视图", () => {
     expect(screen.getByTestId("occupancy-parking-turnover").textContent).toBe("0.27 次");
     expect(screen.getByTestId("occupancy-parking-revenue").textContent).toBe("21,000.00 元");
     expect(screen.getByTestId("occupancy-parking-credit-share").textContent).toBe("25.00%");
+    expect(document.body.textContent).toContain("用了停车抵免券的临停离场车次÷临停离场车次");
     expect(screen.getByTestId("occupancy-parking-avg-stay").textContent).toBe("84.0 分钟");
   });
 

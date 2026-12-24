@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.evidence.AuditEventService;
@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>门店要货货款（BSM:1201、1212）：收入类型 goods，开票主体按规则收入流 supply_goods 的归属，购方＝门店及其收款主体，按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日）；</li>
  *   <li>派驻与营销提成拨付、酒吧报酬拨付（BSM:1142、1143）：收入类型 staff_remuneration，开票主体＝人员所属主体，购方＝该酒吧及其收款主体，两类分别成行；</li>
  *   <li>原公司报酬往来（第 889 条，规矩 102）：收入类型 staff_remuneration，谁收款谁开票——扣下的由原公司开给新公司，补发的由新公司开给原公司，两个方向分别成行；</li>
- *   <li>停车抵免成本（BSM:1436）：收入类型 parking，开票主体＝停车收款主体城市项目公司，购方＝承担主体；</li>
+ *   <li>停车抵免成本（BSM:1437）：收入类型 parking，开票主体＝停车收款主体城市项目公司，购方＝承担主体——赠券为酒吧当时的合同主体，积分兑换券为全国积分结算中心；</li>
  *   <li>通用卡消费结算（BSM:1704；ENUM:86）：开票主体＝收款的经营主体或酒吧收款主体，收入类型按收款方（酒吧 catering，游乐 game，演出 show，其余 ticket），
  *       购方＝该综合体唯一的城市项目公司；跨月撤销追收按所撤那笔消费的原消费月并回原组（第十八批 DN 段 533-R1）。</li>
  *   <li>第十八批 CD 段第 402 条——通票免费酒水结算（BSM:751、1691）：收入类型 spv_service（同结算单分账明细），开票主体＝出品酒吧收款主体，

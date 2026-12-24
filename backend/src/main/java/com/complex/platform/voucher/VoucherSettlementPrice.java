@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.customer.PointsSettlementCenter;
@@ -52,6 +52,19 @@ public class VoucherSettlementPrice {
                  WHERE i.id = :id AND d.id = i.definition_id
                 """, new MapSqlParameterSource().addValue("id", instanceId).addValue("day", businessDate(merchantId, issuedAt))
                 .addValue("payer", center.map(c -> c.values().receiverEntityId()).orElse(null))
+                .addValue("config", center.map(c -> c.id()).orElse(null)));
+    }
+
+    /** 停车抵免兑换券同样发券即锁（886-R5）：结算额由停车场按抵扣时长与每小时价算好给出，发券日按综合体营业日。 */
+    public void lockParking(String instanceId, long amountCent, String priceEntryId, LocalDate issueDate, Instant issuedAt) {
+        var center = pointsCenter.effective(issuedAt);
+        jdbc.update("""
+                UPDATE voucher_instances
+                   SET settlement_price_cent = :amount, settlement_catalog_entry_id = :entry, settlement_issue_date = :day,
+                       settlement_payer_entity_id = :payer, settlement_payer_config_id = :config
+                 WHERE id = :id
+                """, new MapSqlParameterSource().addValue("id", instanceId).addValue("amount", amountCent).addValue("entry", priceEntryId)
+                .addValue("day", issueDate).addValue("payer", center.map(c -> c.values().receiverEntityId()).orElse(null))
                 .addValue("config", center.map(c -> c.id()).orElse(null)));
     }
 

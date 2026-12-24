@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * HP-P01 第三方停车系统接入（BSM L1428「道闸、车牌识别和计费由第三方停车系统执行，平台拿回入出场记录、缴费结果和车位占用；
- * 停车费率、消费抵免规则和月租车位在本平台后台配置并下发给停车系统」；L1444；L1511「第三方可以在身份核验后读取或回写平台数据」）。
+ * 停车费率、停车抵免券规则和月租车位在本平台后台配置并下发给停车系统」；L1444；L1511「第三方可以在身份核验后读取或回写平台数据」）。
  * 回写经开放平台回调（验签、防重放、幂等、适配器字段映射已在 IntegrationService），这里按映射后的标准字段落停车业务；
  * 超长滞留、逃费进统一异常队列（L1438／L1448），缴费回写与平台收款对不上进第三方对账差异（L1445）。
  */
@@ -61,7 +61,7 @@ public class ParkingVendorService {
         }
     }
 
-    /** 下发给停车系统：本项目费率三项、离场宽限、抵免门槛与时长、员工优惠，及有效月租车牌（合同起止日）与在职员工车牌。 */
+    /** 下发给停车系统：本项目费率三项、离场宽限、停车抵免券三项、员工优惠，及有效月租车牌（合同起止日）与在职员工车牌。 */
     public Map<String, Object> config(String endpointKey) {
         String project = boundProject(endpointKey);
         ParkingService.Policy p = parking.requirePolicy(project);
@@ -72,8 +72,9 @@ public class ParkingVendorService {
         out.put("hourly_rate_cent", p.hourlyRateCent());
         out.put("daily_cap_cent", p.dailyCapCent());
         out.put("exit_grace_minutes", p.exitGraceMinutes());
-        out.put("credit_threshold_cent", p.creditThresholdCent());
         out.put("credit_minutes", p.creditMinutes());
+        out.put("voucher_points_cost", p.voucherPointsCost());
+        out.put("voucher_price_cent", p.voucherPriceCent());
         out.put("staff_discount_bp", p.staffDiscountBp());
         out.put("monthly_vehicles", jdbc.queryForList("""
                 SELECT v.plate_no, c.id AS contract_id, c.effective_date::text AS start_date, c.expiry_date::text AS end_date
@@ -88,14 +89,13 @@ public class ParkingVendorService {
         return out;
     }
 
-    /** 平台已收的停车费（供道闸放行）：按收款时间顺序，after 为上一页最后一笔的 payment_id；credit_minutes＝该笔所用消费抵免时长（未用为 0）。 */
+    /** 平台已收的停车费（供道闸放行）：按收款时间顺序，after 为上一页最后一笔的 payment_id；credit_minutes＝这次停车所用几张停车抵免券的合计时长（未用为 0）。 */
     public List<Map<String, Object>> payments(String endpointKey, String after) {
         String project = boundProject(endpointKey);
         return jdbc.queryForList("""
                 SELECT p.id AS payment_id, s.vendor_session_ref AS session_ref, s.plate_no, s.temp_code, p.amount_cent,
-                       p.paid_at, p.grace_until, COALESCE(c.credit_minutes, 0) AS credit_minutes
+                       p.paid_at, p.grace_until, p.credit_minutes
                   FROM parking_payments p JOIN parking_sessions s ON s.id = p.session_id
-                  LEFT JOIN parking_credits c ON c.id = p.credit_id
                  WHERE p.project_id = ? AND p.status = 'paid'
                    AND (?::text IS NULL OR (p.paid_at, p.id) > (SELECT q.paid_at, q.id FROM parking_payments q WHERE q.id = ?))
                  ORDER BY p.paid_at, p.id LIMIT 200""", project, after, after).stream().map(ParkingVendorService::iso).toList();

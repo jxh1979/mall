@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 // 客人端业务服务层（三端共用）：封装客人用到的真实端点（客人接口 customer 前缀等），接口以 docs/openapi/openapi-p0.yaml 为准。
 // 请求经注入的 CustomerApi 发出（各端自带 transport），本文件不依赖浏览器。
 
@@ -67,10 +67,16 @@ export type TicketRewardRule = { id: string; ticketTypeId: string; ticketName: s
 // HP-P01（BSM L1435／L1433）：在场车辆停车费查询与缴费；付款确认后返回离场宽限截止。
 export type ParkingSessionQuote = { parkingSessionId: string; projectId: string; plateNo: string | null; tempCode: string | null;
   enteredAt: string; grossFeeCent?: number; feeCent: number; paidCent: number; dueCent: number; graceUntil: string | null;
-  creditId?: string | null; creditStatus?: string | null; creditMinutes?: number; creditOffsetHours?: number };
-// HP-P01（BSM「停车场」章「消费抵免」条）：本项目当日消费抵免——可用／已用／已撤销／未达标、已累计有效消费、门槛与抵免时长。
-export type ParkingCredit = { projectId: string; businessDate: string; status: "available" | "used" | "revoked" | "not_reached";
-  eligibleAmountCent: number; thresholdCent: number; creditMinutes: number };
+  voucherCount: number; voucherAvailableCount: number; creditMinutes?: number; creditOffsetHours?: number };
+// 第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」；规矩 100）：本项目停车抵免券的三项参数、本人可用张数，及自己买的、没用过或退过款的券。
+export type ParkingVoucherPurchase = { orderId: string; amountCent: number; creditMinutes: number; paidAt: string;
+  status: "refundable" | "refunding" | "refunded" };
+export type ParkingVouchers = { projectId: string; creditMinutes: number; voucherPointsCost: number; voucherPriceCent: number; catalogItemId: string;
+  availableCount: number; purchases: ParkingVoucherPurchase[] };
+// 购买停车抵免券：一单一张；渠道确认收款（status=paid）才有券。
+export type ParkingVoucherOrder = { id: string; amountCent: number; creditMinutes: number; status: string; paymentUrl?: string | null;
+  launch?: PaymentClientLaunch | null; paidAt?: string | null; voucherInstanceId?: string | null };
+// status：pending 待付／paid 已缴／refunding 这笔付款没有用于本次停车，已登记按原付款方式退回。
 export type ParkingPayment = { id: string; parkingSessionId?: string; amountCent: number; status: string; paidAt?: string | null;
   graceUntil?: string | null; paymentUrl?: string | null; launch?: PaymentClientLaunch | null };
 
@@ -575,19 +581,33 @@ export class CustomerService {
     return this.api.get<TicketTransfer[]>("/api/v1/customer/ticket-transfers/incoming");
   }
 
-  // 有牌车按车牌（省份简称开头）查，无牌车按入口领取的临时码查。
-  findParkingSession(projectId: string, code: string): Promise<ParkingSessionQuote> {
+  // 有牌车按车牌（省份简称开头）查，无牌车按入口领取的临时码查；voucherCount 不传＝系统算用几张停车抵免券，0＝不用。
+  findParkingSession(projectId: string, code: string, voucherCount?: number): Promise<ParkingSessionQuote> {
     const key = /^[一-龥]/.test(code) ? "plate_no" : "temp_code";
     return this.api.get<ParkingSessionQuote>(
-      `/api/v1/customer/parking/sessions?project_id=${encodeURIComponent(projectId)}&${key}=${encodeURIComponent(code)}`);
+      `/api/v1/customer/parking/sessions?project_id=${encodeURIComponent(projectId)}&${key}=${encodeURIComponent(code)}`
+      + (voucherCount === undefined ? "" : `&voucher_count=${voucherCount}`));
   }
 
-  getParkingCredit(projectId: string): Promise<ParkingCredit> {
-    return this.api.get<ParkingCredit>(`/api/v1/customer/parking/credits?project_id=${encodeURIComponent(projectId)}`);
+  getParkingVouchers(projectId: string): Promise<ParkingVouchers> {
+    return this.api.get<ParkingVouchers>(`/api/v1/customer/parking/vouchers?project_id=${encodeURIComponent(projectId)}`);
   }
 
-  createParkingPayment(parkingSessionId: string): Promise<ParkingPayment> {
-    return this.api.post<ParkingPayment>("/api/v1/customer/parking/payments", { parkingSessionId });
+  createParkingVoucherOrder(projectId: string): Promise<ParkingVoucherOrder> {
+    return this.api.post<ParkingVoucherOrder>("/api/v1/customer/parking/voucher-orders", { projectId });
+  }
+
+  confirmParkingVoucherOrder(orderId: string): Promise<ParkingVoucherOrder> {
+    return this.api.post<ParkingVoucherOrder>(`/api/v1/customer/parking/voucher-orders/${encodeURIComponent(orderId)}/confirm`);
+  }
+
+  // 没用过的才能退：券当场作废，钱由财务核实后按原付款方式退回（refundStatus=refunding 退款处理中，refunded 已退款）。
+  refundParkingVoucherOrder(orderId: string): Promise<{ orderId: string; amountCent: number; refundStatus: "refunding" | "refunded" }> {
+    return this.api.post(`/api/v1/customer/parking/voucher-orders/${encodeURIComponent(orderId)}/refund`);
+  }
+
+  createParkingPayment(parkingSessionId: string, voucherCount: number): Promise<ParkingPayment> {
+    return this.api.post<ParkingPayment>("/api/v1/customer/parking/payments", { parkingSessionId, voucherCount });
   }
 
   confirmParkingPayment(paymentId: string): Promise<ParkingPayment> {

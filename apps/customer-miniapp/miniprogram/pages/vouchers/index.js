@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 我的券包（BSM「我的券包：客人可查看自己名下全部虚拟券，按「可用 / 已核销（已使用） / 已过期 / 已失效」分组；已失效详情显示原因以及是否退回积分。
 // 核销后的券不能再次使用；可用券只有在券种允许时才显示转赠入口」）：
 // - 可用的统一台账券可「使用」：出示按全场统一间隔刷新的动态核销码（components/dynamic-code，kind=voucher；BSM「凡是出示出来给人验证的二维码……都不是一张
@@ -9,7 +9,7 @@
 const api = require('../../lib/api')
 const config = require('../../config')
 const core = require('../../core/index')
-const { yuan, dateText, qrImage, param } = require('../../lib/format')
+const { yuan, timeText, qrImage, param } = require('../../lib/format')
 
 const GROUP_OF = { issued: 'available', active: 'available', open: 'available', redeemed: 'redeemed', used: 'redeemed', consumed: 'redeemed', claimed: 'redeemed', expired: 'expired' }
 const GROUPS = [
@@ -19,7 +19,8 @@ const GROUPS = [
   { key: 'invalid', title: '已失效' },
 ]
 const STATUS_TEXT = { issued: '可用', active: '可用', open: '可用', redeemed: '已核销', used: '已核销', consumed: '已核销', claimed: '已核销', expired: '已过期', revoked: '已作废', voided: '已失效', inactive: '未生效' }
-const KIND_SCOPE = { merchant_discount: '商户折扣券 · 结账时抵扣', in_store_goods: '店内实物券 · 到核销点领取', external_partner: '外部合作伙伴券 · 由合作方核销' }
+const KIND_SCOPE = { merchant_discount: '商户折扣券 · 结账时抵扣', in_store_goods: '店内实物券 · 到核销点领取', external_partner: '外部合作伙伴券 · 由合作方核销',
+  parking: '停车抵免券 · 停车缴费时抵扣' }
 const METHOD_TEXT = { in_store_staff: '到店由店员核销', onsite_code: '出示动态券码到核销点核销', external_reflow: '由合作方按其系统核销（以合作方为准）' }
 
 function voucherView(v) {
@@ -27,14 +28,14 @@ function voucherView(v) {
   const group = GROUP_OF[status] || 'invalid'
   const lines = [KIND_SCOPE[v.voucherKind] || '券']
   if (v.faceValueCent > 0) lines.push(v.voucherKind === 'merchant_discount' ? `抵扣 ${yuan(v.faceValueCent)}` : `面额 ${yuan(v.faceValueCent)}`)
-  if (v.expiresAt) lines.push(`有效期至 ${dateText(v.expiresAt)}`)
+  if (v.expiresAt) lines.push(`有效期至 ${timeText(v.expiresAt)}`)
   if (group === 'available' && METHOD_TEXT[v.redeemMethod]) lines.push(`核销方式：${METHOD_TEXT[v.redeemMethod]}`)
   if (group === 'invalid') {
     lines.push(`失效原因：${v.invalidReason || '未注明'}`)
     if (v.pointsRefunded != null) lines.push(v.pointsRefunded > 0 ? `已退回 ${v.pointsRefunded} 积分` : '未退回积分')
   }
-  // 统一台账券且可用才可自助使用；转赠另须券种允许（服务端 transferable）。
-  const usable = group === 'available' && v.source === 'unified'
+  // 统一台账券且可用才可自助使用；转赠另须券种允许（服务端 transferable）。停车抵免券只在停车缴费时抵扣（BSM:1437），后端不给取码，不给入口。
+  const usable = group === 'available' && v.source === 'unified' && v.voucherKind !== 'parking'
   return Object.assign({}, v, {
     group, lines, usable, transferable: usable && v.transferable === true,
     statusText: STATUS_TEXT[status] || core.formatBusinessStatus(v.status),

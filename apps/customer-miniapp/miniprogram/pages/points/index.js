@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 积分、签到与兑换（BSM「查看会员积分摘要和会员等级；积分明细、礼物列表、兑换发起和兑换记录」）：积分摘要决定页面级错误，其余各块读不到各自降级为空并
 // 局部提示、不拖垮积分余额（与 App 同）。积分明细按来源取中文名（后端说明文字是内部口径、可能含英文，不直接展示——PGM「界面全中文」）；
 // 门票积分与成长值、商户消费积分只展示结果；有待追回积分时暂停兑换（新增积分先抵扣待追回部分，结清前暂停兑换）。
@@ -86,10 +86,11 @@ Component({
           checkIns: (checkIns || []).map((c) => ({ id: c.id, text: `${c.checkInDate} · 连续 ${c.streak} 天 · +${c.awardedPoints} 积分` })),
           // 兑换要读到门票奖励（才知道有没有待追回积分）；售罄、下架、积分不足、待追回未结清都不可兑。
           items: (items || []).map((item) => {
-            const soldOut = item.stockQuantity <= 0 || item.status !== 'active'
+            const soldOut = (item.stockQuantity != null && item.stockQuantity <= 0) || item.status !== 'active'
             const affordable = balance >= item.pointsCost
             return Object.assign({}, item, {
               typeText: core.formatBusinessStatus(item.itemType),
+              costText: `${item.pointsCost} 积分${item.stockQuantity == null ? '' : ` · 库存 ${item.stockQuantity}`}`,
               label: soldOut ? '已兑罄' : affordable ? '兑换' : '积分不足',
               redeemable: !soldOut && affordable && Boolean(rewards) && recovery === 0,
             })

@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -34,6 +34,7 @@ const KIND_LABELS: Record<string, string> = {
   merchant_discount: "商户折扣券",
   in_store_goods: "店内实物券",
   external_partner: "外部伙伴券",
+  parking: "停车抵免券",
 };
 
 const MODE_LABELS: Record<string, string> = {
@@ -46,9 +47,10 @@ const METHOD_LABELS: Record<string, string> = {
   in_store_staff: "店员核销",
   onsite_code: "场内扫码",
   external_reflow: "外部回流",
+  parking_payment: "停车缴费时抵扣",
 };
 
-const STATUS_LABELS: Record<string, string> = {
+export const STATUS_LABELS: Record<string, string> = {
   issued: "已发放",
   redeemed: "已核销",
   expired: "已过期",
@@ -57,9 +59,11 @@ const STATUS_LABELS: Record<string, string> = {
   used: "已用完",
 };
 
-const SOURCE_LABELS: Record<string, string> = {
+export const SOURCE_LABELS: Record<string, string> = {
   points_redemption: "积分兑换",
   marketing_grant: "营销赠发",
+  parking_open_gift: "开台获赠",
+  purchase: "购买",
   unified: "统一台账",
   pass_partner: "通票第三方券",
 };
@@ -260,7 +264,7 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
 
   function openIssue() {
     setFormError("");
-    setIssueDefinition(definitions[0]?.id ?? "");
+    setIssueDefinition(issuableDefinitions[0]?.id ?? "");
     setIssueCustomer(customerFilter.trim());
     setIssueQuantity("1");
     setIssueOpen(true);
@@ -351,9 +355,11 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
   const redeemCodes = splitTraceCodes(redeemTraceCodes);
 
   // 操作员裁决 2026-10-20 第三轮第 9 条「非酒吧保留独立核销」：只有酒吧商户（merchantType=bar）的折扣券须在结账时抵扣。
-  function requiresBillDeduction(definitionId: string | undefined): boolean {
+  // 第 886 条（BSM:1437）：停车抵免券只在停车缴费时抵扣。
+  function deductedElsewhere(definitionId: string | undefined): string | null {
     const definition = definitions.find((d) => d.id === definitionId);
-    return definition?.voucherKind === "merchant_discount" && definition?.merchantType === "bar";
+    if (definition?.voucherKind === "parking") return "在停车缴费时抵扣";
+    return definition?.voucherKind === "merchant_discount" && definition?.merchantType === "bar" ? "在酒吧结账时抵扣核销" : null;
   }
 
   function openInstanceDetail(row: VoucherInstanceRow) {
@@ -390,7 +396,8 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
     });
   }
 
-  const activeDefinitions = definitions.filter((d) => d.status === "active" || d.status === undefined);
+  // 停车抵免券按停车规则发放（兑换、开台获赠、购买），不在这里赠发。
+  const issuableDefinitions = definitions.filter((d) => (d.status === "active" || d.status === undefined) && d.voucherKind !== "parking");
   const empty = !rows.loading && rows.total === 0 && !statusFilter && !sourceFilter && !customerFilter;
   const isUnified = viewMode === "unified";
 
@@ -414,6 +421,8 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
               <option value="">全部来源</option>
               <option value="points_redemption">积分兑换</option>
               <option value="marketing_grant">营销赠发</option>
+              <option value="parking_open_gift">开台获赠</option>
+              <option value="purchase">购买</option>
             </select></label>
           </>
         ) : null}
@@ -486,8 +495,8 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
                     {row.status === "issued" ? (
                       <>
                         {/* 第十批 TK-28（ENUM L81「商户折扣券——到对应商户抵扣」）：酒吧商户折扣券只在酒吧结账时抵扣核销，台账不提供独立核销。 */}
-                        {requiresBillDeduction(row.definitionId) ? (
-                          <span className="admin-muted-action">在酒吧结账时抵扣核销</span>
+                        {deductedElsewhere(row.definitionId) ? (
+                          <span className="admin-muted-action">{deductedElsewhere(row.definitionId)}</span>
                         ) : (
                         <PermissionButton
                           permissionsState={effectivePermissions}
@@ -660,8 +669,8 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
             content: (
               <>
                 <label>券定义<select data-testid="voucher-issue-definition" value={issueDefinition} onChange={(event) => setIssueDefinition(event.target.value)}>
-                  {activeDefinitions.length === 0 ? <option value="">（暂无生效中的券定义）</option> : null}
-                  {activeDefinitions.map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}
+                  {issuableDefinitions.length === 0 ? <option value="">（暂无生效中的券定义）</option> : null}
+                  {issuableDefinitions.map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}
                 </select></label>
                 <label>客人编号<input data-testid="voucher-issue-customer" value={issueCustomer} onChange={(event) => setIssueCustomer(event.target.value)} placeholder="持有客人编号" /></label>
                 <label>发放张数<input data-testid="voucher-issue-quantity" type="number" step="1" value={issueQuantity} onChange={(event) => setIssueQuantity(event.target.value)} /></label>
@@ -670,7 +679,7 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
           },
         ]}
         summary={[
-          { label: "券定义", value: activeDefinitions.find((d) => d.id === issueDefinition)?.name ?? (issueDefinition || "未选择") },
+          { label: "券定义", value: issuableDefinitions.find((d) => d.id === issueDefinition)?.name ?? (issueDefinition || "未选择") },
           { label: "客人", value: issueCustomer.trim() || "未填写" },
           { label: "张数", value: issueQuantity || "未填写" },
         ]}

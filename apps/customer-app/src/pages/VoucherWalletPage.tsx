@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import {
   Alert,
   Button,
@@ -60,6 +60,7 @@ const KIND_SCOPE: Record<string, string> = {
   merchant_discount: "商户折扣券 · 结账时抵扣",
   in_store_goods: "店内实物券 · 到核销点领取",
   external_partner: "外部合作伙伴券 · 由合作方核销",
+  parking: "停车抵免券 · 停车缴费时抵扣",
 };
 
 // 核销方式说明（可用券展示；出示码 / 到店核销点口径）。核销在 POS/工作手机侧。
@@ -109,12 +110,13 @@ function methodText(v: CustomerVoucher): string | null {
 function expiryText(v: CustomerVoucher): string | null {
   if (!v.expiresAt) return null;
   const d = dayjs(v.expiresAt);
-  return d.isValid() ? `有效期至 ${d.format("YYYY-MM-DD")}` : null;
+  return d.isValid() ? `有效期至 ${d.format("YYYY-MM-DD HH:mm")}` : null;
 }
 
 // 统一台账券（source=unified）且可用时，才可自助「使用」（出示动态核销码）；「转赠」另须券种允许（服务端 transferable）。
+// 停车抵免券只在停车缴费时抵扣（BSM:1437），取码与店员核销后端都拒，不给入口。
 function isSelfServiceable(v: CustomerVoucher, group: Group): boolean {
-  return group === "available" && v.source === "unified";
+  return group === "available" && v.source === "unified" && v.voucherKind !== "parking";
 }
 
 // 已失效详情：原因与是否退回积分（积分兑换券才有退回积分一说，其余券 pointsRefunded 为空）。

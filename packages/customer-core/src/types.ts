@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 // 客人端响应类型（对齐后端 customer 域 record，camelCase 化后口径）
 
 export type TicketProduct = {
@@ -435,7 +435,7 @@ export type RedemptionItem = {
   itemName: string;
   itemType: string;
   pointsCost: number;
-  stockQuantity: number;
+  stockQuantity: number | null; // 虚拟券（停车抵免券）没有库存，为空
   status: string;
 };
 
@@ -465,13 +465,13 @@ export type CustomerVoucher = {
   id: string;
   source: string; // unified | pass_partner
   name: string;
-  voucherKind: string; // merchant_discount | in_store_goods | external_partner
+  voucherKind: string; // merchant_discount | in_store_goods | external_partner | parking
   customerId: string;
   status: string;
   remainingTimes: number | null;
   expiresAt: string | null;
   faceValueCent: number | null;
-  redeemMethod: string | null; // in_store_staff | onsite_code | external_reflow
+  redeemMethod: string | null; // in_store_staff | onsite_code | external_reflow | parking_payment
   // ROOT-03-R32 起客人端不再下发固定券码（恒为空），出示走动态核销码 getVoucherRedeemCode。
   code?: string | null;
   // ROOT-03-R30（BSM「已失效详情显示原因以及是否退回积分……可用券只有在券种允许时才显示转赠入口」）：作废原因、退回积分

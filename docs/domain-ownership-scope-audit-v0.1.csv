@@ -381,10 +381,7 @@ open_app_nonce_replays,inherited,open app/endpoint key,open app/endpoint key -> 
 open_app_tokens,inherited,open app/endpoint key,open app/endpoint key -> provider/project integration scope,must join through scope path before multi-complex rollout,V0.10,covered
 open_endpoint_configs,inherited,open app/endpoint key,open app/endpoint key -> provider/project integration scope,must join through scope path before multi-complex rollout,V0.10,covered
 org_hierarchy,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
-parking_credit_components,direct,merchant_id,merchant_id column on parking_credit_components,ready for project/merchant scoped query enforcement,V0.10,covered
-parking_credit_cost_allocations,direct,project_id,project_id column on parking_credit_cost_allocations,ready for project/merchant scoped query enforcement,V0.10,covered
 parking_credit_cost_months,direct,project_id,project_id column on parking_credit_cost_months,ready for project/merchant scoped query enforcement,V0.10,covered
-parking_credits,direct,project_id,project_id column on parking_credits,ready for project/merchant scoped query enforcement,V0.10,covered
 parking_manual_releases,direct,project_id,project_id column on parking_manual_releases,ready for project/merchant scoped query enforcement,V0.10,covered
 parking_monthly_vehicles,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 parking_occupancy_snapshots,direct,project_id,project_id column on parking_occupancy_snapshots,ready for project/merchant scoped query enforcement,V0.10,covered
@@ -394,6 +391,8 @@ parking_sessions,direct,project_id,project_id column on parking_sessions,ready f
 parking_staff_vehicles,direct,project_id,project_id column on parking_staff_vehicles,ready for project/merchant scoped query enforcement,V0.10,covered
 parking_vendor_bindings,direct,project_id,project_id column on parking_vendor_bindings,ready for project/merchant scoped query enforcement,V0.10,covered
 parking_vendor_payments,direct,project_id,project_id column on parking_vendor_payments,ready for project/merchant scoped query enforcement,V0.10,covered
+parking_voucher_orders,direct,project_id,project_id column on parking_voucher_orders,ready for project/merchant scoped query enforcement,V0.10,covered
+parking_vouchers,direct,project_id,project_id column on parking_vouchers,ready for project/merchant scoped query enforcement,V0.10,covered
 partner_voucher_configs,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 partner_voucher_redemptions,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 pass_gift_cost_configs,direct,project_id,project_id column on pass_gift_cost_configs,ready for project/merchant scoped query enforcement,V0.10,covered

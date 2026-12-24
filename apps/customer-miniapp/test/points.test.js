@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 积分、签到与兑换（BSM「查看会员积分摘要和会员等级；积分明细、礼物列表、兑换发起和兑换记录」）：积分明细用中文来源名（PGM「界面全中文」）；
 // 签到；兑换按目录扣积分；有待追回积分时暂停兑换（门票奖励口径，与 App 同）。
 import { beforeEach, expect, test } from "vitest";
@@ -16,6 +16,7 @@ const routes = (over = {}) => ({
   "GET /api/v1/customer/points/redemption-items": ok([
     { id: "g1", item_name: "纪念徽章", item_type: "physical", points_cost: 100, stock_quantity: 5, status: "active" },
     { id: "g2", item_name: "大礼包", item_type: "physical", points_cost: 1000, stock_quantity: 3, status: "active" },
+    { id: "g3", item_name: "停车抵免券（长沙综合体，抵 120 分钟）", item_type: "parking_voucher", points_cost: 200, stock_quantity: null, status: "active" },
   ]),
   "GET /api/v1/customer/points/redemptions": ok([]),
   "GET /api/v1/customer/ticket-rewards": ok({ rewards: [], pending_recovery: 0 }),
@@ -46,6 +47,18 @@ test("pointsLedgerCheckInAndRedeem", async () => {
   await flush();
   expect(requests.find((r) => r.key === "POST /api/v1/customer/points/redemptions")?.body).toMatchObject({ catalog_item_id: "g1", quantity: 1 });
   expect(requests.filter((r) => r.key === "GET /api/v1/customer/points")).toHaveLength(3);
+});
+
+// 第 886 条（BSM:1437「用积分兑换」）：停车抵免券没有库存——能兑换、不显示库存、类型是中文（与 App 同）。
+test("itemWithoutStockIsRedeemableAndHidesStock", async () => {
+  installWx(routes(), TOKEN);
+  const page = mount("pages/points/index");
+  await flush();
+  const voucher = text(q(page, "#item-g3"));
+  expect(voucher).toContain("200 积分");
+  expect(voucher).not.toMatch(/库存|已兑罄|parking_voucher/);
+  expect(page.data.items.map((i) => [i.id, i.typeText, i.redeemable])).toContainEqual(["g3", "停车抵免券", true]);
+  expect(text(q(page, "#item-g1"))).toContain("库存 5");
 });
 
 // 第 884 条（BSM:746；规矩 83）：积分行归付款人、写含几次与付款时间，成长值行归实际使用的会员、写核销时间（与 App 同）。

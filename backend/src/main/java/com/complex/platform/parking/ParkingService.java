@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -11,7 +11,9 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
+import com.complex.platform.customer.ParkingRedemptionItems;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.voucher.ParkingVoucherDefinitions;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -25,7 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * HP-P01 停车场后台（BSM「停车场」L1425–L1452）：停车业务参数（L1434～L1437，按项目、值与上下限同配、不设出厂值）、
+ * HP-P01 停车场后台（BSM「停车场」L1425–L1452）：停车业务参数（L1434～L1437，含停车抵免券三项，按项目、值与上下限同配、不设出厂值）、
  * 在场与出场记录、月租车牌（L1437「商户月租车位按合同约定」，L1428「月租车位在本平台后台配置并下发给停车系统」）、
  * 员工车辆（L1437「员工车辆由所属主体登记车牌后，按后台配置免费或折扣」）。
  */
@@ -35,16 +37,19 @@ public class ParkingService {
     static final String CONFIG = "parking.config.manage";
     static final String VIEW = "parking.ops.view";
     static final String VEHICLE = "parking.vehicle.manage";
-    /** 七项业务参数（各另有 _min/_max 上下限）；staff_discount_bp 按万分比减免，10000＝免费。 */
+    /** 停车抵免券三项（BSM:1437「每张券抵扣的时长、兑换所需积分和售价为业务参数」）：为 0 就发不出、卖不出，下限不小于 1。 */
+    private static final List<String> VOUCHER_PARAMS = List.of("credit_minutes", "voucher_points_cost", "voucher_price_cent");
+    /** 八项业务参数（各另有 _min/_max 上下限）；staff_discount_bp 按万分比减免，10000＝免费。 */
     static final List<String> PARAMS = List.of("free_minutes", "hourly_rate_cent", "daily_cap_cent", "exit_grace_minutes",
-            "credit_threshold_cent", "credit_minutes", "staff_discount_bp");
+            "credit_minutes", "voucher_points_cost", "voucher_price_cent", "staff_discount_bp");
     private static final Map<String, String> PARAM_LABELS = Map.of("free_minutes", "免费时长（分钟）",
             "hourly_rate_cent", "超出后每小时费率（分）", "daily_cap_cent", "每日封顶（分）", "exit_grace_minutes", "离场宽限时限（分钟）",
-            "credit_threshold_cent", "消费抵免门槛（分）", "credit_minutes", "抵免时长（分钟）", "staff_discount_bp", "员工车辆优惠（万分比）");
+            "credit_minutes", "每张停车抵免券抵扣时长（分钟）", "voucher_points_cost", "兑换所需积分", "voucher_price_cent", "购买售价（分）",
+            "staff_discount_bp", "员工车辆优惠（万分比）");
 
     /** 本项目生效参数（停车业务计算与下发只读此值，不回落任何默认值）。 */
     public record Policy(String projectId, long freeMinutes, long hourlyRateCent, long dailyCapCent, long exitGraceMinutes,
-            long creditThresholdCent, long creditMinutes, long staffDiscountBp) {}
+            long creditMinutes, long voucherPointsCost, long voucherPriceCent, long staffDiscountBp) {}
 
     public record Vehicle(String id, String projectId, String contractId, String userId, String ownerMerchantId,
             String plateNo, String status, String registeredBy, Instant registeredAt, Instant revokedAt) {}
@@ -56,12 +61,17 @@ public class ParkingService {
     private final AuthorizationService auth;
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
+    private final ParkingVoucherDefinitions voucherDefinitions;
+    private final ParkingRedemptionItems redemptionItems;
 
-    public ParkingService(JdbcTemplate jdbc, AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit) {
+    public ParkingService(JdbcTemplate jdbc, AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit,
+            ParkingVoucherDefinitions voucherDefinitions, ParkingRedemptionItems redemptionItems) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.idempotency = idempotency;
         this.audit = audit;
+        this.voucherDefinitions = voucherDefinitions;
+        this.redemptionItems = redemptionItems;
     }
 
     // ============ 停车业务参数 ============
@@ -74,8 +84,9 @@ public class ParkingService {
     }
 
     /**
-     * 七项参数及各自上下限须一次给齐（缺任一 400 PARKING_POLICY_BOUNDS_REQUIRED），且 0 ≤ 下限 ≤ 值 ≤ 上限、员工优惠上限不超过 10000
-     * （否则 400 PARKING_POLICY_OUT_OF_BOUNDS）；只作用于该项目。
+     * 八项参数及各自上下限须一次给齐（缺任一 400 PARKING_POLICY_BOUNDS_REQUIRED），且 0 ≤ 下限 ≤ 值 ≤ 上限、员工优惠上限不超过 10000、
+     * 停车抵免券三项下限不小于 1（否则 400 PARKING_POLICY_OUT_OF_BOUNDS）；只作用于该项目。
+     * 同时维护本项目唯一的停车抵免券定义与兑换目录项（886-R2）；已发的券按发券时锁定的分钟数，不受影响。
      * 可顺带填停车系统接口编号 vendor_endpoint_key（1091-R12，由信息技术提供），不填则原绑定不动。
      */
     @Transactional
@@ -97,8 +108,9 @@ public class ParkingService {
                 long value = values.get(param);
                 long min = values.get(param + "_min");
                 long max = values.get(param + "_max");
-                if (min < 0 || value < min || value > max || ("staff_discount_bp".equals(param) && max > 10000)) {
-                    throw ApiException.badRequest("PARKING_POLICY_OUT_OF_BOUNDS", "停车业务参数须满足 0 ≤ 下限 ≤ 值 ≤ 上限（员工优惠上限不超过 10000）：" + PARAM_LABELS.get(param));
+                if (min < (VOUCHER_PARAMS.contains(param) ? 1 : 0) || value < min || value > max || ("staff_discount_bp".equals(param) && max > 10000)) {
+                    throw ApiException.badRequest("PARKING_POLICY_OUT_OF_BOUNDS", "停车业务参数须满足 0 ≤ 下限 ≤ 值 ≤ 上限（员工优惠上限不超过 10000，停车抵免券三项下限不小于 1）："
+                            + PARAM_LABELS.get(param));
                 }
             }
             if (jdbc.queryForObject("SELECT count(*) FROM projects WHERE id=?", Integer.class, project) == 0) {
@@ -122,6 +134,10 @@ public class ParkingService {
                 jdbc.update("INSERT INTO parking_policies (project_id," + columns + ",updated_by,updated_at) VALUES (?"
                         + ",?".repeat(values.size()) + ",?,now()) ON CONFLICT (project_id) DO UPDATE SET " + updates
                         + ",updated_by=EXCLUDED.updated_by,updated_at=now()", args);
+                // 券定义名称不带分钟：已发的券按发券时的时长抵，带了会在改参数后显示错。
+                String voucherName = "停车抵免券（" + jdbc.queryForObject("SELECT name FROM projects WHERE id=?", String.class, project);
+                redemptionItems.save(project, voucherDefinitions.save(project, voucherName + "）"),
+                        voucherName + "，抵 " + values.get("credit_minutes") + " 分钟）", values.get("voucher_points_cost"));
                 Map<String, Object> view = policyView(jdbc.queryForMap(POLICY_SQL, project));
                 Map<String, Object> detail = new LinkedHashMap<>(values);
                 if (endpoint != null) {
@@ -149,12 +165,13 @@ public class ParkingService {
         }
     }
 
-    /** 停车业务取本项目参数：未配置一律 409 PARKING_POLICY_NOT_CONFIGURED，不回落默认值（不设出厂值，第十八批裁决第 7 条）。 */
+    /** 停车业务取本项目参数：未配置一律 409 PARKING_POLICY_NOT_CONFIGURED，不回落默认值（不设出厂值，第十八批裁决第 7 条）；停车抵免券参数没填的同样算未配置。 */
     public Policy requirePolicy(String projectId) {
-        return jdbc.query("SELECT * FROM parking_policies WHERE project_id=?", (rs, n) -> new Policy(rs.getString("project_id"),
+        return jdbc.query("SELECT * FROM parking_policies WHERE project_id=? AND voucher_points_cost IS NOT NULL AND voucher_price_cent IS NOT NULL",
+                (rs, n) -> new Policy(rs.getString("project_id"),
                         rs.getLong("free_minutes"), rs.getLong("hourly_rate_cent"), rs.getLong("daily_cap_cent"),
-                        rs.getLong("exit_grace_minutes"), rs.getLong("credit_threshold_cent"), rs.getLong("credit_minutes"),
-                        rs.getLong("staff_discount_bp")), projectId)
+                        rs.getLong("exit_grace_minutes"), rs.getLong("credit_minutes"), rs.getLong("voucher_points_cost"),
+                        rs.getLong("voucher_price_cent"), rs.getLong("staff_discount_bp")), projectId)
                 .stream().findFirst().orElseThrow(() -> notConfigured(projectId));
     }
 

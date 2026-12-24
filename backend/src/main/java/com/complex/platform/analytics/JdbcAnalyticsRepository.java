@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.22
+// 文件版本：V0.23
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.ProjectDayWindows;
@@ -1240,7 +1240,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     /**
      * HP-P01 停车看板事实（BSM「停车场」章「连接经营看板」）：车位占用取停车系统当日回传；入场、离场按营业日窗口；
-     * 临停用了消费抵免＝离场的临停车次在该次停车上用掉了抵免（第十二批操作员裁决补充第 6 条）；停车收入＝临停停车费实收（平台收的停车费＋停车系统自收，
+     * 临停用了停车抵免券＝离场的临停车次在该次停车上用掉了券，用几张都算一车次（第十二批操作员裁决补充第 6 条）；停车收入＝临停停车费实收（平台收的停车费＋停车系统自收，
      * 回报里平台已收的不重复计；只计停车记录车辆类型为临停的，员工车辆折扣缴费不计入；停车系统自收而回报没带停车记录号的按临停计）＋账期首日为当日的车位月租（第 7 条「当期车位月租账单金额」，第 817 条读计划；只是看板口径，合同收入归集不变）。
      * 第十八批 EO 段 584-R1（BSM:1840「卡片上的数字就是它下面明细的合计」）：取数条件与点开的明细同用 {@link ParkingMetricDetails} 的常量。
      */

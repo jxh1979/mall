@@ -174,7 +174,8 @@ class VoucherJdbcIntegrationTests {
     @Test
     void overviewUnionQueryExecutesAndCarriesUnifiedRows() {
         repository.insertDefinition(goodsDefinition("vdef_jdbc_ov", "merchant_jdbc", null));
-        repository.insertInstance(issuedInstance("vi_jdbc_ov", "vdef_jdbc_ov", "marketing_grant", "vgrant_jdbc"));
+        repository.insertInstance(new VoucherInstanceRecord("vi_jdbc_ov", "vdef_jdbc_ov", "customer_jdbc", "VCvi_jdbc_ov", "marketing_grant",
+                "vgrant_jdbc", "issued", T0, null, null, null, null, false, T0, T0));
         // UNION 两源均可执行（partner 源无 fixture 时为空即可），统一台账行在列。
         PageResponse<VoucherOverviewRecord> page = repository.overview(null, "customer_jdbc", 1, 50);
         assertThat(page.items()).anySatisfy(row -> {
@@ -182,6 +183,19 @@ class VoucherJdbcIntegrationTests {
             assertThat(row.source()).isEqualTo("unified");
             assertThat(row.remainingTimes()).isEqualTo(1);
         });
+    }
+
+    /** 886-R8（BSM:827 券包按可用、已核销、已过期、已失效分组）：未用但已到到期时刻的显示已过期、剩余 0 次；没过期和没有到期时刻的仍可用。 */
+    @Test
+    void overviewShowsUnusedVouchersPastTheirExpiryAsExpired() {
+        repository.insertDefinition(goodsDefinition("vdef_jdbc_exp", "merchant_jdbc", null));
+        Instant now = Instant.now();
+        for (Object[] row : new Object[][] {{"vi_jdbc_past", now.minusSeconds(60)}, {"vi_jdbc_live", now.plusSeconds(3600)}, {"vi_jdbc_open", null}}) {
+            repository.insertInstance(new VoucherInstanceRecord((String) row[0], "vdef_jdbc_exp", "customer_expiry", "VC" + row[0], "marketing_grant",
+                    "vgrant_exp", "issued", T0, (Instant) row[1], null, null, null, false, T0, T0));
+        }
+        assertThat(repository.overview(null, "customer_expiry", 1, 50).items()).extracting(r -> r.id() + "|" + r.status() + "|" + r.remainingTimes())
+                .containsExactlyInAnyOrder("vi_jdbc_past|expired|0", "vi_jdbc_live|issued|1", "vi_jdbc_open|issued|1");
     }
 
     @Test

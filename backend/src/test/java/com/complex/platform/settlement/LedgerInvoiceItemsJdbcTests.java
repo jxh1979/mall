@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -262,6 +262,42 @@ class LedgerInvoiceItemsJdbcTests {
     }
 
     /**
+     * 886-R10（BSM:1804「平台内部各主体之间的往来需要开具发票」；BSM:1437；规矩 90）：停车抵免券的内部结算都由城市项目公司开——赠券按承担成本的公司各一行（同店当月
+     * 换公司的拆两行），积分兑换券开给全国积分结算中心，按月合计、收到多少出多少，锁账补录的冲正与重述并在原组；商户内部价券那几组不多出行，客人买券与退款不进清单。
+     */
+    @Test
+    void parkingVoucherSettlementsEnterInvoiceListPerPayingCompany() throws Exception {
+        String city = entity("be_lgi_city_" + s, "停车城市项目公司" + s, "project_company");
+        String center = entity("be_lgi_ctr_" + s, "全国积分结算中心" + s, "management_company");
+        String before = entity("be_lgi_bf_" + s, "换前酒吧公司" + s, "management_company");
+        String after = entity("be_lgi_af_" + s, "换后酒吧公司" + s, "management_company");
+        pay(parkingMonth(city, before, 2_000), 2_000);
+        pay(parkingMonth(city, after, 1_000), 1_000);
+        pay(item("payable", city, "partner_voucher", redeemedParkingVoucher(center), 2_000, PAY_DAY, "2026-06", null, null, false), 1_200);
+        String corrected = redeemedParkingVoucher(center);
+        String origin = item("payable", city, "partner_voucher", corrected, 2_000, PAY_DAY, "2026-06", null, null, true);
+        item("payable", city, "partner_voucher", corrected, -2_000, PAY_DAY, "2026-06", null, origin, true);
+        item("payable", city, "partner_voucher", corrected, 1_500, PAY_DAY, "2026-06", null, origin, true);
+        String order = "pvo_lgi_" + s;
+        jdbc.update("INSERT INTO parking_voucher_orders (id, project_id, customer_id, amount_cent, credit_minutes, payment_intent_id, receiver_entity_id,"
+                + " status, paid_at, voucher_instance_id, idempotency_key) VALUES (?, ?, ?, 500, 120, ?, ?, 'paid', TIMESTAMPTZ '2026-06-10 12:00:00+08', ?, ?)",
+                order, project, "cus_lgi_" + s, "pi_" + order, city, redeemedParkingVoucher(null), order);
+        jdbc.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, refund_channel, refund_direction, reason, status, project_id, source_type,"
+                + " requested_by, created_at, updated_at, succeeded_at) VALUES (?, ?, 500, 'wechat', 'original', '退券', 'success', ?, 'parking_refund', 'usr',"
+                + " now(), now(), TIMESTAMPTZ '2026-06-11 12:00:00+08')", "rf_" + order, order, project);
+
+        assertThat(generate()).isEqualTo(3);
+
+        list(JUNE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.buyer_name == '换前酒吧公司" + s + "')].amount_cent", contains(2_000)))
+                .andExpect(jsonPath("$.data.items[?(@.buyer_name == '换后酒吧公司" + s + "')].amount_cent", contains(1_000)))
+                .andExpect(jsonPath("$.data.items[?(@.buyer_name == '全国积分结算中心" + s + "')].amount_cent", contains(2_700)))
+                .andExpect(jsonPath("$.data.items[*].ledger_source", contains("parking_credit_cost", "parking_credit_cost", "parking_credit_cost")))
+                .andExpect(jsonPath("$.data.items[*].subject_entity_id", contains(city, city, city)))
+                .andExpect(jsonPath("$.data.items[*].invoice_item_name", contains("停车费", "停车费", "停车费")));
+    }
+
+    /**
      * 374-R6（BSM:1704「长沙项目公司就通用卡余额的实际消费向各业态的经营主体直接付款结算」；ENUM:86；BSM:1760）：按收款方逐行开给该综合体的城市项目公司，
      * 跨月追收在当期组里抵减；收款方是酒吧商户的按餐饮、开票主体为该酒吧收款主体；只有追收的组不出行。
      */
@@ -332,13 +368,27 @@ class LedgerInvoiceItemsJdbcTests {
         return receivable;
     }
 
-    /** 停车抵免成本月表与其月度应收（照 ParkingCreditService 写法：source_id＝月表编号），应收未收；返回应收编号。 */
+    /** 停车抵免成本月表与其月度应收（照 ParkingVoucherSettlement 写法：source_id＝月表编号），应收未收；返回应收编号。 */
     private String parkingMonth(String receiver, String bearer, long cent) {
-        String month = "pccm_lgi_" + s;
+        String month = "pccm_lgi_" + (++seq) + "_" + s;
         String receivable = item("receivable", bar, "parking_credit_cost", month, cent, PAY_DAY, "2026-06", bar, null, false);
         jdbc.update("INSERT INTO parking_credit_cost_months (id, project_id, merchant_id, bearer_entity_id, receiver_entity_id, cost_month, amount_cent,"
                 + " ar_ap_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", month, project, bar, bearer, receiver, JUNE, cent, receivable);
         return receivable;
+    }
+
+    /** 一张停车抵免券，bearer 为结算时记下的出钱公司；返回券编号（应付的 source_id）。 */
+    private String redeemedParkingVoucher(String bearer) {
+        String id = "vi_lgi_" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO customers (id, phone, masked_phone, status, created_at, updated_at) VALUES (?, ?, '***', 'active', now(), now())"
+                + " ON CONFLICT DO NOTHING", "cus_lgi_" + s, "enc:v1:cus_lgi_" + s);
+        jdbc.update("INSERT INTO voucher_definitions (id, name, voucher_kind, redeem_method, settlement_mode, status, transferable, created_at, updated_at)"
+                + " VALUES (?, '停车抵免券', 'parking', 'parking_payment', 'none', 'active', FALSE, now(), now()) ON CONFLICT DO NOTHING", "vdef_lgi_" + s);
+        jdbc.update("INSERT INTO voucher_instances (id, definition_id, customer_id, code, source_type, source_ref, status, issued_at, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, 'points_redemption', 'lgi', 'issued', now(), now(), now())", id, "vdef_lgi_" + s, "cus_lgi_" + s, id);
+        jdbc.update("INSERT INTO parking_vouchers (voucher_instance_id, project_id, customer_id, credit_minutes, bearer_entity_id) VALUES (?, ?, ?, 120, ?)",
+                id, project, "cus_lgi_" + s, bearer);
+        return id;
     }
 
     private String entity(String id, String name, String role) {

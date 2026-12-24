@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -400,7 +400,7 @@ class LedgerInvoiceCollectedJdbcTests {
         return receivable;
     }
 
-    /** 停车抵免成本月表与其月度应收（照 ParkingCreditService 写法：source_id＝月表编号），应收未收；返回应收编号。 */
+    /** 停车抵免成本月表与其月度应收（照 ParkingVoucherSettlement 写法：source_id＝月表编号），应收未收；返回应收编号。 */
     private String parkingMonth(String receiver, String bearer, long cent) {
         String month = "pccm_lgi_" + s;
         String receivable = item("receivable", bar, "parking_credit_cost", month, cent, PAY_DAY, "2026-06", bar, null, false);

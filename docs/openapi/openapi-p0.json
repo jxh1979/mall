@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.93",
+    "version": "V1.94",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -5050,6 +5050,7 @@
           "VOUCHER_MERCHANT_MISMATCH",
           "VOUCHER_ONE_PER_SETTLEMENT",
           "VOUCHER_KIND_NOT_DEDUCTIBLE",
+          "VOUCHER_PARKING_ONLY",
           "VOUCHER_ALREADY_REDEEMED",
           "VOUCHER_EXPIRED",
           "VOUCHER_REVOKED",
@@ -5100,7 +5101,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 O 段第 127 条 127-R3：收款人（cashier_staff_id，各支付渠道）取执行结账的那一次登录会话的操作人，不收请求填写，交班对账按它归入收银员（BSM 第 940、1066、1081 行）。第十八批 T 段第 157 条 157-R2：本次结账使挂起订单的账单（本单除已合并、作废外的全部账单，含合单后改指本账单的挂起）全部结清时，同一事务内挂起置已结清（settled）并写审计 bar.order_suspension_settled；应付为 0 的关单同样联动。第十八批 T 段第 157 条 157-R6（BSM:1108「取消后迟到到账进入待退款，不得恢复订单或继续出品」；DEC-R8-94-37「迟到到账须进入待退款并按原支付路径退款」）：账单所属订单的挂起已取消（cancelled）或已待退款（pending_refund）时为迟到到账——不判低消与账单状态，照常落该笔收款流水（payment_channel、POS 必填 pos_transaction_no、收款人同正常结账；settlement_amount_cent 必填且大于 0，否则 400 VALIDATION_FAILED），同一事务按作废并冲正同一口径（后收的先退、储值部分回原卡，其余挂一笔退款应付，source_id 为该笔收款流水编号）原路待退并把该笔流水置冲正；账单不改（仍作废）、不进营业额与分红；挂起置待退款（pending_refund），记 refund_ar_ap_item_id，审计 bar.order_suspension_late_payment；返回仍作废的账单。第十八批 AU 段第 328 条 328-R1：payment_channel=stored_value 时手机号不是会员或短信验证码不正确、已过期 409 CUSTOMER_OTP_INVALID（员工侧核客人验证码不回 401，401 只表示员工自己的登录会话失效），不扣储值、账单不变。第十八批 BD 段第 367 条 367-R1（BSM:833「①综合体通用卡：综合体内各商户通用」「消费时按客人指定的某一张卡扣减，不自动跨卡」；BSM:1066 酒吧支付方式含储值卡）：payment_channel=stored_value 时按客人指定的 stored_value_card 扣卡——merchant（缺省）扣本酒吧商户卡；general 扣账单所在综合体（桌台所挂铺位的项目，没挂铺位的取酒吧商户所属项目）的通用卡，综合体内各商户通用，收银为酒吧商户账号也可扣、不过商户范围闸；不自动跨卡，客人名下没有指定的那张卡 404 STORED_VALUE_ACCOUNT_NOT_FOUND，不扣储值、账单不变。反结与退款回冲按该笔消费流水回到原扣的那张卡。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按先后追加一条差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收。 第十八批 FF 段第 819、822、823 条。可计提金额变了，或按现在归属人的岗位费率算出的提成变了，都记差额，只改派销售的同样重算。账单那天的日结已锁定的，差额计入本次变动的月份，原月工资和拨付不动。这单执行过提成费率追溯的，再按追溯费率补一条。第十八批 FD 段第 803 条。派驻提成的这笔补付或追收按本次结清时刻另排付款日，不沿用原月结的付款日，应付可逐笔改期。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不结清。第十八批 EI 段第 741 条 741-R2（BSM:1063「消费达到该台位适用的最低消费，且该台位优惠后的应付款已全部结清后，定金原路退回」；「账单转入坏账的，对应定金先冻结」）：账单结清后按所在台组重判订台定金——台组消费达到最低消费、每张有消费的订单都开了账单且账单全部付清（并入别台主单的看主单；营业中账单作废还没重开的算没付清，关台时才按作废算清）、又没有转坏账的账单，才逐笔挂原路退款应付，每笔订台只挂一次；下单、加单与补足低消差额不再触发退回。"
+        "description": "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 O 段第 127 条 127-R3：收款人（cashier_staff_id，各支付渠道）取执行结账的那一次登录会话的操作人，不收请求填写，交班对账按它归入收银员（BSM 第 940、1066、1081 行）。第十八批 T 段第 157 条 157-R2：本次结账使挂起订单的账单（本单除已合并、作废外的全部账单，含合单后改指本账单的挂起）全部结清时，同一事务内挂起置已结清（settled）并写审计 bar.order_suspension_settled；应付为 0 的关单同样联动。第十八批 T 段第 157 条 157-R6（BSM:1108「取消后迟到到账进入待退款，不得恢复订单或继续出品」；DEC-R8-94-37「迟到到账须进入待退款并按原支付路径退款」）：账单所属订单的挂起已取消（cancelled）或已待退款（pending_refund）时为迟到到账——不判低消与账单状态，照常落该笔收款流水（payment_channel、POS 必填 pos_transaction_no、收款人同正常结账；settlement_amount_cent 必填且大于 0，否则 400 VALIDATION_FAILED），同一事务按作废并冲正同一口径（后收的先退、储值部分回原卡，其余挂一笔退款应付，source_id 为该笔收款流水编号）原路待退并把该笔流水置冲正；账单不改（仍作废）、不进营业额与分红；挂起置待退款（pending_refund），记 refund_ar_ap_item_id，审计 bar.order_suspension_late_payment；返回仍作废的账单。第十八批 AU 段第 328 条 328-R1：payment_channel=stored_value 时手机号不是会员或短信验证码不正确、已过期 409 CUSTOMER_OTP_INVALID（员工侧核客人验证码不回 401，401 只表示员工自己的登录会话失效），不扣储值、账单不变。第十八批 BD 段第 367 条 367-R1（BSM:833「①综合体通用卡：综合体内各商户通用」「消费时按客人指定的某一张卡扣减，不自动跨卡」；BSM:1066 酒吧支付方式含储值卡）：payment_channel=stored_value 时按客人指定的 stored_value_card 扣卡——merchant（缺省）扣本酒吧商户卡；general 扣账单所在综合体（桌台所挂铺位的项目，没挂铺位的取酒吧商户所属项目）的通用卡，综合体内各商户通用，收银为酒吧商户账号也可扣、不过商户范围闸；不自动跨卡，客人名下没有指定的那张卡 404 STORED_VALUE_ACCOUNT_NOT_FOUND，不扣储值、账单不变。反结与退款回冲按该笔消费流水回到原扣的那张卡。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按先后追加一条差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收。 第十八批 FF 段第 819、822、823 条。可计提金额变了，或按现在归属人的岗位费率算出的提成变了，都记差额，只改派销售的同样重算。账单那天的日结已锁定的，差额计入本次变动的月份，原月工资和拨付不动。这单执行过提成费率追溯的，再按追溯费率补一条。第十八批 FD 段第 803 条。派驻提成的这笔补付或追收按本次结清时刻另排付款日，不沿用原月结的付款日，应付可逐笔改期。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不结清。第十八批 EI 段第 741 条 741-R2（BSM:1063「消费达到该台位适用的最低消费，且该台位优惠后的应付款已全部结清后，定金原路退回」；「账单转入坏账的，对应定金先冻结」）：账单结清后按所在台组重判订台定金——台组消费达到最低消费、每张有消费的订单都开了账单且账单全部付清（并入别台主单的看主单；营业中账单作废还没重开的算没付清，关台时才按作废算清）、又没有转坏账的账单，才逐笔挂原路退款应付，每笔订台只挂一次；下单、加单与补足低消差额不再触发退回。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，带来抵账单 409 VOUCHER_PARKING_ONLY，账单不变。"
       }
     },
     "/api/v1/bar/bills/{bill_id}/stored-value/sms": {
@@ -6695,7 +6696,7 @@
           }
         },
         "x-auth-context": "customer-token",
-        "description": "被邀请人确认接受订卡邀请函，占一个名额（同一人重复确认返回原成员）。ROOT-03-R25（BSM 第 1036 行「邀请函二维码带防伪标记，被复制或篡改卡座、可进人数即无法接受」）：二维码载荷的 invitation_signature、table_id、capacity 一并回传，须与签发时一致且防伪标记核验通过，否则 409 BAR_INVITATION_SIGNATURE_INVALID、不占名额。名额已满 409 BAR_INVITATION_CAPACITY_EXHAUSTED。被开卡人移出的人再次接受＝沿用原记录重新占名额（BSM 第 870 行「名额释放后可再邀请他人」），名额已满同样 409；订台已取消（邀请函随之吊销）409 BAR_INVITATION_NOT_ACTIVE。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以邀请函所属订台的酒吧综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不占名额。 第十八批 R 段第 152 条 152-R2（第十八批裁决 34「销售可以通过微信等发送邀请函，客户点击后确定自己是订台人还是参与者」）：as_holder 为 true＝选「我是订台人」，订台尚无订台人（员工代订、一体机订台未被认领）时订台归到本人名下、签发时的开卡人占位成员改成本人（不另占名额），返回 is_holder 为 true 的成员；已有订台人 409 BAR_INVITATION_HOLDER_TAKEN，本人已作为参与者接受 409 BAR_INVITATION_ALREADY_ACCEPTED。as_holder 缺省或 false 按参与者接受。 第十八批 S 段第 167 条 167-R1（BSM:1079「转台……可邀请人数和最低消费额均按目标台规则执行」「合并后的可邀请人数……按两侧所包含全部原台的对应数值相加计算」；BSM:1036「已确认与已入场总人数不超过卡座可进人数」）：名额按当前台位或合并台组计——订台已开台的，按会话所在台组的可邀请人数（转台后为目标台的值，并台后为各原台之和）与台组内各订台已接受未入场、已入场成员合计判名额已满；尚未开台的仍按签发时的可进人数与本订台成员计。防伪核验仍按签发时的卡座与可进人数，原二维码继续有效。 第十八批 T 段第 167 条 167-R3a：拆台时分配过原台的邀请，名额按所分配原台的台组计，新接受的成员同样归该原台。",
+        "description": "被邀请人确认接受订卡邀请函，占一个名额（同一人重复确认返回原成员）。ROOT-03-R25（BSM 第 1036 行「邀请函二维码带防伪标记，被复制或篡改卡座、可进人数即无法接受」）：二维码载荷的 invitation_signature、table_id、capacity 一并回传，须与签发时一致且防伪标记核验通过，否则 409 BAR_INVITATION_SIGNATURE_INVALID、不占名额。名额已满 409 BAR_INVITATION_CAPACITY_EXHAUSTED。被开卡人移出的人再次接受＝沿用原记录重新占名额（BSM 第 870 行「名额释放后可再邀请他人」），名额已满同样 409；订台已取消（邀请函随之吊销）409 BAR_INVITATION_NOT_ACTIVE。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以邀请函所属订台的酒吧综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不占名额。 第十八批 R 段第 152 条 152-R2（第十八批裁决 34「销售可以通过微信等发送邀请函，客户点击后确定自己是订台人还是参与者」）：as_holder 为 true＝选「我是订台人」，订台尚无订台人（员工代订、一体机订台未被认领）时订台归到本人名下、签发时的开卡人占位成员改成本人（不另占名额），返回 is_holder 为 true 的成员；已有订台人 409 BAR_INVITATION_HOLDER_TAKEN，本人已作为参与者接受 409 BAR_INVITATION_ALREADY_ACCEPTED。as_holder 缺省或 false 按参与者接受。 第十八批 S 段第 167 条 167-R1（BSM:1079「转台……可邀请人数和最低消费额均按目标台规则执行」「合并后的可邀请人数……按两侧所包含全部原台的对应数值相加计算」；BSM:1036「已确认与已入场总人数不超过卡座可进人数」）：名额按当前台位或合并台组计——订台已开台的，按会话所在台组的可邀请人数（转台后为目标台的值，并台后为各原台之和）与台组内各订台已接受未入场、已入场成员合计判名额已满；尚未开台的仍按签发时的可进人数与本订台成员计。防伪核验仍按签发时的卡座与可进人数，原二维码继续有效。 第十八批 T 段第 167 条 167-R3a：拆台时分配过原台的邀请，名额按所分配原台的台组计，新接受的成员同样归该原台。 第十八批 FQ 段第 886 条 886-R4（BSM:1437「当天的卡座预订人开台后在当场次获赠一张。被邀请人不获赠」「过了当场次作废」）：选「我是订台人」归名成功、卡座或 VIP 包座已开台且当场次还没结束的，同一事务里赠本人一张停车抵免券，规则同 createBarTableSession；按参与者接受的不赠。",
         "x-failure-codes": [
           "BAR_INVITATION_SIGNATURE_INVALID",
           "BAR_INVITATION_CAPACITY_EXHAUSTED",
@@ -8739,7 +8740,7 @@
         ],
         "operationId": "getFourFlowChecks",
         "summary": "查询封账四流核对单（按综合体＋月份）",
-        "description": "第十八批 ET 段第 753 条 753-R2（BSM:1804「封账时对本期实际发生的每一类业务逐项核对，缺少生效配置、缺任一项核对结果或差异未清的，一律不得封账。」）：某综合体某月的四流核对单。本期发生了哪几类业务由系统判，不能手工改：该综合体与其下酒吧、商户当月日结汇总里金额、退款或笔数不为 0 的来源，当月通用卡充值，当月（按营业日）落账的应收应付台账来源（分红留存释放不落新行，当初的留存按落账算「分红留存待释放」，释放按释放时刻算「分红留存已释放」）；台账行没写综合体的按归属商户、往来商户、来源单反查，仍没有归属的各综合体都算发生；商户级卡充值平台不代收，不算（BSM:833）。响应 data：project_id、period_month、closed（该月是否已封账）、missing_config（数组，本期发生但今天没有生效配置的业务类型中文名）、types（数组，每项 type 业务类型键、type_label 中文名、items 四项，每项 item_no 项次 1 到 4、name 核对项名称、method 核对方法、result（passed 核对通过 / difference 差异未清）、note 说明、checked_by 核对人账号、checked_by_name 核对人档案姓名、checked_at 核对时间；还没有结果的 result 及其后各字段为空）。名称与方法取今天生效的配置，某项的名称或方法改过的须重新核对、按没有结果返回，没改的保留；已封账月份按封账时存下的名称、方法与结果原样返回，missing_config 为空。project_id 必填；period_month 不是 YYYY-MM 返回 400 VALIDATION_FAILED。范围同 closeFinancePeriod：商户账号 403 CROSS_MERCHANT_FORBIDDEN，该综合体不在可触及范围内 403 CROSS_PROJECT_FORBIDDEN；缺 finance.period_close.execute 返回 403 PERMISSION_DENIED。数据没标为最终的月份也能查看。成功留痕 finance.four_flow_check.viewed，失败留痕 finance.four_flow_check.view_failed（对象类型 finance_four_flow_check）。",
+        "description": "第十八批 ET 段第 753 条 753-R2（BSM:1804「封账时对本期实际发生的每一类业务逐项核对，缺少生效配置、缺任一项核对结果或差异未清的，一律不得封账。」）：某综合体某月的四流核对单。本期发生了哪几类业务由系统判，不能手工改：该综合体与其下酒吧、商户当月日结汇总里金额、退款或笔数不为 0 的来源，当月通用卡充值，当月（按营业日）落账的应收应付台账来源（分红留存释放不落新行，当初的留存按落账算「分红留存待释放」，释放按释放时刻算「分红留存已释放」）；台账行没写综合体的按归属商户、往来商户、来源单反查，仍没有归属的各综合体都算发生；商户级卡充值平台不代收，不算（BSM:833）。响应 data：project_id、period_month、closed（该月是否已封账）、missing_config（数组，本期发生但今天没有生效配置的业务类型中文名）、types（数组，每项 type 业务类型键、type_label 中文名、items 四项，每项 item_no 项次 1 到 4、name 核对项名称、method 核对方法、result（passed 核对通过 / difference 差异未清）、note 说明、checked_by 核对人账号、checked_by_name 核对人档案姓名、checked_at 核对时间；还没有结果的 result 及其后各字段为空）。其中客人花钱买停车抵免券单独为一类 parking_voucher「停车抵免券购买」，它与停车费都按付款单找到收款的综合体，只在那个综合体算发生（第十八批 FQ 段第 886 条 886-R17）。名称与方法取今天生效的配置，某项的名称或方法改过的须重新核对、按没有结果返回，没改的保留；已封账月份按封账时存下的名称、方法与结果原样返回，missing_config 为空。project_id 必填；period_month 不是 YYYY-MM 返回 400 VALIDATION_FAILED。范围同 closeFinancePeriod：商户账号 403 CROSS_MERCHANT_FORBIDDEN，该综合体不在可触及范围内 403 CROSS_PROJECT_FORBIDDEN；缺 finance.period_close.execute 返回 403 PERMISSION_DENIED。数据没标为最终的月份也能查看。成功留痕 finance.four_flow_check.viewed，失败留痕 finance.four_flow_check.view_failed（对象类型 finance_four_flow_check）。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.period_close.execute",
         "x-data-scope": "project",
@@ -31624,7 +31625,7 @@
           "customer"
         ],
         "operationId": "customerVoucherWallet",
-        "summary": "我的券包（客人端只读：积分兑换券/营销赠券/通票第三方券聚合，按状态分组展示）",
+        "summary": "我的券包（客人端只读：积分兑换券/营销赠券/停车抵免券/通票第三方券聚合，按状态分组展示）",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "customer",
         "x-terminal-allowed": [
@@ -32794,7 +32795,7 @@
         ],
         "operationId": "resolveBarBillAnomaly",
         "summary": "主管处置异常账单",
-        "description": "第十六批第 16 条（ENUM「异常状态的统一出口」：主管在系统内选择「更正后恢复」或「作废并冲正」两种方式之一处置，填写原因并留痕；恢复后回到进入异常之前的那个状态）：restored——payment_status 回到进入异常前的状态，已结账单再按已成功退款额重算部分退款／已退款；voided_reversed——账单 payment_status 与 settlement_status 置 void（已作废），已登记的收款流水按反结同一做法冲正（reversed，不再计入营收与对账），作废后收款返回 409 BAR_BILL_VOIDED，关台不再把它算作未结清。第十七批（操作员裁决补充第 1 条「全部自动冲回」）voided_reversed 同一事务内：实收减已成功登记退款的部分按收款倒序逐笔原路待退——储值部分当场回原卡，其余渠道合并挂一笔退款应付（direction=payable、source_type=refund、source_id=账单 ID）由财务实付结清，不另记账单退款调整；本单商户消费积分与成长值按有效消费为 0 全额冲回（待确认积分取消，已可用的扣回、不足挂待追回，成长值冲回后按当前滚动成长值重新定级）；本单销售提成置 void，工资单不再挂「酒吧账单尚未确认结算」（此前工资单记下的该项待定当即结清），已计入定格工资的在原期补发中以负额冲回；派驻／营销人员的该单提成已随提成月结拨付所属主体的，向所属主体追加一笔应收（direction=receivable、source_type=dispatch_commission_transfer、source_id=提成 ID）冲回，原月结不改；该单提成此前已执行卡座提成追溯调整的（第十八批 CR 段第 395 条），一并冲回：提成台账补记反向追溯调整行（source_type=settlement_retro、source_id＝原追溯申请编号），派驻期内挂过的追溯拨付同样追加一笔反向内部应收应付；反结重结、退款后按追溯费率补过的差额（第十八批 FF 段第 822 条）并入同一申请一起冲到 0；扣回已记成离职员工应收（staff_retro_recovery）的，没收的取消、已收的补发（第十八批 DH 段第 395 条 EC-R2 五、EC-R5）；作废后计提成返回 409 BAR_BILL_VOIDED。本单低消留款（min_spend_retained）与留款抵用（min_spend_retained_applied）置 reversed：留款含在实收里随作废退回、不再作台组抵用额，本单占用的台组留款回到台组余额。本单低消补足（min_spend_top_up）同样置 reversed：补足的钱已随作废退回，不再算低消进度，重开账单后须重新补足（第十八批 FY 段第 1054 条 1054-R1）。同一幂等键重放返回第一次结果、不重复退款。作废前已办过退款的只冲正未退部分的收款：收款流水整体置 reversed 后，被已退额（按退款原路同序、后收的先退）占用的部分按原收款时点、渠道另记一笔不冲正的留存流水，已退款仍在退款营业日冲减，作废账单在日结、分红与经营分析各期合计为 0；挂账账单（on_account）冲销挂账挂出的应收（追加一行 origin_item_id 回指原行、未收金额取反、status=reversed），原行之后登记收款 409 AR_AP_ITEM_REVERSED，原行已由财务收回的部分并入退款应付原路待退；本单收进的小费、服务费分项按全额退款处理，酒吧报酬月结出负额分配冲回；未退部分的退款应付实付结清后停车消费抵免同样重核。voided_reversed 与反结同一做法：结账营业日已锁定日结的 409 DAY_CLOSE_LOCKED（走补录调整流程），账单仍在异常；账单不在异常 409 BAR_BILL_NOT_ABNORMAL；账单不存在 404 BAR_BILL_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN；resolution、reason 必填，随成功审计留痕。第十八批 T 段第 157 条 157-R2（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：账单所属订单挂起未结清（已挂起待付款、取消审批中，含合单后改指本账单的挂起）时 voided_reversed 返回 409 BAR_ORDER_SUSPENDED_USE_CANCEL（须走经理审批取消或确认坏账），账单仍在异常；restored 不受影响。第十八批 AK 段第 225 条 225-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」）：处置范围闸在幂等之前——有商户号的账号（本店商户侧主管）只能处置本商户的账单，否则 403 CROSS_MERCHANT_FORBIDDEN；没有商户号的平台侧账号（财务 BP）按 bar.bill.anomaly.resolve 可触及该酒吧所属综合体即可办理，不可触及 403 CROSS_PROJECT_FORBIDDEN；账单不存在 404 BAR_BILL_NOT_FOUND；被范围闸拒绝的不落幂等记录。平台侧财务 BP 办理 voided_reversed 时，退款应付按账单所属酒吧及其综合体落账。第十八批 FD 段第 803 条。已随提成月结拨付的派驻提成，冲回应收按作废时刻另排到期日，不沿用原月结的付款日。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不作废。",
+        "description": "第十六批第 16 条（ENUM「异常状态的统一出口」：主管在系统内选择「更正后恢复」或「作废并冲正」两种方式之一处置，填写原因并留痕；恢复后回到进入异常之前的那个状态）：restored——payment_status 回到进入异常前的状态，已结账单再按已成功退款额重算部分退款／已退款；voided_reversed——账单 payment_status 与 settlement_status 置 void（已作废），已登记的收款流水按反结同一做法冲正（reversed，不再计入营收与对账），作废后收款返回 409 BAR_BILL_VOIDED，关台不再把它算作未结清。第十七批（操作员裁决补充第 1 条「全部自动冲回」）voided_reversed 同一事务内：实收减已成功登记退款的部分按收款倒序逐笔原路待退——储值部分当场回原卡，其余渠道合并挂一笔退款应付（direction=payable、source_type=refund、source_id=账单 ID）由财务实付结清，不另记账单退款调整；本单商户消费积分与成长值按有效消费为 0 全额冲回（待确认积分取消，已可用的扣回、不足挂待追回，成长值冲回后按当前滚动成长值重新定级）；本单销售提成置 void，工资单不再挂「酒吧账单尚未确认结算」（此前工资单记下的该项待定当即结清），已计入定格工资的在原期补发中以负额冲回；派驻／营销人员的该单提成已随提成月结拨付所属主体的，向所属主体追加一笔应收（direction=receivable、source_type=dispatch_commission_transfer、source_id=提成 ID）冲回，原月结不改；该单提成此前已执行卡座提成追溯调整的（第十八批 CR 段第 395 条），一并冲回：提成台账补记反向追溯调整行（source_type=settlement_retro、source_id＝原追溯申请编号），派驻期内挂过的追溯拨付同样追加一笔反向内部应收应付；反结重结、退款后按追溯费率补过的差额（第十八批 FF 段第 822 条）并入同一申请一起冲到 0；扣回已记成离职员工应收（staff_retro_recovery）的，没收的取消、已收的补发（第十八批 DH 段第 395 条 EC-R2 五、EC-R5）；作废后计提成返回 409 BAR_BILL_VOIDED。本单低消留款（min_spend_retained）与留款抵用（min_spend_retained_applied）置 reversed：留款含在实收里随作废退回、不再作台组抵用额，本单占用的台组留款回到台组余额。本单低消补足（min_spend_top_up）同样置 reversed：补足的钱已随作废退回，不再算低消进度，重开账单后须重新补足（第十八批 FY 段第 1054 条 1054-R1）。同一幂等键重放返回第一次结果、不重复退款。作废前已办过退款的只冲正未退部分的收款：收款流水整体置 reversed 后，被已退额（按退款原路同序、后收的先退）占用的部分按原收款时点、渠道另记一笔不冲正的留存流水，已退款仍在退款营业日冲减，作废账单在日结、分红与经营分析各期合计为 0；挂账账单（on_account）冲销挂账挂出的应收（追加一行 origin_item_id 回指原行、未收金额取反、status=reversed），原行之后登记收款 409 AR_AP_ITEM_REVERSED，原行已由财务收回的部分并入退款应付原路待退；本单收进的小费、服务费分项按全额退款处理，酒吧报酬月结出负额分配冲回。voided_reversed 与反结同一做法：结账营业日已锁定日结的 409 DAY_CLOSE_LOCKED（走补录调整流程），账单仍在异常；账单不在异常 409 BAR_BILL_NOT_ABNORMAL；账单不存在 404 BAR_BILL_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN；resolution、reason 必填，随成功审计留痕。第十八批 T 段第 157 条 157-R2（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：账单所属订单挂起未结清（已挂起待付款、取消审批中，含合单后改指本账单的挂起）时 voided_reversed 返回 409 BAR_ORDER_SUSPENDED_USE_CANCEL（须走经理审批取消或确认坏账），账单仍在异常；restored 不受影响。第十八批 AK 段第 225 条 225-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」）：处置范围闸在幂等之前——有商户号的账号（本店商户侧主管）只能处置本商户的账单，否则 403 CROSS_MERCHANT_FORBIDDEN；没有商户号的平台侧账号（财务 BP）按 bar.bill.anomaly.resolve 可触及该酒吧所属综合体即可办理，不可触及 403 CROSS_PROJECT_FORBIDDEN；账单不存在 404 BAR_BILL_NOT_FOUND；被范围闸拒绝的不落幂等记录。平台侧财务 BP 办理 voided_reversed 时，退款应付按账单所属酒吧及其综合体落账。第十八批 FD 段第 803 条。已随提成月结拨付的派驻提成，冲回应收按作废时刻另排到期日，不沿用原月结的付款日。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不作废。",
         "x-permission": "bar.bill.anomaly.resolve",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -36965,7 +36966,7 @@
         ],
         "operationId": "createBarTableSession",
         "summary": "创建酒水台位会话（开台）",
-        "description": "ROOT-03-R19（ENUM 第 100 行「排他锁，不是展示标记」）：台位正被有效预留占着时，只有带上占台的那笔订台号（reservation_id）才能开台，散客开台或带别的订台号 409 BAR_TABLE_ALREADY_RESERVED；带了即到店开台，该订台退出占台（含定金未付的订台），超时作业不再按爽约处理、已付定金不被没收。第十八批 I 段第 86 条（BSM 第 1021、1077 行）：带订台开台的会话销售取该订台的销售归属，sales_staff_id 只作直接到店开台的现场补选；卡座与 VIP 包坐的主责服务人按该卡座点位当日该场次排班指派——带了不在此刻已发布排班或真实顶班里的人 409 BAR_SERVICE_STAFF_NOT_SCHEDULED、不开台，不填时当班恰好一人即指派该人，多人或无人留空。第十八批 K 段第 95 条 95-R1（BSM 第 1021 行；第十八批 K 段裁决 21「开台记来源只看有没有订台、订台从哪里来；开台时不对客人的门票」）：开台自动判定并记录客人来源 guest_source——带订台且该订台不是员工代订（客人在 App／小程序自助订台）记 platform_own（平台自有渠道）；否则会话有销售记 marketing（营销带客）；否则 walk_in（自来客）。来源与销售成对（营销带客⇔有销售），转台、并台、拆台随客人走；回流渠道随第三方团购接入（清单第 47 条）再加。事后改派见 reassignBarTableSessionAttribution。第十八批 EI 段第 739 条 739-R1（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」）：有最低消费的台位须随开台一并提交首单 items，没带的 409 BAR_MIN_CONSUMPTION_NOT_MET；带了的在同一事务里按 createBarOrder 成首单，首单被拒（未达最低消费、沽清、已存档等，错误码同 createBarOrder）时会话、占台释放与台位状态一起回滚，订台照旧占着台位。成功时响应另带 first_order_id（首单编号，只在开台响应有值，没带 items 的为空）。没有最低消费的台位可以不带 items。带 items 的另须 bar.order.create。739-R5：平板点单对有最低消费的空位与已预留台位一次提交开台与首单，关台、转台、并台、拆台不在平板办理。",
+        "description": "ROOT-03-R19（ENUM 第 100 行「排他锁，不是展示标记」）：台位正被有效预留占着时，只有带上占台的那笔订台号（reservation_id）才能开台，散客开台或带别的订台号 409 BAR_TABLE_ALREADY_RESERVED；带了即到店开台，该订台退出占台（含定金未付的订台），超时作业不再按爽约处理、已付定金不被没收。第十八批 I 段第 86 条（BSM 第 1021、1077 行）：带订台开台的会话销售取该订台的销售归属，sales_staff_id 只作直接到店开台的现场补选；卡座与 VIP 包坐的主责服务人按该卡座点位当日该场次排班指派——带了不在此刻已发布排班或真实顶班里的人 409 BAR_SERVICE_STAFF_NOT_SCHEDULED、不开台，不填时当班恰好一人即指派该人，多人或无人留空。第十八批 K 段第 95 条 95-R1（BSM 第 1021 行；第十八批 K 段裁决 21「开台记来源只看有没有订台、订台从哪里来；开台时不对客人的门票」）：开台自动判定并记录客人来源 guest_source——带订台且该订台不是员工代订（客人在 App／小程序自助订台）记 platform_own（平台自有渠道）；否则会话有销售记 marketing（营销带客）；否则 walk_in（自来客）。来源与销售成对（营销带客⇔有销售），转台、并台、拆台随客人走；回流渠道随第三方团购接入（清单第 47 条）再加。事后改派见 reassignBarTableSessionAttribution。第十八批 EI 段第 739 条 739-R1（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」）：有最低消费的台位须随开台一并提交首单 items，没带的 409 BAR_MIN_CONSUMPTION_NOT_MET；带了的在同一事务里按 createBarOrder 成首单，首单被拒（未达最低消费、沽清、已存档等，错误码同 createBarOrder）时会话、占台释放与台位状态一起回滚，订台照旧占着台位。成功时响应另带 first_order_id（首单编号，只在开台响应有值，没带 items 的为空）。没有最低消费的台位可以不带 items。带 items 的另须 bar.order.create。739-R5：平板点单对有最低消费的空位与已预留台位一次提交开台与首单，关台、转台、并台、拆台不在平板办理。第十八批 FQ 段第 886 条 886-R4（BSM:1437「当天的卡座预订人开台后在当场次获赠一张。被邀请人不获赠」「过了当场次作废」）：带订台开卡座或 VIP 包座的，同一事务里赠订台客人一张停车抵免券，只抵该酒吧当个营业日内入场的车；只看订台的客人，没挂客人的按留存手机号找会员，还找不到就先不赠；每张订台、每位客人每家酒吧每个场次至多一张。停车参数没配齐的照常开台、不赠，留痕 parking.voucher.gift_skipped。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.table_session.create",
         "x-data-scope": "project-bar-table",
@@ -43685,6 +43686,7 @@
         ],
         "operationId": "listCustomerPointsRedemptionItems",
         "summary": "查询积分兑换商品目录",
+        "description": "第十八批 FQ 段第 886 条 886-R1（BSM:1437「用积分兑换」）：停车抵免券（item_type=parking_voucher）是虚拟券，没有货品：inventory_item_id、stock_location_id、stock_quantity 三项为空，其余兑换项三项都有值。",
         "x-auth-context": "customer-token",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
@@ -43715,6 +43717,7 @@
         ],
         "operationId": "listCustomerPointsRedemptions",
         "summary": "查询我的积分兑换记录",
+        "description": "第十八批 FQ 段第 886 条 886-R1（BSM:1437「用积分兑换」）：停车抵免券（item_type=parking_voucher）是虚拟券，没有货品：inventory_item_id、stock_location_id、stock_quantity 三项为空，其余兑换记录三项都有值。",
         "x-auth-context": "customer-token",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
@@ -43744,7 +43747,7 @@
         "operationId": "redeemCustomerPoints",
         "summary": "提交积分兑换",
         "x-auth-context": "customer-token",
-        "description": "PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以兑换项所属综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不扣积分；兑换项不属单一综合体（全局可见）的不判。",
+        "description": "PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以兑换项所属综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不扣积分；兑换项不属单一综合体（全局可见）的不判。第十八批 FQ 段第 886 条 886-R5（BSM:825「发券时扣积分、锁定项目和全部价格及规则版本」）：兑换停车抵免券时，发券当时锁定抵扣分钟与内部结算额（抵扣时长×每小时内部结算价），没有到期时间；项目停车参数没配齐 409 PARKING_POLICY_NOT_CONFIGURED，没有唯一有效的城市项目公司 409 CITY_PROJECT_COMPANY_MISSING，城市项目公司没有唯一已生效的停车抵免每小时内部结算价 409 PARKING_CREDIT_PRICE_MISSING，整笔兑换不成立、不扣积分；响应与兑换记录的 inventory_item_id、stock_location_id、stock_quantity 为空。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -45392,7 +45395,7 @@
         ],
         "operationId": "getEntityTaxProfit",
         "summary": "经营主体所属期收入、成本与利润汇总",
-        "description": "第十八批 AR 段第 233 条 233-R6（BSM:1760；第十八批裁决 60）：按经营主体与起止月份现算收入、成本与利润，只读、不落库。收入为按收入归属配置归到该主体的各类含税收入（与系统计算金额同一收入归集）；成本：平台主体（basis=platform）取该主体在平台内作为付款方的内部结算应付与作为发放主体的工资单税前应发，名下有酒吧商户的主体（basis=dividend）沿用持股分红税前口径取销货成本与费用，不扣税费；利润＝收入−成本，可为负。第十八批 CC 段第 401 条 401-R1（ENUM:297）：名下有游乐项目或有过游乐域内结算行的游乐商户（引进参股的游乐项目经营主体；有过游乐域内结算行的由第十八批 DA 段第 435 条依第十八批裁决 99②「之前的不动」补上，项目改正所属商户后原商户改前的收入仍算在其经营主体）的主体同为 basis=dividend，收入为游乐域内结算收入（game），成本分项同酒吧经营主体。第十八批 DQ 段第 620 条 620-R1、第 530 条 530-R1、第 717 条 717-R1（与持股分红正式单 computeDividendStatements 的酒吧域、门票域同口径）：basis=dividend 的酒吧经营主体逐店取数，catering 另含没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日，不设冲正），已结账单退品（退款分项即该商品）在退成当月减、退品被驳回追回的在追回当月加回；spv_service 另含通票送酒结算款（按台账所属月，兑付挂的应付为正、冲正挂的对冲应收为负，追溯台账行不在内）与通票送酒内部结算价追溯调整（含冲回，计执行或冲回当月）。第十八批 DQ 段第 716 条 716-R1、716-R2 与第 552 条 552-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的酒吧与游乐商户不算上文的名下酒吧商户与游乐商户，其经营主体走平台口径（basis=platform），并入该自营酒吧的整单已确认商品收入减已退成商品分项与没收的订台定金（catering）、月结服务费扣留（nonstd_service）、单一酒吧门票直付及其追溯与追收（ticket）；可分配池分账、通票送酒结算款、通票指定本店套餐与零元专属直付（按内部结算价）及它们的内部结算价追溯、单一酒吧门票综合服务费（含追溯、退票调整与渠道晚到补收）是本主体付给自己的，收入与成本两边都不计；成本另加自营店（酒吧与游乐商户）的销货成本 cost_inventory 与费用台账各类 expense_*（不含单一酒吧门票综合服务费四项；人工只计别的主体派驻人员的提成拨付与手工录入的，本主体发薪的已在 payroll）。自营游乐商户不做游乐域内结算（见 createAmusementVerification），其游乐收入照平台口径计、不另取。第十八批 EE 段第 720 条（BSM:1464 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的餐饮、零售、其他类店，店内收入与销货成本不并入，只从成本扣掉本主体付给自己的部分——有价的指定店套餐（exclusive_direct_settlement）在当月该业态份额行归本主体时扣（其他类只扣核销那一刻由本主体主管的），零元的指定店权益（gift_redemption，含跨月撤销追回）在当月结算单的赠送权益收款主体是本主体时扣，内部结算价追溯差额（internal_price_retro）按承担主体扣；两家公司之间真付的照计。三个查询参数都必填（服务层校验）：缺参数、月份不是年-月格式、截止月份早于起始月份返回 400 VALIDATION_FAILED；所属期内任一月没有已确认或已结清的月度分账单返回 409 TICKET_SETTLEMENT_PENDING，主体名下酒吧（含并入的自营酒吧）收入、退款或服务费扣留来源未定返回 409 BAR_REVENUE_PENDING。响应 data：revenue_cent（int64）、revenue_items（数组，每项 income_type、amount_cent、note，income_type 同税率版本闭集；note 为第十八批 DQ 段第 711 条该类收入里追溯调整与跨月撤销冲减的说明——门票追溯调整写费种、类别与所属原月，内部结算价追溯调整（通票指定本店套餐、通票送酒、游乐入场）写所属原月，单一酒吧门票综合服务费追溯调整或冲回、退票调整（第十八批 DU 段第 517 条）与渠道晚到补收（第 513 条）写所属月，「跨月撤销核销按原月重算之差在当期冲减」写所属原月，同类多条以「；」连接、去重；第 716 条并入了自营店的末尾写「含自营店：店名」（多家用「、」连接；只写本店在该类收入净额不为 0 的，同成本项）；都没有为空）、cost_cent（int64）、cost_items（数组，每项 cost_type、amount_cent、note（第十八批 DH 段第 395 条 E1-R11：追溯成本项写所属原月，如「所属 2026 年 11 月」；第十八批 DQ 段第 711 条：gift_redemption、channel_fee 并入了跨月撤销追回的写「含跨月撤销追回（所属 2026 年 11 月）」，多个原月用「、」连接；第 716 条起 gift_redemption 的跨月撤销追回与 internal_price_retro 的所属原月，都只写扣出付给本主体自营酒吧（第十八批 EE 段第 720 条起另含自营餐饮、零售、其他类店）那部分之后仍有的原月；第 716 条并入了自营店的末尾写「含自营店：店名」，与前文以「；」连接；其余为空））、profit_cent（int64）、basis（platform 平台主体口径 / dividend 持股分红税前口径）；金额为 0 的分项不列。cost_type：平台主体 payroll 工资单税前应发、payroll_former_payer 原公司提成往来（第 889 条（规矩 102）：员工换公司后新公司工资单扣回或补发的原公司提成，新公司加回、原公司冲减，记工资所属月；名下有酒吧的原公司只在原单那家酒吧已不由它经营时单列，仍由它经营的进「费用·人工」）、payroll_retro_receivable 离职员工提成追收（冲减工资；只在平台主体口径，挂应收当月记负）、payroll_retro_bad_debt 离职员工提成追收转坏账（加回工资；转坏账当月记正、撤销当月记负，名下有酒吧的发薪公司从「费用·人工」挪出单列）、pool_distribution 通票分账池内分配、pool_distribution_retro 通票分账追溯调整（已确认分账单上付给酒吧的池分账追溯行，按通票归属主体认，记执行当月；超池贴补不另列）、exclusive_direct_settlement 专属直付按内部结算价应直付、channel_fee 渠道费（通路费与销售渠道费；跨月撤销核销按原月重算之差在撤销所在月冲减，并入的 note 写所属原月）、channel_fee_retro 渠道费追溯调整（已确认分账单上受益主体为本主体的渠道费追溯行，记执行当月）、gift_redemption 赠送权益兑付（第十八批 DQ 段第 711 条 711-R1：另并入本期已确认或已结清月度分账单上跨月撤销追收行的赠付实付之差，与结算单表头赠付实付同口径）、compensation_fulfillment 游乐故障补偿履约、amusement_domain_settlement 游乐域内结算（游乐公司作为付款方的游乐域内结算应付减跨月撤销追收应收，第十八批 BR 段 357-R4）、commission_transfer_reversal 提成与报酬拨付冲回、media_ticket_share 传媒演出门票分成、points_issuance 积分发行费、internal_price_retro 内部结算价追溯调整（第十八批 DH 段第 395 条 E1P-R7：本主体承担的内部结算价追溯差额，含冲回，记执行或冲回当月、note 写所属原月）、points_voucher_settlement 积分兑换券内部结算（积分兑换券核销按内部结算价记出钱公司，按核销营业日，只计挂了应付的）、gift_voucher_settlement 营销赠券内部结算（第十八批 EE 段第 531 条：营销赠券核销按内部结算价记券定义的出资公司，按核销营业日，只计挂了应付的）；酒吧经营主体 cost_inventory 销货成本、expense_rent_allocation 房租分摊、expense_energy 能耗、expense_property_fee 物业费、expense_labor 人工、expense_amortization 摊销、expense_other 其他费用、expense_ticket_service_fee 单一酒吧门票综合服务费（不含改计到别的月的追溯部分、跨月退票的原锁定费部分与渠道晚到补收部分）、expense_ticket_service_fee_retro 单一酒吧门票综合服务费追溯（追溯差额计执行当月、退票里的追溯部分计退票当月，第十八批 DH 段第 395 条 SVC-R7）、expense_ticket_service_fee_refund_adjust 单一酒吧门票综合服务费退票调整（跨月整张退票即退款成功时刻所属该酒吧营业月不是计费月的，原锁定费部分（不含追溯）计退票当月、减少记负，原计费月的数不动，第十八批 DU 段第 517 条）、expense_ticket_service_fee_late_arrival 单一酒吧门票综合服务费渠道晚到补收（美团、抖音回流按客人付款时刻落进已过账计费月的单，月额增加的部分计收到那个月，原计费月的数不动，第十八批 DU 段第 513 条）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 FY 段第 511 条 511-R3、511-R11（BSM:749「通路费由收款的一方承担，计入其成本，计算净利润与分红时扣除」；规矩 111）：成本分项 channel_fee 另含本公司自己收到的全部第三方支付收款的通路费，取应收应付台账上归本公司收的款项及其原路退款、App 与小程序停车缴费、停车系统自己收的（没写通路或认不出通路的按聚合支付，平台已收过又回报的不重算）、经销线上支付及其退款（归销售主体）；费率取收款那一刻生效的，没配费率的不计，退款在退成那个月冲回，所以某个月的 channel_fee 可以为负。basis=dividend 的主体同样计入。名下酒吧自己收款的通路费在费用台账里（expense_other），不在 channel_fee，不会算两次。",
+        "description": "第十八批 AR 段第 233 条 233-R6（BSM:1760；第十八批裁决 60）：按经营主体与起止月份现算收入、成本与利润，只读、不落库。收入为按收入归属配置归到该主体的各类含税收入（与系统计算金额同一收入归集）；成本：平台主体（basis=platform）取该主体在平台内作为付款方的内部结算应付与作为发放主体的工资单税前应发，名下有酒吧商户的主体（basis=dividend）沿用持股分红税前口径取销货成本与费用，不扣税费；利润＝收入−成本，可为负。第十八批 CC 段第 401 条 401-R1（ENUM:297）：名下有游乐项目或有过游乐域内结算行的游乐商户（引进参股的游乐项目经营主体；有过游乐域内结算行的由第十八批 DA 段第 435 条依第十八批裁决 99②「之前的不动」补上，项目改正所属商户后原商户改前的收入仍算在其经营主体）的主体同为 basis=dividend，收入为游乐域内结算收入（game），成本分项同酒吧经营主体。第十八批 DQ 段第 620 条 620-R1、第 530 条 530-R1、第 717 条 717-R1（与持股分红正式单 computeDividendStatements 的酒吧域、门票域同口径）：basis=dividend 的酒吧经营主体逐店取数，catering 另含没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日，不设冲正），已结账单退品（退款分项即该商品）在退成当月减、退品被驳回追回的在追回当月加回；spv_service 另含通票送酒结算款（按台账所属月，兑付挂的应付为正、冲正挂的对冲应收为负，追溯台账行不在内）与通票送酒内部结算价追溯调整（含冲回，计执行或冲回当月）。第十八批 DQ 段第 716 条 716-R1、716-R2 与第 552 条 552-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的酒吧与游乐商户不算上文的名下酒吧商户与游乐商户，其经营主体走平台口径（basis=platform），并入该自营酒吧的整单已确认商品收入减已退成商品分项与没收的订台定金（catering）、月结服务费扣留（nonstd_service）、单一酒吧门票直付及其追溯与追收（ticket）；可分配池分账、通票送酒结算款、通票指定本店套餐与零元专属直付（按内部结算价）及它们的内部结算价追溯、单一酒吧门票综合服务费（含追溯、退票调整与渠道晚到补收）是本主体付给自己的，收入与成本两边都不计；成本另加自营店（酒吧与游乐商户）的销货成本 cost_inventory 与费用台账各类 expense_*（不含单一酒吧门票综合服务费四项；人工只计别的主体派驻人员的提成拨付与手工录入的，本主体发薪的已在 payroll）。自营游乐商户不做游乐域内结算（见 createAmusementVerification），其游乐收入照平台口径计、不另取。第十八批 EE 段第 720 条（BSM:1464 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的餐饮、零售、其他类店，店内收入与销货成本不并入，只从成本扣掉本主体付给自己的部分——有价的指定店套餐（exclusive_direct_settlement）在当月该业态份额行归本主体时扣（其他类只扣核销那一刻由本主体主管的），零元的指定店权益（gift_redemption，含跨月撤销追回）在当月结算单的赠送权益收款主体是本主体时扣，内部结算价追溯差额（internal_price_retro）按承担主体扣；两家公司之间真付的照计。三个查询参数都必填（服务层校验）：缺参数、月份不是年-月格式、截止月份早于起始月份返回 400 VALIDATION_FAILED；所属期内任一月没有已确认或已结清的月度分账单返回 409 TICKET_SETTLEMENT_PENDING，主体名下酒吧（含并入的自营酒吧）收入、退款或服务费扣留来源未定返回 409 BAR_REVENUE_PENDING。响应 data：revenue_cent（int64）、revenue_items（数组，每项 income_type、amount_cent、note，income_type 同税率版本闭集；note 为第十八批 DQ 段第 711 条该类收入里追溯调整与跨月撤销冲减的说明——门票追溯调整写费种、类别与所属原月，内部结算价追溯调整（通票指定本店套餐、通票送酒、游乐入场）写所属原月，单一酒吧门票综合服务费追溯调整或冲回、退票调整（第十八批 DU 段第 517 条）与渠道晚到补收（第 513 条）写所属月，「跨月撤销核销按原月重算之差在当期冲减」写所属原月，同类多条以「；」连接、去重；第 716 条并入了自营店的末尾写「含自营店：店名」（多家用「、」连接；只写本店在该类收入净额不为 0 的，同成本项）；都没有为空）、cost_cent（int64）、cost_items（数组，每项 cost_type、amount_cent、note（第十八批 DH 段第 395 条 E1-R11：追溯成本项写所属原月，如「所属 2026 年 11 月」；第十八批 DQ 段第 711 条：gift_redemption、channel_fee 并入了跨月撤销追回的写「含跨月撤销追回（所属 2026 年 11 月）」，多个原月用「、」连接；第 716 条起 gift_redemption 的跨月撤销追回与 internal_price_retro 的所属原月，都只写扣出付给本主体自营酒吧（第十八批 EE 段第 720 条起另含自营餐饮、零售、其他类店）那部分之后仍有的原月；第 716 条并入了自营店的末尾写「含自营店：店名」，与前文以「；」连接；其余为空））、profit_cent（int64）、basis（platform 平台主体口径 / dividend 持股分红税前口径）；金额为 0 的分项不列。cost_type：平台主体 payroll 工资单税前应发、payroll_former_payer 原公司提成往来（第 889 条（规矩 102）：员工换公司后新公司工资单扣回或补发的原公司提成，新公司加回、原公司冲减，记工资所属月；名下有酒吧的原公司只在原单那家酒吧已不由它经营时单列，仍由它经营的进「费用·人工」）、payroll_retro_receivable 离职员工提成追收（冲减工资；只在平台主体口径，挂应收当月记负）、payroll_retro_bad_debt 离职员工提成追收转坏账（加回工资；转坏账当月记正、撤销当月记负，名下有酒吧的发薪公司从「费用·人工」挪出单列）、pool_distribution 通票分账池内分配、pool_distribution_retro 通票分账追溯调整（已确认分账单上付给酒吧的池分账追溯行，按通票归属主体认，记执行当月；超池贴补不另列）、exclusive_direct_settlement 专属直付按内部结算价应直付、channel_fee 渠道费（通路费与销售渠道费；跨月撤销核销按原月重算之差在撤销所在月冲减，并入的 note 写所属原月）、channel_fee_retro 渠道费追溯调整（已确认分账单上受益主体为本主体的渠道费追溯行，记执行当月）、gift_redemption 赠送权益兑付（第十八批 DQ 段第 711 条 711-R1：另并入本期已确认或已结清月度分账单上跨月撤销追收行的赠付实付之差，与结算单表头赠付实付同口径）、compensation_fulfillment 游乐故障补偿履约、amusement_domain_settlement 游乐域内结算（游乐公司作为付款方的游乐域内结算应付减跨月撤销追收应收，第十八批 BR 段 357-R4）、commission_transfer_reversal 提成与报酬拨付冲回、media_ticket_share 传媒演出门票分成、points_issuance 积分发行费、internal_price_retro 内部结算价追溯调整（第十八批 DH 段第 395 条 E1P-R7：本主体承担的内部结算价追溯差额，含冲回，记执行或冲回当月、note 写所属原月）、points_voucher_settlement 积分兑换券内部结算（积分兑换券核销按内部结算价记出钱公司，按核销营业日，只计挂了应付的；积分兑换的停车抵免券取挂出的应付，按应付所属月，第十八批 FQ 段第 886 条 886-R10）、gift_voucher_settlement 营销赠券内部结算（第十八批 EE 段第 531 条：营销赠券核销按内部结算价记券定义的出资公司，按核销营业日，只计挂了应付的）；酒吧经营主体 cost_inventory 销货成本、expense_rent_allocation 房租分摊、expense_energy 能耗、expense_property_fee 物业费、expense_labor 人工、expense_amortization 摊销、expense_other 其他费用、expense_ticket_service_fee 单一酒吧门票综合服务费（不含改计到别的月的追溯部分、跨月退票的原锁定费部分与渠道晚到补收部分）、expense_ticket_service_fee_retro 单一酒吧门票综合服务费追溯（追溯差额计执行当月、退票里的追溯部分计退票当月，第十八批 DH 段第 395 条 SVC-R7）、expense_ticket_service_fee_refund_adjust 单一酒吧门票综合服务费退票调整（跨月整张退票即退款成功时刻所属该酒吧营业月不是计费月的，原锁定费部分（不含追溯）计退票当月、减少记负，原计费月的数不动，第十八批 DU 段第 517 条）、expense_ticket_service_fee_late_arrival 单一酒吧门票综合服务费渠道晚到补收（美团、抖音回流按客人付款时刻落进已过账计费月的单，月额增加的部分计收到那个月，原计费月的数不动，第十八批 DU 段第 513 条）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 FY 段第 511 条 511-R3、511-R11（BSM:749「通路费由收款的一方承担，计入其成本，计算净利润与分红时扣除」；规矩 111）：成本分项 channel_fee 另含本公司自己收到的全部第三方支付收款的通路费，取应收应付台账上归本公司收的款项及其原路退款、App 与小程序停车缴费、客人购买停车抵免券及其退款（第十八批 FQ 段第 886 条 886-R15；没有用于本次停车而退回的缴费不计收款，也不计退款）、停车系统自己收的（没写通路或认不出通路的按聚合支付，平台已收过又回报的不重算）、经销线上支付及其退款（归销售主体）；费率取收款那一刻生效的，没配费率的不计，退款在退成那个月冲回，所以某个月的 channel_fee 可以为负。basis=dividend 的主体同样计入。名下酒吧自己收款的通路费在费用台账里（expense_other），不在 channel_fee，不会算两次。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.entity_tax.view",
         "x-data-scope": "platform",
@@ -72885,7 +72888,7 @@
         ],
         "operationId": "listVoucherDefinitions",
         "summary": "券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态）",
-        "description": "第十八批 EE 段第 780、531 条：每行另带 transferable（能否转赠）、qualification_limited（资格限定券，为 true 时 transferable 必为 false）与 funding_entity_id（营销赠发由哪家公司出钱，主体 ID；为空＝只用于积分兑换，或不按内部结算价结）。",
+        "description": "第十八批 EE 段第 780、531 条：每行另带 transferable（能否转赠）、qualification_limited（资格限定券，为 true 时 transferable 必为 false）与 funding_entity_id（营销赠发由哪家公司出钱，主体 ID；为空＝只用于积分兑换，或不按内部结算价结）。第十八批 FQ 段第 886 条 886-R2：停车抵免券（voucher_kind=parking）每个综合体只有一条，随停车参数保存生成，没有归属商户。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -72968,7 +72971,7 @@
         ],
         "operationId": "createVoucherDefinition",
         "summary": "新建券定义（商户折扣券/店内实物券；外部伙伴券仍配置在通票权益模板 V282）",
-        "description": "第十八批 DH 段第 395 条 E1P-R3（追-172）：按内部结算价结的店内实物券，一张领几件（stock_quantity）就必须引用每份同样件数的价目，不符 400 VOUCHER_CATALOG_PACK_MISMATCH；一张券一个价、不乘件数；折扣券不查。第十八批 EE 段第 780 条（BSM:826「虚拟券默认不可转赠，券种可明确开放，资格类券强制不可转赠」）：transferable 不填按不可转赠；qualification_limited 与 transferable 同时为 true 的 400 VOUCHER_QUALIFICATION_NOT_TRANSFERABLE，不建券。第十八批 EE 段第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：funding_entity_id 填营销赠发由哪家公司出钱，可填的主体见 listVoucherFundingEntities；平台侧账号填了不存在或已停用的主体 400 VOUCHER_FUNDING_ENTITY_INVALID，商户账号填了自己经营公司以外的主体 403 VOUCHER_FUNDING_ENTITY_FORBIDDEN。券定义建好后不能改，要换出钱公司只能另建。响应同带 transferable、qualification_limited、funding_entity_id。",
+        "description": "第十八批 DH 段第 395 条 E1P-R3（追-172）：按内部结算价结的店内实物券，一张领几件（stock_quantity）就必须引用每份同样件数的价目，不符 400 VOUCHER_CATALOG_PACK_MISMATCH；一张券一个价、不乘件数；折扣券不查。第十八批 EE 段第 780 条（BSM:826「虚拟券默认不可转赠，券种可明确开放，资格类券强制不可转赠」）：transferable 不填按不可转赠；qualification_limited 与 transferable 同时为 true 的 400 VOUCHER_QUALIFICATION_NOT_TRANSFERABLE，不建券。第十八批 EE 段第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：funding_entity_id 填营销赠发由哪家公司出钱，可填的主体见 listVoucherFundingEntities；平台侧账号填了不存在或已停用的主体 400 VOUCHER_FUNDING_ENTITY_INVALID，商户账号填了自己经营公司以外的主体 403 VOUCHER_FUNDING_ENTITY_FORBIDDEN。券定义建好后不能改，要换出钱公司只能另建。响应同带 transferable、qualification_limited、funding_entity_id。第十八批 FQ 段第 886 条 886-R8：停车抵免券由停车参数生成，不能在此手工建，400 VALIDATION_FAILED。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.manage",
         "x-data-scope": "merchant",
@@ -73043,7 +73046,8 @@
           "customer"
         ],
         "operationId": "listVoucherInstances",
-        "summary": "券实例台账（收编积分兑换券＋营销赠券；状态机 issued→redeemed/expired/revoked）",
+        "summary": "券实例台账（收编积分兑换券＋营销赠券＋停车抵免券；状态机 issued→redeemed/expired/revoked）",
+        "description": "第十八批 FQ 段第 886 条 886-R1（BSM:1437「抵免券有三种来源」）：券种 voucher_kind 加 parking 停车抵免券，核销方式 redeem_method 加 parking_payment 停车缴费时抵扣，来源 source_type 加 parking_open_gift 开台获赠、purchase 购买。停车续缴后不再需要的停车抵免券由已使用退回未使用。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -73097,10 +73101,12 @@
               "type": "string",
               "enum": [
                 "points_redemption",
-                "marketing_grant"
+                "marketing_grant",
+                "parking_open_gift",
+                "purchase"
               ]
             },
-            "description": "来源筛选：积分兑换 / 营销赠发。"
+            "description": "来源筛选：积分兑换 / 营销赠发 / 开台获赠停车抵免券 / 购买停车抵免券。"
           },
           {
             "name": "page",
@@ -73147,7 +73153,7 @@
         ],
         "operationId": "issueVouchers",
         "summary": "营销赠发券（按定义给客人发放；商户 scope 只能发自家券）",
-        "description": "第十八批 EE 段第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：按内部结算价结（settlement_mode=internal_price）的券定义没有 funding_entity_id 的 400 VOUCHER_FUNDING_ENTITY_REQUIRED，一张都不发，须新建选定了出钱公司的券定义再发放。",
+        "description": "第十八批 EE 段第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：按内部结算价结（settlement_mode=internal_price）的券定义没有 funding_entity_id 的 400 VOUCHER_FUNDING_ENTITY_REQUIRED，一张都不发，须新建选定了出钱公司的券定义再发放。第十八批 FQ 段第 886 条 886-R8：停车抵免券按停车规则发放，不能在此赠发，400 VALIDATION_FAILED。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.manage",
         "x-data-scope": "merchant",
@@ -73341,6 +73347,7 @@
         "x-audit-event-failure": "voucher.redeem_failed",
         "x-failure-codes": [
           "VOUCHER_REQUIRES_BILL",
+          "VOUCHER_PARKING_ONLY",
           "VOUCHER_NOT_FOUND",
           "VOUCHER_ALREADY_REDEEMED",
           "VOUCHER_REVOKED",
@@ -73378,7 +73385,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": " ROOT-03-R32＝clients-R41（BSM 第 585 行「客人出示的门票核销码、权益核销码……都不是一张固定的图，而是每隔一段时间自动更新的动态码……截图、转发出去的旧码过了有效期就作废，验不过……权益转赠一经完成，原持有人手里的码立即全部作废」）：code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人；过期、已换新码或转赠后 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码一律 409 VOUCHER_DYNAMIC_CODE_REQUIRED；按 voucher_instance_id 定位的员工台账路径不变。核销成功同事务把该动态码置已用。有在途转赠照常核销，核销成功即作废在途转赠（void_reason=holder_redeemed；操作员裁决第十三批第 9 条「和门票一致不冻结（推荐）：发起转赠后原持有人仍可自用或改转他人，先成功的动作为准，其余自动作废」）。第十八批 L 段 103-R1（BSM 第 1197 行「酒水/礼品/高价值物料贴平台唯一二维码，出库须同时核验订单和物品码」）：店内实物券须带 trace_codes 逐件核验物品码——去空白去重后个数须等于每张券件数（400 TRACE_CODE_INCOMPLETE），每个码须已登记（404 TRACE_CODE_NOT_FOUND）、属本商户（403 CROSS_MERCHANT_FORBIDDEN）、登记的是本券货品（400 TRACE_CODE_MISMATCH），核验不过券与库存都不动；物品码随 voucher.redeemed 审计事件留存。第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 1004 行「……领取……都要记录设备、点位和时间。」）：工作手机与一体机（112-R2）也调本端点，核销成功留痕 voucher.redeemed 的 metadata 另记可信终端 terminal_type、设备号 device_id 与该设备在设备台账上的绑定点位 point_id（有才记）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 DH 段第 395 条 E1P-R2（改-3、追-175）：积分兑换券按发券时锁定的内部结算价结（被已执行的内部结算价追溯列过的按追溯后的价），营销赠券照旧按核销时的价；核销记录记核销营业日与出钱公司（积分兑换券＝发券时锁定的全国积分结算中心，发券时没有生效的全国积分参数的取核销时的，第十八批 EE 段第 527 条；营销赠券＝券定义的出资公司，第十八批 EE 段第 531 条）；出钱公司就是归属商户自己的经营公司时不挂应付，核销记录照写结算额与出钱公司（第十八批 EE 段第 531 条）。 商户内部价券核销时按核销营业月挂账，到期日留空，出账日由每日出账按 partner_voucher 规则补定付款时点，付账日规则或工作日日历没录好也不挡核销（第十八批 FH 段第 839 条）。积分兑换券与营销赠券原有取价口径不变。",
+        "description": " ROOT-03-R32＝clients-R41（BSM 第 585 行「客人出示的门票核销码、权益核销码……都不是一张固定的图，而是每隔一段时间自动更新的动态码……截图、转发出去的旧码过了有效期就作废，验不过……权益转赠一经完成，原持有人手里的码立即全部作废」）：code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人；过期、已换新码或转赠后 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码一律 409 VOUCHER_DYNAMIC_CODE_REQUIRED；按 voucher_instance_id 定位的员工台账路径不变。核销成功同事务把该动态码置已用。有在途转赠照常核销，核销成功即作废在途转赠（void_reason=holder_redeemed；操作员裁决第十三批第 9 条「和门票一致不冻结（推荐）：发起转赠后原持有人仍可自用或改转他人，先成功的动作为准，其余自动作废」）。第十八批 L 段 103-R1（BSM 第 1197 行「酒水/礼品/高价值物料贴平台唯一二维码，出库须同时核验订单和物品码」）：店内实物券须带 trace_codes 逐件核验物品码——去空白去重后个数须等于每张券件数（400 TRACE_CODE_INCOMPLETE），每个码须已登记（404 TRACE_CODE_NOT_FOUND）、属本商户（403 CROSS_MERCHANT_FORBIDDEN）、登记的是本券货品（400 TRACE_CODE_MISMATCH），核验不过券与库存都不动；物品码随 voucher.redeemed 审计事件留存。第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 1004 行「……领取……都要记录设备、点位和时间。」）：工作手机与一体机（112-R2）也调本端点，核销成功留痕 voucher.redeemed 的 metadata 另记可信终端 terminal_type、设备号 device_id 与该设备在设备台账上的绑定点位 point_id（有才记）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 DH 段第 395 条 E1P-R2（改-3、追-175）：积分兑换券按发券时锁定的内部结算价结（被已执行的内部结算价追溯列过的按追溯后的价），营销赠券照旧按核销时的价；核销记录记核销营业日与出钱公司（积分兑换券＝发券时锁定的全国积分结算中心，发券时没有生效的全国积分参数的取核销时的，第十八批 EE 段第 527 条；营销赠券＝券定义的出资公司，第十八批 EE 段第 531 条）；出钱公司就是归属商户自己的经营公司时不挂应付，核销记录照写结算额与出钱公司（第十八批 EE 段第 531 条）。 商户内部价券核销时按核销营业月挂账，到期日留空，出账日由每日出账按 partner_voucher 规则补定付款时点，付账日规则或工作日日历没录好也不挡核销（第十八批 FH 段第 839 条）。积分兑换券与营销赠券原有取价口径不变。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，在此核销 409 VOUCHER_PARKING_ONLY。",
         "parameters": [
           {
             "$ref": "#/components/parameters/GeoLatitude"
@@ -73396,7 +73403,7 @@
         ],
         "operationId": "previewVoucherRedemption",
         "summary": "按客人出示的券码查券（只读：不改券状态、不落惰性过期、不消费码、不动库存与预占）",
-        "description": "第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 985 行「扫码查看客人当前可领取的赠饮、礼物、积分兑换权益和领取状态。」）：工作手机与一体机（112-R2）核销或领取前按码查券。定位与越权同 redeemVoucher——code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人，否则 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码 409 VOUCHER_DYNAMIC_CODE_REQUIRED，不存在 404 VOUCHER_NOT_FOUND，他商户的券 403 CROSS_MERCHANT_FORBIDDEN。返回券名、券种、件数（店内实物券每张件数，即核销须逐件扫的物品码个数；其他券为空）、状态（到期未落库的按 expired 折算）、到期时间与不可核销原因（为空即可核销）。查券不扣单次授权（M723 操作员 2026-10-03）。",
+        "description": "第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 985 行「扫码查看客人当前可领取的赠饮、礼物、积分兑换权益和领取状态。」）：工作手机与一体机（112-R2）核销或领取前按码查券。定位与越权同 redeemVoucher——code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人，否则 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码 409 VOUCHER_DYNAMIC_CODE_REQUIRED，不存在 404 VOUCHER_NOT_FOUND，他商户的券 403 CROSS_MERCHANT_FORBIDDEN。返回券名、券种、件数（店内实物券每张件数，即核销须逐件扫的物品码个数；其他券为空）、状态（到期未落库的按 expired 折算）、到期时间与不可核销原因（为空即可核销）。查券不扣单次授权（M723 操作员 2026-10-03）。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，在此查券 409 VOUCHER_PARKING_ONLY。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.redeem",
         "x-data-scope": "merchant",
@@ -73411,6 +73418,7 @@
           "VOUCHER_DYNAMIC_CODE_REQUIRED",
           "VOUCHER_REDEEM_CODE_EXPIRED",
           "VOUCHER_NOT_FOUND",
+          "VOUCHER_PARKING_ONLY",
           "CROSS_MERCHANT_FORBIDDEN"
         ],
         "requestBody": {
@@ -73471,6 +73479,7 @@
         ],
         "operationId": "listVoucherOverview",
         "summary": "全部券聚合（读层并入不搬表：统一台账 ∪ 通票第三方合作券 V282）",
+        "description": "第十八批 FQ 段第 886 条 886-R8：统一台账里没使用但已过到期时间的券，status 返回 expired、remaining_times 为 0。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -79135,7 +79144,7 @@
         ],
         "operationId": "listSettlementInvoiceItems",
         "summary": "开票清单列表",
-        "description": "按结算单及积分发行费月账单生成的开票清单条目分页列表(开票主体/发票项目/税率/税额/凭证要件/开票状态)。积分发行费行(income_type=points_issuance)按该账单已收额生成,开票主体为账单收款方,points_bill_id 为来源积分月账单、buyer_entity_id/buyer_name 为购方(合同销售方),bill_id 为空;结算单行 points_bill_id 为空，buyer_entity_id、buyer_name 除下述业态份额行外为空。税率按开票主体、开票期间末日当时生效的税率版本取(主体特例优先,否则平台默认;该版本没有这笔费用记 0;第十八批 AR 段第 233 条 233-R2)。系统只生成清单交财务,不自建开票引擎。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：结算单行另含组合通票游乐、演出、餐饮、零售各业态的域间份额（含净额为正的追收与到期未核销归属，即月结过账挂的应付）行——income_type 为 game、show、catering、retail（新增 retail 零售），开票主体为该业态份额归属主体，buyer_entity_id、buyer_name 为娱乐平台公司，settlement_item_id 为空，按总额、不与代付相抵；代付另按「通票指定店代付」来源的开票规则，初值不对外开票（见末尾第十八批 EH 段）。290-R2（BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」；BSM:1145）：传媒演出结算（门票加价分配、固定演出费、酒水提成）付款到账后按已付生成（第十八批 EH 段第 705 条起出账不再即开）——income_type=show（文化服务费），开票主体为收方传媒公司，购方为付方（门票加价为娱乐平台公司；固定演出费、酒水提成为该酒吧的收款主体），期间为演出日所在月；响应新增 ar_ap_item_id（string，可空）＝该行来源的传媒演出结算台账行，其余行为空，这类行 bill_id、points_bill_id 为空；同一场次、同一费用的原行、冲正行与调整后新行合成一条链算账面、已付与已开，链上已开超过应开额列已超开（先红冲）。第十八批 BU 段第 374 条（BSM:1803）：另含平台内部主体其余往来的台账来源月度行——响应项另带 ledger_source（string，可空）：single_bar_service_fee 单店门票综合服务费、inventory_transfer 门店要货货款、dispatch_commission_transfer 派驻提成月结拨付、bar_payroll_transfer 酒吧报酬月结拨付、parking_credit_cost 停车抵免成本、general_card_consume 通用卡消费结算，第十八批 CD 段第 402 条（BSM:1803）另有 pass_drink_settlement 通票酒水结算、compensation_fulfillment 补偿新增履约结算、inventory_lending 商户借调货款与赔偿，其余行为空；这类行 bill_id、points_bill_id、ar_ap_item_id 为空。单店门票综合服务费：income_type=ticket，开票主体按 ticket_service_fee 收入归属，购方为该酒吧及其收款主体，期间为计费月，只取已挂应收的计费月，账面应得为未退票逐票费合计与锁定封顶取小。门店要货货款：income_type=goods，开票主体按 supply_goods 收入归属，购方为门店及其收款主体；往来对方为供货主体的应付按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日），货款调整的冲正与重述、收货方担责的损失一并计入，往来对方不是供货主体的（商户之间借调）另成 inventory_lending 行。派驻提成月结拨付、酒吧报酬月结拨付：income_type=staff_remuneration，两类分别成行，开票主体为人员所属主体，购方为该酒吧及其收款主体，账面应得按会计期间取应付减应收。原公司报酬往来 former_payer_transfer（第 889 条（规矩 102））：income_type=staff_remuneration，谁收款谁开票，员工换公司前后两家发薪公司互为购方，两个收付方向分别成行。停车抵免成本：income_type=parking，开票主体为停车收款主体城市项目公司，购方为承担主体。通用卡消费结算按收款方逐行：收款方是酒吧商户的为 catering，开票主体为该酒吧收款主体；收款方是游乐票、演出票收入归属主体的为 game、show；其余为 ticket；购方为该综合体唯一的城市项目公司，不唯一时为空；账面应得按会计期间取应付减撤销追收应收（跨月撤销的追收按所撤那笔消费的原消费月并回原组，第十八批 DN 段第 533 条），应开额小于等于 0 不出行。通票酒水结算（第 402 条；BSM:751、BSM:1691）：income_type=spv_service，开票主体为出品酒吧收款主体，购方为娱乐平台公司（通票收入归属主体），账面应得按出品酒吧与会计期间取应付减对冲应收，跨月的对冲应收按同一核销的原应付月并回原组（第十八批 DN 段第 533 条）。补偿新增履约结算（第 402 条；BSM:800）：income_type=spv_service，开票主体为提供方商户收款主体，购方为补偿批次承担主体，账面应得按原应付会计期间取应付减已付追收应收，冲正、重述与已付追收都并入原履约月。商户借调货款与赔偿（第 402 条；BSM:1201）：income_type=goods，开票主体为借出方收款主体，购方为借入方及其收款主体，取往来对方不是供货主体的门店要货台账应付（借调买断签收货款与无法归还的借用物赔偿），按到期日所在月合计，项目取台账行项目，缺时取借用单所属项目。共同口径：只出已结束月份；应开额＝账面应得与已收的较小者（第十八批 DN 段第 617 条，见下）；晚到的收付款另出差额行；由定时补开生成，红冲或作废后下一轮按新应开额重开。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，只列开票期间 period_start～period_end 整段落在时段内的条目，分页结果与 total 同一条件，periodStart 与时段同时生效。第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另成 ledger_source=retro_adjustment 行，不与原来那类的组相加减——取追溯台账里对方开给我们的一侧（差额行已付减冲回行已收回），按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月；收入类型、开票主体、购方同原来那类（通票分账、通票送酒、补偿为 spv_service，域间份额与到期未核销归属按业态为 game、show、catering、retail，派驻提成拨付为 staff_remuneration；补偿购方为决定补偿的那家公司，派驻提成拨付购方为该酒吧及其收款主体，域间份额、到期未核销归属与通票送酒购方为娱乐平台公司）；remark 为票面摘要（如「通票分账追溯调整（所属 2026 年 5 月）」）。单店门票综合服务费的追溯不进；通票指定店代付（第十八批 DT 段起改为此名）的追溯按该来源的开票规则（第十八批 EH 段第 707 条 707-R2，追-62、追-63）——主管公司补还的差额归执行月另起一组，开票主体为娱乐平台公司（追溯台账的我方主体）、购方为该主管公司，应退的扣原月代付行、列待红冲；游乐域内结算与内部价券的追溯进（第十八批 DN 段第 505 条 505-R2，追-160「差额等原单一起」），来源键（开票规则）同原单，购方为原单出钱的公司（追溯台账的我方主体：游乐公司、全国积分结算中心，营销赠券为券定义的出资公司）。结算单分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（见 settlementInvoiceSummary）；两类行都另扣以本单为原月、已过账的撤销追收（净额为负的才扣、以净额为限；分账明细行见第十八批 DN 段第 502 条，业态份额行自第十八批 EH 段第 705 条起）。第十八批 DH 段第 395 条 SVC-R8（追-62、改-6）：单店门票综合服务费的追溯补收另成 ledger_source=single_bar_service_fee_retro 行（不进 retro_adjustment 组），一个计费月一行，期间为执行月，应开额为该月已收先抵原账单后余下的部分、最多到追溯补收额，收入类型、开票主体与购方同单店门票综合服务费，remark 为「单店门票综合服务费追溯补收（所属 2026 年 5 月）」；单店门票综合服务费行的应开额相应不含追溯补收部分。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」）：响应项另带 source_key（string：往来来源键，取开票规则用，见 listInvoiceSubjectRules）。每行的 income_type、invoice_item_name、tax_category、evidence_required与是否对外开票，按 source_key 在该行所属月末（开票期间末日）已生效的开票规则版本取（上文各来源写的 income_type 是 V858 抄入的初值，以后随财务提交、三审加最高确认的新版本变）；来源没有规则的照样出行，income_type、invoice_item_name、tax_category、evidence_required 为空即「开票项目未配置」，此时税率、税额、文建费为 0；规则明示不对外开票的不出行。追溯补退组按原来那类的来源键取规则（通票分账同 pass_pool_share，其中单店门票与指定店直付同 exclusive_direct_share:商户业态，域间份额与到期未核销归属按业态同 pass_format_share:业态，其余同原来源名）。开票项目未配置的行照样能登记开票中、已开票并原样存结果（见 changeSettlementInvoiceItemStatus）。 第十八批 DN 段第 695 条 695-R2（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」「平台必须原样保存依法形成的涉税结果」）：vat_amount_cent、cultural_fee_cent 是系统计算税额与系统计算文建费（含税额×率÷(10000＋率)、含税额×率÷10000），按所用税率版本的舍入方式（rounding_mode，见 listEntityTaxRates）到分，不是发票税额，以开票平台结果为准。 第十八批 DN 段第 696 条 696-R1（PGM:302；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」）：响应项另带 actual_amount_cent、actual_tax_cent（int64：登记已开票时原样存的开票平台实际开票金额与实际税额）、amount_difference_cent（int64：实际开票金额−清单金额 amount_cent）、tax_difference_cent（int64：实际税额−系统计算税额 vat_amount_cent）、red_invoice_no、reversed_amount_cent、reversed_tax_cent（登记已红冲时原样存的红字发票号、红冲金额与红冲税额，红字票为负数）、pending_correction_by（string：该行待审批的登记改正申请的申请人，见 requestSettlementInvoiceCorrection），都可为空（未登记、没有待审批的改正为空）；差异只显示，已开额与超开仍按清单金额算。 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6；ENUM:45「只有“成功”的退款才计入“已退金额”」）：单店门票综合服务费、门店要货货款、商户借调货款与赔偿、派驻提成月结拨付、酒吧报酬月结拨付、停车抵免成本、通用卡消费结算、通票酒水结算、补偿新增履约结算的应开额＝账面应得（上文各类的取法，冲回、追收、对冲应收登记即扣）与已收的较小者，付多少开多少，余款到账后下一轮另出差额行。已收只计开票方收钱的一侧：应付行的已付合计；单店门票综合服务费取该计费月应收行已付合计减应退行已付合计（先填原账单、余下的再填追溯补收行），停车抵免成本取应收行已付合计，这两类再减这些收款上已成功的退款（申请中、处理中不扣）。 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；追-160；追-175「积分兑换券的钱由全国积分结算中心出」）：ledger_source 另有 amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算，同样按账面应得（应付）与已收（应付已付）取小。游乐域内结算按综合体、游乐商户、付款方与入场营业月成组，开票主体为游乐商户收款主体，购方为结算行付款方（游乐公司）；跨月撤销的追收按所撤那笔入场的营业月并回原组，已执行、没冲回的内部结算价追溯追收扣原月组。内部价券结算：券核销按综合体、券归属商户、出钱公司与核销营业月成组，购方为核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为券定义的出资公司），已执行、没冲回的追溯追收扣原月组；通票所含商户券按综合体、商户与出品店家营业日所在月（不按自然日）成组，购方按通票类别为娱乐平台公司（纯游乐通票以外）或游乐公司（纯游乐通票）；开票主体都为提供商户收款主体。往来对方不是入驻商户的（外部合作方）不进。这两类的 source_key 即来源名，开票规则没有初值，未配置照样出行（「开票项目未配置」）。 第十八批 DS 段第 698 条 698-R2（BSM:1760；ENUM:201）：开票主体该收入类型在开票期间末日没有已生效增值税版本（主体特例与平台默认都没有）的，vat_rate_bps、vat_amount_cent 为 null；没有已生效文化事业建设费版本的，cultural_fee_rate_bps、cultural_fee_cent 为 null（cultural_fee_applicable=false）——为空即税率未配置，与 0% 税率、不计文建费区分，页面写「税率未配置」；照常出行、不拦清单。vat_amount_cent 为空时 tax_difference_cent 也为空；settlementInvoiceSummary 的合计不计这些空值。 第十八批 EH 段第 705 条（BSM:1751「开票金额≤已收−已退−已开」；改-6）：结算单分账明细行、业态份额行与传媒演出结算行的应开额改为台账账面（月结过账挂的应付，含锁账补录的冲正与重述行）扣待红冲后与已付的较小者，没过账、没付款的不出行；余款到账后系统每分钟自动补一行，同一来源可有多行；门票综合服务费行仍按结算单当期额。响应项另带 source_label（string，可空）＝source_key 对应来源的中文名（同 listInvoiceSubjectRules 的 source_label），没有该来源的为空。 第十八批 EH 段第 709 条 709-R1（ENUM:201「每个主体 × 每类收入 × 每种税」）：单店门票与指定店直付的分账明细行，source_key 按商户业态取 exclusive_direct_share:bar／amusement／media／catering／retail／other；其余分账明细行仍为 pass_pool_share。 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」；BSM:1751）：ledger_source 另有 pass_domain_direct_settlement 通票指定店代付，按结算单与还垫款的主管公司成组，开票主体为娱乐平台公司，购方为该主管公司，期间为该结算单的月份；应开额为该单代付应收与主管公司已还（减成功退款）的较小者，净额为负的撤销追收与内部结算价追溯降价扣原月组。初值规则不对外开票，财务改成对外开票后才出行。 第十八批 EH 段第 708 条 708-R1（BSM:1804）：结算单分账明细、业态份额、传媒演出结算与台账来源各类，开票方与付款方是同一主体的都不出行。",
+        "description": "按结算单及积分发行费月账单生成的开票清单条目分页列表(开票主体/发票项目/税率/税额/凭证要件/开票状态)。积分发行费行(income_type=points_issuance)按该账单已收额生成,开票主体为账单收款方,points_bill_id 为来源积分月账单、buyer_entity_id/buyer_name 为购方(合同销售方),bill_id 为空;结算单行 points_bill_id 为空，buyer_entity_id、buyer_name 除下述业态份额行外为空。税率按开票主体、开票期间末日当时生效的税率版本取(主体特例优先,否则平台默认;该版本没有这笔费用记 0;第十八批 AR 段第 233 条 233-R2)。系统只生成清单交财务,不自建开票引擎。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：结算单行另含组合通票游乐、演出、餐饮、零售各业态的域间份额（含净额为正的追收与到期未核销归属，即月结过账挂的应付）行——income_type 为 game、show、catering、retail（新增 retail 零售），开票主体为该业态份额归属主体，buyer_entity_id、buyer_name 为娱乐平台公司，settlement_item_id 为空，按总额、不与代付相抵；代付另按「通票指定店代付」来源的开票规则，初值不对外开票（见末尾第十八批 EH 段）。290-R2（BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」；BSM:1145）：传媒演出结算（门票加价分配、固定演出费、酒水提成）付款到账后按已付生成（第十八批 EH 段第 705 条起出账不再即开）——income_type=show（文化服务费），开票主体为收方传媒公司，购方为付方（门票加价为娱乐平台公司；固定演出费、酒水提成为该酒吧的收款主体），期间为演出日所在月；响应新增 ar_ap_item_id（string，可空）＝该行来源的传媒演出结算台账行，其余行为空，这类行 bill_id、points_bill_id 为空；同一场次、同一费用的原行、冲正行与调整后新行合成一条链算账面、已付与已开，链上已开超过应开额列已超开（先红冲）。第十八批 BU 段第 374 条（BSM:1803）：另含平台内部主体其余往来的台账来源月度行——响应项另带 ledger_source（string，可空）：single_bar_service_fee 单店门票综合服务费、inventory_transfer 门店要货货款、dispatch_commission_transfer 派驻提成月结拨付、bar_payroll_transfer 酒吧报酬月结拨付、parking_credit_cost 停车抵免成本、general_card_consume 通用卡消费结算，第十八批 CD 段第 402 条（BSM:1803）另有 pass_drink_settlement 通票酒水结算、compensation_fulfillment 补偿新增履约结算、inventory_lending 商户借调货款与赔偿，其余行为空；这类行 bill_id、points_bill_id、ar_ap_item_id 为空。单店门票综合服务费：income_type=ticket，开票主体按 ticket_service_fee 收入归属，购方为该酒吧及其收款主体，期间为计费月，只取已挂应收的计费月，账面应得为未退票逐票费合计与锁定封顶取小。门店要货货款：income_type=goods，开票主体按 supply_goods 收入归属，购方为门店及其收款主体；往来对方为供货主体的应付按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日），货款调整的冲正与重述、收货方担责的损失一并计入，往来对方不是供货主体的（商户之间借调）另成 inventory_lending 行。派驻提成月结拨付、酒吧报酬月结拨付：income_type=staff_remuneration，两类分别成行，开票主体为人员所属主体，购方为该酒吧及其收款主体，账面应得按会计期间取应付减应收。原公司报酬往来 former_payer_transfer（第 889 条（规矩 102））：income_type=staff_remuneration，谁收款谁开票，员工换公司前后两家发薪公司互为购方，两个收付方向分别成行。停车抵免成本：income_type=parking，开票主体为停车收款主体城市项目公司，购方为承担的酒吧或全国积分结算中心（第十八批 FQ 段第 886 条 886-R9、886-R10）：获赠停车抵免券按月度应收成行，购方为该酒吧在开台营业日的合同主体，同店当月换公司的按承担公司各一行；积分兑换的停车抵免券按综合体、城市项目公司、出钱公司与应付会计期间成行，不另算内部价券结算；客人买券与退款不进清单。通用卡消费结算按收款方逐行：收款方是酒吧商户的为 catering，开票主体为该酒吧收款主体；收款方是游乐票、演出票收入归属主体的为 game、show；其余为 ticket；购方为该综合体唯一的城市项目公司，不唯一时为空；账面应得按会计期间取应付减撤销追收应收（跨月撤销的追收按所撤那笔消费的原消费月并回原组，第十八批 DN 段第 533 条），应开额小于等于 0 不出行。通票酒水结算（第 402 条；BSM:751、BSM:1691）：income_type=spv_service，开票主体为出品酒吧收款主体，购方为娱乐平台公司（通票收入归属主体），账面应得按出品酒吧与会计期间取应付减对冲应收，跨月的对冲应收按同一核销的原应付月并回原组（第十八批 DN 段第 533 条）。补偿新增履约结算（第 402 条；BSM:800）：income_type=spv_service，开票主体为提供方商户收款主体，购方为补偿批次承担主体，账面应得按原应付会计期间取应付减已付追收应收，冲正、重述与已付追收都并入原履约月。商户借调货款与赔偿（第 402 条；BSM:1201）：income_type=goods，开票主体为借出方收款主体，购方为借入方及其收款主体，取往来对方不是供货主体的门店要货台账应付（借调买断签收货款与无法归还的借用物赔偿），按到期日所在月合计，项目取台账行项目，缺时取借用单所属项目。共同口径：只出已结束月份；应开额＝账面应得与已收的较小者（第十八批 DN 段第 617 条，见下）；晚到的收付款另出差额行；由定时补开生成，红冲或作废后下一轮按新应开额重开。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，只列开票期间 period_start～period_end 整段落在时段内的条目，分页结果与 total 同一条件，periodStart 与时段同时生效。第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另成 ledger_source=retro_adjustment 行，不与原来那类的组相加减——取追溯台账里对方开给我们的一侧（差额行已付减冲回行已收回），按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月；收入类型、开票主体、购方同原来那类（通票分账、通票送酒、补偿为 spv_service，域间份额与到期未核销归属按业态为 game、show、catering、retail，派驻提成拨付为 staff_remuneration；补偿购方为决定补偿的那家公司，派驻提成拨付购方为该酒吧及其收款主体，域间份额、到期未核销归属与通票送酒购方为娱乐平台公司）；remark 为票面摘要（如「通票分账追溯调整（所属 2026 年 5 月）」）。单店门票综合服务费的追溯不进；通票指定店代付（第十八批 DT 段起改为此名）的追溯按该来源的开票规则（第十八批 EH 段第 707 条 707-R2，追-62、追-63）——主管公司补还的差额归执行月另起一组，开票主体为娱乐平台公司（追溯台账的我方主体）、购方为该主管公司，应退的扣原月代付行、列待红冲；游乐域内结算与内部价券的追溯进（第十八批 DN 段第 505 条 505-R2，追-160「差额等原单一起」），来源键（开票规则）同原单，购方为原单出钱的公司（追溯台账的我方主体：游乐公司、全国积分结算中心，营销赠券为券定义的出资公司）。结算单分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（见 settlementInvoiceSummary）；两类行都另扣以本单为原月、已过账的撤销追收（净额为负的才扣、以净额为限；分账明细行见第十八批 DN 段第 502 条，业态份额行自第十八批 EH 段第 705 条起）。第十八批 DH 段第 395 条 SVC-R8（追-62、改-6）：单店门票综合服务费的追溯补收另成 ledger_source=single_bar_service_fee_retro 行（不进 retro_adjustment 组），一个计费月一行，期间为执行月，应开额为该月已收先抵原账单后余下的部分、最多到追溯补收额，收入类型、开票主体与购方同单店门票综合服务费，remark 为「单店门票综合服务费追溯补收（所属 2026 年 5 月）」；单店门票综合服务费行的应开额相应不含追溯补收部分。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」）：响应项另带 source_key（string：往来来源键，取开票规则用，见 listInvoiceSubjectRules）。每行的 income_type、invoice_item_name、tax_category、evidence_required与是否对外开票，按 source_key 在该行所属月末（开票期间末日）已生效的开票规则版本取（上文各来源写的 income_type 是 V858 抄入的初值，以后随财务提交、三审加最高确认的新版本变）；来源没有规则的照样出行，income_type、invoice_item_name、tax_category、evidence_required 为空即「开票项目未配置」，此时税率、税额、文建费为 0；规则明示不对外开票的不出行。追溯补退组按原来那类的来源键取规则（通票分账同 pass_pool_share，其中单店门票与指定店直付同 exclusive_direct_share:商户业态，域间份额与到期未核销归属按业态同 pass_format_share:业态，其余同原来源名）。开票项目未配置的行照样能登记开票中、已开票并原样存结果（见 changeSettlementInvoiceItemStatus）。 第十八批 DN 段第 695 条 695-R2（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」「平台必须原样保存依法形成的涉税结果」）：vat_amount_cent、cultural_fee_cent 是系统计算税额与系统计算文建费（含税额×率÷(10000＋率)、含税额×率÷10000），按所用税率版本的舍入方式（rounding_mode，见 listEntityTaxRates）到分，不是发票税额，以开票平台结果为准。 第十八批 DN 段第 696 条 696-R1（PGM:302；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」）：响应项另带 actual_amount_cent、actual_tax_cent（int64：登记已开票时原样存的开票平台实际开票金额与实际税额）、amount_difference_cent（int64：实际开票金额−清单金额 amount_cent）、tax_difference_cent（int64：实际税额−系统计算税额 vat_amount_cent）、red_invoice_no、reversed_amount_cent、reversed_tax_cent（登记已红冲时原样存的红字发票号、红冲金额与红冲税额，红字票为负数）、pending_correction_by（string：该行待审批的登记改正申请的申请人，见 requestSettlementInvoiceCorrection），都可为空（未登记、没有待审批的改正为空）；差异只显示，已开额与超开仍按清单金额算。 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6；ENUM:45「只有“成功”的退款才计入“已退金额”」）：单店门票综合服务费、门店要货货款、商户借调货款与赔偿、派驻提成月结拨付、酒吧报酬月结拨付、停车抵免成本、通用卡消费结算、通票酒水结算、补偿新增履约结算的应开额＝账面应得（上文各类的取法，冲回、追收、对冲应收登记即扣）与已收的较小者，付多少开多少，余款到账后下一轮另出差额行。已收只计开票方收钱的一侧：应付行的已付合计；单店门票综合服务费取该计费月应收行已付合计减应退行已付合计（先填原账单、余下的再填追溯补收行），停车抵免成本取应收行已付合计（积分兑换的停车抵免券取应付行已付合计），这两类再减这些收款上已成功的退款（申请中、处理中不扣）。 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；追-160；追-175「积分兑换券的钱由全国积分结算中心出」）：ledger_source 另有 amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算，同样按账面应得（应付）与已收（应付已付）取小。游乐域内结算按综合体、游乐商户、付款方与入场营业月成组，开票主体为游乐商户收款主体，购方为结算行付款方（游乐公司）；跨月撤销的追收按所撤那笔入场的营业月并回原组，已执行、没冲回的内部结算价追溯追收扣原月组。内部价券结算：券核销按综合体、券归属商户、出钱公司与核销营业月成组，购方为核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为券定义的出资公司），已执行、没冲回的追溯追收扣原月组；通票所含商户券按综合体、商户与出品店家营业日所在月（不按自然日）成组，购方按通票类别为娱乐平台公司（纯游乐通票以外）或游乐公司（纯游乐通票）；开票主体都为提供商户收款主体。往来对方不是入驻商户的（外部合作方）不进。这两类的 source_key 即来源名，开票规则没有初值，未配置照样出行（「开票项目未配置」）。 第十八批 DS 段第 698 条 698-R2（BSM:1760；ENUM:201）：开票主体该收入类型在开票期间末日没有已生效增值税版本（主体特例与平台默认都没有）的，vat_rate_bps、vat_amount_cent 为 null；没有已生效文化事业建设费版本的，cultural_fee_rate_bps、cultural_fee_cent 为 null（cultural_fee_applicable=false）——为空即税率未配置，与 0% 税率、不计文建费区分，页面写「税率未配置」；照常出行、不拦清单。vat_amount_cent 为空时 tax_difference_cent 也为空；settlementInvoiceSummary 的合计不计这些空值。 第十八批 EH 段第 705 条（BSM:1751「开票金额≤已收−已退−已开」；改-6）：结算单分账明细行、业态份额行与传媒演出结算行的应开额改为台账账面（月结过账挂的应付，含锁账补录的冲正与重述行）扣待红冲后与已付的较小者，没过账、没付款的不出行；余款到账后系统每分钟自动补一行，同一来源可有多行；门票综合服务费行仍按结算单当期额。响应项另带 source_label（string，可空）＝source_key 对应来源的中文名（同 listInvoiceSubjectRules 的 source_label），没有该来源的为空。 第十八批 EH 段第 709 条 709-R1（ENUM:201「每个主体 × 每类收入 × 每种税」）：单店门票与指定店直付的分账明细行，source_key 按商户业态取 exclusive_direct_share:bar／amusement／media／catering／retail／other；其余分账明细行仍为 pass_pool_share。 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」；BSM:1751）：ledger_source 另有 pass_domain_direct_settlement 通票指定店代付，按结算单与还垫款的主管公司成组，开票主体为娱乐平台公司，购方为该主管公司，期间为该结算单的月份；应开额为该单代付应收与主管公司已还（减成功退款）的较小者，净额为负的撤销追收与内部结算价追溯降价扣原月组。初值规则不对外开票，财务改成对外开票后才出行。 第十八批 EH 段第 708 条 708-R1（BSM:1804）：结算单分账明细、业态份额、传媒演出结算与台账来源各类，开票方与付款方是同一主体的都不出行。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.invoice.view",
         "x-data-scope": "project",
@@ -82064,7 +82073,7 @@
         ],
         "operationId": "createFinanceRefundPaymentConfirmation",
         "summary": "财务退款待办发起付款确认",
-        "description": "第十八批 AM 段第 241 条 241-R5（BSM:1803「付款确认按全平台统一的审批模型执行——发起时指定这条主线的最终审批人……财务、法务及相关部门作为平行的相关部门线，各指定该部门的最终审批人……主线与各条平行线都通过才完成付款确认；具体流程按支付类型分别设定。」；第十八批裁决 55「所有应付都先走付款确认……退款、工资、货款各类都要设流程」、65（财务退款待办按来源各一个支付类型 finance_refund_＋来源，来源为 ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、dealer_order_refund、bar_deposit_rejection、bar_scan_order_rejection）、68「退款……按单发起」）：财务退款待办发起付款确认，object_type=finance_refund，金额取退款金额，收款方为原付款方（原收款退款取原应收的往来方，其余取原付款对象）。付款确认通过之前退款不派发网关、不能登记原路执行（见 createFinanceRefund、retryFinanceRefund、recordFinanceRefundExecution）。范围闸在幂等之前：按 finance.refund.create 的项目与商户范围取退款单（他项目 403 CROSS_PROJECT_FORBIDDEN，他商户 403 CROSS_MERCHANT_FORBIDDEN），不存在 404 REFUND_NOT_FOUND；经销退款（dealer_order_refund）另须 dealer.order.refund.execute 或 dealer.return.refund.execute，且业务订单与原收款两个项目都可触及（否则 403 CROSS_PROJECT_FORBIDDEN），来源关联缺失 409 DEALER_REFUND_SOURCE_MISSING，原审批、原收款与原路信息不符 409 DEALER_REFUND_SOURCE_MISMATCH；这些失败记 finance.payment_confirmation.request_failed，不占幂等键。该退款已有待审批或已通过的付款确认 409 PAYMENT_CONFIRMATION_EXISTS。请求体与审批规则同 createArApPaymentConfirmation：reason（事由）、final_approver_id（主线最终审批人）与幂等键必填，否则 400 VALIDATION_FAILED；parallel_lines 须为财务（finance_review）、法务（legal_review）两线及该支付类型在「组织层级与审批线」页设定的必带线各指定最终审批人，否则 400 APPROVAL_LINE_FINAL_APPROVER_REQUIRED，可另带其他在用的线；最终审批人不在发起人直接上级链上等按统一审批引擎 400（如 FINAL_APPROVER_NOT_IN_CHAIN）。复核单 action_type=finance.payment_confirm.finance_refund_＋来源。同一幂等键重发返回首次结果。成功留痕 finance.payment_confirmation.requested。",
+        "description": "第十八批 AM 段第 241 条 241-R5（BSM:1803「付款确认按全平台统一的审批模型执行——发起时指定这条主线的最终审批人……财务、法务及相关部门作为平行的相关部门线，各指定该部门的最终审批人……主线与各条平行线都通过才完成付款确认；具体流程按支付类型分别设定。」；第十八批裁决 55「所有应付都先走付款确认……退款、工资、货款各类都要设流程」、65（财务退款待办按来源各一个支付类型 finance_refund_＋来源，来源为 ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、dealer_order_refund、bar_deposit_rejection、bar_scan_order_rejection、parking_refund）、68「退款……按单发起」）：财务退款待办发起付款确认，object_type=finance_refund，金额取退款金额，收款方为原付款方（原收款退款取原应收的往来方，其余取原付款对象）。付款确认通过之前退款不派发网关、不能登记原路执行（见 createFinanceRefund、retryFinanceRefund、recordFinanceRefundExecution）。范围闸在幂等之前：按 finance.refund.create 的项目与商户范围取退款单（他项目 403 CROSS_PROJECT_FORBIDDEN，他商户 403 CROSS_MERCHANT_FORBIDDEN），不存在 404 REFUND_NOT_FOUND；经销退款（dealer_order_refund）另须 dealer.order.refund.execute 或 dealer.return.refund.execute，且业务订单与原收款两个项目都可触及（否则 403 CROSS_PROJECT_FORBIDDEN），来源关联缺失 409 DEALER_REFUND_SOURCE_MISSING，原审批、原收款与原路信息不符 409 DEALER_REFUND_SOURCE_MISMATCH；这些失败记 finance.payment_confirmation.request_failed，不占幂等键。该退款已有待审批或已通过的付款确认 409 PAYMENT_CONFIRMATION_EXISTS。请求体与审批规则同 createArApPaymentConfirmation：reason（事由）、final_approver_id（主线最终审批人）与幂等键必填，否则 400 VALIDATION_FAILED；parallel_lines 须为财务（finance_review）、法务（legal_review）两线及该支付类型在「组织层级与审批线」页设定的必带线各指定最终审批人，否则 400 APPROVAL_LINE_FINAL_APPROVER_REQUIRED，可另带其他在用的线；最终审批人不在发起人直接上级链上等按统一审批引擎 400（如 FINAL_APPROVER_NOT_IN_CHAIN）。复核单 action_type=finance.payment_confirm.finance_refund_＋来源。同一幂等键重发返回首次结果。成功留痕 finance.payment_confirmation.requested。",
         "x-permission": "finance.refund.create",
         "x-data-scope": "project-order",
         "x-terminal-allowed": [
@@ -82364,7 +82373,7 @@
         ],
         "operationId": "listPaymentConfirmationFlows",
         "summary": "查询付款确认各支付类型的必带平行线",
-        "description": "第十八批 AM 段第 241 条 241-R8（BSM:1803「具体流程按支付类型分别设定」；第十八批裁决 66「每类必带财务、法务两线，其他部门线由发起人按单另加」、67「审批线页设定」）：列出付款确认全部 44 个支付类型（全平台配置，按 PaymentConfirmationType 顺序，不按项目过滤）及各类在财务（finance_review）、法务（legal_review）两线之外还必带的平行线，供「组织层级与审批线」页「付款确认流程」表。data 为数组，每项 payment_type、payment_type_label（中文名）、line_codes（未设定为空数组，出厂均为空）。缺 access.role.assign 403 PERMISSION_DENIED。",
+        "description": "第十八批 AM 段第 241 条 241-R8（BSM:1803「具体流程按支付类型分别设定」；第十八批裁决 66「每类必带财务、法务两线，其他部门线由发起人按单另加」、67「审批线页设定」）：列出付款确认全部 45 个支付类型（全平台配置，按 PaymentConfirmationType 顺序，不按项目过滤）及各类在财务（finance_review）、法务（legal_review）两线之外还必带的平行线，供「组织层级与审批线」页「付款确认流程」表。data 为数组，每项 payment_type、payment_type_label（中文名）、line_codes（未设定为空数组，出厂均为空）。缺 access.role.assign 403 PERMISSION_DENIED。",
         "x-permission": "access.role.assign",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -82379,7 +82388,7 @@
         ],
         "responses": {
           "200": {
-            "description": "返回 44 个支付类型及各自两线之外的必带线。",
+            "description": "返回 45 个支付类型及各自两线之外的必带线。",
             "content": {
               "application/json": {
                 "schema": {
@@ -82422,7 +82431,7 @@
         ],
         "operationId": "savePaymentConfirmationFlow",
         "summary": "设定某支付类型两线之外的必带平行线",
-        "description": "第十八批 AM 段第 241 条 241-R8（BSM:1803「具体流程按支付类型分别设定」；第十八批裁决 66「每类必带财务、法务两线，其他部门线由发起人按单另加」、67「审批线页设定」——与各线最低起点层级同一处、同一门禁，不新增权限码）：设定某支付类型在财务、法务两线之外还必带的平行线，整体覆盖，line_codes 为空数组即清空（只带两线）。门禁 access.role.assign（缺 403 PERMISSION_DENIED）；流程是全平台配置，只许平台管理员或可管理全部项目的账号设定（同 upsertApprovalLine 对无归属全局线的口径），只能到部分项目的账号 403 CROSS_ORG_FORBIDDEN；payment_type 不在 44 个支付类型内 404 PAYMENT_TYPE_NOT_FOUND；缺幂等键 400 VALIDATION_FAILED；以上在幂等之前判。line_codes 每项须为在用的审批线，不存在或已停用 400 APPROVAL_LINE_NOT_CONFIGURED，含空值 400 VALIDATION_FAILED，重复的去重。设定后发起该类付款确认须为这些线各指定最终审批人（否则 400 APPROVAL_LINE_FINAL_APPROVER_REQUIRED），已发起的付款确认不受影响（审批链在发起时生成）。响应 data 为 payment_type、payment_type_label、line_codes。同一幂等键重发返回首次结果。成功留痕 access.payment_confirmation_flow.saved（带 line_codes）。",
+        "description": "第十八批 AM 段第 241 条 241-R8（BSM:1803「具体流程按支付类型分别设定」；第十八批裁决 66「每类必带财务、法务两线，其他部门线由发起人按单另加」、67「审批线页设定」——与各线最低起点层级同一处、同一门禁，不新增权限码）：设定某支付类型在财务、法务两线之外还必带的平行线，整体覆盖，line_codes 为空数组即清空（只带两线）。门禁 access.role.assign（缺 403 PERMISSION_DENIED）；流程是全平台配置，只许平台管理员或可管理全部项目的账号设定（同 upsertApprovalLine 对无归属全局线的口径），只能到部分项目的账号 403 CROSS_ORG_FORBIDDEN；payment_type 不在 45 个支付类型内 404 PAYMENT_TYPE_NOT_FOUND；缺幂等键 400 VALIDATION_FAILED；以上在幂等之前判。line_codes 每项须为在用的审批线，不存在或已停用 400 APPROVAL_LINE_NOT_CONFIGURED，含空值 400 VALIDATION_FAILED，重复的去重。设定后发起该类付款确认须为这些线各指定最终审批人（否则 400 APPROVAL_LINE_FINAL_APPROVER_REQUIRED），已发起的付款确认不受影响（审批链在发起时生成）。响应 data 为 payment_type、payment_type_label、line_codes。同一幂等键重发返回首次结果。成功留痕 access.payment_confirmation_flow.saved（带 line_codes）。",
         "x-permission": "access.role.assign",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -97172,7 +97181,7 @@
         ],
         "operationId": "getParkingPolicy",
         "summary": "查看本项目停车业务参数",
-        "description": "BSM「停车场」L1434～L1437：免费时长、超出后按小时计费、每日封顶、离场宽限、消费抵免门槛与抵免时长、员工车辆优惠均为业务参数（按项目可配，须同时配置上下限；出厂默认值实施前补定）。项目未配置返回 409 PARKING_POLICY_NOT_CONFIGURED，不回落任何默认值；跨项目 403 CROSS_PROJECT_FORBIDDEN。返回另带 vendor_endpoint_key（停车系统接口编号，可为空，空＝还没填；第十八批 FY 段第 1091 条 1091-R12）。",
+        "description": "BSM「停车场」L1434～L1437：免费时长、超出后按小时计费、每日封顶、离场宽限、每张停车抵免券抵扣的时长、兑换所需积分与售价、员工车辆优惠八项均为业务参数（按项目可配，须同时配置上下限；不设出厂默认值）。项目未配置返回 409 PARKING_POLICY_NOT_CONFIGURED，不回落任何默认值；跨项目 403 CROSS_PROJECT_FORBIDDEN。返回另带 vendor_endpoint_key（停车系统接口编号，可为空，空＝还没填；第十八批 FY 段第 1091 条 1091-R12）。",
         "x-permission": "parking.ops.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -97218,7 +97227,7 @@
         ],
         "operationId": "saveParkingPolicy",
         "summary": "配置本项目停车业务参数（值与上下限同配）",
-        "description": "BSM「停车场」L1434～L1437「业务参数，按项目可配，须同时配置上下限」：七项参数及各自上下限须一次给齐（缺任一 400 PARKING_POLICY_BOUNDS_REQUIRED），且 0 ≤ 下限 ≤ 值 ≤ 上限、员工优惠上限不超过 10000（否则 400 PARKING_POLICY_OUT_OF_BOUNDS）；只作用于该项目，跨项目 403 CROSS_PROJECT_FORBIDDEN。保存后经开放接口下发给停车系统。第十八批 FY 段第 1091 条 1091-R12：可另带 vendor_endpoint_key（停车系统的接口编号，接口与密钥由信息技术先登记），填了就把这个接口绑到本综合体，本综合体原来绑的换成新填的，不填原绑定不动。编号没登记过或已停用 400 PARKING_ENDPOINT_NOT_REGISTERED，已绑给别的综合体 409 PARKING_ENDPOINT_ALREADY_BOUND，这两种情况参数也一起不保存。返回带现在绑定的编号；填了编号的，parking.policy_saved 留痕同记。",
+        "description": "BSM「停车场」L1434～L1437「业务参数，按项目可配，须同时配置上下限」：八项参数及各自上下限须一次给齐（缺任一 400 PARKING_POLICY_BOUNDS_REQUIRED），且 0 ≤ 下限 ≤ 值 ≤ 上限、员工优惠上限不超过 10000、停车抵免券三项（每张抵扣时长、兑换所需积分、售价）下限不小于 1（否则 400 PARKING_POLICY_OUT_OF_BOUNDS）；只作用于该项目，跨项目 403 CROSS_PROJECT_FORBIDDEN。保存后经开放接口下发给停车系统。第十八批 FQ 段第 886 条 886-R2（BSM:1437「每张券抵扣的时长、兑换所需积分和售价为业务参数（按项目可配，须同时配置上下限）」）：去掉消费门槛三项；同一事务里维护本综合体唯一的一条停车抵免券定义和一条积分兑换目录项，再存只更新名称与所需积分；已发的券按发券时锁定的分钟数，不受影响。第十八批 FY 段第 1091 条 1091-R12：可另带 vendor_endpoint_key（停车系统的接口编号，接口与密钥由信息技术先登记），填了就把这个接口绑到本综合体，本综合体原来绑的换成新填的，不填原绑定不动。编号没登记过或已停用 400 PARKING_ENDPOINT_NOT_REGISTERED，已绑给别的综合体 409 PARKING_ENDPOINT_ALREADY_BOUND，这两种情况参数也一起不保存。返回带现在绑定的编号；填了编号的，parking.policy_saved 留痕同记。",
         "x-permission": "parking.config.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -97260,12 +97269,15 @@
                   "exit_grace_minutes",
                   "exit_grace_minutes_min",
                   "exit_grace_minutes_max",
-                  "credit_threshold_cent",
-                  "credit_threshold_cent_min",
-                  "credit_threshold_cent_max",
                   "credit_minutes",
                   "credit_minutes_min",
                   "credit_minutes_max",
+                  "voucher_points_cost",
+                  "voucher_points_cost_min",
+                  "voucher_points_cost_max",
+                  "voucher_price_cent",
+                  "voucher_price_cent_min",
+                  "voucher_price_cent_max",
                   "staff_discount_bp",
                   "staff_discount_bp_min",
                   "staff_discount_bp_max"
@@ -97348,41 +97360,59 @@
                     "minimum": 0,
                     "description": "提前缴费后的离场宽限时限（分钟）上限"
                   },
-                  "credit_threshold_cent": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0,
-                    "description": "消费抵免门槛（分）"
-                  },
-                  "credit_threshold_cent_min": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0,
-                    "description": "消费抵免门槛（分）下限"
-                  },
-                  "credit_threshold_cent_max": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0,
-                    "description": "消费抵免门槛（分）上限"
-                  },
                   "credit_minutes": {
                     "type": "integer",
                     "format": "int64",
-                    "minimum": 0,
-                    "description": "抵免时长（分钟）"
+                    "minimum": 1,
+                    "description": "每张停车抵免券抵扣的时长（分钟）"
                   },
                   "credit_minutes_min": {
                     "type": "integer",
                     "format": "int64",
-                    "minimum": 0,
-                    "description": "抵免时长（分钟）下限"
+                    "minimum": 1,
+                    "description": "每张停车抵免券抵扣的时长（分钟）下限"
                   },
                   "credit_minutes_max": {
                     "type": "integer",
                     "format": "int64",
-                    "minimum": 0,
-                    "description": "抵免时长（分钟）上限"
+                    "minimum": 1,
+                    "description": "每张停车抵免券抵扣的时长（分钟）上限"
+                  },
+                  "voucher_points_cost": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "兑换一张停车抵免券所需积分"
+                  },
+                  "voucher_points_cost_min": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "兑换一张停车抵免券所需积分下限"
+                  },
+                  "voucher_points_cost_max": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "兑换一张停车抵免券所需积分上限"
+                  },
+                  "voucher_price_cent": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "停车抵免券售价（分）"
+                  },
+                  "voucher_price_cent_min": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "停车抵免券售价（分）下限"
+                  },
+                  "voucher_price_cent_max": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "停车抵免券售价（分）上限"
                   },
                   "staff_discount_bp": {
                     "type": "integer",
@@ -98069,14 +98099,14 @@
         ]
       }
     },
-    "/api/v1/parking/credits": {
+    "/api/v1/parking/vouchers": {
       "get": {
         "tags": [
           "parking"
         ],
-        "operationId": "listParkingCredits",
-        "summary": "停车消费抵免台账",
-        "description": "BSM「停车场」章「消费抵免」条：列出本项目的消费抵免（同一客人当日一条；门槛与抵免时长为生成时的本项目参数快照；状态 available 可用／used 已使用／revoked 已撤销），每条带构成资格的酒吧账单与商户服务点单及其归属商户与合同主体（门票不计入，第十二批操作员裁决补充第 3 条）、实际抵掉的计费小时数、首次使用时固化的每小时内部结算价与抵免成本（第 4 条），以及按组成有效消费金额比例的成本分担（尾差单列，由停车收款主体城市项目公司承担）与是否已并入月度内部结算。第十八批 DK 段第 612 条 612-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列营业日 business_date 在时段内的消费抵免。",
+        "operationId": "listParkingVouchers",
+        "summary": "停车抵免券台账",
+        "description": "第十八批 FQ 段第 886 条 886-R12（BSM:1437「停车费只能用停车抵免券抵扣」「抵免券有三种来源」；规矩 100「每张券各自记抵了几小时、各自结算」）：取代原停车消费抵免台账，一张券一行，最多 200 张，新发的在前。每行 id（券编号）、issued_at（发券时间）、customer_id、source_type（parking_open_gift 开台获赠／points_redemption 积分兑换／purchase 购买）、credit_minutes（抵扣分钟）、status（issued 未使用／redeemed 已使用／revoked 已作废，未使用但已过到期时间的返回 expired）、revoke_reason（作废原因）、expires_at（到期时间，兑换券与购买券为空）、plate_no／temp_code（所用车辆的车牌或临时码）、used_at（使用时间）、offset_hours（实际抵掉几小时，封顶时可能为 0）、bearer_name（承担方：获赠券为该酒吧，兑换券为出钱公司，购买券为空）、settlement_cent（内部结算额）、cost_month（获赠券的成本月份）、settled（是否已结算）；没用过的券，使用与抵掉几项为空。第十八批 DK 段第 612 条 612-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发券时刻 issued_at 在时段内的券。",
         "x-permission": "parking.ops.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -98097,10 +98127,10 @@
             }
           },
           {
-            "name": "business_date",
+            "name": "issued_date",
             "in": "query",
             "required": false,
-            "description": "营业日（YYYY-MM-DD），缺省列最近 200 条。",
+            "description": "发券日期（YYYY-MM-DD，北京时间），缺省不限；最多列最近 200 张。",
             "schema": {
               "type": "string",
               "format": "date"
@@ -98134,7 +98164,7 @@
         ],
         "operationId": "findCustomerParkingSession",
         "summary": "客人按车牌或临时码查在场车辆停车费",
-        "description": "BSM「停车场」L1433「无牌车在入口扫码领取临时码、出口凭码缴费」、L1435：返回 parking_session_id、入场时间、停车费（按本项目下发给停车系统的同一套规则试算：先扣免费时长，剩余按营业日切段、不足一小时按一小时、每日封顶；停车系统认定为员工车辆的再按本项目员工优惠减免）、平台已收、应缴与离场宽限截止。HP-P01 消费抵免（BSM「停车场」章「消费抵免」条）：先扣免费时长再扣该车入场营业日本人可用的消费抵免时长（或已用在本次停车上的抵免），另返回 gross_fee_cent 抵免前停车费、fee_cent 抵免后停车费、credit_status、credit_minutes、credit_offset_hours 实际抵掉的计费小时数（按实际少收的钱折回：整次停车累计不抵免应缴与累计实缴之差÷小时费率，不足一小时按一小时，不超过抵免覆盖的计费小时；一分没少收为 0）与 credit_id（确实少收才有值；已用在本次停车上的抵免续缴时也带上，此时 credit_offset_hours 可为 0，第十二批操作员裁决补充第 4、11 条）。未找到在场车辆 404 PARKING_SESSION_NOT_FOUND；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以 project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。",
+        "description": "BSM「停车场」L1433「无牌车在入口扫码领取临时码、出口凭码缴费」、L1435：返回 parking_session_id、入场时间、停车费（按本项目下发给停车系统的同一套规则试算：先扣免费时长，剩余按营业日切段、不足一小时按一小时、每日封顶；停车系统认定为员工车辆的再按本项目员工优惠减免）、平台已收、应缴与离场宽限截止。第十八批 FQ 段第 886 条 886-R7（BSM:1437「停车费只能用停车抵免券抵扣，不按当天消费金额判断」「同一张券只能用一次」；规矩 100「一次停车按张数累加抵扣时长」）：先扣免费时长，再扣所用几张停车抵免券的合计时长。能用的券＝已用在本次停车上的，加上本人在本综合体没用、没过期的（获赠券另须本次入场时刻落在当场次内）；先后由系统定，先到期的先用。voucher_count 不传时取「能用的全用上」那个最低价所需的最少张数，传了只在前几张里取，已用在本次停车上的照算；负数 400 VALIDATION_FAILED，超过可用张数 409 PARKING_VOUCHER_UNAVAILABLE。另返回 gross_fee_cent 抵免前停车费、fee_cent 抵免后停车费、voucher_count 这个价用几张、voucher_available_count 能用几张、credit_minutes 所用几张合计分钟、credit_offset_hours 合计实际抵掉的计费小时数（按实际少收的钱折回：整次停车累计不抵免应缴与累计实缴之差÷小时费率，不足一小时按一小时，不超过所用几张覆盖的计费小时；一分没少收为 0）。未找到在场车辆 404 PARKING_SESSION_NOT_FOUND；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以 project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -98174,6 +98204,16 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          {
+            "name": "voucher_count",
+            "in": "query",
+            "required": false,
+            "description": "所用停车抵免券张数（这次停车合计）；不传＝系统取最低价所需的最少张数，0＝不用。",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -98209,7 +98249,7 @@
         ],
         "operationId": "createCustomerParkingPayment",
         "summary": "客人停车缴费下单",
-        "description": "BSM「停车场」L1435「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场……不做车牌绑定无感支付」、L1445「停车费收入归城市项目公司」：按应缴拉起支付意向（business_order_type=parking_fee），收款主体为本项目唯一有效的城市项目公司（否则 409 CITY_PROJECT_COMPANY_MISSING）；离场宽限内已缴 409 PARKING_ALREADY_PAID；无需缴费 409 PARKING_NO_FEE_DUE；已出场 409 PARKING_SESSION_EXITED。不保存车牌与账户的代扣绑定。HP-P01 消费抵免：带实际抵掉计费小时的抵免下单即预占（同一次抵免只一笔能用；本客人另一辆在场车已占用时本笔按无抵免计），须城市项目公司有且仅有一条已生效的停车抵免每小时内部结算价（内部结算价目录品类 parking_credit，否则 409 PARKING_CREDIT_PRICE_MISSING，不按 0 计）并随缴费固化；抵免把应缴抵到 0 元时直接记 0 元已缴（无支付意向）并置抵免已使用、按组成比例分担成本，停车系统按缴费记录放行。已用在本次停车上的抵免续缴时随缴费带上，缴费成功按整次停车累计重算实际抵掉小时与成本（可升可降）；累计一分没少收的（如带抵免缴费后停到每日封顶），抵免退回可用、不计成本、未并入月度内部结算的分担删除（第十二批操作员裁决补充第 11 条「一分没少收＝没用掉抵免、不计成本」）。 ROOT-03-R18：响应 launch＝渠道按付款端（取本会话锁定的登录端 app／miniapp）签发的拉起参数 {kind, params}：kind 闭集 h5_url（H5 跳转）、app_wechat（App 微信）、app_alipay（App 支付宝）、miniapp_wechat（小程序微信），params 原样透传给客户端 SDK；支付渠道未启用或未配置时 launch 与 payment_url 为空、gateway_status 为 RESERVED/NOT_CONFIGURED，客户端显示「支付暂不可用，未扣款」。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以停车记录所属项目在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建缴费单。",
+        "description": "BSM「停车场」L1435「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场……不做车牌绑定无感支付」、L1445「停车费收入归城市项目公司」：按应缴拉起支付意向（business_order_type=parking_fee），收款主体为本项目唯一有效的城市项目公司（否则 409 CITY_PROJECT_COMPANY_MISSING）；离场宽限内已缴 409 PARKING_ALREADY_PAID；无需缴费 409 PARKING_NO_FEE_DUE；已出场 409 PARKING_SESSION_EXITED。不保存车牌与账户的代扣绑定。第十八批 FQ 段第 886 条 886-R7（BSM:1437；规矩 100「一次停车按张数累加抵扣时长，每张券各自记抵了几小时、各自结算；同一张券仍只能用一次」）：voucher_count 口径同 findCustomerParkingSession。下单即占用这几张券，付款成功才算用掉；其中有券刚被用掉、作废，或刚用在另一辆车已付成的缴费上，整笔 409 PARKING_VOUCHER_UNAVAILABLE，不改价。应缴抵到 0 元的直接记 0 元已缴（无支付意向）并当场算用掉，停车系统按缴费记录放行。下单前先问渠道本人这次停车没付完的旧单：已付成的当场入账并返回那一笔，不拉起新单。缺停车抵免每小时内部结算价不挡缴费。返回 id、parking_session_id、amount_cent、payment_intent_id、status（pending 待付／paid 已缴／refunding 退款中）、paid_at、grace_until、receiver_entity_id、voucher_count（所用张数）、credit_offset_hours（合计实际抵掉的计费小时数，没用券为空）。 ROOT-03-R18：响应 launch＝渠道按付款端（取本会话锁定的登录端 app／miniapp）签发的拉起参数 {kind, params}：kind 闭集 h5_url（H5 跳转）、app_wechat（App 微信）、app_alipay（App 支付宝）、miniapp_wechat（小程序微信），params 原样透传给客户端 SDK；支付渠道未启用或未配置时 launch 与 payment_url 为空、gateway_status 为 RESERVED/NOT_CONFIGURED，客户端显示「支付暂不可用，未扣款」。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以停车记录所属项目在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建缴费单。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -98235,6 +98275,14 @@
                     "type": "string",
                     "maxLength": 64,
                     "description": "停车记录（查车返回）。"
+                  },
+                  "voucher_count": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "所用停车抵免券张数（这次停车合计）；不传＝系统取最低价所需的最少张数，0＝不用。"
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -98279,7 +98327,7 @@
         ],
         "operationId": "confirmCustomerParkingPayment",
         "summary": "客人停车缴费确认",
-        "description": "支付意向经渠道核验成功才记已缴（PAYMENT_NOT_SUCCEEDED／PAYMENT_GATEWAY_UNAVAILABLE 时不记），离场宽限截止＝缴费时刻＋本项目离场宽限时限；收入按支付意向成功写内部核算（source_type=parking_fee）。重复确认返回原结果。带抵免的缴费成功后抵免置已使用：成本＝实际抵掉的计费小时数×首次使用时固化的每小时内部结算价，按组成有效消费金额比例由各承担商户分担（尾差单列由城市项目公司承担），按月并入城市项目公司对承担商户的普通内部结算应收（source_type=parking_credit_cost）；抵免已被撤销的本笔照常记已缴、不产生抵免成本。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以缴费单所属项目在服务端判（不取客户端自报的 X-Project-Id，先于重复确认返回原结果），该综合体客人端已关→403 TERMINAL_DISABLED，不记已缴。",
+        "description": "支付意向经渠道核验成功才记已缴（PAYMENT_NOT_SUCCEEDED／PAYMENT_GATEWAY_UNAVAILABLE 时不记），离场宽限截止＝缴费时刻＋本项目离场宽限时限；收入按支付意向成功写内部核算（source_type=parking_fee）。重复确认返回原结果。第十八批 FQ 段第 886 条 886-R7、886-R9：付款成功后所占的券算用掉，每张各记实际抵掉几小时；续缴按整次停车累计重算，不再需要的券退回未使用。钱付成了但没有用于本次停车的（这笔下单之后本次停车已有另一笔付成，或所用的券已换到别的车、已退款），照常返回 200，status＝refunding：登记按原付款方式退回，不算本次停车已缴，客人要重新查费（BSM:1099；第 868 条）。获赠券的成本＝实际抵掉的计费小时数×每小时内部结算价，按月并入城市项目公司对该酒吧的普通内部结算应收（source_type=parking_credit_cost），同店当月换公司的按承担公司各一笔；积分兑换券在车辆出场后按发券时锁定的整张结算额一张一笔，由全国积分结算中心付给城市项目公司（source_type=partner_voucher）；购买券没有内部结算。返回字段同 createCustomerParkingPayment。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以缴费单所属项目在服务端判（不取客户端自报的 X-Project-Id，先于重复确认返回原结果），该综合体客人端已关→403 TERMINAL_DISABLED，不记已缴。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -98324,14 +98372,14 @@
         "x-auth-context": "customer-token"
       }
     },
-    "/api/v1/customer/parking/credits": {
+    "/api/v1/customer/parking/vouchers": {
       "get": {
         "tags": [
           "customer"
         ],
-        "operationId": "getCustomerParkingCredit",
-        "summary": "客人查看本日停车消费抵免",
-        "description": "BSM「停车场」章「连接客人端，客人在官方 App/小程序缴费并查看消费抵免」、「消费抵免」条：按同一客人在本项目当前营业日的酒吧账单与商户有效消费累计判断门槛（门票不计入，第十二批操作员裁决补充第 3 条；收银识别的会员优先、否则下单客人；已退部分排除；服务点单须收款时已识别会员），返回 status（available 可用／used 已使用／revoked 消费退款后已撤销／not_reached 未达门槛）、eligible_amount_cent 已累计、threshold_cent 门槛与 credit_minutes 抵免时长；同一客人每日一次，达到门槛的多倍不增加次数。项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。",
+        "operationId": "getCustomerParkingVouchers",
+        "summary": "客人查看停车抵免券规则、可用张数与自己买的券",
+        "description": "BSM:1448「客人在官方 App/小程序缴费并查看停车抵免券」；第十八批 FQ 段第 886 条 886-R13。返回 project_id、credit_minutes（每张抵扣分钟）、voucher_points_cost（兑换一张所需积分）、voucher_price_cent（售价，分）、catalog_item_id（用积分兑换时交给 redeemCustomerPoints 的兑换项）、available_count（本人在本综合体没用、没过期的张数）、purchases（自己买的、没用在停车上的购买单，新买的在前，没有为空数组；每项 order_id、amount_cent、credit_minutes、paid_at、status＝refundable 可退／refunding 退款处理中／refunded 已退款）。只读，不写审计。项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以 project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -98339,7 +98387,7 @@
           "miniapp"
         ],
         "x-idempotency-required": false,
-        "x-audit-event-success": "parking.credit.granted",
+        "x-audit-event-success": "not_applicable",
         "x-audit-event-failure": "not_applicable",
         "parameters": [
           {
@@ -98364,6 +98412,201 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "customer-token"
+      }
+    },
+    "/api/v1/customer/parking/voucher-orders": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "createCustomerParkingVoucherOrder",
+        "summary": "客人购买停车抵免券下单",
+        "description": "BSM:1437「抵免券有三种来源：用积分兑换；花钱购买；当天的卡座预订人开台后在当场次获赠一张」「购买券的款项归城市项目公司」；第十八批 FQ 段第 886 条 886-R6。一单一张，售价与抵扣时长按下单时的停车参数锁定，拉起支付意向（business_order_type=parking_voucher，微信渠道），收款主体为本项目唯一有效的城市项目公司（否则 409 CITY_PROJECT_COMPANY_MISSING）；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。付款成功才发券，见 confirmCustomerParkingVoucherOrder；客人没回前台的，由服务端结算作业查单补发。返回 id、amount_cent、credit_minutes、status（pending 待付）、paid_at 与 voucher_instance_id（未付时为空）、payment_url、launch（含义同 createCustomerParkingPayment）。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以 project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建单。",
+        "x-permission": "not_applicable",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "app",
+          "miniapp"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "parking.voucher_order.created",
+        "x-audit-event-failure": "parking.voucher_order.create_failed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "project_id"
+                ],
+                "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "停车场所在综合体项目。"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键；重复提交返回第一次的结果。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "customer-token"
+      }
+    },
+    "/api/v1/customer/parking/voucher-orders/{order_id}/confirm": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "confirmCustomerParkingVoucherOrder",
+        "summary": "客人购买停车抵免券付款确认",
+        "description": "第十八批 FQ 段第 886 条 886-R6。支付意向经渠道核验成功才记已付并发一张停车抵免券（PAYMENT_NOT_SUCCEEDED／PAYMENT_GATEWAY_UNAVAILABLE 时不记、不发），没有到期时间；重复确认返回原来那张。无请求体。返回同 createCustomerParkingVoucherOrder，status＝paid，不带 payment_url、launch。不是本人的购买单或不存在 404 PARKING_VOUCHER_ORDER_NOT_FOUND。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以购买单所属项目在服务端判（不取客户端自报的 X-Project-Id，先于重复确认返回原结果），该综合体客人端已关→403 TERMINAL_DISABLED。",
+        "x-permission": "not_applicable",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "app",
+          "miniapp"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "parking.voucher_order.paid",
+        "x-audit-event-failure": "parking.voucher_order.confirm_failed",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "description": "停车抵免券购买单（本人的）。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "customer-token"
+      }
+    },
+    "/api/v1/customer/parking/voucher-orders/{order_id}/refund": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "refundCustomerParkingVoucherOrder",
+        "summary": "客人退没用过的停车抵免券",
+        "description": "规矩 100「花钱买的券没用过的，客人在 App 或小程序申请，券当场作废，钱原路退回」；第十八批 FQ 段第 886 条 886-R6。没用过的券当场作废，登记一笔按原付款方式全额退回的财务退款（source_type=parking_refund，支付类型 finance_refund_parking_refund），须经付款确认、登记执行、另一人核实。返回 order_id、amount_cent、refund_status（refunding 退款处理中／refunded 已退款，财务核实退款成功才算已退款）。已申请过的返回现状，换幂等键也只有一笔退款。还没付款、已经用过，或占着这张券的停车缴费其实已经付成 409 PARKING_VOUCHER_NOT_REFUNDABLE；占着它的停车缴费还没付的只放开这一张，渠道查不了时报 PAYMENT_GATEWAY_UNAVAILABLE、什么都不变。续缴后退回未使用的、后台作废过但没用过的都能退。不是本人的购买单或不存在 404 PARKING_VOUCHER_ORDER_NOT_FOUND。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以购买单所属项目在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不作废券、不登记退款。",
+        "x-permission": "not_applicable",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "app",
+          "miniapp"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "parking.voucher_order.refund_requested",
+        "x-audit-event-failure": "parking.voucher_order.refund_failed",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "description": "停车抵免券购买单（本人的）。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键；重复提交返回第一次的结果。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -98847,7 +99090,7 @@
         ],
         "operationId": "getOpenParkingConfig",
         "summary": "停车系统拉取平台下发配置",
-        "description": "BSM「停车场」L1428「停车费率、消费抵免规则和月租车位在本平台后台配置并下发给停车系统」、BSM L1511「第三方可以在身份核验后读取或回写平台数据」：按开放平台应用签名核验后，返回端点所绑定项目的七项参数、生效且在租期内合同的有效月租车牌（含合同起止日）与在职员工的有效车牌。端点未绑定项目 403 PARKING_ENDPOINT_NOT_BOUND；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。",
+        "description": "BSM「停车场」L1428「停车费率、停车抵免券规则和月租车位在本平台后台配置并下发给停车系统」、BSM L1511「第三方可以在身份核验后读取或回写平台数据」：按开放平台应用签名核验后，返回端点所绑定项目的八项参数（含每张停车抵免券抵扣分钟 credit_minutes、兑换所需积分 voucher_points_cost、售价 voucher_price_cent）、生效且在租期内合同的有效月租车牌（含合同起止日）与在职员工的有效车牌。端点未绑定项目 403 PARKING_ENDPOINT_NOT_BOUND；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。",
         "x-permission": "not_applicable",
         "x-data-scope": "open-endpoint",
         "x-terminal-allowed": [],
@@ -98889,7 +99132,7 @@
         ],
         "operationId": "listOpenParkingPayments",
         "summary": "停车系统拉取平台已收停车费",
-        "description": "供道闸放行：按收款时间顺序返回端点所绑定项目平台已收的停车费（payment_id、停车系统记录号 session_ref、车牌或临时码、金额、缴费时间、离场宽限截止、本笔所用消费抵免时长 credit_minutes，未用为 0），after 为上一页最后一笔的 payment_id，每页 200 笔。",
+        "description": "供道闸放行：按收款时间顺序返回端点所绑定项目平台已收的停车费（payment_id、停车系统记录号 session_ref、车牌或临时码、金额、缴费时间、离场宽限截止、这次停车所用几张停车抵免券的合计时长 credit_minutes，未用为 0），after 为上一页最最后一笔的 payment_id，每页 200 笔。没有用于本次停车、登记退回的付款（退款中）不下发。",
         "x-permission": "not_applicable",
         "x-data-scope": "open-endpoint",
         "x-terminal-allowed": [],
@@ -99828,7 +100071,7 @@
         ],
         "operationId": "getCustomerVoucherRedeemCode",
         "summary": "我的券动态核销码（按全场统一刷新间隔过期）",
-        "description": "ROOT-03-R32＝clients-R41（BSM 第 585 行「客人出示的门票核销码、权益核销码……都不是一张固定的图，而是每隔一段时间自动更新的动态码……截图、转发出去的旧码过了有效期就作废，验不过……权益转赠一经完成，原持有人手里的码立即全部作废」）：只许本人持有、当前可核销的统一台账券（他人 403 VOUCHER_NOT_HOLDER；已核销/已过期/已作废 409）；有在途转赠照常取码（操作员裁决第十三批第 9 条「和门票一致不冻结（推荐）：发起转赠后原持有人仍可自用或改转他人，先成功的动作为准，其余自动作废」）。每次取码先撤旧码，返回 {voucher_instance_id, code, expires_at, refresh_interval_seconds}，有效期＝全场统一动态码刷新间隔；明文只在本响应出现。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以发券商户的综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED，不出码；无发券商户的积分兑换券取兑换来源目录项的综合体；两者都没有的平台通用券不属单一综合体（任意核销点可核），不判。",
+        "description": "ROOT-03-R32＝clients-R41（BSM 第 585 行「客人出示的门票核销码、权益核销码……都不是一张固定的图，而是每隔一段时间自动更新的动态码……截图、转发出去的旧码过了有效期就作废，验不过……权益转赠一经完成，原持有人手里的码立即全部作废」）：只许本人持有、当前可核销的统一台账券（他人 403 VOUCHER_NOT_HOLDER；已核销/已过期/已作废 409）；有在途转赠照常取码（操作员裁决第十三批第 9 条「和门票一致不冻结（推荐）：发起转赠后原持有人仍可自用或改转他人，先成功的动作为准，其余自动作废」）。每次取码先撤旧码，返回 {voucher_instance_id, code, expires_at, refresh_interval_seconds}，有效期＝全场统一动态码刷新间隔；明文只在本响应出现。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以发券商户的综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED，不出码；无发券商户的积分兑换券取兑换来源目录项的综合体，停车抵免券取其所属综合体；两者都没有的平台通用券不属单一综合体（任意核销点可核），不判。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，不出动态码，409 VOUCHER_PARKING_ONLY。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -128003,10 +128246,11 @@
           "finance_refund_dealer_order_refund",
           "finance_refund_bar_deposit_rejection",
           "finance_refund_bar_scan_order_rejection",
+          "finance_refund_parking_refund",
           "ticket_refund",
           "saved_bottle_compensation"
         ],
-        "description": "付款确认支付类型（第十八批 AM 段第 241 条；第十八批裁决 65「按台账来源逐个分」，共 44 个，系统按付款对象来源自动定类）：台账应付来源 32 个（含第十八批 AX 段 273-R1 酒吧借款还款 bar_loan、第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement（付款方是游乐公司）、第 889 条（规矩 102）原公司报酬往来 former_payer_transfer）与付款方是平台主体的追收应收来源 3 个（第十八批裁决 69）取 ar_ap_items.source_type 原值（pass_domain_share、pass_domain_direct_settlement、bar_payroll_transfer、dispatch_commission_transfer、general_card_consume、amusement_domain_settlement（跨月撤销另挂的追收应收）、media_performance_settlement（付清后改低另挂的追收应收）、former_payer_transfer（新公司补发后向原公司收的应收）的应收与其应付同一类型）；财务退款待办 7 个为 finance_refund_＋退款来源；门票退款打款 ticket_refund；存酒对客赔付 saved_bottle_compensation。每种一个审批类型 finance.payment_confirm.＜支付类型＞。"
+        "description": "付款确认支付类型（第十八批 AM 段第 241 条；第十八批裁决 65「按台账来源逐个分」，共 45 个，系统按付款对象来源自动定类）：台账应付来源 32 个（含第十八批 AX 段 273-R1 酒吧借款还款 bar_loan、第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement（付款方是游乐公司）、第 889 条（规矩 102）原公司报酬往来 former_payer_transfer）与付款方是平台主体的追收应收来源 3 个（第十八批裁决 69）取 ar_ap_items.source_type 原值（pass_domain_share、pass_domain_direct_settlement、bar_payroll_transfer、dispatch_commission_transfer、general_card_consume、amusement_domain_settlement（跨月撤销另挂的追收应收）、media_performance_settlement（付清后改低另挂的追收应收）、former_payer_transfer（新公司补发后向原公司收的应收）的应收与其应付同一类型）；财务退款待办 8 个为 finance_refund_＋退款来源（parking_refund 停车费退款：客人退没用过的停车抵免券、没有用于本次停车的停车付款，第十八批 FQ 段第 886 条 886-R1）；partner_voucher 含积分兑换的停车抵免券，车辆出场后一张一笔，由全国积分结算中心付给城市项目公司；门票退款打款 ticket_refund；存酒对客赔付 saved_bottle_compensation。每种一个审批类型 finance.payment_confirm.＜支付类型＞。"
       },
       "PaymentConfirmationRequest": {
         "type": "object",
@@ -140516,7 +140760,7 @@
     "authContextExtension": "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文",
     "requestBodyRule": "所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入",
     "idempotencyRule": "x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕",
-    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、别人发起的 AI 预填批次（按该批次的操作留痕时刻）、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、报损单清单（按登记时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
+    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、别人发起的 AI 预填批次（按该批次的操作留痕时刻）、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、报损单清单（按登记时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车抵免券台账（发券时刻）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
     "terminalAllowedRule": "x-terminal-allowed 只能使用 unified-standards-baseline D5 的 11 个终端码；设备能力写入 x-device-capability，服务端/监控调用写入 x-invocation-channel。",
     "authContextRule": "每个 operation 必须显式声明 x-auth-context，允许值为 public、staff-token、customer-token、device-credential、open-app-credential、webhook-signature；不得用 x-permission 或 x-data-scope 代替认证上下文。"
   },

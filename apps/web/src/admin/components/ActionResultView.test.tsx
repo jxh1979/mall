@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FIELD_LABELS } from "../i18n/fieldLabels";
@@ -39,11 +39,12 @@ describe("后台结果区中文展示", () => {
   });
 
   it("停车参数保存结果：参数按停车口径中文名，上下限逐项有中文名，金额及其上下限按元", async () => {
-    render(<ActionResultView value={{ action: "parking_policy_saved", result: { hourly_rate_cent: 500, hourly_rate_cent_min: 100, hourly_rate_cent_max: 2000, credit_threshold_cent: 10000, credit_minutes: 120, credit_minutes_max: 240, staff_discount_bp_min: 0 } }} />);
+    render(<ActionResultView value={{ action: "parking_policy_saved", result: { hourly_rate_cent: 500, hourly_rate_cent_min: 100, hourly_rate_cent_max: 2000, credit_minutes: 120, credit_minutes_max: 240, voucher_points_cost: 500, voucher_price_cent: 2000, voucher_price_cent_max: 5000, staff_discount_bp_min: 0 } }} />);
     await waitFor(() => expect(screen.getByTestId("admin-action-result").textContent).toBe([
       "操作：停车规则已保存", "结果：",
       "  超出后每小时费率：5.00 元", "  超出后每小时费率下限：1.00 元", "  超出后每小时费率上限：20.00 元",
-      "  消费抵免门槛：100.00 元", "  抵免时长（分钟）：120", "  抵免时长上限（分钟）：240", "  员工车辆优惠下限（万分比）：0",
+      "  每张停车抵免券抵扣时长（分钟）：120", "  每张停车抵免券抵扣时长上限（分钟）：240", "  兑换所需积分：500",
+      "  购买售价：20.00 元", "  购买售价上限：50.00 元", "  员工车辆优惠下限（万分比）：0",
     ].join("\n")));
   });
 

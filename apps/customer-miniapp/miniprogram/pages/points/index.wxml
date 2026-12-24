@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.02 -->
+<!-- 文件版本：V0.03 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>查看积分需要先登录</view>
@@ -57,12 +57,12 @@
 
     <view id="catalog" class="card">
       <view class="section-title">积分商城</view>
-      <view class="hint">用积分兑换礼品；兑换即按目录扣减积分并扣库存。</view>
+      <view class="hint">用积分兑换礼品；兑换即按目录扣减积分，有库存的礼品同时扣库存。</view>
       <view wx:if="{{notices.items}}" class="alert warn">{{notices.items}}</view>
       <view wx:if="{{!items.length}}" class="hint">暂无可兑换礼品</view>
-      <view wx:for="{{items}}" wx:key="id" class="item">
+      <view wx:for="{{items}}" wx:key="id" id="item-{{item.id}}" class="item">
         {{item.itemName}} <text class="tag">{{item.typeText}}</text>
-        <view class="hint">{{item.pointsCost}} 积分 · 库存 {{item.stockQuantity}}</view>
+        <view class="hint">{{item.costText}}</view>
         <button id="redeem-{{item.id}}" size="mini" type="primary" disabled="{{busy || !item.redeemable}}" data-id="{{item.id}}" bindtap="redeem">{{item.label}}</button>
       </view>
     </view>

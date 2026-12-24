@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -71,7 +71,7 @@ public class MerchantFeeStatementService {
     private static final String PER_SQM_RENT = "每平米租金";
     private static final String TURNOVER_RENT = "营业额抽成租金";
 
-    /** ENUM:256 十二项，加门票综合服务费（BSM:1713、BSM:755）、停车抵免成本（BSM:1445）。 */
+    /** ENUM:256 十二项，加门票综合服务费（BSM:1713、BSM:755）、停车抵免成本（BSM:1437）。 */
     private static final List<FeeName> FEE_NAMES = List.of(
             // BSM:1347「约定租金/账单类型（固定租金、每平米租金、营业额抽成租金、物业费、能源费、押金、违约金）」
             new FeeName(FIXED_RENT, "按合同约定", true),
@@ -90,7 +90,7 @@ public class MerchantFeeStatementService {
             new FeeName("车位月租", "商户月租车位按合同约定、按月出账", true), // BSM:1437
             new FeeName("门票综合服务费", "按比例与按固定金额两种逐票计费方式互斥；单一酒吧门票按同一物理项目、同一酒吧的计费月汇总各票应计服务费，"
                     + "再按该月原锁定合同约定的月度封顶确定当月应收总额", true), // BSM:755
-            new FeeName("停车抵免成本", "抵免成本按组成有效消费金额比例由各笔原消费归属经营主体承担，按内部结算价进入内部应收应付台账", true)); // BSM:1445
+            new FeeName("停车抵免成本", "获赠的停车抵免券由该卡座所属酒吧承担成本，按内部结算价与城市项目公司按月结算", true)); // BSM:1437
 
     /** 台账来源 → 名目；contract_rent 按所属合同收租方式归名（见 rentFeeName）。合同域已不出 contract_energy_fee（ContractService），不映射。 */
     private static final Map<String, String> SOURCE_FEE_NAMES = Map.ofEntries(

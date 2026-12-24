@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.79
+// 文件版本：V0.80
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -181,7 +181,8 @@ public class FinanceService implements TerminationSettlementPort {
             // HP-P01（BSM L1437 账单类型「车位月租」；L1445「停车费收入归城市项目公司」）：合同车位月租应收、客人停车费内部核算。
             Map.entry("contract_parking_monthly", "车位月租"),
             Map.entry("parking_fee", "停车费"),
-            // HP-P01 第二组（BSM「停车场」章「消费抵免」条）：城市项目公司对承担商户的停车抵免成本普通内部结算应收。
+            Map.entry("parking_voucher", "停车抵免券购买"),
+            // 第 886 条（BSM:1437「获赠券的成本由该卡座所属酒吧承担，按内部结算价与城市项目公司按月结算」）：城市项目公司对酒吧的停车抵免成本应收。
             Map.entry("parking_credit_cost", "停车抵免成本"),
             // 第十八批 AL 段第 223 条 223-R1（BSM:1751）：对账差异复核通过、按认定结果入账的应收或应付。
             Map.entry("reconciliation_difference", "对账差异"),
@@ -1566,9 +1567,9 @@ public class FinanceService implements TerminationSettlementPort {
             String channel, String originalPaymentRef, String merchantId, String originalBarId,
             String originalProjectId, String reason) {
         // ROOT-03-R19 订台定金到账时台位已被先付者占（ENUM 第 100 行「冲突时先支付定金者得」）、ROOT-03-R7 扫码点单付款成功时该桌已结束接待
-        // （BSM 第 1025 行「付款成功订单才成立」）：同样只登记原路待退。
+        // （BSM 第 1025 行「付款成功订单才成立」）、第 886 条停车费（没用于本次停车的付款、退掉没用过的停车抵免券）：同样只登记原路待退。
         String source = requireEnum(sourceType, Set.of("ticket_payment_rejection", "channel_ticket_rejection",
-                "bar_deposit_rejection", "bar_scan_order_rejection"), "退款来源");
+                "bar_deposit_rejection", "bar_scan_order_rejection", "parking_refund"), "退款来源");
         String target = requireText(sourceId, "原付款记录");
         long amount = requirePositive(amountCent, "原收款金额");
         String route = requireText(channel, "原收款渠道");

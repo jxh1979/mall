@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarEntryService;
@@ -14,8 +14,8 @@ import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.finance.PropertyFeeRateRecord;
 import com.complex.platform.governance.JdbcSensitiveOperationRangeRepository;
 import com.complex.platform.governance.review.SupervisorReviewService;
-import com.complex.platform.parking.ParkingCreditService;
 import com.complex.platform.parking.ParkingService;
+import com.complex.platform.parking.ParkingVoucherSettlement;
 import com.complex.platform.settlement.DistributionSchemeService;
 import com.complex.platform.settlement.JdbcSettlementTransactionRepository;
 import java.time.Instant;
@@ -91,7 +91,7 @@ class SiteGoLiveChecks implements GoLiveChecks {
 
     private final JdbcTemplate jdbc;
     private final ParkingService parking;
-    private final ParkingCreditService parkingCredits;
+    private final ParkingVoucherSettlement parkingVouchers;
     private final JdbcSettlementTransactionRepository transactions;
     private final JdbcSensitiveOperationRangeRepository sensitiveRanges;
     private final DistributionSchemeService distributionSchemes;
@@ -100,12 +100,12 @@ class SiteGoLiveChecks implements GoLiveChecks {
     private final SupervisorReviewService reviews;
     private final FinanceRepository finance;
 
-    SiteGoLiveChecks(JdbcTemplate jdbc, ParkingService parking, ParkingCreditService parkingCredits, JdbcSettlementTransactionRepository transactions,
-            JdbcSensitiveOperationRangeRepository sensitiveRanges, DistributionSchemeService distributionSchemes, ComplianceService compliance,
+    SiteGoLiveChecks(JdbcTemplate jdbc, ParkingService parking, ParkingVoucherSettlement parkingVouchers,
+            JdbcSettlementTransactionRepository transactions, JdbcSensitiveOperationRangeRepository sensitiveRanges, DistributionSchemeService distributionSchemes, ComplianceService compliance,
             AuditDisplayNames names, SupervisorReviewService reviews, FinanceRepository finance) {
         this.jdbc = jdbc;
         this.parking = parking;
-        this.parkingCredits = parkingCredits;
+        this.parkingVouchers = parkingVouchers;
         this.transactions = transactions;
         this.sensitiveRanges = sensitiveRanges;
         this.distributionSchemes = distributionSchemes;
@@ -164,12 +164,12 @@ class SiteGoLiveChecks implements GoLiveChecks {
     private List<String> parkingRates(String projectId) {
         List<String> missing = new ArrayList<>();
         if (unset(() -> parking.requirePolicy(projectId))) {
-            missing.add("停车收费标准和抵免参数还没填");
+            missing.add("停车收费标准和停车抵免券参数还没填（每张抵多久、要多少积分、卖多少钱）");
         }
         List<String> companies = transactions.findProjectCompanies(projectId);
         if (companies.size() != 1) {
             missing.add("要恰好一家城市项目公司关联本综合体，现在 " + companies.size() + " 家");
-        } else if (unset(() -> parkingCredits.hourPrice(companies.getFirst()))) {
+        } else if (unset(() -> parkingVouchers.hourPrice(companies.getFirst()))) {
             missing.add("「" + jdbc.queryForObject("SELECT entity_name FROM business_entities WHERE id = ?", String.class, companies.getFirst())
                     + "」的停车抵免每小时内部结算价要恰好一条在用，现在不是");
         }

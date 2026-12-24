@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * HP-P01 R10 真库：BSM「停车场」章「连接经营看板，车位使用率、日周转次数、停车收入、抵免占比、平均停留时长与车位出租率并列为地产指标」；
  * BSM「出租」条「车位出租率单独列（月租和员工车位占用计入）」。第十二批操作员裁决补充第 5 条（月租按合同已租车位个数；员工按已登记且在职的员工车辆数，
- * 一辆算一个车位）、第 6 条（抵免占比＝当日用了消费抵免的临停离场车次 ÷ 当日临停离场车次）、第 7 条（停车收入＝临停停车费实收＋当期车位月租账单金额）。
+ * 一辆算一个车位）、第 6 条（抵免占比＝当日用了停车抵免券的临停离场车次 ÷ 当日临停离场车次）、第 7 条（停车收入＝临停停车费实收＋当期车位月租账单金额）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -55,7 +55,7 @@ class ParkingDashboardJdbcIntegrationTests {
         // 车位占用：两次回传 40/100、60/100 → 使用率 100/200；最近一次回传车位 100。
         snapshot(1, 100, 40);
         snapshot(2, 100, 60);
-        // 当日入场 3 车次；当日离场 4 车次（临停 3、员工 1），其中临停 1 车次用了消费抵免；停留 60＋120＋30＋180 分钟。
+        // 当日入场 3 车次；当日离场 4 车次（临停 3、员工 1），其中临停 1 车次用了停车抵免券（用两张也只算一车次，退回未用的不算）；停留 60＋120＋30＋180 分钟。
         String credited = session("a", "temporary", start.plus(Duration.ofHours(1)), 60);
         String other = session("b", "temporary", start.plus(Duration.ofHours(2)), 120);
         String staff = session("c", "staff", start.plus(Duration.ofHours(3)), 30);
@@ -213,15 +213,41 @@ class ParkingDashboardJdbcIntegrationTests {
         return id;
     }
 
+    /** 886-R11④：退款中的缴费单、客人买停车抵免券的钱都不进停车收入。 */
+    @Test
+    void refundingPaymentsAndVoucherPurchasesStayOutOfParkingRevenue() {
+        String stay = session("a", "temporary", start.plus(Duration.ofHours(1)), 60);
+        usedCredit(stay);
+        platformPayment("ppay_pkd_" + s, stay, 500);
+        platformPayment("ppay_pkd_back_" + s, stay, 900);
+        jdbc.update("UPDATE parking_payments SET status='refunding', paid_at=NULL, grace_until=NULL WHERE id=?", "ppay_pkd_back_" + s);
+        jdbc.update("""
+                INSERT INTO parking_voucher_orders(id,project_id,customer_id,amount_cent,credit_minutes,payment_intent_id,receiver_entity_id,status,paid_at,
+                    voucher_instance_id,idempotency_key) VALUES(?,?,?,700,120,?,'be_pkd','paid',?,?,?)""", "pvo_pkd_" + s, project, "pkd_cus_" + s,
+                "pi_pvo_" + s, ts(start.plus(Duration.ofHours(2))), "vi_pkd_3_" + s, "pvo_" + s);
+        assertThat(repository.parkingDayFacts(day).get(project).revenueCent()).isEqualTo(500);
+    }
+
+    /** 该车次用了两张停车抵免券，客人另有一张没用。 */
     private void usedCredit(String session) {
         String customer = "pkd_cus_" + s;
         jdbc.update("INSERT INTO customers(id,phone,masked_phone,status,created_at,updated_at) VALUES(?,?,'***','active',now(),now())",
                 customer, "enc:v1:" + customer);
+        String definition = "vdef_pkd_" + s;
         jdbc.update("""
-                INSERT INTO parking_credits(id,project_id,customer_id,business_date,threshold_cent,credit_minutes,eligible_amount_cent,status,
-                    session_id,offset_hours,hour_price_cent,cost_cent,receiver_entity_id,used_at)
-                VALUES(?,?,?,?,20000,120,30000,'used',?,1,1000,1000,'be_pkd',?)""",
-                "pc_pkd_" + s, project, customer, day, session, ts(start.plus(Duration.ofHours(2))));
+                INSERT INTO voucher_definitions(id,name,voucher_kind,redeem_method,settlement_mode,status,transferable,created_at,updated_at)
+                VALUES(?,'停车抵免券（停车看板回归，抵 120 分钟）','parking','parking_payment','none','active',FALSE,now(),now())""", definition);
+        for (int i = 1; i <= 3; i++) {
+            boolean used = i < 3;
+            String voucher = "vi_pkd_" + i + "_" + s;
+            jdbc.update("""
+                    INSERT INTO voucher_instances(id,definition_id,customer_id,code,source_type,source_ref,status,issued_at,redeemed_at,created_at,updated_at)
+                    VALUES(?,?,?,?,'purchase','pkd',?,now(),?,now(),now())""", voucher, definition, customer, "VC" + voucher, used ? "redeemed" : "issued",
+                    used ? ts(start.plus(Duration.ofHours(2))) : null);
+            jdbc.update("INSERT INTO parking_vouchers(voucher_instance_id,project_id,customer_id,credit_minutes,used_session_id,used_at,offset_hours)"
+                    + " VALUES(?,?,?,120,?,?,?)", voucher, project, customer, used ? session : null,
+                    used ? ts(start.plus(Duration.ofHours(2))) : null, used ? 1 : null);
+        }
     }
 
     private void platformPayment(String id, String session, long amount) {

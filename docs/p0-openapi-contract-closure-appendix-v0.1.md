@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.93
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.94
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1557 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1560 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3114 | 人工事件矩阵正文未覆盖 3065 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1557 | 人工任务映射正文未逐项覆盖 1551 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 957 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3120 | 人工事件矩阵正文未覆盖 3071 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1560 | 人工任务映射正文未逐项覆盖 1554 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 960 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -379,12 +379,12 @@
 | `merchant.service_work_order.create` | staff-token | merchant, project-merchant | 3 | createMerchantServiceWorkOrder, cancelMerchantServiceWorkOrder, confirmMerchantServiceWorkOrderByMerchant | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.process` | staff-token | platform, project-merchant | 6 | listMyMerchantServiceWorkOrders, addMerchantServiceWorkOrderAction, getMerchantServiceWorkOrderMaterials, issueMerchantServiceWorkOrderMaterial, markMerchantServiceWorkOrderCostBearer, disputeMerchantServiceWorkOrderCostBearer | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.view` | staff-token | platform, project-merchant | 2 | listMerchantServiceWorkOrders, listMerchantServiceWorkOrderCloseMethods | OpenAPI 补充，以本附录为准 |
-| `not_applicable` | customer-token, device-credential, open-app-credential, public, staff-token, webhook-signature | customer, customer-project-bar, open-endpoint, platform, project-device, public-project, public-project-bar, self | 78 | getOpenEventResult, receiveOpenWebhook, getCustomerSession, listCustomerBarReservationOptions, listMyCustomerBarReservations, createCustomerBarReservation, confirmCustomerBarInvitation, getCustomerBarInvitation, previewCustomerBarInvitation, removeCustomerBarInvitationMember, getCustomerBarInvitationEntryCode, createCustomerConsent ... | 已在权限矩阵正文出现 |
+| `not_applicable` | customer-token, device-credential, open-app-credential, public, staff-token, webhook-signature | customer, customer-project-bar, open-endpoint, platform, project-device, public-project, public-project-bar, self | 81 | getOpenEventResult, receiveOpenWebhook, getCustomerSession, listCustomerBarReservationOptions, listMyCustomerBarReservations, createCustomerBarReservation, confirmCustomerBarInvitation, getCustomerBarInvitation, previewCustomerBarInvitation, removeCustomerBarInvitationMember, getCustomerBarInvitationEntryCode, createCustomerConsent ... | 已在权限矩阵正文出现 |
 | `ops.production_readiness.check` | staff-token | project | 1 | createProductionReadinessCheck | 已在权限矩阵正文出现 |
 | `ops.production_readiness.manage` | staff-token | project | 3 | updateProductionReadinessItem, changeGoLiveItem, confirmGoLive | 已在权限矩阵正文出现 |
 | `ops.production_readiness.view` | staff-token | project | 2 | listProductionReadinessItems, getGoLiveOverview | 已在权限矩阵正文出现 |
 | `parking.config.manage` | staff-token | project | 1 | saveParkingPolicy | OpenAPI 补充，以本附录为准 |
-| `parking.ops.view` | staff-token | project | 3 | getParkingPolicy, getParkingOverview, listParkingCredits | OpenAPI 补充，以本附录为准 |
+| `parking.ops.view` | staff-token | project | 3 | getParkingPolicy, getParkingOverview, listParkingVouchers | OpenAPI 补充，以本附录为准 |
 | `parking.release.record` | staff-token | project | 2 | listParkingManualReleases, recordParkingManualRelease | OpenAPI 补充，以本附录为准 |
 | `parking.vehicle.manage` | staff-token | project | 6 | listParkingMonthlyVehicles, registerParkingMonthlyVehicle, revokeParkingMonthlyVehicle, listParkingStaffVehicles, registerParkingStaffVehicle, revokeParkingStaffVehicle | OpenAPI 补充，以本附录为准 |
 | `partner.org.manage` | staff-token | platform | 3 | createPartnerOrg, bindUserToPartnerOrg, unbindUserFromPartnerOrg | OpenAPI 补充，以本附录为准 |
@@ -2435,7 +2435,8 @@
 | `not_applicable` | failure | `getCustomerFrequentEntryAlertSetting` | `GET` | `/api/v1/customer-frequent-entry-alert-settings/{project_id}` | CUS-客人端 | `customer.account.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getCustomerHomeContent` | `GET` | `/api/v1/home-contents/{project_id}` | CUS-客人端 | `customer.home_content.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getCustomerHomeContent` | `GET` | `/api/v1/home-contents/{project_id}` | CUS-客人端 | `customer.home_content.manage` | 接口级事件，以本附录为准 |
-| `not_applicable` | failure | `getCustomerParkingCredit` | `GET` | `/api/v1/customer/parking/credits` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getCustomerParkingVouchers` | `GET` | `/api/v1/customer/parking/vouchers` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getCustomerParkingVouchers` | `GET` | `/api/v1/customer/parking/vouchers` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getCustomerRestrictionSetting` | `GET` | `/api/v1/customer-restriction-settings/{project_id}` | CUS-客人端 | `customer.account.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getCustomerRestrictionSetting` | `GET` | `/api/v1/customer-restriction-settings/{project_id}` | CUS-客人端 | `customer.account.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getCustomerSession` | `GET` | `/api/v1/customer/session` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
@@ -2740,14 +2741,14 @@
 | `not_applicable` | failure | `listOrgHierarchy` | `GET` | `/api/v1/access/org-hierarchy` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listOutgoingCustomerVoucherTransfers` | `GET` | `/api/v1/customer/voucher-transfers/outgoing` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listOutgoingCustomerVoucherTransfers` | `GET` | `/api/v1/customer/voucher-transfers/outgoing` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
-| `not_applicable` | success | `listParkingCredits` | `GET` | `/api/v1/parking/credits` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
-| `not_applicable` | failure | `listParkingCredits` | `GET` | `/api/v1/parking/credits` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listParkingManualReleases` | `GET` | `/api/v1/parking/manual-releases` | P0-待归类 | `parking.release.record` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listParkingManualReleases` | `GET` | `/api/v1/parking/manual-releases` | P0-待归类 | `parking.release.record` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listParkingMonthlyVehicles` | `GET` | `/api/v1/parking/monthly-vehicles` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listParkingMonthlyVehicles` | `GET` | `/api/v1/parking/monthly-vehicles` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listParkingStaffVehicles` | `GET` | `/api/v1/parking/staff-vehicles` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listParkingStaffVehicles` | `GET` | `/api/v1/parking/staff-vehicles` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listParkingVouchers` | `GET` | `/api/v1/parking/vouchers` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listParkingVouchers` | `GET` | `/api/v1/parking/vouchers` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listPartnerOrgs` | `GET` | `/api/v1/partner/orgs` | P0-待归类 | `partner.org.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listPartnerSubordinates` | `GET` | `/api/v1/partner/subordinates` | P0-待归类 | `partner.subordinate.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listPaymentConfirmationFlows` | `GET` | `/api/v1/access/payment-confirmation-flows` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
@@ -2911,7 +2912,6 @@
 | `operating_params.changed` | success | `upsertOperatingParams` | `POST` | `/api/v1/analytics/operating-params` | ANA-风控分析 | `analytics.operating_params.manage` | 接口级事件，以本附录为准 |
 | `operation_handover.created` | success | `scanTraceCodeHandover` | `POST` | `/api/v1/inventory/trace-codes/scan-handover` | INV-库存存酒 | `inventory.handover.scan` | 接口级事件，以本附录为准 |
 | `operation_handover.failed` | failure | `scanTraceCodeHandover` | `POST` | `/api/v1/inventory/trace-codes/scan-handover` | INV-库存存酒 | `inventory.handover.scan` | 接口级事件，以本附录为准 |
-| `parking.credit.granted` | success | `getCustomerParkingCredit` | `GET` | `/api/v1/customer/parking/credits` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
 | `parking.manual_release_record_failed` | failure | `recordParkingManualRelease` | `POST` | `/api/v1/parking/manual-releases` | P0-待归类 | `parking.release.record` | 接口级事件，以本附录为准 |
 | `parking.manual_release_recorded` | success | `recordParkingManualRelease` | `POST` | `/api/v1/parking/manual-releases` | P0-待归类 | `parking.release.record` | 接口级事件，以本附录为准 |
 | `parking.monthly_vehicle_register_failed` | failure | `registerParkingMonthlyVehicle` | `POST` | `/api/v1/parking/contracts/{contract_id}/vehicles` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
@@ -2928,6 +2928,12 @@
 | `parking.staff_vehicle_registered` | success | `registerParkingStaffVehicle` | `POST` | `/api/v1/parking/staff-vehicles` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
 | `parking.staff_vehicle_revoke_failed` | failure | `revokeParkingStaffVehicle` | `POST` | `/api/v1/parking/staff-vehicles/{vehicle_id}/revoke` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
 | `parking.staff_vehicle_revoked` | success | `revokeParkingStaffVehicle` | `POST` | `/api/v1/parking/staff-vehicles/{vehicle_id}/revoke` | P0-待归类 | `parking.vehicle.manage` | 接口级事件，以本附录为准 |
+| `parking.voucher_order.confirm_failed` | failure | `confirmCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/confirm` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `parking.voucher_order.create_failed` | failure | `createCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `parking.voucher_order.created` | success | `createCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `parking.voucher_order.paid` | success | `confirmCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/confirm` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `parking.voucher_order.refund_failed` | failure | `refundCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/refund` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
+| `parking.voucher_order.refund_requested` | success | `refundCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/refund` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
 | `partner_org.update_failed` | failure | `createPartnerOrg` | `POST` | `/api/v1/partner/orgs` | P0-待归类 | `partner.org.manage` | 接口级事件，以本附录为准 |
 | `partner_org.updated` | success | `createPartnerOrg` | `POST` | `/api/v1/partner/orgs` | P0-待归类 | `partner.org.manage` | 接口级事件，以本附录为准 |
 | `partner_org.viewed` | success | `listPartnerOrgs` | `GET` | `/api/v1/partner/orgs` | P0-待归类 | `partner.org.view` | 接口级事件，以本附录为准 |
@@ -3970,10 +3976,12 @@
 | CUS-客人端 | `configureStoredValueMerchantRefundRule` | `POST` | `/api/v1/loyalty/stored-value/merchant-refund-rules` | 配置商户级储值卡退款规则（发卡商户自设可否退/比例） | `customer.stored_value.refund` | `stored_value.merchant_refund_rule_configured` / `stored_value.merchant_refund_rule_failed` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `confirmCustomerDepositPayment` | `POST` | `/api/v1/customer/bar-reservations/{reservation_id}/deposit-payments/{payment_intent_id}/confirm` | 客人回前台确认定金在线付款（查单） | `not_applicable` | `customer.payment_confirmed` / `customer.payment_confirm_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `confirmCustomerParkingPayment` | `POST` | `/api/v1/customer/parking/payments/{payment_id}/confirm` | 客人停车缴费确认 | `not_applicable` | `parking.payment_paid` / `parking.payment_confirm_failed` | app, miniapp | operation 级补充 |
+| CUS-客人端 | `confirmCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/confirm` | 客人购买停车抵免券付款确认 | `not_applicable` | `parking.voucher_order.paid` / `parking.voucher_order.confirm_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `counterRefundStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/counter-refund` | 会员储值到店柜台退款（商户预收卡唯一可达退款路径） | `customer.stored_value.refund` | `stored_value.counter_refund` / `stored_value.counter_refund_failed` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `counterTopupStoredValue` | `POST` | `/api/v1/loyalty/stored-value/counter-topup` | 柜台开卡充值（商户账号办本商户卡、不挂商户的账号办综合体通用卡；现金或 POS 收款，首次充值即开卡） | `customer.stored_value.topup` | `stored_value.counter_topup` / `stored_value.counter_topup_failed` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `createCustomerConsent` | `POST` | `/api/v1/customer/consents` | 隐私同意记录 | `not_applicable` | `customer.consent.created` / `customer.consent.create_failed` | miniapp, app, kiosk | operation 级补充 |
 | CUS-客人端 | `createCustomerParkingPayment` | `POST` | `/api/v1/customer/parking/payments` | 客人停车缴费下单 | `not_applicable` | `parking.payment_created` / `parking.payment_create_failed` | app, miniapp | operation 级补充 |
+| CUS-客人端 | `createCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders` | 客人购买停车抵免券下单 | `not_applicable` | `parking.voucher_order.created` / `parking.voucher_order.create_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `createVoucherDefinition` | `POST` | `/api/v1/vouchers/definitions` | 新建券定义（商户折扣券/店内实物券；外部伙伴券仍配置在通票权益模板 V282） | `customer.voucher.manage` | `voucher.definition_created` / `voucher.definition_create_failed` | web | operation 级补充 |
 | CUS-客人端 | `customerCheckIn` | `POST` | `/api/v1/customer/check-ins` | 客人每日签到 | `not_applicable` | `customer.checked_in` / `customer.check_in_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `customerLogout` | `POST` | `/api/v1/customer/auth/logout` | 客人登出（清除免登录会话 cookie） | `public` | `customer.logged_out` / `customer.logout_failed` | miniapp, app, kiosk | operation 级补充 |
@@ -3982,7 +3990,7 @@
 | CUS-客人端 | `customerStoredValueAccounts` | `GET` | `/api/v1/customer/stored-value/accounts` | 客人储值卡列表（我的全部卡：通用卡 + 各商户卡分别余额） | `customer.stored_value.view` | `not_applicable` / `not_applicable` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `customerStoredValueSettle` | `POST` | `/api/v1/customer/stored-value/settle` | 客人储值充值入账（支付成功后） | `customer.stored_value.topup` | `customer.stored_value.settle` / `customer.stored_value.settle_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `customerStoredValueTopup` | `POST` | `/api/v1/customer/stored-value/topup` | 客人储值充值（绑支付意图） | `customer.stored_value.topup` | `customer.stored_value.topup` / `customer.stored_value.topup_failed` | miniapp, app | operation 级补充 |
-| CUS-客人端 | `customerVoucherWallet` | `GET` | `/api/v1/customer/vouchers` | 我的券包（客人端只读：积分兑换券/营销赠券/通票第三方券聚合，按状态分组展示） | `customer.voucher.view` | `voucher.customer_wallet_viewed` / `voucher.customer_wallet_view_failed` | miniapp, app | operation 级补充 |
+| CUS-客人端 | `customerVoucherWallet` | `GET` | `/api/v1/customer/vouchers` | 我的券包（客人端只读：积分兑换券/营销赠券/停车抵免券/通票第三方券聚合，按状态分组展示） | `customer.voucher.view` | `voucher.customer_wallet_viewed` / `voucher.customer_wallet_view_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `deregisterCustomerAccount` | `POST` | `/api/v1/customer/deregister` | 客人自助注销本人账号（个人信息删除、积分券清零、名下存酒须确认放弃） | `not_applicable` | `customer.account.deregistered` / `customer.account.deregister_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `evaluateMemberLevel` | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/evaluate-level` | 手动触发会员等级评估 | `customer.loyalty.evaluate` | `member.level_changed` / `customer.level_evaluate_failed` | web | operation 级补充 |
 | CUS-客人端 | `findCustomerParkingSession` | `GET` | `/api/v1/customer/parking/sessions` | 客人按车牌或临时码查在场车辆停车费 | `not_applicable` | `not_applicable` / `not_applicable` | app, miniapp | operation 级补充 |
@@ -3992,7 +4000,7 @@
 | CUS-客人端 | `getCustomerChurnAlertSetting` | `GET` | `/api/v1/customer-churn-alert-setting` | 查同号注销与注册频次预警上限（全平台） | `customer.account.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `getCustomerFrequentEntryAlertSetting` | `GET` | `/api/v1/customer-frequent-entry-alert-settings/{project_id}` | 查本项目高频出入场预警阈值（未配置回落出厂一晚 4 次、连续两日 7 次） | `customer.account.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `getCustomerHomeContent` | `GET` | `/api/v1/home-contents/{project_id}` | 查客人端首页已发布与待审批的综合体介绍与活动公告 | `customer.home_content.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| CUS-客人端 | `getCustomerParkingCredit` | `GET` | `/api/v1/customer/parking/credits` | 客人查看本日停车消费抵免 | `not_applicable` | `parking.credit.granted` / `not_applicable` | app, miniapp | operation 级补充 |
+| CUS-客人端 | `getCustomerParkingVouchers` | `GET` | `/api/v1/customer/parking/vouchers` | 客人查看停车抵免券规则、可用张数与自己买的券 | `not_applicable` | `not_applicable` / `not_applicable` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `getCustomerPoints` | `GET` | `/api/v1/customer/points` | 积分余额 | `not_applicable` | `customer.points_viewed` / `customer.points_view_failed` | miniapp, app | 已在任务映射正文出现 |
 | CUS-客人端 | `getCustomerPointsLedger` | `GET` | `/api/v1/customer/points/ledger` | 查询积分流水 | `not_applicable` | `customer.points.ledger_viewed` / `customer.points.ledger_view_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `getCustomerRestrictionSetting` | `GET` | `/api/v1/customer-restriction-settings/{project_id}` | 查本项目会员受限时长（未配置时回落出厂 90 天） | `customer.account.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4034,7 +4042,7 @@
 | CUS-客人端 | `listStudentCertifications` | `GET` | `/api/v1/student-certifications` | 学生认证审核列表（票务运营岗） | `ticket.student_cert.review` | `customer.student_certs_viewed` / `customer.student_certs_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherDefinitions` | `GET` | `/api/v1/vouchers/definitions` | 券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态） | `customer.voucher.view` | `voucher.definitions_viewed` / `voucher.definitions_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherFundingEntities` | `GET` | `/api/v1/vouchers/funding-entities` | 新建券定义时可选的出资公司 | `customer.voucher.manage` | `voucher.funding_entities_viewed` / `voucher.funding_entities_view_failed` | web | operation 级补充 |
-| CUS-客人端 | `listVoucherInstances` | `GET` | `/api/v1/vouchers/instances` | 券实例台账（收编积分兑换券＋营销赠券；状态机 issued→redeemed/expired/revoked） | `customer.voucher.view` | `voucher.instances_viewed` / `voucher.instances_view_failed` | web | operation 级补充 |
+| CUS-客人端 | `listVoucherInstances` | `GET` | `/api/v1/vouchers/instances` | 券实例台账（收编积分兑换券＋营销赠券＋停车抵免券；状态机 issued→redeemed/expired/revoked） | `customer.voucher.view` | `voucher.instances_viewed` / `voucher.instances_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherOverview` | `GET` | `/api/v1/vouchers/overview` | 全部券聚合（读层并入不搬表：统一台账 ∪ 通票第三方合作券 V282） | `customer.voucher.view` | `voucher.overview_viewed` / `voucher.overview_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherRedemptions` | `GET` | `/api/v1/vouchers/redemptions` | 统一核销记录（append-only：核销点/操作员/结算挂钩一张表；settlement_amount_cent=内部结算价按 voucher.internal_price.view 权限脱敏） | `customer.voucher.view` | `voucher.redemptions_viewed` / `voucher.redemptions_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `lookupCustomerAccountByPhone` | `POST` | `/api/v1/customer-accounts/lookup` | 按手机号精确查客人账号（盲索引，返回安全投影；手机号走请求体不入 URL） | `customer.account.manage` | `customer.account.viewed` / `customer.account.view_failed` | web | operation 级补充 |
@@ -4049,6 +4057,7 @@
 | CUS-客人端 | `readStudentCertificationFile` | `GET` | `/api/v1/student-certifications/{certification_id}/files/{index}` | 回读学生证件照片 | `ticket.student_cert.review` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `redeemCustomerPoints` | `POST` | `/api/v1/customer/points/redemptions` | 提交积分兑换 | `not_applicable` | `customer.points.redeem` / `customer.points.redeem_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `redeemVoucher` | `POST` | `/api/v1/vouchers/redemptions` | 统一核销（实物券扣库存＋内部结算价挂应付；酒吧商户（merchant_type=bar）的折扣券不在此核销——须在酒吧结账 settleBarBill 时抵扣核销，本端点返回 VOUCHER_REQUIRES_BILL；非酒吧商户的折扣券仍可在此独立核销（操作员裁决 2026-10-20 第三轮第 9 条）；每券一次；响应 settlement_amount_cent 按 voucher.internal_price.view 权限脱敏） | `customer.voucher.redeem` | `voucher.redeemed` / `voucher.redeem_failed` | web, staff_work_phone, kiosk | operation 级补充 |
+| CUS-客人端 | `refundCustomerParkingVoucherOrder` | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/refund` | 客人退没用过的停车抵免券 | `not_applicable` | `parking.voucher_order.refund_requested` / `parking.voucher_order.refund_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `refundStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/refund` | 会员储值退卡/退余额（后台） | `customer.stored_value.refund` | `stored_value.refund` / `stored_value.refund_failed` | web | operation 级补充 |
 | CUS-客人端 | `registerCustomerMember` | `POST` | `/api/v1/customer/auth/register` | 客人注册会员（短信验证＋生日＋满 18 周岁＋同意当前会员条款与隐私条款） | `public` | `customer.registered` / `customer.register_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `reinstateCustomerAccount` | `POST` | `/api/v1/customer-accounts/{customer_id}/reinstate` | 提前解除受限（原因必填） | `customer.account.manage` | `customer.account.reinstated` / `customer.account.reinstate_failed` | web | operation 级补充 |
@@ -4764,10 +4773,10 @@
 | P0-待归类 | `listMyMerchantCardExitNotices` | `GET` | `/api/v1/merchant-portal/card-exit-notices` | 商户专区·本商户储值卡退出公告 | `merchant.portal.card_exit_notice.publish` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMyMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | 我的商户服务工单（员工手机「我的工单」） | `merchant.service_work_order.process` | `merchant_service.work_order.viewed` / `not_applicable` | staff_private_phone, staff_work_phone, web | operation 级补充 |
 | P0-待归类 | `listMyServiceOrders` | `GET` | `/api/v1/services/orders/assigned-to-me` | 我的服务任务(履约人手机) | `service.order.perform` | `not_applicable` / `not_applicable` | staff_private_phone, web, staff_work_phone | operation 级补充 |
-| P0-待归类 | `listParkingCredits` | `GET` | `/api/v1/parking/credits` | 停车消费抵免台账 | `parking.ops.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listParkingManualReleases` | `GET` | `/api/v1/parking/manual-releases` | 人工放行记录 | `parking.release.record` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listParkingMonthlyVehicles` | `GET` | `/api/v1/parking/monthly-vehicles` | 月租车牌清单 | `parking.vehicle.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listParkingStaffVehicles` | `GET` | `/api/v1/parking/staff-vehicles` | 员工车辆清单 | `parking.vehicle.manage` | `not_applicable` / `not_applicable` | web, merchant_portal | operation 级补充 |
+| P0-待归类 | `listParkingVouchers` | `GET` | `/api/v1/parking/vouchers` | 停车抵免券台账 | `parking.ops.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listPartnerOrgs` | `GET` | `/api/v1/partner/orgs` | 外部协作机构列表 | `partner.org.view` | `partner_org.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listPartnerSubordinates` | `GET` | `/api/v1/partner/subordinates` | 本机构下属账号列表 | `partner.subordinate.view` | `partner_subordinate.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listServiceCatalog` | `GET` | `/api/v1/services/catalog` | 服务目录(上架项,下单用) | `service.order.create` | `not_applicable` / `not_applicable` | web, app, staff_work_phone | operation 级补充 |

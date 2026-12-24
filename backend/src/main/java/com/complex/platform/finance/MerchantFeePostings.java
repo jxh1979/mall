@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -67,6 +67,7 @@ public class MerchantFeePostings {
         boolean fee = accrual(item.sourceType());
         String route = fee ? "merchant_fee" : item.sourceType();
         String project = fee && item.projectId() != null ? item.projectId() : days.projectOfMerchant(item.counterpartyId());
+        if (project == null) project = item.projectId(); // 停车兑换券的往来方是公司，按商户取不到综合体
         LocalDate first = YearMonth.parse(item.accountingPeriod()).atDay(1);
         // 按日比：同店首笔的出账时刻从库里读回，进位到微秒后会比 now 晚。
         LocalDate statement = payDays.statementAt(route, project, first, now, item.counterpartyId()).atZone(LocalZone.ID).toLocalDate();

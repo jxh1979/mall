@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -14,19 +14,19 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** HP-P01 停车场后台：业务参数、在场与记录、消费抵免台账、月租车牌、员工车辆、人工放行。 */
+/** HP-P01 停车场后台：业务参数、在场与记录、停车抵免券台账、月租车牌、员工车辆、人工放行。 */
 @RestController
 @RequestMapping("/api/v1/parking")
 public class ParkingController {
 
     private final ParkingService parking;
     private final ParkingReleaseService releases;
-    private final ParkingCreditService credits;
+    private final ParkingVoucherService vouchers;
 
-    public ParkingController(ParkingService parking, ParkingReleaseService releases, ParkingCreditService credits) {
+    public ParkingController(ParkingService parking, ParkingReleaseService releases, ParkingVoucherService vouchers) {
         this.parking = parking;
         this.releases = releases;
-        this.credits = credits;
+        this.vouchers = vouchers;
     }
 
     @GetMapping("/policies/{project_id}")
@@ -81,13 +81,13 @@ public class ParkingController {
         return ApiResponse.ok(parking.revokeStaffVehicle(id, request));
     }
 
-    /** 消费抵免台账：抵免、构成资格的消费与成本分担（parking.ops.view，项目范围）。 */
-    @GetMapping("/credits")
-    public ApiResponse<PageResponse<Map<String, Object>>> credits(@RequestParam(value = "project_id", required = false) String projectId,
-            @RequestParam(value = "business_date", required = false)
+    /** 停车抵免券台账：一行一张券，可按发券日期筛（parking.ops.view，项目范围）。 */
+    @GetMapping("/vouchers")
+    public ApiResponse<PageResponse<Map<String, Object>>> vouchers(@RequestParam(value = "project_id", required = false) String projectId,
+            @RequestParam(value = "issued_date", required = false)
             @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
-            java.time.LocalDate businessDate) {
-        return ApiResponse.ok(credits.list(projectId, businessDate));
+            java.time.LocalDate issuedDate) {
+        return ApiResponse.ok(vouchers.list(projectId, issuedDate));
     }
 
     @GetMapping("/manual-releases")

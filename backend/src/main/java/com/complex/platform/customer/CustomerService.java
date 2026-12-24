@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarRepository;
@@ -83,6 +83,11 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
     // 手机验证码登录限速（按手机号）：OTP 无账号锁定，此维度防单号撞码；与 IP 维度（RateLimitInterceptor）互补。
     private final com.complex.platform.common.ratelimit.RateLimiter rateLimiter;
     private final com.complex.platform.common.ratelimit.RateLimitProperties rateLimitProperties;
+
+    // 第 886 条 R4（BSM:1437）：开台后才归名的订台人补赠停车抵免券。字段注入 + @Lazy 断环；无容器的单测为 null 则不赠。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.parking.ParkingVoucherService parkingVouchers;
 
     // CG-06b（BSM「核销单位」「储值预付卡 / 余额」：账户关闭的，储值本金退还本人）：关闭账户时同事务处理通用卡。
     // 字段注入 + @Lazy 断开 StoredValueService ↔ CustomerService 环；无容器的单测为 null 则不处理。
@@ -813,7 +818,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                             totalPoints,
                             item.inventoryItemId(),
                             item.stockLocationId(),
-                            item.stockQuantity() * quantity,
+                            item.stockQuantity() == null ? null : item.stockQuantity() * quantity,
                             terminal,
                             "voucher_issued",
                             now,
@@ -1103,6 +1108,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                             throw ApiException.conflict("BAR_INVITATION_ALREADY_ACCEPTED", "你已作为参与者接受该邀请");
                         }
                         barRepository.claimReservationHolder(reservation.id(), customer.id());
+                        if (parkingVouchers != null) parkingVouchers.giftReservationHolder(reservation.id());
                         return barRepository.listInvitationMembers(reservation.id()).stream()
                                 .filter(BarReservationInvitationMemberRecord::isHolder).findFirst().orElseThrow();
                     }

@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -131,7 +131,7 @@ public class AnalyticsService {
             new MetricCatalogEntry(DashboardAggregationJob.PARKING_REVENUE, "leasing", "cent", true,
                     "临停停车费实收（平台收的和停车系统自收的，不重复计；员工车辆的折扣缴费不计）＋账期首日为当日的车位月租金额；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.PARKING_CREDIT_SHARE, "leasing", "rate", true,
-                    "当日离场且用掉了消费抵免的临停车次÷当日离场的临停车次；当日没有临停车离场时不出数；不出商户口径"),
+                    "当日离场且用了停车抵免券的临停车次÷当日离场的临停车次；当日没有临停车离场时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.PARKING_AVG_STAY_MINUTES, "leasing", "minutes", true,
                     "当日离场车辆的停留分钟合计÷离场车次；当日没有车辆离场时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.CONTRACT_EXPIRING_90D, "leasing", "count", true, MERCHANT_SCOPE_UNAVAILABLE),

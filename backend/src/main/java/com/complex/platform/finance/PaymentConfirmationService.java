@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -81,12 +81,12 @@ public class PaymentConfirmationService {
             "partner_voucher", "reconciliation_difference", "inventory_difference", "turnover_rent_reversal", "manual", "bar_loan",
             "general_card_consume", "amusement_domain_settlement", "former_payer_transfer",
             "compensation_fulfillment_recovery", "ticket_distribution_recovery", "saved_bottle_remedy_recovery");
-    /** 财务退款待办来源（V539 chk_finance_refund_source 闭集）与中文名。 */
+    /** 财务退款待办来源（V997 chk_finance_refund_source 闭集）与中文名。 */
     private static final Map<String, String> FINANCE_REFUND_SOURCES = orderedMap(
             "ar_ap_payment", "原收款退款", "stored_value_account", "通用卡储值本金退款", "ticket_payment_rejection", "票务拒收待退",
             "channel_ticket_rejection", "渠道回流拒收待退", "dealer_order_refund", "经销订单退款", "bar_deposit_rejection", "订台定金冲突待退",
-            "bar_scan_order_rejection", "扫码点单拒收待退");
-    /** 支付类型闭集（同 V978 CHECK）→ 中文名。 */
+            "bar_scan_order_rejection", "扫码点单拒收待退", "parking_refund", "停车费退款");
+    /** 支付类型闭集（同 V997 CHECK）→ 中文名。 */
     public static final Map<String, String> PAYMENT_TYPES;
 
     static {

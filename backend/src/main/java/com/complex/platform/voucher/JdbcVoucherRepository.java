@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -244,7 +244,7 @@ class JdbcVoucherRepository implements VoucherRepository {
         return jdbcTemplate.update("""
                 UPDATE voucher_instances
                    SET status = :to_status,
-                       redeemed_at = CASE WHEN :to_status = 'redeemed' THEN :at ELSE redeemed_at END,
+                       redeemed_at = CASE :to_status WHEN 'redeemed' THEN :at WHEN 'issued' THEN NULL ELSE redeemed_at END,
                        revoked_at = CASE WHEN :to_status = 'revoked' THEN :at ELSE revoked_at END,
                        revoke_reason = CASE WHEN :to_status = 'revoked' THEN :revoke_reason ELSE revoke_reason END,
                        updated_at = :at
@@ -363,8 +363,8 @@ class JdbcVoucherRepository implements VoucherRepository {
 
     private static final String OVERVIEW_UNION = """
             SELECT vi.id AS id, 'unified' AS source, vd.name AS name, vd.voucher_kind AS voucher_kind,
-                   vi.customer_id AS customer_id, vi.status AS status,
-                   CASE WHEN vi.status = 'issued' THEN 1 ELSE 0 END AS remaining_times,
+                   vi.customer_id AS customer_id, CASE WHEN vi.status = 'issued' AND vi.expires_at <= now() THEN 'expired' ELSE vi.status END AS status,
+                   CASE WHEN vi.status <> 'issued' OR vi.expires_at <= now() THEN 0 ELSE 1 END AS remaining_times,
                    vi.expires_at AS expires_at, vd.face_value_cent AS face_value_cent,
                    vd.redeem_method AS redeem_method, vi.code AS code, vi.issued_at AS sort_time,
                    CASE WHEN vi.status = 'revoked' THEN vi.revoke_reason END AS invalid_reason,

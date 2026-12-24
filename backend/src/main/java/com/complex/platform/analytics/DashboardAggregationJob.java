@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.10
+// 文件版本：V0.11
 import org.springframework.beans.factory.annotation.Value;
 
 import com.complex.platform.analytics.AnalyticsRecords.MetricSnapshotKey;
@@ -78,7 +78,7 @@ public class DashboardAggregationJob {
     static final String PARKING_UTILIZATION_RATE = "parking.utilization_rate";   // 车位使用率＝当日回传在场合计÷车位合计
     static final String PARKING_DAILY_TURNOVER = "parking.daily_turnover";       // 日周转次数＝当日入场车次÷最近一次回传车位数
     static final String PARKING_REVENUE = "parking.revenue";                     // 停车收入＝临停停车费实收＋当期车位月租账单金额（分）
-    static final String PARKING_CREDIT_SHARE = "parking.credit_share";           // 抵免占比＝用了消费抵免的临停离场车次÷临停离场车次
+    static final String PARKING_CREDIT_SHARE = "parking.credit_share";           // 抵免占比＝用了停车抵免券的临停离场车次÷临停离场车次
     static final String PARKING_AVG_STAY_MINUTES = "parking.avg_stay_minutes";   // 平均停留时长（分钟）＝离场停留分钟合计÷离场车次
     static final String CONTRACT_EXPIRING_90D = "contract.expiring_90d";
     // V220 招商漏斗/租售比(平台口径;integration_order_syncs 无 merchant_id → rent_to_sales 仅平台级):

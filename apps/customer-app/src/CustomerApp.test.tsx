@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -158,7 +158,8 @@ describe("CustomerApp（客人 App 外壳）", () => {
       deliver = listener;
       return () => undefined;
     });
-    stubBackend();
+    stubBackend({ "/api/v1/customer/parking/vouchers": () => envelope({ project_id: "proj-1", credit_minutes: 120, voucher_points_cost: 500,
+      voucher_price_cent: 2000, catalog_item_id: "item-1", available_count: 0, purchases: [] }) });
     await login();
 
     act(() => deliver("https://evil.example/c/parking?project_id=proj-1"));
@@ -167,10 +168,10 @@ describe("CustomerApp（客人 App 外壳）", () => {
     act(() => deliver(`https://c.complex.test/c/parking?project_id=proj-1&code=${encodeURIComponent("粤A12345")}`));
     await waitFor(() => expect(title()).toBe("停车缴费"));
     expect(screen.getByDisplayValue("粤A12345")).toBeInTheDocument();
-    await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/customer/parking/credits")).toBe(true));
-    const credit = calls.find((c) => c.path === "/api/v1/customer/parking/credits")!;
-    expect(credit.query).toContain("project_id=proj-1");
-    expect(credit.headers.get("x-module-code")).toBe("parking");
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/customer/parking/vouchers")).toBe(true));
+    const vouchers = calls.find((c) => c.path === "/api/v1/customer/parking/vouchers")!;
+    expect(vouchers.query).toContain("project_id=proj-1");
+    expect(vouchers.headers.get("x-module-code")).toBe("parking");
   });
 
   // BSM「未核销的票在到期前通过官方 App 或小程序弹出的到期提醒（业务参数，按项目可配，出厂默认到期前二十四小时，须同时配置上下限）」：

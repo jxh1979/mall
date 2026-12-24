@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -242,7 +242,11 @@ public class EntityProfitService {
         //   积分兑换券核销按内部结算价记出钱公司（全国积分结算中心），营销赠券记券定义的出资公司（第 531 条，BSM:1757）。原有四项原单取数不动：追溯行 source_id 是「申请编号|散列」，联不进去。
         //   所属原月在⑨扣出自营店之后写。
         cost.put("internal_price_retro", retroAmounts.cost(entityId, start, end).cent());
-        cost.put("points_voucher_settlement", retroAmounts.voucherCost("points_redemption", entityId, first, last));
+        //   第 886 条（BSM:1437）：积分兑换的停车抵免券没有核销流水，按挂出的应付取、记结算时定下的出钱公司；自己付给自己的不挂账，两边都不计。
+        cost.put("points_voucher_settlement", Math.addExact(retroAmounts.voucherCost("points_redemption", entityId, first, last),
+                sum("SELECT COALESCE(SUM(a.amount_cent), 0) FROM ar_ap_items a JOIN parking_vouchers v ON v.voucher_instance_id = a.source_id"
+                        + " WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable' AND v.bearer_entity_id = ?"
+                        + " AND a.accounting_period BETWEEN ? AND ?", entityId, from, to)));
         cost.put("gift_voucher_settlement", retroAmounts.voucherCost("marketing_grant", entityId, first, last));
         // ⑨第十八批 DQ 段第 716 条 716-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；JDQ2-01、JDQ2-02、JDQ2-26）：本主体名下自营店
         //   （酒吧与游乐）的销货成本与费用台账并入（同持股分红逐店取数）；人工只计别的主体派驻人员的提成拨付与手工录入的（本主体发薪的工资单月结已在①）；

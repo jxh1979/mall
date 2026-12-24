@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -72,6 +72,7 @@ class FinanceFourFlowCheckProdHttpTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private FinanceService financeService;
 
     private final ObjectMapper json = new ObjectMapper();
     private final String s = String.valueOf(System.nanoTime());
@@ -234,7 +235,67 @@ class FinanceFourFlowCheckProdHttpTests {
         assertThat(isolated(() -> save(noCode, project, FEBRUARY, "supply_cost", passed())).getResponse().getStatus()).isEqualTo(403);
     }
 
+    /**
+     * 886-R17（BSM:1804「对本期实际发生的每一类业务逐项核对」；ENUM:187）：停车费与停车抵免券购买只算收款那个综合体发生，别的综合体不列；发生了又没配核对项的不能封账。
+     * 台账行由付款确认写出。修前按业务单号联不上付款单号，认不出综合体，两个综合体都列。
+     */
+    @Test
+    void parkingMoneyOccursOnlyInTheComplexThatCollectedIt() throws Exception {
+        RequestPostProcessor other = web.staff("u_fffc_oth_" + s, "staff", otherProject, null, EXECUTE);
+        parkingVoucherPaid();
+        assertThat(texts(sheet(finance, project).path("missing_config"))).containsExactlyInAnyOrder("供应链成本", "酒吧报酬月结拨付", "停车抵免券购买");
+        assertThat(texts(sheet(other, otherProject).path("missing_config"))).isEmpty();
+        parkingFeePaid();
+        assertThat(texts(sheet(finance, project).path("missing_config")))
+                .containsExactlyInAnyOrder("供应链成本", "酒吧报酬月结拨付", "停车抵免券购买", "停车费");
+        assertThat(texts(sheet(other, otherProject).path("missing_config"))).isEmpty();
+
+        configure(type("supply_cost", "成本"), type("bar_payroll_transfer", "拨付"), type("parking_fee", "停车"));
+        jdbc.update("UPDATE finance_daily_closes SET status='locked', locked_at=now() WHERE scope_id IN (?,?)", project, bar);
+        MvcResult refused = isolated(() -> send(finance, "/api/v1/finance/period-closes",
+                Map.of("idempotency_key", key(), "project_id", project, "period_month", FEBRUARY)));
+        assertRefused(refused, 409, "PERIOD_CLOSE_FOUR_FLOW_CONFIG_MISSING");
+        assertThat(json.readTree(text(refused)).path("message").asText()).endsWith("不能封账：停车抵免券购买");
+    }
+
     // ───────── 造数与请求 ─────────
+
+    /** 二月在本综合体买成的一张停车抵免券。 */
+    private void parkingVoucherPaid() {
+        String order = "pvo_fffc_" + s;
+        String customer = "cus_fffc_" + s;
+        jdbc.update("INSERT INTO customers(id,phone,masked_phone,status,created_at,updated_at) VALUES(?,?,'***','active',now(),now())", customer, "enc:v1:" + customer);
+        jdbc.update("INSERT INTO voucher_definitions(id,name,voucher_kind,redeem_method,settlement_mode,status,transferable,created_at,updated_at)"
+                + " VALUES(?,'停车抵免券','parking','parking_payment','none','active',FALSE,now(),now())", "vd_" + order);
+        jdbc.update("INSERT INTO voucher_instances(id,definition_id,customer_id,code,source_type,source_ref,status,issued_at,created_at,updated_at)"
+                + " VALUES(?,?,?,?,'purchase',?,'issued',now(),now(),now())", "vi_" + order, "vd_" + order, customer, "vi_" + order, order);
+        String intent = paidIntent("parking_voucher", order, 500);
+        jdbc.update("INSERT INTO parking_voucher_orders(id,project_id,customer_id,amount_cent,credit_minutes,payment_intent_id,receiver_entity_id,status,paid_at,"
+                + "voucher_instance_id,idempotency_key) VALUES(?,?,?,500,120,?,'be_fffc','paid',TIMESTAMPTZ '2026-02-20 12:00:00+08',?,?)",
+                order, project, customer, intent, "vi_" + order, order);
+    }
+
+    /** 同一位客人二月在本综合体付成的一笔停车费。 */
+    private void parkingFeePaid() {
+        String payment = "pp_fffc_" + s;
+        jdbc.update("INSERT INTO parking_sessions(id,project_id,vendor_session_ref,plate_no,entered_at,status)"
+                + " VALUES(?,?,?,'粤A00001',TIMESTAMPTZ '2026-02-20 10:00:00+08','in_lot')", "ps_" + payment, project, payment);
+        String intent = paidIntent("parking_fee", payment, 2_000);
+        jdbc.update("INSERT INTO parking_payments(id,project_id,session_id,customer_id,amount_cent,payment_intent_id,status,paid_at,grace_until,receiver_entity_id,"
+                + "idempotency_key) VALUES(?,?,?,?,2000,?,'paid',TIMESTAMPTZ '2026-02-20 12:00:00+08',TIMESTAMPTZ '2026-02-20 12:15:00+08','be_fffc',?)",
+                payment, project, "ps_" + payment, "cus_fffc_" + s, intent, payment);
+    }
+
+    /** 真实付款确认写出内部核算台账行，落账时刻改到二月。 */
+    private String paidIntent(String businessType, String businessId, long cent) {
+        String intent = "pi_" + businessId;
+        jdbc.update("INSERT INTO finance_payment_intents(id,business_order_type,business_order_id,amount_cent,currency,channel,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,'CNY','wechat','created',now(),now())", intent, businessType, businessId, cent);
+        financeService.markPaymentIntentSucceeded(intent);
+        assertThat(jdbc.update("UPDATE ar_ap_items SET created_at=TIMESTAMPTZ '2026-02-20 12:00:00+08' WHERE source_type=? AND source_id=?",
+                businessType, intent)).isEqualTo(1);
+        return intent;
+    }
 
     /** 一行二月落账的酒吧报酬月结拨付。 */
     private void ledger(String projectId) {
