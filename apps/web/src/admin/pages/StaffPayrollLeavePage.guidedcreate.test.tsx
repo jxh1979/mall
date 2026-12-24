@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { StaffPayrollLeavePage } from "./StaffPayrollLeavePage";
@@ -39,6 +39,26 @@ describe("薪资方案替代未经审批的工资基数直写", () => {
     expect(post.mock.calls.some(([url]) => url === "/api/v1/staff/payroll/base")).toBe(false);
     await waitFor(() => expect(screen.queryByTestId("payroll-base-guided")).toBeNull());
     expect(screen.getByText("草案")).toBeTruthy();
+  });
+  // 第 1100 条 1100-R1（BSM:1490、ENUM:283「须同时配置上下限」）
+  it("含绩效的方案须填齐 A、C 档倍率、连续次数和周期的上下限，缺一项不能提交", async () => {
+    const post = mount(); fill();
+    const put = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    put("项目1项目类型", "performance"); put("项目1计算方式", "performance");
+    for (const [label, value] of Object.entries({ "绩效基础分": "100", "绩效分下限": "0", "绩效分上限": "200", "A档倍率": "1.2", "B档倍率": "1", "C档倍率": "0.8", "A档条件": "全勤",
+      "C档连续未达标周期": "2", "绩效周期月数": "1" })) put(label, value);
+    fireEvent.click(screen.getByTestId("payroll-base-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("payroll-base-guided-error")?.textContent ?? "").toContain("A档倍率下限"));
+    for (const [label, value] of Object.entries({ "A档倍率下限": "1", "A档倍率上限": "1.5", "C档倍率下限": "0.5", "C档倍率上限": "1", "C档连续未达标周期下限": "1",
+      "C档连续未达标周期上限": "3", "绩效周期月数下限": "1" })) put(label, value);
+    fireEvent.click(screen.getByTestId("payroll-base-guided-next"));
+    expect(screen.getByTestId("payroll-base-guided-error")).toHaveTextContent("绩效周期月数上限");
+    expect(post).not.toHaveBeenCalled();
+    put("绩效周期月数上限", "2");
+    fireEvent.click(screen.getByTestId("payroll-base-guided-next")); fireEvent.click(screen.getByTestId("base-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/staff/payroll/schemes", expect.objectContaining({ performanceRules: expect.objectContaining({
+      cMissedPeriods: 2, assessmentPeriodMonths: 1, aCoefficientMin: 1, aCoefficientMax: 1.5, cCoefficientMin: 0.5, cCoefficientMax: 1,
+      cMissedPeriodsMin: 1, cMissedPeriodsMax: 3, assessmentPeriodMonthsMin: 1, assessmentPeriodMonthsMax: 2 }) })));
   });
   it("必填依据缺失时保留表单，不默认金额和算法", async () => {
     const post = mount();

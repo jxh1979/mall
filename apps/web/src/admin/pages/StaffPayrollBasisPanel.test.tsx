@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { StaffPayrollBasisPanel } from "./StaffPayrollBasisPanel";
@@ -40,6 +40,7 @@ async function upload() {
 }
 it("方案提交上传绑定真实草案，只传财务线，人力由系统确定", async () => {
   const { post, postForm } = setup(); await load();
+  expect(screen.getByText(/约定工资日 2099年11月5日/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "上传依据并提交审批" })); await upload();
   const data = postForm.mock.calls[0]![1] as FormData;
   expect(data.get("business_id")).toBe("scheme-1"); expect(data.get("business_type")).toBe("staff_payroll_scheme"); expect(data.get("attachment_role")).toBe("professional_basis");

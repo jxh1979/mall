@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -110,6 +110,8 @@ class BarReservationNotificationIntegrationTests {
     @AfterEach
     void clear() {
         SecurityContextHolder.clearContext();
+        // 本类不回滚：档案里的姓名、手机号是默认测试密钥的密文，留着会让换了密钥的用例解不开。
+        jdbc.update("DELETE FROM staff_profiles WHERE id = ?", "sp_sms_" + f.suffix);
     }
 
     @Test

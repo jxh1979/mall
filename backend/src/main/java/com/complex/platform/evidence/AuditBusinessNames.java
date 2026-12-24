@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
 import com.complex.platform.settlement.PassPoolOverflowSummary;
@@ -29,9 +29,10 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AuditBusinessNames {
 
-    /** 占位编号，不查库。 */
+    /** 占位编号和参数键，不查库。 */
     private static final Map<String, String> PLACEHOLDERS = Map.of("global", "全局", "__global__", "全局", "__DEFAULT__", "全平台默认",
-            "all", "全部", "list", "全部", "default", "默认", "new", "新建", "unknown", "未知");
+            "all", "全部", "list", "全部", "default", "默认", "new", "新建", "unknown", "未知",
+            "platform_admin_limit", "平台管理员人数上限");
 
     /** 以综合体、商户、公司、经销商、游乐项目、合作机构为编号的配置和档案，不分业务类型。 */
     private static final String MASTERS = """

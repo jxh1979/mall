@@ -1,4 +1,4 @@
-// 文件版本：V1.17
+// 文件版本：V1.18
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -605,6 +605,7 @@ export const FIELD_LABELS: Record<string, string> = {
   handle_minutes: "处理时长",
   response_minutes: "响应时长",
   remind_minutes: "最晚到店前提醒分钟数",
+  limit_minutes: "支付时限（分钟）",
   min_minutes: "分钟数下限",
   max_minutes: "分钟数上限",
   // 第十八批 F 段第 14 条：人工补录单与补录参数（时限、录音提前量，值与上下限同配）。
@@ -955,6 +956,14 @@ export const FIELD_LABELS: Record<string, string> = {
   evidence_basis: "凭证依据",
   approval_basis: "审批依据",
   a_condition: "A档条件",
+  a_coefficient_min: "A档倍率下限",
+  a_coefficient_max: "A档倍率上限",
+  c_coefficient_min: "C档倍率下限",
+  c_coefficient_max: "C档倍率上限",
+  c_missed_periods_min: "C档连续未达标周期下限",
+  c_missed_periods_max: "C档连续未达标周期上限",
+  assessment_period_months_min: "绩效周期月数下限",
+  assessment_period_months_max: "绩效周期月数上限",
   deduction_rule_review_id: "扣分规则审批单",
   professional_calculation_reference: "专业计算参考",
   owner_company_id: "经营主体",
@@ -1061,6 +1070,12 @@ export const FIELD_LABELS: Record<string, string> = {
   account_changes: "已审批的账户变更单",   // 第十八批 AZ 段 358-R1：内部应付执行状态带出收款方已审批的更换收款账户
   account_status: "账户状态",
   account_type: "账号类型",
+  // 第 1103 条：平台管理员人数上限、在用名单与停用结果。
+  limit_value: "人数上限",
+  active_count: "在用人数",
+  display_name: "姓名",
+  has_staff_profile: "是否有员工档案",
+  remaining_high_risk_permissions: "仍持有的高危权限",
   accounting_period: "会计期间",
   acknowledged_at: "确认收到时间",
   action_id: "操作记录",

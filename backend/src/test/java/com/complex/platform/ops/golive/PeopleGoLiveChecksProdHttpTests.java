@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -234,13 +234,18 @@ class PeopleGoLiveChecksProdHttpTests {
     @Test
     void masterHolderProfileMustBeRegistered() {
         String reminder = "更新钥匙的提醒天数和上下限还没填";
+        String adminLimit = "平台管理员人数上限和上下限还没填";
         jdbc.update("DELETE FROM master_key_profile");
-        assertThat(missing("master_key_profile")).containsExactly("最高权限本人还没有登记预留手机号和预留人脸", reminder);
+        jdbc.update("DELETE FROM staff_policy_settings WHERE policy_key = 'platform_admin_limit'");
+        assertThat(missing("master_key_profile")).containsExactly("最高权限本人还没有登记预留手机号和预留人脸", reminder, adminLimit);
         jdbc.update("INSERT INTO master_key_profile(id, holder_phone, holder_face, holder_registered_at) VALUES(1, ?, ?, now())",
                 pii.encrypt("预留手机号占位"), pii.encrypt("预留人脸占位"));
         // 1091-R5（PGM:868「由最高权限本人设置，不设出厂默认，启用提醒前必须填写，须同时配置上下限」）
-        assertThat(missing("master_key_profile")).containsExactly(reminder);
+        assertThat(missing("master_key_profile")).containsExactly(reminder, adminLimit);
         jdbc.update("UPDATE master_key_profile SET remind_days = 180, remind_min_days = 90, remind_max_days = 365");
+        // 1103-R5（规矩 112；BSM:588 平台管理员「人数上限由后台配置（业务参数，全平台统一可配，须同时配置上下限）」）
+        assertThat(missing("master_key_profile")).containsExactly(adminLimit);
+        jdbc.update("INSERT INTO staff_policy_settings(policy_key, scope_id, numeric_value, min_value, max_value) VALUES('platform_admin_limit', 'global', 3, 1, 5)");
         assertThat(missing("master_key_profile")).isEmpty();
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.dividend.DividendRepository;
@@ -152,6 +152,9 @@ class SettlementGoLiveChecks implements GoLiveChecks {
         }
         if (none("internal_pay_day_rules WHERE kind = 'pay_days' AND status = 'approved' AND effective_from <= ?", today())) {
             missing.add("还没定每月三个付账日");
+        }
+        if (none("internal_pay_day_rules WHERE kind = 'salary' AND project_id = ? AND status = 'approved' AND effective_from <= ?", projectId, today())) {
+            missing.add("本综合体还没定发薪日");
         }
         return missing;
     }

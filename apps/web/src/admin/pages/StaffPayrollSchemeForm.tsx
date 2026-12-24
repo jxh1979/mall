@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import type { AdminApiClient } from "../types";
@@ -27,7 +27,8 @@ export function StaffPayrollSchemeForm({ api, open, scoreRuleVersions, onClose, 
   const [form, setForm] = React.useState({ userId: "", effectiveFrom: "", effectiveTo: "", positionCode: "", paymentBasis: "", reason: "" });
   const [components, setComponents] = React.useState<ComponentForm[]>([blankComponent()]);
   const [work, setWork] = React.useState({ system: "", standardDailyMinutes: "", standardWeeklyMinutes: "", hourlyBase: "", ordinaryOvertimeBps: "", restDayOvertimeBps: "", holidayOvertimeBps: "", approvalBasis: "", calculationBasis: "" });
-  const [performance, setPerformance] = React.useState({ basePoints: "", minPoints: "", maxPoints: "", gradeA: "", gradeB: "", gradeC: "", aCondition: "", cMissedPeriods: "", assessmentPeriodMonths: "", deductionRuleReviewId: "" });
+  const [performance, setPerformance] = React.useState({ basePoints: "", minPoints: "", maxPoints: "", gradeA: "", gradeB: "", gradeC: "", aCondition: "", cMissedPeriods: "", assessmentPeriodMonths: "", deductionRuleReviewId: "",
+    aCoefficientMin: "", aCoefficientMax: "", cCoefficientMin: "", cCoefficientMax: "", cMissedPeriodsMin: "", cMissedPeriodsMax: "", assessmentPeriodMonthsMin: "", assessmentPeriodMonthsMax: "" });
   const approvedRules = scoreRuleVersions.filter(row => row.status === "approved" && row.reviewId);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -50,6 +51,10 @@ export function StaffPayrollSchemeForm({ api, open, scoreRuleVersions, onClose, 
       performanceRules: hasPerformance ? {
         basePoints: payrollNumber(performance.basePoints, "绩效基础分"), minPoints: payrollNumber(performance.minPoints, "绩效分下限"), maxPoints: payrollNumber(performance.maxPoints, "绩效分上限"),
         gradeCoefficients: { A: payrollNumber(performance.gradeA, "A档倍率"), B: payrollNumber(performance.gradeB, "B档倍率"), C: payrollNumber(performance.gradeC, "C档倍率") }, aCondition: performance.aCondition, cMissedPeriods: payrollNumber(performance.cMissedPeriods, "C档连续未达标周期", true), assessmentPeriodMonths: payrollNumber(performance.assessmentPeriodMonths, "绩效周期月数", true),
+        aCoefficientMin: payrollNumber(performance.aCoefficientMin, "A档倍率下限"), aCoefficientMax: payrollNumber(performance.aCoefficientMax, "A档倍率上限"),
+        cCoefficientMin: payrollNumber(performance.cCoefficientMin, "C档倍率下限"), cCoefficientMax: payrollNumber(performance.cCoefficientMax, "C档倍率上限"),
+        cMissedPeriodsMin: payrollNumber(performance.cMissedPeriodsMin, "C档连续未达标周期下限", true), cMissedPeriodsMax: payrollNumber(performance.cMissedPeriodsMax, "C档连续未达标周期上限", true),
+        assessmentPeriodMonthsMin: payrollNumber(performance.assessmentPeriodMonthsMin, "绩效周期月数下限", true), assessmentPeriodMonthsMax: payrollNumber(performance.assessmentPeriodMonthsMax, "绩效周期月数上限", true),
         deductionRules: scoreRule?.deductions ?? {}, deductionRuleReviewId: scoreRule?.reviewId ?? null,
       } : null,
     };
@@ -77,7 +82,7 @@ export function StaffPayrollSchemeForm({ api, open, scoreRuleVersions, onClose, 
         {workField("ordinaryOvertimeBps", "普通日加班比例（万分比）", "number")}{workField("restDayOvertimeBps", "休息日加班比例（万分比）", "number")}{workField("holidayOvertimeBps", "法定节假日加班比例（万分比）", "number")}
         {workField("approvalBasis", "工时制度批准依据")}{workField("calculationBasis", "工时计薪依据")}
         {hasPerformance ? <fieldset><legend>绩效规则</legend><p>倍率按倍数填写，例如 1 表示一倍；须填写已批准规则，不根据职级推定。</p>
-          {(Object.entries({ basePoints: "绩效基础分", minPoints: "绩效分下限", maxPoints: "绩效分上限", gradeA: "A档倍率", gradeB: "B档倍率", gradeC: "C档倍率", aCondition: "A档条件", cMissedPeriods: "C档连续未达标周期", assessmentPeriodMonths: "绩效周期月数" }) as [keyof typeof performance, string][]).map(([key, label]) => <label key={key}>{label}<input aria-label={label} value={performance[key]} onChange={e => setPerformance(old => ({ ...old, [key]: e.target.value }))} /></label>)}
+          {(Object.entries({ basePoints: "绩效基础分", minPoints: "绩效分下限", maxPoints: "绩效分上限", gradeA: "A档倍率", aCoefficientMin: "A档倍率下限", aCoefficientMax: "A档倍率上限", gradeB: "B档倍率", gradeC: "C档倍率", cCoefficientMin: "C档倍率下限", cCoefficientMax: "C档倍率上限", aCondition: "A档条件", cMissedPeriods: "C档连续未达标周期", cMissedPeriodsMin: "C档连续未达标周期下限", cMissedPeriodsMax: "C档连续未达标周期上限", assessmentPeriodMonths: "绩效周期月数", assessmentPeriodMonthsMin: "绩效周期月数下限", assessmentPeriodMonthsMax: "绩效周期月数上限" }) as [keyof typeof performance, string][]).map(([key, label]) => <label key={key}>{label}<input aria-label={label} value={performance[key]} onChange={e => setPerformance(old => ({ ...old, [key]: e.target.value }))} /></label>)}
           <label>已批准经营主体扣分表<select aria-label="已批准经营主体扣分表" value={performance.deductionRuleReviewId} onChange={e => setPerformance(old => ({ ...old, deductionRuleReviewId: e.target.value }))}><option value="">不启用违规扣分</option>{approvedRules.map(row => <option key={row.id} value={row.reviewId!}>{row.ownerCompanyId} · {row.version} · {row.id}</option>)}</select></label>
           <p>从已读取的批准原件选择；规则编号及分值保持原件，不手填审批号。</p></fieldset> : null}
       </> },

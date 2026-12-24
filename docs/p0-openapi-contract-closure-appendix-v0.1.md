@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.95
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.96
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1562 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1568 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3124 | 人工事件矩阵正文未覆盖 3075 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1562 | 人工任务映射正文未逐项覆盖 1556 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 961 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3136 | 人工事件矩阵正文未覆盖 3087 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1568 | 人工任务映射正文未逐项覆盖 1562 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 965 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 33 | changeOwnPassword, getMasterKey, issueMasterKeyChangeChallenge, changeMasterKey, setMasterKeyReminder, acknowledgeMasterKeyReminder, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 37 | changeOwnPassword, getMasterKey, issueMasterKeyChangeChallenge, changeMasterKey, setMasterKeyReminder, acknowledgeMasterKeyReminder, getPlatformAdmins, setPlatformAdminLimit, appointPlatformAdmin, disablePlatformAdmin, logout, refreshToken ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar, project-bar-table | 3 | resolveBarBillAnomaly, listBarInvitationEntryReviews, resolveBarInvitationEntryReview | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -455,8 +455,8 @@
 | `ticket.price_rule.approve` | staff-token | project-channel | 1 | approveDeleteTicketPriceRule | OpenAPI 补充，以本附录为准 |
 | `ticket.price_variant.manage` | staff-token | platform, project-channel | 5 | createTicketPriceRule, archiveTicketPriceRule, unarchiveTicketPriceRule, requestDeleteTicketPriceRule, createTicketDistributionMerchantRate | 已在权限矩阵正文出现 |
 | `ticket.price_variant.view` | staff-token | merchant | 1 | listTicketPriceRules | 已在权限矩阵正文出现 |
-| `ticket.product.manage` | staff-token | platform, project | 13 | updateTicketQrRefreshConfig, createTicketType, configureTicketTypeMinGiftCups, bindTicketTypeEntitlement, publishTicketType, withdrawTicketTypeRuleVersion, requestTicketRefundableEnable, updateTicketTypeSaleSettings, archiveTicketType, unarchiveTicketType, requestDeleteTicketType, updateTicketTypePricing ... | 已在权限矩阵正文出现 |
-| `ticket.product.view` | staff-token | merchant, platform, project, self | 9 | getTicketQrRefreshConfig, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
+| `ticket.product.manage` | staff-token | platform, project | 14 | updateTicketQrRefreshConfig, updateTicketPaymentLimit, createTicketType, configureTicketTypeMinGiftCups, bindTicketTypeEntitlement, publishTicketType, withdrawTicketTypeRuleVersion, requestTicketRefundableEnable, updateTicketTypeSaleSettings, archiveTicketType, unarchiveTicketType, requestDeleteTicketType ... | 已在权限矩阵正文出现 |
+| `ticket.product.view` | staff-token | merchant, platform, project, self | 10 | getTicketQrRefreshConfig, getTicketPaymentLimit, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
 | `ticket.refund.approve` | staff-token | project-order | 5 | confirmTicketRefundPayout, createTicketRefundPaymentConfirmation, approveTicketRefund, approveTicketSafetyEvent, rejectTicketRefund | 已在权限矩阵正文出现 |
 | `ticket.refund.request` | staff-token | project-order | 2 | requestTicketRefund, requestTicketSafetyEvent | 已在权限矩阵正文出现 |
 | `ticket.refund.view` | staff-token | -, project-order | 3 | listTicketRefunds, listTicketSafetyEvents, listTicketRefundLines | OpenAPI 补充，以本附录为准 |
@@ -499,6 +499,12 @@
 | `access.grant_request.viewed` | success | `listAccessGrantRequests` | `GET` | `/api/v1/access/grant-requests` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
 | `access.org_hierarchy.superior_set` | success | `setOrgDirectSuperior` | `PUT` | `/api/v1/access/org-hierarchy/{user_id}` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `access.payment_confirmation_flow.saved` | success | `savePaymentConfirmationFlow` | `PUT` | `/api/v1/access/payment-confirmation-flows/{payment_type}` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
+| `access.platform_admin.appoint_failed` | failure | `appointPlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.platform_admin.appointed` | success | `appointPlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.platform_admin.disable_failed` | failure | `disablePlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}/disable` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.platform_admin.disabled` | success | `disablePlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}/disable` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.platform_admin.limit_update_failed` | failure | `setPlatformAdminLimit` | `PUT` | `/api/v1/access/platform-admins/limit` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `access.platform_admin.limit_updated` | success | `setPlatformAdminLimit` | `PUT` | `/api/v1/access/platform-admins/limit` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `access.position_role_template.archive` | success | `changePositionRoleTemplateLifecycle` | `POST` | `/api/v1/access/position-role-templates/{id}/lifecycle` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `access.position_role_template.lifecycle_failed` | failure | `changePositionRoleTemplateLifecycle` | `POST` | `/api/v1/access/position-role-templates/{id}/lifecycle` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `access.position_role_template.save_failed` | failure | `createPositionRoleTemplate` | `POST` | `/api/v1/access/position-role-templates` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
@@ -2491,6 +2497,8 @@
 | `not_applicable` | failure | `getParkingOverview` | `GET` | `/api/v1/parking/overview` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getParkingPolicy` | `GET` | `/api/v1/parking/policies/{project_id}` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getParkingPolicy` | `GET` | `/api/v1/parking/policies/{project_id}` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getPlatformAdmins` | `GET` | `/api/v1/access/platform-admins` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getPlatformAdmins` | `GET` | `/api/v1/access/platform-admins` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getRoleViewableProjects` | `GET` | `/api/v1/access/roles/{id}/viewable-projects` | AUTH-账号权限 | `access.role.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | P0-待归类 | `service.catalog.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | P0-待归类 | `service.catalog.manage` | 接口级事件，以本附录为准 |
@@ -2514,6 +2522,8 @@
 | `not_applicable` | failure | `getSystemVersion` | `GET` | `/api/v1/system/version` | SYS-系统健康 | `system.version.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getTicketExpiryReminderPolicy` | `GET` | `/api/v1/ticketing/expiry-reminder-policies/{project_id}` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getTicketExpiryReminderPolicy` | `GET` | `/api/v1/ticketing/expiry-reminder-policies/{project_id}` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getTicketPaymentLimit` | `GET` | `/api/v1/ticketing/payment-limit` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getTicketPaymentLimit` | `GET` | `/api/v1/ticketing/payment-limit` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getTicketPricingScope` | `GET` | `/api/v1/ticketing/pricing-scope` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getTicketPricingScope` | `GET` | `/api/v1/ticketing/pricing-scope` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getTicketQrRefreshConfig` | `GET` | `/api/v1/ticketing/qr-refresh-config` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
@@ -3505,6 +3515,8 @@
 | `ticket.partner_voucher_config.saved` | success | `createPartnerVoucherConfig` | `POST` | `/api/v1/ticketing/partner-vouchers/configs` | TIC-票务权益 | `ticket.entitlement.manage` | 接口级事件，以本附录为准 |
 | `ticket.partner_voucher_redemption.import_failed` | failure | `importPartnerVoucherRedemption` | `POST` | `/api/v1/ticketing/partner-vouchers/redemptions` | TIC-票务权益 | `verification.execute` | 接口级事件，以本附录为准 |
 | `ticket.partner_voucher_redemption.imported` | success | `importPartnerVoucherRedemption` | `POST` | `/api/v1/ticketing/partner-vouchers/redemptions` | TIC-票务权益 | `verification.execute` | 接口级事件，以本附录为准 |
+| `ticket.payment_limit_update_failed` | failure | `updateTicketPaymentLimit` | `PUT` | `/api/v1/ticketing/payment-limit` | TIC-票务权益 | `ticket.product.manage` | 接口级事件，以本附录为准 |
+| `ticket.payment_limit_updated` | success | `updateTicketPaymentLimit` | `PUT` | `/api/v1/ticketing/payment-limit` | TIC-票务权益 | `ticket.product.manage` | 接口级事件，以本附录为准 |
 | `ticket.points.billing.bills.viewed` | success | `listTicketPointsBills` | `GET` | `/api/v1/loyalty/ticket-points-billing/bills` | P0-待归类 | `ticket.points.billing.view` | 接口级事件，以本附录为准 |
 | `ticket.points.billing.bills.viewed.failed` | failure | `listTicketPointsBills` | `GET` | `/api/v1/loyalty/ticket-points-billing/bills` | P0-待归类 | `ticket.points.billing.view` | 接口级事件，以本附录为准 |
 | `ticket.points.billing.calendar.submitted` | success | `submitTicketPointsCalendar` | `POST` | `/api/v1/loyalty/ticket-points-billing/calendars` | P0-待归类 | `ticket.points.billing.manage` | 接口级事件，以本附录为准 |
@@ -3777,6 +3789,7 @@
 | AUTH-账号权限 | `acknowledgeEmployeeNotice` | `POST` | `/api/v1/staff/notices/{id}/acknowledge` | 确认/同意员工通知 | `staff.notice.view` | `staff.notice_acknowledged` / `staff.notice_acknowledge_failed` | staff_private_phone, web, staff_work_phone | operation 级补充 |
 | AUTH-账号权限 | `acknowledgeMasterKeyReminder` | `POST` | `/api/v1/access/master-key/reminder/acknowledge` | 最高权限钥匙：更新提醒点「知道了」 | `authenticated` | `auth.master.key_reminder_acknowledged` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `applyPermissionTemplate` | `POST` | `/api/v1/access/permission-templates/{id}/apply` | 应用权限模板 | `access.permission_template.apply` | `permission_template.applied` / `permission_template.apply_failed` | web | operation 级补充 |
+| AUTH-账号权限 | `appointPlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}` | 平台管理员：把在职员工设为平台管理员 | `authenticated` | `access.platform_admin.appointed` / `access.platform_admin.appoint_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `approveDeleteStaffProfile` | `POST` | `/api/v1/staff/profiles/{id}/delete-approve` | 审批员工档案删除申请 | `staff.profile.approve` | `staff.profile.delete_approved` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `approveStaffDeviceRebind` | `POST` | `/api/v1/staff/device-credentials/{id}/approve-rebind` | 审批换机生效 | `staff.device.review` | `staff_device.rebound` / `staff_device.rebind_failed` | web, mobile_admin | operation 级补充 |
 | AUTH-账号权限 | `archiveStaffProfile` | `POST` | `/api/v1/staff/profiles/{id}/archive` | 存档员工档案 | `staff.profile.submit` | `staff.profile.archived` / `not_applicable` | web | operation 级补充 |
@@ -3797,10 +3810,12 @@
 | AUTH-账号权限 | `createRole` | `POST` | `/api/v1/access/roles` | 创建角色 | `access.role.manage` | `role.changed` / `role.change_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `createTemporaryGrant` | `POST` | `/api/v1/access/temporary-grants` | 临时授权 | `access.temporary_grant.create` | `permission_template.applied` / `temporary_grant.create_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `deletePositionRoleTemplate` | `DELETE` | `/api/v1/access/position-role-templates/{id}` | 删除岗位角色模板 | `access.role.assign` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| AUTH-账号权限 | `disablePlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}/disable` | 平台管理员：停用 | `authenticated` | `access.platform_admin.disabled` / `access.platform_admin.disable_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantPolicy` | `GET` | `/api/v1/access/grant-policy` | 读取授权政策 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | 授权申请治理汇总 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getEffectivePermissions` | `GET` | `/api/v1/access/effective-permissions` | 查询当前账号有效权限集 | `authenticated` | `not_applicable` / `not_applicable` | web, mobile_admin | operation 级补充 |
 | AUTH-账号权限 | `getMasterKey` | `GET` | `/api/v1/access/master-key` | 最高权限钥匙：当前钥匙、预留登记、提醒与办理记录 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| AUTH-账号权限 | `getPlatformAdmins` | `GET` | `/api/v1/access/platform-admins` | 平台管理员：人数上限、在用人数与名单 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getRoleViewableProjects` | `GET` | `/api/v1/access/roles/{id}/viewable-projects` | 角色可查看项目现状 | `access.role.manage` | `role.viewable_projects.viewed` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getUserEffectivePermissions` | `GET` | `/api/v1/access/users/{id}/effective-permissions` | 查询指定账号有效权限集 | `access.user.view` | `not_applicable` / `not_applicable` | web, mobile_admin | operation 级补充 |
 | AUTH-账号权限 | `issueMasterKeyChangeChallenge` | `POST` | `/api/v1/access/master-key/changes/challenge` | 最高权限钥匙：取办理用的一次性挑战 | `authenticated` | `auth.master.action_challenge_issued` / `master_auth.action_challenge_rate_limited` | web | operation 级补充 |
@@ -3832,6 +3847,7 @@
 | AUTH-账号权限 | `setAuditDataWindow` | `PUT` | `/api/v1/access/users/{user_id}/audit-data-window` | 划定外审数据时段 | `access.user.manage` | `access.audit_data_window.set` / `access.audit_data_window.set_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `setMasterKeyReminder` | `PUT` | `/api/v1/access/master-key/reminder` | 最高权限钥匙：设置更新提醒 | `authenticated` | `auth.master.key_reminder_updated` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `setOrgDirectSuperior` | `PUT` | `/api/v1/access/org-hierarchy/{user_id}` | 设置员工的直接上级与所属部门 | `access.role.assign` | `access.org_hierarchy.superior_set` / `not_applicable` | web | operation 级补充 |
+| AUTH-账号权限 | `setPlatformAdminLimit` | `PUT` | `/api/v1/access/platform-admins/limit` | 平台管理员：填写人数上限 | `authenticated` | `access.platform_admin.limit_updated` / `access.platform_admin.limit_update_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `setStaffSalesPosition` | `POST` | `/api/v1/staff/profiles/{id}/sales-position` | 设置员工销售岗标识 | `staff.profile.review` | `staff.profile.sales_position_changed` / `staff.profile.sales_position_change_failed` | web, mobile_admin | operation 级补充 |
 | AUTH-账号权限 | `setUserPermissionOverrides` | `POST` | `/api/v1/access/users/{id}/permission-overrides` | 设置员工单独授予或显式拒绝 | `access.role.assign` | `access.user_permission_override.set` / `access.user_permission_override.set_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `submitStaffRegistration` | `POST` | `/api/v1/staff/registrations` | 商户代员工提交注册 | `staff.profile.submit` | `staff.registered` / `staff.register_failed` | web, merchant_app, merchant_portal, staff_work_phone | operation 级补充 |
@@ -4751,7 +4767,7 @@
 | P0-待归类 | `listFloorPlanImports` | `GET` | `/api/v1/floor-plans/{id}/imports` | 查询平面图导入任务 | `floor_plan.import.view` | `floor_plan.import_viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFloorPlans` | `GET` | `/api/v1/floor-plans` | 查询 P1/P2 商场平面图 | `floor_plan.view` | `floor_plan.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFloorPlanShapes` | `GET` | `/api/v1/floor-plans/{id}/shapes` | 查询平面图正式区域 | `floor_plan.view` | `floor_plan.shape_viewed` / `not_applicable` | web | operation 级补充 |
-| P0-待归类 | `listInternalPayDayRules` | `GET` | `/api/v1/settlement/internal-pay-days/rules` | 查三个付账日与钱路指派规则(含待审与历史版本) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `listInternalPayDayRules` | `GET` | `/api/v1/settlement/internal-pay-days/rules` | 查三个付账日、钱路指派规则与发薪日(含待审与历史版本) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listInvoiceSubjectRules` | `GET` | `/api/v1/settlement/invoice-rules` | 开票规则（按往来来源：各来源今天生效的版本与全部版本，含待审批、已驳回、已撤回） | `settlement.invoice.view` | `settlement.invoice_rules_listed` / `settlement.invoice_rules_list_failed` | web | operation 级补充 |
 | P0-待归类 | `listLeasingBlacklistExceptions` | `GET` | `/api/v1/leasing/blacklist-exceptions` | 招商黑名单例外放行单清单 | `leasing.lead.manage` | `leasing.blacklist_exception.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingBrands` | `GET` | `/api/v1/leasing/brands` | 招商品牌/客户库清单 | `leasing.brand.manage` | `leasing.brand.viewed` / `not_applicable` | web | operation 级补充 |
@@ -4956,7 +4972,7 @@
 | P0-待归类 | `submitDealerOrder` | `POST` | `/api/v1/dealers/orders/{id}/submit` | 提交经销订单审核 | `dealer.order.manage` | `dealer.order.submitted` / `dealer.order.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitDealerPriceCatalog` | `POST` | `/api/v1/dealers/price-catalogs/{id}/submit` | 提交价格目录审批 | `dealer.price_catalog.edit` | `dealer.price_catalog.submitted` / `dealer.price_catalog.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitFacilityInspectionRecord` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/records` | 提交巡检记录 | `facility.inspection.manage` | `facility.inspection_record_submitted` / `facility.inspection_record_submit_failed` | web | operation 级补充 |
-| P0-待归类 | `submitInternalPayDayRule` | `POST` | `/api/v1/settlement/internal-pay-days/rules` | 提交三个付账日或钱路指派规则(待另一人审批) | `settlement.config.manage` | `settlement.internal_pay_day_rule.submitted` / `settlement.internal_pay_day_rule.submit_failed` | web | operation 级补充 |
+| P0-待归类 | `submitInternalPayDayRule` | `POST` | `/api/v1/settlement/internal-pay-days/rules` | 提交三个付账日、钱路指派规则或发薪日(待另一人审批) | `settlement.config.manage` | `settlement.internal_pay_day_rule.submitted` / `settlement.internal_pay_day_rule.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules` | 提交开票规则新版本（按往来来源；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用） | `finance.entity_tax.manage` | `settlement.invoice_rule_submitted` / `settlement.invoice_rule_submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitMerchantBillDispute` | `POST` | `/api/v1/merchant-billing/bills/{id}/disputes` | 提交账单争议 | `merchant.billing.dispute.submit` | `merchant.billing.dispute.submit` / `merchant.billing.dispute.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitMerchantConcessionApplication` | `POST` | `/api/v1/merchant-portal/concession-applications` | 商户专区·提交并确认让利申请 | `merchant.portal.concession.apply` | `merchant_portal.concession_application.submitted` / `merchant_portal.concession_application.submit_failed` | web, merchant_portal, merchant_app | operation 级补充 |
@@ -5132,6 +5148,7 @@
 | TIC-票务权益 | `createTicketVerification` | `POST` | `/api/v1/ticketing/verifications` | 正式核销 | `verification.execute` | `verification.succeeded` / `verification.failed` | staff_work_phone, kiosk<br>device: verification-gate | operation 级补充 |
 | TIC-票务权益 | `getTicketCredential` | `GET` | `/api/v1/ticketing/tickets/{ticket_id}/credential` | 获取动态二维码凭证 | `ticket.credential.view` | `ticket_credential.refreshed` / `ticket_credential.refresh_failed` | web, miniapp, app | operation 级补充 |
 | TIC-票务权益 | `getTicketExpiryReminderPolicy` | `GET` | `/api/v1/ticketing/expiry-reminder-policies/{project_id}` | 查未核销票到期提醒提前小时数（按项目） | `ticket.product.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| TIC-票务权益 | `getTicketPaymentLimit` | `GET` | `/api/v1/ticketing/payment-limit` | 读下单支付时限及上下限 | `ticket.product.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | TIC-票务权益 | `getTicketPricingScope` | `GET` | `/api/v1/ticketing/pricing-scope` | 读当前账号可定价的酒吧 | `ticket.product.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | TIC-票务权益 | `getTicketQrRefreshConfig` | `GET` | `/api/v1/ticketing/qr-refresh-config` | 读全场统一动态码刷新间隔 | `ticket.product.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | TIC-票务权益 | `getTicketTypeMinGiftCups` | `GET` | `/api/v1/ticketing/ticket-types/{id}/min-gift-cups` | 查票种最低赠酒杯数（没配过为出厂 1 杯） | `ticket.product.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -5172,6 +5189,7 @@
 | TIC-票务权益 | `unarchiveEntitlementTemplate` | `POST` | `/api/v1/ticketing/entitlement-templates/{id}/unarchive` | 取消存档权益模板 | `ticket.entitlement.manage` | `ticket_entitlement_template.unarchived` / `ticket_entitlement_template.unarchive_failed` | web | operation 级补充 |
 | TIC-票务权益 | `unarchiveTicketPriceRule` | `POST` | `/api/v1/ticketing/price-rules/{id}/unarchive` | 取消存档价格规则 | `ticket.price_variant.manage` | `ticket_price_variant.unarchived` / `ticket_price_variant.unarchive_failed` | web | operation 级补充 |
 | TIC-票务权益 | `unarchiveTicketType` | `POST` | `/api/v1/ticketing/ticket-types/{id}/unarchive` | 取消存档票种 | `ticket.product.manage` | `ticket_product.unarchived` / `ticket_product.unarchive_failed` | web | operation 级补充 |
+| TIC-票务权益 | `updateTicketPaymentLimit` | `PUT` | `/api/v1/ticketing/payment-limit` | 改下单支付时限及上下限 | `ticket.product.manage` | `ticket.payment_limit_updated` / `ticket.payment_limit_update_failed` | web | operation 级补充 |
 | TIC-票务权益 | `updateTicketQrRefreshConfig` | `PUT` | `/api/v1/ticketing/qr-refresh-config` | 改全场统一动态码刷新间隔 | `ticket.product.manage` | `ticket.qr_refresh_config.updated` / `ticket.qr_refresh_config.update_failed` | web | operation 级补充 |
 | TIC-票务权益 | `updateTicketTypePricing` | `PUT` | `/api/v1/ticketing/ticket-types/{id}/pricing` | 改票种售价／折扣（凑整误差闸） | `ticket.product.manage` | `ticket_product.pricing_changed` / `ticket_product.pricing_change_failed` | web | operation 级补充 |
 | TIC-票务权益 | `updateTicketTypeSaleSettings` | `PUT` | `/api/v1/ticketing/ticket-types/{id}/sale-settings` | 修改票种售卖设置（暂停售卖、开售与停售时间） | `ticket.product.manage` | `ticket_product.sale_settings_changed` / `ticket_product.sale_settings_change_failed` | web | operation 级补充 |

@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -82,6 +82,12 @@ class AuditBusinessNamesJdbcTests {
                 id, code, merchant());
         assertThat(text("internal_price_item", id)).isEqualTo("结算威士忌（" + id + "）");
         assertThat(text("internal_price_catalog", code)).isEqualTo("结算威士忌（" + code + "）");
+    }
+
+    /** 1103-R5（PGM:287 界面全中文）：改平台管理员人数上限的留痕以参数键为业务编号，写中文名。 */
+    @Test
+    void platformAdminLimitReadsInChinese() {
+        assertThat(text("staff_policy", "platform_admin_limit")).isEqualTo("平台管理员人数上限");
     }
 
     /** 空间写空间名：新建、修改空间的留痕以空间编号为业务编号。 */

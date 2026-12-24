@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.aiprefill.PrefillBatch;
@@ -106,6 +106,9 @@ public class PermissionPrefillScene implements PrefillScene {
                         .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "账号不存在：" + holder));
                 if (!auth.canReachUser(reach, user)) {
                     throw ApiException.forbidden("CROSS_ORG_FORBIDDEN", "不能为其他组织的用户分配权限：" + holder);
+                }
+                if (!reach.platformAdmin() && "platform_admin".equals(user.accountType())) {
+                    throw ApiException.forbidden("PLATFORM_ADMIN_REQUIRED", "平台管理员账号的授权只能由平台管理员或最高权限办理");
                 }
                 if (actor.merchantId() != null && !actor.merchantId().isBlank() && !actor.merchantId().equals(user.merchantId())) {
                     throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "不能操作其他商户的用户");

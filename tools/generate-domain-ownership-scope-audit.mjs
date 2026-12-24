@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -232,8 +232,8 @@ function classify(table, definition) {
   };
   if (table === "staff_policy_settings") return {
     scope_type: "direct", scope_source: "scope_id",
-    scope_path: "shift_visible_days: scope_id = employer business entity; payroll_penalty_cap_bps: scope_id = global",
-    multi_complex_note: "employer visibility settings scoped at source; global cap changes require HR, finance, legal and top authority approval",
+    scope_path: "shift_visible_days: scope_id = employer business entity; payroll_penalty_cap_bps, platform_admin_limit: scope_id = global",
+    multi_complex_note: "employer visibility settings scoped at source; global cap changes require HR, finance, legal and top authority approval; platform admin limit is set by top authority only",
   };
   const overridden = ANALYTICS_SCOPE_OVERRIDES.get(table);
   if (overridden) return overridden;

@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.support;
 
 import java.sql.Date;
@@ -33,6 +33,15 @@ public final class InternalPayDayFixtures {
         }
         LocalDate today = LocalDate.now(com.complex.platform.common.LocalZone.ID);
         allWorking(jdbc, today.minusDays(10), today.plusDays(150));
+    }
+
+    /** 第 1102 条：某综合体一条已批准的发薪日（次月 day 日，范围 1 至 15）。 */
+    public static void salary(JdbcTemplate jdbc, String projectId, int day, LocalDate from) {
+        jdbc.update("""
+                INSERT INTO internal_pay_day_rules (id, kind, project_id, statement_day, min_statement_day, max_statement_day,
+                    effective_from, status, reason, submitted_by, decided_by, decided_at)
+                VALUES (?, 'salary', ?, ?, 1, 15, ?, 'approved', '测试夹具', 'fixture-finance', 'fixture-approver', now())
+                """, "ipdr_s_" + java.util.UUID.randomUUID(), projectId, day, Date.valueOf(from));
     }
 
     /** 把 [from, to] 记为已审批的工作日与银行工作日（已有行不改）。 */

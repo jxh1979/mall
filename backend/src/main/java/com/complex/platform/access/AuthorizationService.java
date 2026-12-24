@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.auth.AuthService;
 import com.complex.platform.common.api.ApiException;
@@ -562,6 +562,20 @@ public class AuthorizationService implements CallerScopeResolver {
                         held.stream().filter(code -> !effective.contains(code)))
                 .distinct().sorted().toList();
         return new EffectivePermissions(userId, List.copyOf(effective), denies, false, checkedAt);
+    }
+
+    /**
+     * 1103-R2（BSM:588）：该账号按普通员工算出的授予里，除日常码与治理本职码以外的。升任平台管理员后这些授予会从本综合体变成全国有效，
+     * 要先撤掉。还没到生效时间的授予也算，拒绝仍只算已生效的。
+     */
+    public List<PermissionDefinition> highRiskGrants(String userId) {
+        Set<String> held = new java.util.HashSet<>(computeEffectivePermissions(userId, false, false, effect -> true,
+                (effect, at) -> effect.effect() == AccessRepository.Effect.GRANT
+                        ? !effect.consumed() && (effect.validUntil() == null || at.isBefore(effect.validUntil()))
+                        : isActive(effect, at)).grants());
+        held.removeAll(dailyPermissions().get());
+        held.removeAll(PLATFORM_ADMIN_GOVERNANCE_PERMISSIONS);
+        return accessRepository.listPermissions().stream().filter(permission -> held.contains(permission.permissionCode())).toList();
     }
 
     public AccessActor currentActor() {

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -94,6 +94,7 @@ describe("访问治理页 AI 预填新角色（888-R5）", () => {
     await waitFor(() => expect(screen.getByTestId("access-role-create-guided-error").textContent).toContain("角色名称已经有了"));
     expect(server.sent("POST", "/submitted")).toHaveLength(0);
     refused = false;
+    await waitFor(() => expect((screen.getByTestId("access-role-create-save") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId("access-role-create-save"));
     await waitFor(() => expect(server.sent("POST", "/b1/submitted")[0]?.body).toMatchObject({ row_keys: ["1"], result_id: "role-new" }));
     expect(server.sent("POST", "/access/roles").at(-1)!.body).toMatchObject({ role_name: "商务角色", description: "谈合同、跟进租约", permission_codes: ["contract.draft.view"] });

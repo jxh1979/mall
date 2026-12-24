@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.api.ApiException;
@@ -249,6 +249,9 @@ class PeopleGoLiveChecks implements GoLiveChecks {
         }
         if (jdbc.queryForObject("SELECT count(*) FROM master_key_profile WHERE remind_days IS NOT NULL", Integer.class) == 0) {
             missing.add("更新钥匙的提醒天数和上下限还没填");
+        }
+        if (jdbc.queryForObject("SELECT count(*) FROM staff_policy_settings WHERE policy_key = 'platform_admin_limit'", Integer.class) == 0) {
+            missing.add("平台管理员人数上限和上下限还没填");
         }
         return missing;
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.79
+// 文件版本：V0.80
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -690,6 +690,7 @@ public final class FieldLabels {
         p("handle_minutes", "处理时长");
         p("response_minutes", "响应时长");
         p("remind_minutes", "最晚到店前提醒分钟数");
+        p("limit_minutes", "支付时限（分钟）");
         p("min_minutes", "分钟数下限");
         p("max_minutes", "分钟数上限");
         // 第十八批 AB 段第 190 条 190-R1：酒吧转台次数上限（值与上下限同配，单位：次；与前端 fieldLabels.ts 同名）。

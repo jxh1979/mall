@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -8,6 +8,7 @@ import static com.complex.platform.common.Strings.trimToNull;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
@@ -67,6 +68,8 @@ public class InternalPayDayService {
             com.complex.platform.access.staff.FormerPayer.SOURCE);
     /** 第十八批 DH 段第 395 条 E1-R7（追-26、追-54）：追溯补退的付账日规则（追溯调整台账一律走它，卡座提成除外）。 */
     public static final String ROUTE_RETRO_ADJUSTMENT = "retro_adjustment";
+    /** 第 1102 条（BSM:1071）：发薪日，按综合体一条；借用出账日及其上下限三列。 */
+    private static final String SALARY = "salary";
     private static final String GLOBAL = "__global__";
     private static final Set<String> PROJECT_ROUTES = Set.of("merchant_fee", "turnover_rent");
     private static final String PASS_DISTRIBUTION = "ticket_distribution";
@@ -226,6 +229,16 @@ public class InternalPayDayService {
         return calendar.bankDayOnOrAfter(firstPayDayOnOrAfter(new int[]{day}, from));
     }
 
+    /**
+     * 第 1102 条（BSM:1071）：该综合体的约定发薪日。平常取工资月份次月那天，登记晚了也不顺延；补发取当天或之后第一个（BSM:1490「列入下一次应发工资」）。
+     * 遇休息日提前由工资日历另算。
+     */
+    public LocalDate salaryPayDay(String projectId, YearMonth month, boolean supplement, Instant at) {
+        LocalDate today = scheduledActivation.scopeBusinessDate(projectId, null, at);
+        int day = effective(SALARY, null, today, projectId).statementDay();
+        return supplement ? firstPayDayOnOrAfter(new int[]{day}, today) : month.plusMonths(1).atDay(day);
+    }
+
     /** 第 827 条：当前营业日生效的三个付账日。 */
     public int[] currentPayDays() {
         return effective("pay_days", null, scheduledActivation.scopeBusinessDate(null, null, Instant.now())).payDays();
@@ -260,9 +273,18 @@ public class InternalPayDayService {
             RuleRequest r = requireRequest(request);
             requireText(r.reason(), "reason");
             boolean route = "route".equals(r.kind());
-            boolean scoped = route && r.route() != null && PROJECT_ROUTES.contains(r.route());
-            String project = scoped ? requireProject(r.projectId(), MANAGE) : null;
-            if (scoped) {
+            boolean salary = SALARY.equals(r.kind());
+            boolean scoped = salary || route && r.route() != null && PROJECT_ROUTES.contains(r.route());
+            String project = scoped ? requireProject(salary ? requireText(r.projectId(), "project_id") : r.projectId(), MANAGE) : null;
+            if (salary) {
+                if (r.route() != null || r.paySlot() != null || r.firstPayDay() != null || r.secondPayDay() != null || r.thirdPayDay() != null) {
+                    throw invalid("发薪日只填综合体、发薪日、上下限和生效起始日，不填钱路和付账日");
+                }
+                if (r.maxStatementDay() != null && r.maxStatementDay() > 15) {
+                    throw invalid("VALIDATION_FAILED", "发薪日不得迟于次月 15 日");
+                }
+                ParameterBounds.require("发薪日（次月几日）", 1, r.minStatementDay(), r.statementDay(), r.maxStatementDay(), 15);
+            } else if (scoped) {
                 if (r.minStatementDay() == null || r.maxStatementDay() == null || r.statementDay() == null
                         || r.minStatementDay() < 1 || r.maxStatementDay() > 28
                         || r.statementDay() < r.minStatementDay() || r.statementDay() > r.maxStatementDay()) {
@@ -280,21 +302,22 @@ public class InternalPayDayService {
                         || r.paySlot() == null || r.paySlot() < 1 || r.paySlot() > 3) {
                     throw invalid("出账日须为每月 1–28 日，指定付账日须为第 1、2、3 个付账日之一");
                 }
-                if (r.effectiveFrom() == null || r.effectiveFrom().isBefore(today)) {
-                    throw invalid("生效起始日不得早于当前营业日（已生成单据沿用其已固化的版本）");
-                }
             } else if ("pay_days".equals(r.kind())) {
                 if (r.firstPayDay() == null || r.secondPayDay() == null || r.thirdPayDay() == null || r.firstPayDay() < 1
                         || r.firstPayDay() >= r.secondPayDay() || r.secondPayDay() >= r.thirdPayDay() || r.thirdPayDay() > 28) {
                     throw invalid("三个付账日须为每月 1–28 日且由小到大");
                 }
-            } else {
-                throw invalid("配置类别须为三个付账日或钱路指派规则");
+            } else if (!salary) {
+                throw invalid("配置类别须为三个付账日、钱路指派规则或发薪日");
+            }
+            boolean dated = route || salary;
+            if (dated && (r.effectiveFrom() == null || r.effectiveFrom().isBefore(today))) {
+                throw invalid("生效起始日不得早于当前营业日（已生成单据沿用其已固化的版本）");
             }
             return idem.execute("submitInternalPayDayRule", key, r, () -> {
                 lock();
-                LocalDate from = route ? r.effectiveFrom() : today;
-                Integer statementDay = route ? r.statementDay() : null;
+                LocalDate from = dated ? r.effectiveFrom() : today;
+                Integer statementDay = dated ? r.statementDay() : null;
                 if (route) {
                     if (followsDistribution(r.route())) {
                         int shared = effective("route", PASS_DISTRIBUTION, from).statementDay();
@@ -304,7 +327,7 @@ public class InternalPayDayService {
                         statementDay = shared;
                     }
                     requireRouteOrder(project, statementDay, from);
-                } else {
+                } else if (!salary) {
                     requirePayDaysOrder(new int[]{r.firstPayDay(), r.secondPayDay(), r.thirdPayDay()}, from);
                 }
                 String id = "ipdr_" + UUID.randomUUID().toString().replace("-", "");
@@ -354,16 +377,16 @@ public class InternalPayDayService {
                 if (rule.projectId() != null) requireProject(rule.projectId(), MANAGE);
                 LocalDate today = scheduledActivation.scopeBusinessDate(rule.projectId(), null, Instant.now());
                 LocalDate from = rule.effectiveFrom();
+                if (approve && !"pay_days".equals(rule.kind()) && from.isBefore(today)) {
+                    throw invalid("审批已跨过该规则的生效起始日，请重新提交");
+                }
                 if (approve && "route".equals(rule.kind())) {
-                    if (from.isBefore(today)) {
-                        throw invalid("审批已跨过该规则的生效起始日，请重新提交");
-                    }
                     if (followsDistribution(rule.route())
                             && !rule.statementDay().equals(effective("route", PASS_DISTRIBUTION, from).statementDay())) {
                         throw invalid("通票分账出账日与该草案不一致，请驳回后按共用出账日重新提交");
                     }
                     requireRouteOrder(rule.projectId(), rule.statementDay(), from);
-                } else if (approve) {
+                } else if (approve && "pay_days".equals(rule.kind())) {
                     from = today;
                     requirePayDaysOrder(rule.payDays(), from);
                     // 全平台统一值：卡座提成追溯与积分月结同读此表。
@@ -477,8 +500,11 @@ public class InternalPayDayService {
                    AND project_id IS NOT DISTINCT FROM ?::text AND effective_from<=?
                  ORDER BY effective_from DESC, decided_at DESC LIMIT 1
                 """, this::rule, kind, route, project, on).stream().findFirst()
-                .orElseThrow(() -> ApiException.conflict("PAY_DAY_NOT_CONFIGURED", "pay_days".equals(kind)
-                        ? "该账期没有已审批的三个付账日配置" : "钱路「" + route + "」该账期没有已审批的付账日指派规则，请财务先制定并审批"));
+                .orElseThrow(() -> ApiException.conflict("PAY_DAY_NOT_CONFIGURED", switch (kind) {
+                    case "pay_days" -> "该账期没有已审批的三个付账日配置";
+                    case SALARY -> "本综合体还没有已批准的发薪日，请财务先填";
+                    default -> "钱路「" + route + "」该账期没有已审批的付账日指派规则，请财务先制定并审批";
+                }));
     }
 
     /** 以生效后第一个完整账期（次月）推算：出账日起按异议期上限届满，三个付账日至少一个不早于届满日。 */
@@ -513,7 +539,7 @@ public class InternalPayDayService {
     private List<Integer> statementDays(String project, LocalDate on) {
         return jdbc.queryForList("""
                 SELECT DISTINCT ON (route) statement_day FROM internal_pay_day_rules
-                 WHERE project_id=? AND status='approved' AND effective_from<=?
+                 WHERE kind='route' AND project_id=? AND status='approved' AND effective_from<=?
                  ORDER BY route, effective_from DESC, decided_at DESC
                 """, Integer.class, project, on);
     }

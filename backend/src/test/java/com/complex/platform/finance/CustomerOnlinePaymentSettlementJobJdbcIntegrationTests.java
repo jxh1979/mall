@@ -1,10 +1,12 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -88,6 +90,39 @@ class CustomerOnlinePaymentSettlementJobJdbcIntegrationTests {
         ticketingService.cancelExpiredUnpaidTicketOrders(Instant.now().plusSeconds(60));
         assertThat(f.order(orderId)).containsEntry("status", "created").containsEntry("pay_status", "paid")
                 .containsEntry("issue_status", "issued");
+    }
+
+    /** 第 1101 条：到支付时限时渠道查单出错（超时、网络断），分不清付没付，这一轮不关单；渠道恢复后查到已付，照常出票。 */
+    @Test
+    void expiryLeavesOrderOpenWhenGatewayQueryFails() throws Exception {
+        String orderId = f.createOrderId(1);
+        paidButNeverConfirmed(orderId);
+        doThrow(new IllegalStateException("查单超时")).when(gateway).queryStatus(anyString());
+        ticketingService.cancelExpiredUnpaidTicketOrders(Instant.now().plusSeconds(60));
+        assertThat(f.order(orderId)).containsEntry("status", "created").containsEntry("pay_status", "unpaid");
+
+        reset(gateway);
+        f.stubGateway(gateway);
+        ticketingService.cancelExpiredUnpaidTicketOrders(Instant.now().plusSeconds(60));
+        assertThat(f.order(orderId)).containsEntry("status", "created").containsEntry("pay_status", "paid")
+                .containsEntry("issue_status", "issued");
+    }
+
+    /** 第 1101 条：到支付时限已关单、之后才在渠道付成的，结算作业查到后登记原路退，不出票。 */
+    @Test
+    void paidAfterOrderClosedIsRefundedNotIssued() throws Exception {
+        String orderId = f.createOrderId(1);
+        String intentId = CustomerTicketPaymentFixture.read(f.startOnlinePayment(orderId, "wechat").andExpect(status().isOk()),
+                "$.data.payment_intent_id");
+        jdbc.update("UPDATE finance_payment_intents SET created_at = created_at - INTERVAL '5 minutes' WHERE id = ?", intentId);
+        ticketingService.cancelExpiredUnpaidTicketOrders(Instant.now().plusSeconds(60));
+        assertThat(f.order(orderId)).containsEntry("status", "cancelled");
+        f.markPaid(intentId);
+        job.settlePending();
+        assertThat(jdbc.queryForMap("SELECT status, refund_amount_cent, refund_direction FROM finance_refunds"
+                + " WHERE source_type = 'ticket_payment_rejection' AND target_id = ?", intentId))
+                .containsEntry("status", "requested").containsEntry("refund_amount_cent", 5000L).containsEntry("refund_direction", "original");
+        assertThat(f.entitlements(orderId)).isZero();
     }
 
     /** 第十八批第 868 条：渠道单的失效时刻必须早于作业的 24 小时查单范围，免得失效前一刻付成的没人查。 */

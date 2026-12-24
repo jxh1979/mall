@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -261,7 +261,12 @@ class PermissionPrefillProdHttpTests {
         jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, status, created_at) VALUES (?, ?, 'staff', ?, 'active', now())",
                 stranger, stranger, otherProject);
         apply(shared, stranger);
-        for (String template : List.of(far, denying, stopped, shared, "tpl_nobody")) {
+        String adminHeld = template("平台管理员在用的模板", project, null, view);
+        String platformAdmin = "usr_ppf_platform_" + s;
+        jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, status, created_at) VALUES (?, ?, 'platform_admin', ?, 'active', now())",
+                platformAdmin, platformAdmin, project);
+        apply(adminHeld, platformAdmin);
+        for (String template : List.of(far, denying, stopped, shared, adminHeld, "tpl_nobody")) {
             JsonNode original = json.readTree(saveTemplate(admin, put(TEMPLATES + "/" + template), "改名", List.of(view)).andReturn().getResponse()
                     .getContentAsString(StandardCharsets.UTF_8));
             assertThat(original.path("success").asBoolean()).as(template).isFalse();

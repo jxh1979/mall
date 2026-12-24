@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -13,7 +13,7 @@ import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDra
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { Tabs } from "antd";
 import { RowActions, type RowAction } from "../components/RowActions";
-import { BarArrivalReminderSection, TicketExpiryReminderSection } from "./CustomerFacingSettingsSections";
+import { BarArrivalReminderSection, TicketExpiryReminderSection, TicketPaymentLimitSection } from "./CustomerFacingSettingsSections";
 import { dynamicAdjustment, dynamicConditions } from "./DynamicPricingPage";
 import { TicketRefundableRequest } from "./TicketRefundableRequest";
 import { priceBounds, priceModeLabel, priceModeValue } from "./ticketPriceModes";
@@ -1266,6 +1266,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       </div>
       <TicketExpiryReminderSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />
       <BarArrivalReminderSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />
+      <TicketPaymentLimitSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />
       <Tabs
         type="card"
         data-testid="ticketing-tabs"

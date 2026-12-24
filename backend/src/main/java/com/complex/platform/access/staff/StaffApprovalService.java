@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest;
@@ -205,6 +205,10 @@ public class StaffApprovalService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> retroRecovery;
 
+    // 1103-R3：字段注入，单测未注入不调。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformAdminService platformAdmins;
+
     /** CG-12：全部通过 → 写入员工状态（departed 即「生效即转离职」）；复核期间状态已被别的已生效复核改动则拒绝，须重新发起。 */
     @Transactional
     public void applyEmploymentStatus(String reviewId, Instant checkedAt) {
@@ -223,6 +227,8 @@ public class StaffApprovalService {
         repository.saveProfile(profile.withEmploymentStatus(after, checkedAt));
         if (java.util.Set.of("suspended", "departed").contains(after)) {
             access.revokeEmploymentGrants(profile.userId(), reviewId, String.valueOf(row.get("initiated_by")), checkedAt);
+            // 1103-R3（BSM:588、PGM:581）：权限判定认账号类型，只撤角色的话复职后会原样恢复平台管理员
+            if (platformAdmins != null) platformAdmins.revokeOnEmploymentStop(profile.userId(), reviewId);
             sessions.revokeUserSessions(profile.userId());
             // 第 96 条 96-R2（ENUM:240、PGM:581 设备交接继续办理；第十八批裁决 23「停岗离职转待归还」）
             terminalDevices.markHeldDevicesPendingReturn(profileId, reviewId,

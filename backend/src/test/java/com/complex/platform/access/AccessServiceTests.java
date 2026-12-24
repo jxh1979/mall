@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1636,6 +1636,7 @@ class AccessServiceTests {
     }
 
     // M002-F05：平台管理员目标没有授予行，日常码经通配生效——解除其拒绝同样要求操作人本人持有该码。
+    // 第 1103 条：平台管理员的授权只由平台管理员和最高权限办，同综合体的员工在核对持码之前就被拒。
     @Test
     void denyRemovalOnPlatformAdminTargetRequiresTheActorToHoldTheCode() {
         accessRepository.users.put("usr_m002_pa", new AccessUser(
@@ -1645,7 +1646,7 @@ class AccessServiceTests {
                 "usr_m002_pa_operator", "usr_m002_pa_operator", "staff", "seed-org", null, "active", Instant.parse("2026-06-14T00:00:00Z")));
         authenticateAsOrgUser("usr_m002_pa_operator", "pa-operator", "seed-org");
         assertThatThrownBy(() -> service.removeUserPermissionOverrides("usr_m002_pa", m002RemoveDeny("m002-pa-remove", M002_VIEW)))
-                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("GRANT_EXCEEDS_OWN_PERMISSIONS"));
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PLATFORM_ADMIN_REQUIRED"));
         assertThat(overrideSources("usr_m002_pa", M002_VIEW, AccessRepository.Effect.DENY))
                 .containsExactly(AccessRepository.Source.USER_OVERRIDE);
     }
