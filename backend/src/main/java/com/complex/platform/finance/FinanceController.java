@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -333,7 +333,7 @@ public class FinanceController implements com.complex.platform.security.ExportFi
     public ApiResponse<FinanceRefundRecord> createRefund(@RequestBody @jakarta.validation.Valid RefundRequest request) {
         authorizationService.requirePermission("finance.refund.create");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
-        return ApiResponse.ok(service.createRefund(request));
+        return ApiResponse.ok(service.dispatchPreparedRefund(service.createRefund(request)));
     }
 
     @GetMapping("/ar-ap-items/{id}/payments")
@@ -411,7 +411,7 @@ public class FinanceController implements com.complex.platform.security.ExportFi
             @RequestBody @jakarta.validation.Valid RefundOperationRequest request) {
         authorizationService.requirePermission("finance.refund.create");
         requireIdempotencyKey(request.idempotencyKey());
-        return ApiResponse.ok(service.retryFinanceRefund(id, request));
+        return ApiResponse.ok(service.dispatchPreparedRefund(service.retryFinanceRefund(id, request)));
     }
 
     @PostMapping("/refunds/{refund_id}/execution")

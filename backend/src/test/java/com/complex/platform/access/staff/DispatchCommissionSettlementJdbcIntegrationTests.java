@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -323,8 +323,8 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
                 + " VALUES (?, ?, ?, ?, ?, 100000, 100000, 100000, 'CNY', 'paid', 'settled', ?, ?, ?, ?)",
                 billId, billId, orderId, barMerchantId, tableId, at, at, barMerchantId, staffUserId);
         jdbcTemplate.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at) VALUES (?, ?, ?, 'staff_sales', 100000, ?, ?, ?, ?)",
-                "cm_cg07_" + key + "_" + suffix, billId, staffUserId, (int) (amountCent / 10), amountCent, status, at);
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id) VALUES (?, ?, ?, 'staff_sales', 100000, ?, ?, ?, ?, ?)",
+                "cm_cg07_" + key + "_" + suffix, billId, staffUserId, (int) (amountCent / 10), amountCent, status, at, billId);
     }
 
     /** 本酒吧已批准、已生效的营业日版本（起点 cutoffHour 点）。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -323,6 +323,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
      * （JdbcStaffRepository#dispatchAt，第十八批裁决 46 按计提营业日）。
      * 第 889 条（规矩 102）：员工换了发薪公司后，新公司工资单里替原公司扣回、补发的提成行（快照 former_payer_id 非空）从 (a) 金额里拿掉，另记到原公司那张工资单的
      * 店（mex_afp_，仍由原公司经营才记）；追溯行照旧由 mex_arr_ 记原单酒吧，按当时发这笔提成的公司判。
+     * 第 1104 条（BSM:1715「其余份额记到服务提供人名下、月结进其薪资提成」；BSM:1144）：服务点单份额没进任何一家的收入，也不当人工，从 (a) 金额里拿掉。
      * (b) 派驻、营销人员提成拨付：ar_ap_items source_type=dispatch_commission_transfer，应付取正、作废冲回应收取负，按其会计期间归月；
      * 卡座提成追溯调整（settlement_retro）同样应付取正、应收取负，说明取该提成台账行的说明（第十八批 CR 段第 395 条）。
      */
@@ -371,7 +372,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                                               OR (l.source_type = 'staff_commission_ledger'
                                                   AND EXISTS (SELECT 1 FROM staff_commission_ledger c
                                                                WHERE c.id = split_part(l.source_id, '#', 1)
-                                                                 AND c.source_type = 'settlement_retro')))) dc
+                                                                 AND c.source_type IN ('settlement_retro', 'service_order'))))) dc
                  WHERE s.month = :period
                    AND s.payer_company_id = COALESCE(bb.operation_entity_id, m.business_entity_id)
                    AND s.total_cent + s.tax_cent - s.tip_cent - s.service_fee_cent - dc.cent <> 0"""

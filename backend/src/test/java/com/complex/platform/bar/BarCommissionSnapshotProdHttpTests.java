@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -157,7 +157,7 @@ class BarCommissionSnapshotProdHttpTests {
         String bill = send("orders/" + order() + "/bill",Map.of()).path("id").asText();
         send("bills/" + bill + "/settle", Map.of("payment_id", "first_" + seq, "payment_channel", "cash", "settlement_amount_cent", 7600));
         String calculation = send("bills/" + bill + "/commissions/calculate", Map.of()).path("id").asText();
-        assertThat(bars.findCommissionByBillId(bill).orElseThrow().commissionAmountCent()).isEqualTo(1315);
+        assertThat(bars.listCommissionsByBillIds(List.of(bill)).getFirst().commissionAmountCent()).isEqualTo(1315);
         // 月结拨付已成单，重结只能补差，不得改原单。
         jdbc.update("INSERT INTO staff_dispatch_records(id,user_id,company_id,merchant_id,project_id,start_date) "
                 + "VALUES(?,?,?,?,?,DATE '2020-01-01')","dispatch_"+seq,sales,"company_"+seq,merchant,project);

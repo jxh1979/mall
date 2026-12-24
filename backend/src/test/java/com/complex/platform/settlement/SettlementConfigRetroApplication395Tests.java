@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -182,6 +182,16 @@ class SettlementConfigRetroApplication395Tests {
         JsonNode overview = read(mockMvc.perform(get(BASE + "/retro-applications").with(staff)).andExpect(status().isOk())).path("data");
         assertThat(overview.path("versions").findValuesAsText("config_id")).contains(version);
         assertThat(overview.path("applications").findValuesAsText("id")).contains(id);
+    }
+
+    /** 第 1106 条（BSM:1080「依据各付款客人各自所属的台位分别确定」）：合到别桌收款的，追溯范围按它自己那张原账单的营业日判。 */
+    @Test
+    void mergedBillIsPickedByTheBusinessDayOfItsOwnTable() throws Exception {
+        jdbc.update("UPDATE bar_bills SET payment_status = 'merged', settlement_status = 'merged' WHERE id = ?", "bill_c395_b_" + s);
+        // 收款的那桌在追溯范围以外。
+        jdbc.update("UPDATE bar_commission_calculations SET bill_id = ? WHERE id = ?", "bill_c395_early_" + s, "cm_c395_b_" + s);
+        JsonNode items = read(submit(staff, activeVersion(), from, "合单收款的提成一起追溯").andExpect(status().isOk())).path("data").path("items");
+        assertThat(items.findValuesAsText("document_id")).containsExactly("cm_c395_a_" + s, "cm_c395_b_" + s);
     }
 
     /**
@@ -1423,9 +1433,9 @@ class SettlementConfigRetroApplication395Tests {
                     + " VALUES (?, ?, ?, ?, ?, ?)", order, session, table, project, barId, sessionDay);
         }
         jdbc.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::timestamptz)",
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::timestamptz, ?)",
                 "cm_c395_" + tag + "_" + s, bill, seller, role, base, rateBp,
-                com.complex.platform.common.money.MoneyRounding.bpsOf(base, rateBp), status, orderedAt);
+                com.complex.platform.common.money.MoneyRounding.bpsOf(base, rateBp), status, orderedAt, bill);
     }
 
     private void profile(String userId, String name) {

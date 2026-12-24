@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -838,9 +838,9 @@ class M738CrossProjectJdbcIntegrationTests {
                 + " VALUES (?, ?, ?, ?, ?, 100000, 100000, 100000, 'CNY', 'paid', 'settled', now(), now(), ?, ?)",
                 bill, bill, order, merchantId, table, merchantId, userId);
         jdbcTemplate.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at)"
-                + " VALUES (?, ?, ?, 'staff_sales', 100000, 300, 3000, 'calculated', TIMESTAMPTZ '2099-04-10 12:00:00+00')",
-                "cm_m738_" + tag + "_" + suffix, bill, userId);
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id)"
+                + " VALUES (?, ?, ?, 'staff_sales', 100000, 300, 3000, 'calculated', TIMESTAMPTZ '2099-04-10 12:00:00+00', ?)",
+                "cm_m738_" + tag + "_" + suffix, bill, userId, bill);
         jdbcTemplate.update("INSERT INTO staff_dispatch_records (id, user_id, company_id, merchant_id, project_id, start_date, status, created_at)"
                 + " VALUES (?, ?, ?, ?, ?, DATE '2099-04-01', 'active', now())",
                 "dsp_m738_" + tag + "_" + suffix, userId, companyId, merchantId, projectId);

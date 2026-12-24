@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -377,7 +377,8 @@ class BarJdbcIntegrationTests {
                 1500,
                 19320L,
                 "calculated",
-                now
+                now,
+                "bill_jdbc"
         ));
 
         // 订单列表内联账单摘要（幽灵字段修复）：按订单批量取回账单，供后台账单列/结算/提成定位账单。

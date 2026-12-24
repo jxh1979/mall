@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 
@@ -110,7 +110,7 @@ final class PayrollStatementLabels {
               JOIN staff_payroll_statements s ON s.id=?
               LEFT JOIN bar_commission_calculations c ON x.source_type IN ('bar_commission','bar_commission_reversal','bar_commission_adjustment',
                    'BAR_COMMISSION_PENDING','BAR_INCOME_REVERSAL_PENDING') AND c.id=split_part(x.source_id,'#',1) AND c.sales_staff_id=s.user_id
-              LEFT JOIN bar_bills b ON b.id=CASE WHEN x.source_type='BAR_ALLOCATION_PENDING' THEN x.source_id ELSE c.bill_id END
+              LEFT JOIN bar_bills b ON b.id=CASE WHEN x.source_type='BAR_ALLOCATION_PENDING' THEN x.source_id ELSE c.source_bill_id END
               LEFT JOIN staff_commission_ledger l ON x.source_type IN ('staff_commission_ledger','SERVICE_COMMISSION_PENDING')
                    AND l.id=x.source_id AND l.user_id=s.user_id AND l.source_type='service_order'
               LEFT JOIN service_orders o ON o.id=l.source_id AND o.performer_user_id=s.user_id

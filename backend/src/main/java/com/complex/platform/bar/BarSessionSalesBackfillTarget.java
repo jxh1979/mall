@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -34,7 +34,6 @@ import org.springframework.stereotype.Component;
 class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
 
     static final String TYPE = "bar_session_sales";
-    private static final List<String> SETTLED = List.of("settled", "merged", "void");
     // 第十八批 K 段 95-R1：开台客人来源中文名（与前端 fieldLabels.ts KEY_VALUE_LABELS.guest_source 同名）。
     private static final Map<String, String> SOURCE_LABELS = Map.of("platform_own", "平台自有渠道", "marketing", "营销带客", "walk_in", "自来客");
     static final String REASSIGN_PERMISSION = "bar.table_session.attribution_reassign";
@@ -156,32 +155,34 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
      * 18K 复核：只改本会话这一方客人的订单与账单，并入子会话（含整体转台前旧链）的不动（BSM 第 1079 行「并台：……销售提成归属不变，仍跟各自的客人走」）。
      * 第十八批 K 段 95-R2（BSM 第 1468 行「销售归属改派后，业绩随提成归属一起改」）：未结清账单上已计提的提成随归属改——先结清工资单为其挂的待定，
      * 新销售非空则按新档重取费率、重算金额并置已计提，置空则作废（未结清账单上的作废只可能来自本改派）。
+     * 第 1106 条（BSM:1080「依据各付款客人各自所属的台位分别确定」）：提成按客人原账单取——合到别桌收款的只动自己这桌那行，费率用原账单下单时锁定的。
      */
     private Changed applyAttribution(BarTableSessionRecord session, Ledger ledger, String guestSource, String sales) {
         String roleType = billing.resolveSalesRoleType(sales);
         p.jdbc.update("UPDATE bar_table_sessions SET guest_source=?, sales_staff_id=?, session_version=session_version+1, updated_at=now() WHERE id=?",
                 guestSource, sales, session.id());
         List<String> orders = ledger.ownOrders().stream().map(BarOrderRecord::id)
-                .filter(id -> ledger.bills().stream().noneMatch(b -> b.orderId().equals(id) && SETTLED.contains(b.settlementStatus()))).toList();
-        List<BarBillRecord> unsettled = ledger.ownBills().stream().filter(b -> !SETTLED.contains(b.settlementStatus())).toList();
+                .filter(id -> ledger.bills().stream().noneMatch(b -> b.orderId().equals(id) && ledger.settledBills().contains(b.id()))).toList();
+        List<BarBillRecord> unsettled = ledger.ownBills().stream().filter(b -> !ledger.settledBills().contains(b.id())).toList();
         orders.forEach(id -> p.jdbc.update("UPDATE bar_orders SET sales_staff_id=?, updated_at=now() WHERE id=?", sales, id));
         for (BarBillRecord bill : unsettled) {
             p.jdbc.update("UPDATE bar_bills SET sales_staff_id=?, sales_role_type=?, updated_at=now() WHERE id=?", sales, roleType, bill.id());
-            List<Map<String, Object>> commissions = p.jdbc.queryForList(
-                    "SELECT id, commission_base_cent FROM bar_commission_calculations WHERE bill_id=?", bill.id());
-            // 第十八批 T 段第 157 条 157-R3（BSM:1111「转坏账核销的订单不产生销售提成」）：所属订单已确认坏账的账单提成保持作废、不按新归属重算。
-            if (commissions.isEmpty() || suspensions != null && suspensions.badDebtConfirmed(bill)) {
-                continue;
-            }
-            p.jdbc.update("""
-                    UPDATE staff_payroll_pending_sources SET status = 'resolved', resolved_at = clock_timestamp()
-                     WHERE source_type = 'BAR_COMMISSION_PENDING' AND status = 'pending'
-                       AND source_id IN (SELECT id FROM bar_commission_calculations WHERE bill_id = ?)""", bill.id());
-            Integer rate = sales == null ? null : billing.requireCommissionRateBp(bill, roleType);
-            for (Map<String, Object> commission : commissions) {
-                if (rate == null) {
+        }
+        for (BarBillRecord source : ledger.ownBills()) {
+            // 收款账单已合并走的，那行是并回主单时冲掉作废的，不再带回来。
+            for (Map<String, Object> commission : p.jdbc.queryForList("SELECT c.id, c.bill_id, c.commission_base_cent"
+                    + " FROM bar_commission_calculations c JOIN bar_bills b ON b.id=c.bill_id"
+                    + " WHERE c.source_bill_id=? AND b.settlement_status NOT IN ('settled','void','merged')", source.id())) {
+                // 第十八批 T 段第 157 条 157-R3（BSM:1111「转坏账核销的订单不产生销售提成」）：所属订单已确认坏账的账单提成保持作废、不按新归属重算。
+                if (suspensions != null && suspensions.badDebtConfirmed(bars.findBillById((String) commission.get("bill_id")).orElseThrow())) {
+                    continue;
+                }
+                p.jdbc.update("UPDATE staff_payroll_pending_sources SET status='resolved', resolved_at=clock_timestamp()"
+                        + " WHERE source_type='BAR_COMMISSION_PENDING' AND status='pending' AND source_id=?", commission.get("id"));
+                if (sales == null) {
                     p.jdbc.update("UPDATE bar_commission_calculations SET status='void' WHERE id=?", commission.get("id"));
                 } else {
+                    int rate = billing.requireCommissionRateBp(source, roleType);
                     long base = ((Number) commission.get("commission_base_cent")).longValue();
                     p.jdbc.update("UPDATE bar_commission_calculations SET sales_staff_id=?, sales_role_type=?, commission_rate_bp=?, "
                             + "commission_amount_cent=?, status='calculated' WHERE id=?", sales, roleType, rate, MoneyRounding.bpsOf(base, rate),
@@ -232,11 +233,15 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
                 orders.addAll(bars.listOrdersWithoutSession(group.stream().map(BarTableSessionRecord::tableId).distinct().toList(), since)));
         Set<String> own = new HashSet<>(bars.listOrderIdsBySessionIds(List.of(session.id())));
         bars.listOrdersWithoutSession(List.of(session.tableId()), session.openedAt()).forEach(o -> own.add(o.id()));
-        return new Ledger(session.status(), orders, bars.listBillsByOrderIds(orders.stream().map(BarOrderRecord::id).toList()), own);
+        List<BarBillRecord> bills = bars.listBillsByOrderIds(orders.stream().map(BarOrderRecord::id).toList());
+        // 第 1106 条：已合并的看最终并入的主单收没收钱，主单还没结清就还能改派（BSM:1021「只能在该账单结清前办理」）。
+        return new Ledger(session.status(), orders, bills, bills.stream().filter(b -> billing.mergedInto(b)
+                .filter(primary -> !List.of("settled", "void").contains(primary.settlementStatus())).isEmpty())
+                .map(BarBillRecord::id).collect(java.util.stream.Collectors.toSet()), own);
     }
 
-    /** 已结清＝已关台，或台组已有账单且全部结清（含已合并、已作废）、订单都已开单；写入只取 own。 */
-    private record Ledger(String status, List<BarOrderRecord> orders, List<BarBillRecord> bills, Set<String> own) {
+    /** 已结清＝已关台，或台组已有账单且全部结清（含已作废）、订单都已开单；写入只取 own。 */
+    private record Ledger(String status, List<BarOrderRecord> orders, List<BarBillRecord> bills, Set<String> settledBills, Set<String> own) {
         List<BarOrderRecord> ownOrders() {
             return orders.stream().filter(o -> own.contains(o.id())).toList();
         }
@@ -246,7 +251,7 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
         }
 
         boolean settled() {
-            return "closed".equals(status) || (!bills.isEmpty() && bills.stream().allMatch(b -> SETTLED.contains(b.settlementStatus()))
+            return "closed".equals(status) || (!bills.isEmpty() && bills.size() == settledBills.size()
                     && orders.stream().allMatch(o -> bills.stream().anyMatch(b -> b.orderId().equals(o.id()))));
         }
     }

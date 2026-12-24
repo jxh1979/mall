@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,7 +31,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * 第十八批 EI 段第 741 条订台定金用例共用底座：prod 档、店员真实网页登录、蛇形键真实请求；造一家酒吧，凭已付 200 元微信定金的订台开包厢，
- * 走开账单、收款、挂单、转坏账、并台并单与关台的真实接口。不开测试事务，造数留库，编号带纳秒后缀。
+ * 走开账单、收款、挂单、转坏账、并台并单与关台的真实接口。不开测试事务，造数留库、用完停用综合体，编号带纳秒后缀。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -100,6 +101,12 @@ abstract class BarDepositProdHttpSupport {
                 "bar.bill.split_merge", "bar.bill.hang", "bar.bill.hang_cancel", "bar.reservation.cancel");
     }
 
+    /** 留库的综合体不停用，会被别的用例跑的定时任务扫到。 */
+    @AfterEach
+    void suspendProject() {
+        jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", project);
+    }
+
     // ---------- 造数 ----------
 
     String table(long minCent) {
@@ -124,7 +131,7 @@ abstract class BarDepositProdHttpSupport {
     record Seat(String table, String reservation, String session, String order) {
     }
 
-    Seat seat(long minCent, int bottles) throws Exception {
+    Seat seat(long minCent, int... bottles) throws Exception {
         String table = table(minCent);
         String reservation = reservation(table);
         Map<String, Object> body = new LinkedHashMap<>();
@@ -133,11 +140,17 @@ abstract class BarDepositProdHttpSupport {
         body.put("table_id", table);
         body.put("reservation_id", reservation);
         body.put("guest_count", 2);
-        if (bottles > 0) {
-            body.put("items", List.of(Map.of("product_id", wine, "quantity", bottles)));
+        List<Map<String, Object>> items = items(bottles);
+        if (!items.isEmpty()) {
+            body.put("items", items);
         }
         JsonNode opened = ok(send(clerk, "/api/v1/bar/table-sessions", body));
         return new Seat(table, reservation, opened.path("id").asText(), opened.path("first_order_id").asText(null));
+    }
+
+    /** 干红，每个数字一行；0 瓶不成行。 */
+    List<Map<String, Object>> items(int... bottles) {
+        return java.util.Arrays.stream(bottles).filter(n -> n > 0).mapToObj(n -> Map.<String, Object>of("product_id", wine, "quantity", n)).toList();
     }
 
     // ---------- 收银 ----------
@@ -194,6 +207,17 @@ abstract class BarDepositProdHttpSupport {
                 Map.of("idempotency_key", key("bill-merge"), "merged_bill_id", secondary, "reason", "客人要求合并结账")));
     }
 
+    /** 子单账单号取提交编号的前 6 位作后缀，同一张账单拆几次时编号开头要不同。 */
+    String split(String bill, long amountCent) throws Exception {
+        return ok(send(clerk, "/api/v1/bar/bills/" + bill + "/split", Map.of("idempotency_key", seq.incrementAndGet() + key("-split"), "split_amount_cent", amountCent,
+                "reason", "客人分开付款"))).path("generated_bill_id").asText();
+    }
+
+    void waive(String bill, long amountCent) throws Exception {
+        reviewed("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", Map.of("idempotency_key", key("waive"), "adjustment_type", "waiver",
+                "amount_cent", amountCent, "reason", "服务问题减免", "evidence_attachment_ids", List.of("att_" + s)));
+    }
+
     void mergeTables(Seat primary, Seat merged) throws Exception {
         ok(send(clerk, "/api/v1/bar/table-sessions/" + primary.session() + "/merge", Map.of("idempotency_key", key("table-merge"),
                 "merged_session_id", merged.session(), "reason", "两桌拼在一起", "primary_session_version", version(primary.session()),
@@ -210,13 +234,70 @@ abstract class BarDepositProdHttpSupport {
                 Map.of("idempotency_key", key("cancel"), "reason", "客人来电取消"));
     }
 
+    /** 店员可以办退款：有退款权限和授权额度。 */
+    void allowRefunds() {
+        grant("bar.bill.refund");
+        jdbc.update("INSERT INTO refund_authority_limits(id,subject_type,subject_id,refund_domain,limit_amount_cent) VALUES(?,'staff',?,'bar',100000000)",
+                "dep_limit_" + s, clerkId);
+    }
+
+    void grant(String... codes) {
+        for (String code : codes) {
+            jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, ?)", "role_" + clerkId, code);
+        }
+    }
+
+    /** 退商品的钱；goods 为「客人原账单 → 退多少」。 */
+    void refund(String bill, Map<String, Long> goods) throws Exception {
+        ok(requestRefund(bill, goods));
+    }
+
+    MockHttpServletResponse requestRefund(String bill, Map<String, Long> goods) throws Exception {
+        return resent("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", Map.of("idempotency_key", key("refund"),
+                "adjustment_type", "refund", "amount_cent", goods.values().stream().mapToLong(Long::longValue).sum(), "reason", "客人退款",
+                "evidence_attachment_ids", List.of("att_" + s), "refund_lines", goods.entrySet().stream().map(line ->
+                        Map.of("source_bill_id", line.getKey(), "component_type", "goods", "amount_cent", line.getValue())).toList()));
+    }
+
+    /** 退掉订单里那行 bottles 瓶的干红，钱算在 bill 上；返回撤单编号。 */
+    String voidLine(String order, String bill, int bottles) throws Exception {
+        return reviewed("/api/v1/bar/orders/" + order + "/void-item", "bar.order_item_void", Map.of("idempotency_key", key("void"),
+                "order_item_id", jdbc.queryForObject("SELECT id FROM bar_order_items WHERE order_id = ? AND quantity = ?", String.class, order, bottles),
+                "reason", "客人退掉未上的酒", "return_to_stock", false, "bill_id", bill)).path("id").asText();
+    }
+
+    void rejectVoid(String request) throws Exception {
+        decideVoid(request, "rejected");
+    }
+
+    void decideVoid(String request, String decision) throws Exception {
+        RequestPostProcessor reviewer = web.staff("usr_dep_rev_" + s, "staff", project, bar, "bar.order_item.void_decide");
+        ok(send(reviewer, "/api/v1/bar/order-item-voids/" + request + "/decision",
+                Map.of("idempotency_key", key("decide"), "decision", decision, "reason", "核对过现场")));
+    }
+
+    void voidAndReverse(String bill) throws Exception {
+        RequestPostProcessor supervisor = web.staff("usr_dep_sup_" + s, "staff", project, bar, "bar.bill.adjust", "bar.bill.anomaly.resolve");
+        String path = "/api/v1/bar/bills/" + bill + "/anomaly";
+        ok(send(supervisor, path, Map.of("idempotency_key", key("raise"), "reason", "两桌记错了")));
+        ok(send(supervisor, path + "/resolve", Map.of("idempotency_key", key("resolve"), "resolution", "voided_reversed", "reason", "核实记错，作废并冲正")));
+    }
+
+    long payable(String bill) {
+        return jdbc.queryForObject("SELECT payable_amount_cent FROM bar_bills WHERE id = ?", Long.class, bill);
+    }
+
     /** 须主管复核的动作：首次提交 409 建复核单，批准后原样再提交。 */
     JsonNode reviewed(String path, String actionType, Map<String, Object> body) throws Exception {
+        return ok(resent(path, actionType, body));
+    }
+
+    MockHttpServletResponse resent(String path, String actionType, Map<String, Object> body) throws Exception {
         rejected(send(clerk, path, body), 409, "ADMISSION_BLOCKED");
         assertThat(jdbc.update("UPDATE supervisor_review_decisions SET review_status = 'approved', decision = 'approved', reviewer_level = 3"
                 + " WHERE action_type = ? AND initiated_by = ? AND review_status = 'pending_review'", actionType, clerkId))
                 .as("前置：主管批准复核单").isEqualTo(1);
-        return ok(send(clerk, path, body));
+        return send(clerk, path, body);
     }
 
     // ---------- 断言 ----------

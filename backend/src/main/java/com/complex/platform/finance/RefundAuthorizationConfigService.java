@@ -24,8 +24,9 @@ import static com.complex.platform.common.Strings.requireText;
 /**
  * 退款分级授权「配置」服务（Stage C，审计 A2 闭环）：平台管理员维护 refund_authority_limits / refund_auto_rules
  * 主数据（员工自助退款额度 / 自动放行规则），替代手工改库；配好后打开功能标志即分级授权生效。
+ * 票务、酒吧退款按它判额度，财务域的额度只供上线核对（第 1137 条）。
  *
- * <p>刻意与 {@link RefundAuthorizationService}（运行时 classify 引擎）分离：引擎被三域退款链注入、被多处单测
+ * <p>刻意与 {@link RefundAuthorizationService}（运行时 classify 引擎）分离：引擎被票务、酒吧退款链和上线核对注入、被多处单测
  * {@code new RefundAuthorizationService(repo)}，保持零额外依赖最稳；配置写需 {@link AuditEventService} 留痕，
  * 若塞进引擎构造会连带破坏既有单测。
  *

@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.55
+// 文件版本：V0.56
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -315,15 +315,18 @@ public class SupervisorReviewService {
     }
 
     // M724-F16：准入闸切面过闸期间绑在本线程上的「本次受闸调用的请求内容摘要」；第 566 条送审去重（同包 AdmissionPendingReviewReuse）同读此值
-    static final ThreadLocal<String> GATED_REQUEST_CONTENT = new ThreadLocal<>();
+    static final ThreadLocal<GatedRequest> GATED_REQUEST_CONTENT = new ThreadLocal<>();
+
+    /** 第 1137 条：内容摘要，加上写给主管看的说明（{@link com.complex.platform.gate.ReviewNoted}，没有就是空）。 */
+    public record GatedRequest(String contentDigest, String reviewNote) {}
 
     /** 绑定（null 即清除）并返回原值；切面在 finally 里用返回值还原。 */
-    public static String bindGatedRequestContent(String contentDigest) {
-        String outer = GATED_REQUEST_CONTENT.get();
-        if (contentDigest == null) {
+    public static GatedRequest bindGatedRequestContent(GatedRequest request) {
+        GatedRequest outer = GATED_REQUEST_CONTENT.get();
+        if (request == null) {
             GATED_REQUEST_CONTENT.remove();
         } else {
-            GATED_REQUEST_CONTENT.set(contentDigest);
+            GATED_REQUEST_CONTENT.set(request);
         }
         return outer;
     }
@@ -793,6 +796,7 @@ public class SupervisorReviewService {
         ApprovalLevel approvalLevel = reviewBar == null ? ApprovalLevel.fromCode(approvalLevelCode) : ApprovalLevel.SPECIFIC_ROLE;
         int initiatorRank = authorizationService.currentActorLevelRank();
         Integer requiredApproverRank = resolveRequiredApproverRank(approvalLevel, initiatorRank, requiredLevel);
+        GatedRequest gated = GATED_REQUEST_CONTENT.get();
         SupervisorReviewDecisionRecord decision = new SupervisorReviewDecisionRecord(
                 "review_" + UUID.randomUUID(),
                 policyCode,
@@ -804,7 +808,7 @@ public class SupervisorReviewService {
                 requiredLevel,
                 null,
                 "blocked",
-                null,
+                gated == null ? null : gated.reviewNote(),
                 List.of(),
                 Instant.now(),
                 initiatedBy,
@@ -812,9 +816,8 @@ public class SupervisorReviewService {
                 requiredApproverRank, reviewBar
         );
         supervisorReviewRepository.saveSupervisorReview(decision);
-        String blockedContent = GATED_REQUEST_CONTENT.get();
-        if (blockedContent != null) {
-            supervisorReviewRepository.bindSupervisorReviewToBlockedContent(decision.reviewId(), blockedContent);
+        if (gated != null) {
+            supervisorReviewRepository.bindSupervisorReviewToBlockedContent(decision.reviewId(), gated.contentDigest());
         }
         scheduleDeadline(decision.reviewId(), beneficiaryId, actionType);
         generateChain(decision.reviewId(), initiatedBy, beneficiaryId, approvalLevel, finalApproverId, List.of(), requiredLevel, actionType, mainLineRequired, reviewBar);
@@ -1608,8 +1611,8 @@ public class SupervisorReviewService {
      */
     public Optional<SupervisorReviewDecisionRecord> consumeApprovedRelease(
             String actionType, String objectType, String objectId, String actorId) {
-        String content = GATED_REQUEST_CONTENT.get();
-        if (content == null) {
+        GatedRequest gated = GATED_REQUEST_CONTENT.get();
+        if (gated == null) {
             return Optional.empty(); // 没有本次提交的内容摘要：不能用掉任何放行单
         }
         String type = objectType == null || objectType.isBlank() ? actionType : objectType;
@@ -1617,7 +1620,7 @@ public class SupervisorReviewService {
         IdempotentReplayContext request = IdempotentReplayContext.current();
         boolean recordRequest = request != null && request.identified();
         Optional<SupervisorReviewDecisionRecord> released = supervisorReviewRepository
-                .findApprovedUnreleasedSupervisorReview(actionType, type, id, actorId, content)
+                .findApprovedUnreleasedSupervisorReview(actionType, type, id, actorId, gated.contentDigest())
                 .filter(record -> record.ticketReviewBarId() == null
                         || record.ticketReviewBarId().equals(ticketReview.dynamicBar(id)))
                 .filter(record -> supervisorReviewRepository.markSupervisorReviewReleased(record.reviewId(), actorId, Instant.now(),

@@ -1,4 +1,4 @@
-// 文件版本：V0.34
+// 文件版本：V0.35
 package com.complex.platform.governance.review;
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -691,7 +691,7 @@ class SupervisorReviewServiceTests {
         reviewRepository.superiors.put("usr_waiver_init", "usr_reviewer_c"); // R-003：角色审批事项也走组织链
         TestSecurityActors.asSupervisor("usr_waiver_init", 1);
         SupervisorReviewDecisionRecord pending;
-        String outer = SupervisorReviewService.bindGatedRequestContent("content-a");
+        var outer = SupervisorReviewService.bindGatedRequestContent(new SupervisorReviewService.GatedRequest("content-a", null));
         try {
             pending = service.blockForAdmission("bill_waiver_l3", "bill_waiver", "bill", "bill_release", "specific_role", 3, "usr_payee");
         } finally {
@@ -717,7 +717,7 @@ class SupervisorReviewServiceTests {
 
     /** 以给定的本次提交内容摘要消费 bill_release 的放行单；用完还原线程上的绑定，不漏给后面的用例。 */
     private Optional<SupervisorReviewDecisionRecord> consumeBillRelease(String contentDigest, String actorId) {
-        String outer = SupervisorReviewService.bindGatedRequestContent(contentDigest);
+        var outer = SupervisorReviewService.bindGatedRequestContent(new SupervisorReviewService.GatedRequest(contentDigest, null));
         try {
             return service.consumeApprovedRelease("bill_waiver", "bill", "bill_release", actorId);
         } finally {

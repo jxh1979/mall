@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
@@ -103,6 +103,8 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
     @Test
     void barCommissionWaitsUntilRefundsAreFinalThenSupplementPaysIt() throws Exception {
         String commission = barCommission(4500);
+        // 第 1106 条（BSM:1080「依据各付款客人各自所属的台位分别确定」）：合到别桌收款的，工资单那行写自己这桌原账单的单号。
+        String own = mergeAway(commission);
         String close = JsonPath.read(mockMvc.perform(post("/api/v1/finance/daily-closes").with(financeBp)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idempotency_key\":\"pfs-gen-" + s + "\",\"business_date\":\"" + D15
@@ -129,7 +131,7 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
                 .getResponse().getContentAsByteArray()).path("data");
         String paid = completed.path("statement").path("id").asText();
         assertThat(completed.path("lines").findValuesAsText("source_label")).anyMatch(label -> label.contains(barName)
-                && label.contains("15%") && !label.contains(commission));
+                && label.contains(own) && label.contains("15%") && !label.contains(commission));
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM staff_payroll_statement_lines WHERE statement_id = ? AND source_type = 'bar_commission'"
                 + " AND source_id = ?", Long.class, paid, commission)).isEqualTo(4500L);
         assertThat(pendingStatus("BAR_COMMISSION_PENDING", commission)).isEqualTo("resolved");
@@ -619,9 +621,22 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
                 + " paid_amount_cent, payment_status, settlement_status, sales_staff_id, created_at, updated_at)"
                 + " VALUES (?, ?, ?, ?, ?, ?, 30000, 30000, 30000, 'paid', 'settled', ?, now(), now())", bill, bill, order, bar, bar, table, user);
         jdbc.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at) VALUES (?, ?, ?, 'sales', 30000, 1500, ?, 'calculated',"
-                + " ?::timestamptz)", id, bill, user, amount, at);
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id) VALUES (?, ?, ?, 'sales', 30000, 1500, ?, 'calculated',"
+                + " ?::timestamptz, ?)", id, bill, user, amount, at, bill);
         return id;
+    }
+
+    /** 这笔提成的账单合进另一张账单一起收款（第 1106 条）；返回客人原账单号。 */
+    private String mergeAway(String commission) {
+        String own = jdbc.queryForObject("SELECT bill_id FROM bar_commission_calculations WHERE id = ?", String.class, commission);
+        String primary = "main_pfs_" + key();
+        jdbc.update("INSERT INTO bar_bills (id, bill_no, order_id, bar_id, merchant_id, table_id, subtotal_amount_cent, payable_amount_cent,"
+                + " paid_amount_cent, payment_status, settlement_status, sales_staff_id, created_at, updated_at) SELECT ?, ?, order_id, bar_id,"
+                + " merchant_id, table_id, subtotal_amount_cent, payable_amount_cent, paid_amount_cent, 'paid', 'settled', ?, now(), now()"
+                + " FROM bar_bills WHERE id = ?", primary, primary, hrId, own);
+        jdbc.update("UPDATE bar_bills SET payment_status = 'merged', settlement_status = 'merged' WHERE id = ?", own);
+        jdbc.update("UPDATE bar_commission_calculations SET bill_id = ? WHERE id = ?", primary, commission);
+        return own;
     }
 
     /** 不选酒吧的已完成服务单（属该综合体，day 北京 12:00 完成）及其份额台账行；返回台账行编号。 */

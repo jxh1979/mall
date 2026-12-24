@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.bar.BarBillAdjustmentRequest.RefundLine;
@@ -40,9 +40,9 @@ public class BarPayrollRefundService {
             """,(rs,n)->new PriorLine(rs.getString("adjustment_id"),rs.getString("source_bill_id"),rs.getString("component_type"),rs.getLong("amount_cent"),rs.getString("payment_status")),billId);
         return new RefundContext(billId,Math.max(0L,((Number)bill.get("payable_amount_cent")).longValue()-kept),((Number)bill.get("tip_amount_cent")).longValue(),sources,prior,kept);
     }
-    /** 284-R1：本账单已留在台位账上的退款额（账单级与退品路径两种留款都不减应付；已被别的账单抵用的同样不能再退）。 */
+    /** 284-R1：本账单已留在台位账上的退款额（账单级与退品路径两种留款都不减应付；已被别的账单抵用的同样不能再退）；合进来的各桌留款也在内（第 1107 条）。 */
     private long retained(String billId) {
-        return p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_bill_adjustments WHERE bill_id=? AND adjustment_type='min_spend_retained' AND status='applied'",Long.class,billId);
+        return p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_collection_adjustments(?) WHERE adjustment_type='min_spend_retained' AND status='applied'",Long.class,billId);
     }
     private long remaining(String source,String type,String collection) {
         long original=p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_payroll_bill_components WHERE source_bill_id=? AND component_type=? AND collection_bill_id=?",Long.class,source,type,collection);

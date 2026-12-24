@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,7 +41,7 @@ class CommissionRetroResettlementTests {
                 + "payment_status,settlement_status,sales_staff_id,created_at,updated_at) VALUES(?,?,?,?,?,?,100000,100000,100000,'paid','settled',?,now(),now())",
                 bill, bill, "crr_order_" + s, bar, bar, "crr_table_" + s, user);
         jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,"
-                + "commission_amount_cent,status,created_at) VALUES(?,?,?,'sales',100000,1500,15000,'calculated',now())", commission, bill, user);
+                + "commission_amount_cent,status,created_at,source_bill_id) VALUES(?,?,?,'sales',100000,1500,15000,'calculated',now(),?)", commission, bill, user, bill);
         jdbc.update("INSERT INTO bar_commission_rate_configs(id,project_id,merchant_id,role_type,rate_bp,status) VALUES(?,?,?,'sales',2000,'active')",
                 config, project, bar);
         jdbc.update("INSERT INTO settlement_config_retro_applications(id,config_type,config_id,retro_from,retro_to,reason,reason_category,status,"
@@ -53,10 +53,29 @@ class CommissionRetroResettlementTests {
         jdbc.update("INSERT INTO staff_commission_ledger(id,user_id,month,source_type,source_id,amount_cent,created_at,project_id) "
                 + "VALUES(?,?,'2025-06','settlement_retro',?,5000,now(),?)", ledger, user, application, project);
 
-        assertThat(resettlement.settle(bill, 80_000L, 12_000L, "1")).isEqualTo(-1_000L);
-        assertThat(resettlement.settle(bill, 80_000L, 12_000L, "2")).isZero();
-        assertThat(resettlement.settle(bill, 60_000L, 9_000L, "3")).isEqualTo(-1_000L);
+        assertThat(resettlement.settle(commission, 80_000L, 12_000L, "1")).isEqualTo(-1_000L);
+        assertThat(resettlement.settle(commission, 80_000L, 12_000L, "2")).isZero();
+        assertThat(resettlement.settle(commission, 60_000L, 9_000L, "3")).isEqualTo(-1_000L);
         assertThat(retros.executedImpacts("bar_commission_calculation")).containsEntry(commission, 3_000L);
-        assertThat(resettlement.settle(bill, 0L, 0L, "void")).isEqualTo(-3_000L);
+        assertThat(resettlement.settle(commission, 0L, 0L, "void")).isEqualTo(-3_000L);
+
+        // 第 1106 条：同一张收款账单还收着另一桌的钱，那桌的提成也追溯过。只退那桌，只调那桌的人，说明里写那桌自己的单号。
+        String other = "crr_other_" + s, side = "crr_side_" + s, sideCommission = "crr_cm2_" + s, sideLedger = "crr_scr2_" + s;
+        jdbc.update("INSERT INTO bar_bills(id,bill_no,order_id,bar_id,merchant_id,table_id,subtotal_amount_cent,payable_amount_cent,paid_amount_cent,"
+                + "payment_status,settlement_status,sales_staff_id,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,0,'merged','merged',?,now(),now())",
+                side, side, "crr_order_" + s, bar, bar, "crr_table_" + s, other);
+        jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,"
+                + "commission_amount_cent,status,created_at,source_bill_id) VALUES(?,?,?,'sales',60000,1500,9000,'calculated',now(),?)",
+                sideCommission, bill, other, side);
+        jdbc.update("INSERT INTO settlement_config_retro_items(application_id,phase,document_type,document_id,business_date,original_amount_cent,"
+                + "retro_amount_cent,impact_cent,adjustment_ref) VALUES(?,'executed','bar_commission_calculation',?,DATE '2025-06-15',9000,12000,3000,?)",
+                application, sideCommission, sideLedger);
+        jdbc.update("INSERT INTO staff_commission_ledger(id,user_id,month,source_type,source_id,amount_cent,created_at,project_id) "
+                + "VALUES(?,?,'2025-06','settlement_retro',?,3000,now(),?)", sideLedger, other, application, project);
+
+        assertThat(resettlement.settle(sideCommission, 40_000L, 6_000L, "4")).isEqualTo(-1_000L);
+        assertThat(jdbc.queryForObject("SELECT note FROM staff_commission_ledger WHERE user_id=? AND id=?", String.class, other, sideLedger + "~4"))
+                .contains(side);
+        assertThat(jdbc.queryForObject("SELECT sum(amount_cent) FROM staff_commission_ledger WHERE user_id=?", Long.class, user)).isZero();
     }
 }

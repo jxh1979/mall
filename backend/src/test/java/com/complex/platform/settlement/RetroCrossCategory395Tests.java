@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -1419,8 +1419,8 @@ class RetroCrossCategory395Tests {
         jdbc.update("INSERT INTO bar_order_service_sources (order_id, session_id, table_id, project_id, merchant_id, business_date)"
                 + " VALUES (?, ?, ?, ?, ?, ?)", order, session, table, project, bar, day);
         jdbc.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at) VALUES (?, ?, ?, 'sales', ?, ?, ?, 'calculated', ?)",
-                "cm_x395_" + n, bill, seller, base, rateBp, com.complex.platform.common.money.MoneyRounding.bpsOf(base, rateBp), Timestamp.from(at));
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id) VALUES (?, ?, ?, 'sales', ?, ?, ?, 'calculated', ?, ?)",
+                "cm_x395_" + n, bill, seller, base, rateBp, com.complex.platform.common.money.MoneyRounding.bpsOf(base, rateBp), Timestamp.from(at), bill);
     }
 
     /** 单店票一张（照 SettlementConfigRetroServiceFee395Tests.sell）：出票事实发布后由结算域逐票锁定服务费。返回票号。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -211,8 +211,8 @@ class CommissionSettlementFinalSnapshotJdbcIntegrationTests {
                 + " VALUES (?, ?, ?, ?, ?, 100000, 100000, 100000, 'CNY', 'paid', 'settled', ?::timestamptz, ?::timestamptz, ?, ?)",
                 bill, bill, order, bar, table, at, at, bar, user);
         jdbc.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at)"
-                + " VALUES (?, ?, ?, 'staff_sales', 100000, 300, 3000, 'calculated', ?::timestamptz)", "cm_csf_" + tag + "_" + s, bill, user, at);
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id)"
+                + " VALUES (?, ?, ?, 'staff_sales', 100000, 300, 3000, 'calculated', ?::timestamptz, ?)", "cm_csf_" + tag + "_" + s, bill, user, at, bill);
         jdbc.update("INSERT INTO staff_dispatch_records (id, user_id, company_id, merchant_id, project_id, start_date, status, created_at)"
                 + " VALUES (?, ?, ?, ?, ?, DATE '2026-09-01', 'active', now())", "dsp_csf_" + tag + "_" + s, user, companyId, bar, project);
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -131,7 +131,6 @@ class AdmissionReleaseBoundToRequestJdbcIntegrationTests {
                 "DELETE FROM ar_ap_payments WHERE id = ?", paymentId);
         AppendOnlyTestBypass.updateOnTable(jdbcTemplate, "ar_ap_items", "trg_append_only_d",
                 "DELETE FROM ar_ap_items WHERE id = ?", arApItemId);
-        jdbcTemplate.update("DELETE FROM refund_authority_limits WHERE subject_id = ?", userId);
         // 酒吧：退菜记录（禁删；对明细、订单都是级联删除，须先删）→ 明细 → 订单 → 桌台 → 商品
         AppendOnlyTestBypass.updateOnTable(jdbcTemplate, "bar_order_item_voids", "trg_append_only_d",
                 "DELETE FROM bar_order_item_voids WHERE order_id = ?", orderId);
@@ -312,9 +311,6 @@ class AdmissionReleaseBoundToRequestJdbcIntegrationTests {
                 "bank_flow_f16_" + suffix,
                 now
         ));
-        // 没有额度时业务按超出自助授权限额拒绝（REFUND_REVIEW_REQUIRED）；额度是单笔口径
-        jdbcTemplate.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
-                + " VALUES (?, 'staff', ?, 'finance', 10000)", "rl_f16_" + suffix, userId);
     }
 
     /** 本类商户的一张订单，挂两条未出品明细（未出品明细退菜即时生效，不走高价值先审）。 */

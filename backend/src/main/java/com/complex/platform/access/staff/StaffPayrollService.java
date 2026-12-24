@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -174,9 +174,9 @@ public class StaffPayrollService {
         for(String source:jdbc.queryForList("SELECT c.id FROM bar_commission_calculations c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status<>'settled' ORDER BY c.id",
                 String.class,barCommissions.toArray()))pending.add(new PendingItem("BAR_COMMISSION_PENDING",source,"酒吧账单尚未确认结算，提成保留预计数"));
         // 159-R7：已结算账单的提成按账单所属营业日（ENUM:187，同 barCommissionIdsInMonth 口径）判该酒吧订单与核销、退款与冲正已最终，未最终的记待结保留预计数。
-        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,c.commission_base_cent,c.commission_rate_bp,c.commission_amount_cent,c.status,b.bar_id bill_bar_id FROM bar_commission_as_of(?) c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status='settled' ORDER BY c.id",
+        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,c.commission_base_cent,c.commission_rate_bp,c.commission_amount_cent,c.status,b.bar_id bill_bar_id,c.source_bill_id FROM bar_commission_as_of(?) c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status='settled' ORDER BY c.id",
                 java.util.stream.Stream.concat(java.util.stream.Stream.of(BarIncomeRecovery.cutoff(jdbc,request.userId(),request.month(),departed)),barCommissions.stream()).toArray())) {
-            String waiting=nonFinal(finalDays,(String)row.remove("bill_bar_id"),null,businessDays.barBillBusinessDate((String)row.get("bill_id")),BAR_COMMISSION_FINAL);
+            String waiting=nonFinal(finalDays,(String)row.remove("bill_bar_id"),null,businessDays.barBillBusinessDate((String)row.remove("source_bill_id")),BAR_COMMISSION_FINAL);
             if(!waiting.isEmpty()){pending.add(new PendingItem("BAR_COMMISSION_PENDING",(String)row.get("id"),waiting));continue;}
             addIfUnpaid(lines,external("已确认酒吧提成","commission",((Number)row.get("commission_amount_cent")).longValue(),"bar_commission",(String)row.get("id"),row));
         }

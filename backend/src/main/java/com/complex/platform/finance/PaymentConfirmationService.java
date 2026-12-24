@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -81,7 +81,7 @@ public class PaymentConfirmationService {
             "partner_voucher", "reconciliation_difference", "inventory_difference", "turnover_rent_reversal", "manual", "bar_loan",
             "general_card_consume", "amusement_domain_settlement", "former_payer_transfer",
             "compensation_fulfillment_recovery", "ticket_distribution_recovery", "saved_bottle_remedy_recovery");
-    /** 财务退款待办来源（V997 chk_finance_refund_source 闭集）与中文名。 */
+    /** 要走付款确认的财务退款来源与中文名；服务点单取消的退款不走付款确认（第 1105 条），不列。 */
     private static final Map<String, String> FINANCE_REFUND_SOURCES = orderedMap(
             "ar_ap_payment", "原收款退款", "stored_value_account", "通用卡储值本金退款", "ticket_payment_rejection", "票务拒收待退",
             "channel_ticket_rejection", "渠道回流拒收待退", "dealer_order_refund", "经销订单退款", "bar_deposit_rejection", "订台定金冲突待退",
@@ -236,6 +236,11 @@ public class PaymentConfirmationService {
     public boolean hasApproved(String objectType, String objectId) {
         return jdbc.queryForObject("SELECT count(*) FROM payment_confirmations WHERE object_type = ? AND object_id = ? AND status = 'approved'",
                 Integer.class, objectType, objectId) > 0;
+    }
+
+    /** 第 1137 条 1137-R2：这张退款单可以出钱——本人是最高权限（规矩 3：可做所有操作、不需任何人批准），或已有通过的付款确认。 */
+    public boolean refundCleared(String refundId) {
+        return auth.isMasterAuthority(auth.currentActor()) || hasApproved("finance_refund", refundId);
     }
 
     /** 出款闸：没有已通过的付款确认 409 PAYMENT_CONFIRMATION_REQUIRED。 */

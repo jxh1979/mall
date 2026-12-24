@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -50,7 +50,7 @@ public class RouteFeeExpenseRepository {
             """;
 
     /**
-     * 本期的收款（sign 1）与定金实际退回、挂账回款原路退款、服务点单收款后取消（sign −1），手续费算法同 {@link ArApRouteFeeSources#ROWS}。
+     * 本期的收款（sign 1）与定金实际退回、挂账回款原路退款、服务点单取消后退成（sign −1），手续费算法同 {@link ArApRouteFeeSources#ROWS}。
      * 账单退款另走 {@link #REFUNDS}，通用卡另走 {@link #CARD}。
      */
     private static final String MOVEMENTS = """
@@ -72,8 +72,9 @@ public class RouteFeeExpenseRepository {
                 UNION ALL
                 SELECT 'aggregate_pay', paid_at, paid_at, 1, 0, price_cent FROM service_orders WHERE bar_id = :bar AND paid_at IS NOT NULL
                 UNION ALL
-                SELECT 'aggregate_pay', paid_at, updated_at, -1, 0, price_cent FROM service_orders
-                 WHERE bar_id = :bar AND paid_at IS NOT NULL AND status = 'cancelled') x
+                SELECT 'aggregate_pay', o.paid_at, r.succeeded_at, -1, 0, r.refund_amount_cent
+                  FROM finance_refunds r JOIN service_orders o ON o.id = r.target_id
+                 WHERE r.source_type = 'service_order' AND r.status = 'success' AND o.bar_id = :bar) x
               JOIN LATERAL (""" + ConfigVersionAt.routeFeeAt(":project", "x.channel", "x.paid_at") + """
               ) f ON TRUE
              WHERE x.counted_at >= :from AND x.counted_at < :to

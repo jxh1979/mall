@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -500,7 +500,6 @@ final class JdbcBarRowMapper {
         );
     }
 
-    // 2c-2 提成防重：按 bill_id 读取提成计算（calculateCommission 查重守卫用）。
     BarCommissionCalculationRecord mapCommission(java.sql.ResultSet resultSet, int rowNumber) throws java.sql.SQLException {
         return new BarCommissionCalculationRecord(
                 resultSet.getString("id"),
@@ -511,7 +510,8 @@ final class JdbcBarRowMapper {
                 resultSet.getInt("commission_rate_bp"),
                 resultSet.getLong("commission_amount_cent"),
                 resultSet.getString("status"),
-                nullableInstant(resultSet, "created_at")
+                nullableInstant(resultSet, "created_at"),
+                resultSet.getString("source_bill_id")
         );
     }
 

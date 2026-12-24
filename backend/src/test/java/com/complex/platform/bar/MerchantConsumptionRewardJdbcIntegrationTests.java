@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -189,6 +189,57 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         adjustment(appliedBill, "min_spend_retained_applied", 3_000L);
         rewards.tryCreateForBarBill(appliedBill);
         assertThat(((Number) reward(appliedBill).get("effective_amount_cent")).longValue()).isEqualTo(20_000L);
+    }
+
+    /**
+     * 第 1106 条（BSM:1065「以该笔留款抵付的部分不重复收款」）：A 桌 1000 元、B 桌 600 元用本台留款抵了 200 元，合着付 1400 元。
+     * 抵用的 200 元当时已退成留款、没算过奖励，这次一起算：按 1600 元记。B 桌隔着一张中间单并进来也一样。
+     */
+    @Test
+    void theRetainedMoneyUsedByAMergedTableStillCounts() {
+        rules(Instant.now().minusSeconds(5), 100L, 100L);
+        String member = customer("133" + digits(), null);
+        Instant delivered = Instant.now().minusSeconds(60);
+        String side = bill(null, 60_000L, false, null, delivered, "b");
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=40000 WHERE id=?", side);
+        adjustment(side, "min_spend_retained_applied", 20_000L);
+        String primary = bill(member, 100_000L, false, null, delivered, "a");
+        merge(primary, side);
+        billingService.settleBill(primary, new BarBillSettleRequest("mcr-merged-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        assertThat(((Number) reward(primary).get("points")).longValue()).isEqualTo(1_600L);
+
+        String far = bill(null, 60_000L, false, null, delivered, "d");
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=40000 WHERE id=?", far);
+        adjustment(far, "min_spend_retained_applied", 20_000L);
+        String middle = bill(null, 10_000L, false, null, delivered, "m");
+        String top = bill(member, 90_000L, false, null, delivered, "t");
+        merge(middle, far);
+        merge(top, middle);
+        billingService.settleBill(top, new BarBillSettleRequest("mcr-merged2-" + s, null, List.of(), "pay2-" + s, null, "aggregate_pay"));
+        assertThat(((Number) reward(top).get("points")).longValue()).isEqualTo(1_600L);
+    }
+
+    /** 同上：合着付了 2500 元后退 B 桌 600 元，实退 500、100 元留在 B 桌账单上：有效消费降到 1900 元。 */
+    @Test
+    void theMoneyRetainedOnAMergedTableNoLongerCounts() {
+        rules(Instant.now().minusSeconds(5), 100L, 100L);
+        String member = customer("132" + digits(), null);
+        Instant delivered = Instant.now().minusSeconds(60);
+        String side = bill(null, 150_000L, false, null, delivered, "b");
+        String primary = bill(member, 100_000L, false, null, delivered, "a");
+        merge(primary, side);
+        billingService.settleBill(primary, new BarBillSettleRequest("mcr-kept-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        assertThat(((Number) reward(primary).get("effective_amount_cent")).longValue()).isEqualTo(250_000L);
+
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=200000 WHERE id=?", primary);
+        adjustment(side, "min_spend_retained", 10_000L);
+        rewards.reconcileBarBill(primary);
+
+        assertThat(((Number) reward(primary).get("refunded_amount_cent")).longValue()).as("2500 元里不再算的部分").isEqualTo(60_000L);
+    }
+
+    private void merge(String primary, String secondary) {
+        billingService.mergeBills(primary, new BarBillMergeRequest("mcr-merge-" + secondary, null, List.of(), secondary, "客人要求合并结账", "usr_admin"));
     }
 
     @Test

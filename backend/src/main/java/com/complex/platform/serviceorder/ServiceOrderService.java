@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -21,7 +21,7 @@ import static com.complex.platform.common.Strings.trimToNull;
  * ① 后台目录固定价;② 服务员代客下单(客人App自点接口预留);③ 下单即指定履约人;
  * ④ 公司代收(推翻直付)——客人扫公司统一收款码付款,全额进公司账户,服务员现场确认收款;
  *   完成履约时分账:管理费归公司,履约人应得写提成台账,月结进薪资并按劳务报酬税表代扣个税;
- * ⑤ 履约前可取消(已收款后取消记退款备注,公司线下退),完成后不可退;
+ * ⑤ 履约前可取消(已收款的同时登记原路退款、冲应收),完成后不可退;
  * ⑥ 不进酒吧桌台账单,仅关联桌台记录来源。
  * TK-23:固定管理费越界保存即拒绝(不静默封顶);归属月按完成时点所在 bar 营业日;管理费变更比照销售提成——草案→差人复核转正→指定生效日形成新版本、下单按生效版本锁定。
  */
@@ -46,6 +46,9 @@ public class ServiceOrderService {
     // 第 1085 条：收款码与下单的酒吧按账号可触及的商户核（字段注入免改构造点）。
     @org.springframework.beans.factory.annotation.Autowired
     com.complex.platform.access.MerchantDataReadScope merchantDataReadScope;
+    // 第 1105 条：收款后取消时登记原路退款（字段注入免改构造点）。
+    @org.springframework.beans.factory.annotation.Autowired
+    com.complex.platform.finance.FinanceService financeService;
 
     public ServiceOrderService(JdbcServiceOrderRepository repository, AuditEventService auditEventService,
             AuthorizationService authorizationService,
@@ -463,7 +466,7 @@ public class ServiceOrderService {
 
     private ServiceOrderRecord doMarkPaid(String id, com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest request,
             AuthorizationService.ProjectReach reach) {
-        ServiceOrderRecord current = require(id);
+        ServiceOrderRecord current = requireLocked(id);
         requirePerformerInScope(reach, current);
         if (!current.status().equals("created")) {
             throw ApiException.badRequest("VALIDATION_FAILED",
@@ -483,7 +486,7 @@ public class ServiceOrderService {
                 current.customerNote(), "paid", current.cancelReason(),
                 now, actor == null ? null : actor.id(),
                 request == null || request.payMethod() == null ? "company_qr" : request.payMethod(),
-                current.refundNote(), current.mgmtFeeCent(), current.dancerShareCent(),
+                current.refundStatus(), current.mgmtFeeCent(), current.dancerShareCent(),
                 current.createdAt(), now, current.completedAt(),
                 current.snapMgmtFeeMode(), current.snapMgmtFeeValue()));
         // P1 收款对账:落一条公司应收/已收流水到复用的 ar_ap_items(带订单号+金额+时间;确认人=paid_by)。
@@ -517,7 +520,7 @@ public class ServiceOrderService {
 
     private ServiceOrderRecord doComplete(String id, com.complex.platform.serviceorder.dto.ServiceOrderActionRequest request,
             AuthorizationService.ProjectReach reach) {
-        ServiceOrderRecord current = require(id);
+        ServiceOrderRecord current = requireLocked(id);
         requirePerformerInScope(reach, current);
         // P2-#4:仅 paid 可完成(移除 accepted 绕过路径;paid 蕴含 paid_at!=null,无收款不得完成)。
         if (!current.status().equals("paid")) {
@@ -559,7 +562,7 @@ public class ServiceOrderService {
                 current.id(), current.catalogItemId(), current.itemName(), current.priceCent(),
                 current.barId(), current.tableId(), current.performerUserId(), current.orderedBy(),
                 current.customerNote(), "completed", current.cancelReason(),
-                current.paidAt(), current.paidBy(), current.payMethod(), current.refundNote(),
+                current.paidAt(), current.paidBy(), current.payMethod(), current.refundStatus(),
                 mgmtFee, dancerShare, current.createdAt(), now, now,
                 current.snapMgmtFeeMode(), current.snapMgmtFeeValue(), current.snapFeeVersion());
         auditEventService.recordSuccess("service.order.completed", "service.order.create",
@@ -578,6 +581,11 @@ public class ServiceOrderService {
 
     private ServiceOrderRecord require(String id) {
         return repository.findOrder(id)
+                .orElseThrow(() -> ApiException.notFound("SERVICE_ORDER_NOT_FOUND", "服务订单不存在或已被删除"));
+    }
+
+    private ServiceOrderRecord requireLocked(String id) {
+        return repository.findOrderForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("SERVICE_ORDER_NOT_FOUND", "服务订单不存在或已被删除"));
     }
 
@@ -600,12 +608,20 @@ public class ServiceOrderService {
     }
 
     /** 已有服务单（收款、完成、取消、出示收款码）：该单所属项目（service_orders.project_id）在可触及范围内即放行（第十八批 AB 段复核意见第 191 条：
-     * 派驻服务单落派驻目标项目，本项目运营也可对其后台取消；PGM:659）；否则按该单下单时点判（第十八批裁决 46）。 */
+     * 派驻服务单落派驻目标项目，本项目运营也可对其后台取消；PGM:659）；否则按该单下单时点判（第十八批裁决 46）。
+     * 第 1105 条：挂店的账号另核是不是本店的单（此刻所在的店，或下单时所在的店），同一综合体别家店的不能动——取消会登记退款。 */
     private void requirePerformerInScope(AuthorizationService.ProjectReach reach, ServiceOrderRecord order) {
-        if (reach.covers(repository.findOrderProjectId(order.id()))) {
-            return;
+        if (!reach.covers(repository.findOrderProjectId(order.id()))) {
+            requirePerformerInScope(reach, order.performerUserId(), order.createdAt());
         }
-        requirePerformerInScope(reach, order.performerUserId(), order.createdAt());
+        String merchant = authorizationService.currentMerchantIdQuietly().orElse(null);
+        if (merchant != null && !merchant.equals(order.barId())) {
+            var actor = authorizationService.currentActor();
+            List<String> then = staffRepository.dispatchMerchantIdsAt(actor.id(), order.createdAt());
+            if (!java.util.Objects.equals(then.size() == 1 ? then.getFirst() : actor.merchantId(), order.barId())) {
+                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "无权操作其他商户的数据");
+            }
+        }
     }
 
     private ServiceOrderRecord persistStatus(ServiceOrderRecord current, String toStatus, Instant completedAt,
@@ -615,7 +631,7 @@ public class ServiceOrderService {
                 current.id(), current.catalogItemId(), current.itemName(), current.priceCent(),
                 current.barId(), current.tableId(), current.performerUserId(), current.orderedBy(),
                 current.customerNote(), toStatus, current.cancelReason(),
-                current.paidAt(), current.paidBy(), current.payMethod(), current.refundNote(),
+                current.paidAt(), current.paidBy(), current.payMethod(), current.refundStatus(),
                 current.mgmtFeeCent(), current.dancerShareCent(), current.createdAt(), now,
                 completedAt == null ? current.completedAt() : completedAt,
                 current.snapMgmtFeeMode(), current.snapMgmtFeeValue()));
@@ -644,28 +660,31 @@ public class ServiceOrderService {
         if (request == null || request.reason() == null || request.reason().isBlank()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "取消订单必须填写理由");
         }
-        ServiceOrderRecord current = repository.findOrder(id)
-                .orElseThrow(() -> ApiException.notFound("SERVICE_ORDER_NOT_FOUND", "服务订单不存在或已被删除"));
+        ServiceOrderRecord current = requireLocked(id);
         requirePerformerInScope(reach, current);
         if (current.status().equals("completed")) {
             throw ApiException.badRequest("ALREADY_COMPLETED",
-                    "服务单已完成履约并完成分账,不能取消;如需退款走财务退款流程");
+                    "服务已完成，不能取消、不能退款");
         }
         if (current.status().equals("cancelled")) {
-            return current;
+            return require(id);  // 排队等到锁的那次，退款状态要重读
         }
         Instant now = Instant.now();
-        // H批:已收款(公司账户)后取消 → 记退款备注(公司线下退,财务对账留痕)。
-        String refundNote = current.paidAt() == null ? current.refundNote()
-                : "已收款待退:" + request.reason().trim();
-        ServiceOrderRecord saved = repository.saveOrder(new ServiceOrderRecord(
+        repository.saveOrder(new ServiceOrderRecord(
                 current.id(), current.catalogItemId(), current.itemName(), current.priceCent(),
                 current.barId(), current.tableId(), current.performerUserId(), current.orderedBy(),
                 current.customerNote(), "cancelled", request.reason().trim(),
-                current.paidAt(), current.paidBy(), current.payMethod(), refundNote,
+                current.paidAt(), current.paidBy(), current.payMethod(), current.refundStatus(),
                 current.mgmtFeeCent(), current.dancerShareCent(), current.createdAt(), now,
                 current.completedAt(),
                 current.snapMgmtFeeMode(), current.snapMgmtFeeValue()));
+        // 第 1105 条（BSM:1141「已收款后取消……系统自动按原收款路径退款」）：同一事务登记整价原路退款、冲掉应收，三样一起成功或一起回滚。客人只扫公司统一收款码一条路。
+        if (current.paidAt() != null && current.priceCent() > 0) {
+            financeService.recordRejectedTicketPaymentRefund("service_order", id, current.priceCent(), "aggregate_pay", null,
+                    current.barId(), null, businessDayResolver.projectOfMerchant(current.barId()), request.reason().trim());
+            repository.reverseReceivableForOrder(id, businessDate(current, now), now);
+        }
+        ServiceOrderRecord saved = require(id);
         auditEventService.recordSuccess("service.order.cancelled", "service.order.create",
                 "service_order", saved.id(), null, request.idempotencyKey(),
                 Map.of("reason", request.reason().trim()));

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -175,12 +175,10 @@ class LockedBackfillReviewJdbcTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_id = ?", Integer.class, item)).isEqualTo(2);
     }
 
-    /** ⑤ 退款补录：终审人在退款额度内，通过后按该台账原收款建原路退款待办，由终审人发起；台账不动。 */
+    /** ⑤ 退款补录：通过后按该台账原收款建原路退款待办，由终审人发起，不看其退款额度（第 1137 条 1137-R2）；台账不动。 */
     @Test
     void refundBackfillCreatesOriginalPathRefundTodoAfterApproval() throws Exception {
         String item = lockedItem("ref");
-        jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent, project_id, status)"
-                + " VALUES (?, 'staff', ?, 'finance', 1000000, NULL, 'active')", "ral_lbr_" + s, s1);
         String body = request(item, "ref", "refund", 600L, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String adjustment = JsonPath.read(body, "$.data.id");
 

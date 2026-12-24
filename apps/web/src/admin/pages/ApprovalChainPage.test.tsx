@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -290,6 +290,14 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     const text = screen.getByTestId("approval-chain-original").textContent ?? "";
     for (const fact of facts) expect(text).toContain(fact);
     expect(text).not.toMatch(/（分）|万分比|[a-z]{2,}/);
+  });
+
+  it("酒吧退款复核单显示退多少、为什么退", async () => {
+    renderPage(ADMIN_PERMS, "review_refund", [{ decision: { review_id: "review_refund", policy_code: "bar_bill_waiver_l1", action_type: "bar.bill_waiver",
+      object_type: "bar_bill", object_id: "bill_1", initiated_by: "usr_clerk", review_status: "pending_review", evidence_attachment_ids: [],
+      reason: "退款 200.00 元，理由：酒水洒了" }, schedule: null }]);
+    await waitFor(() => expect(screen.getByTestId("approval-chain-original")).toHaveTextContent("退款 200.00 元，理由：酒水洒了"));
+    expect(screen.queryByText("本单未记录原始说明")).toBeNull();
   });
 
   it("未读到原待审单时不能仅凭编号审批", async () => {

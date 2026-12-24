@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -86,9 +86,6 @@ class FinanceServiceTests {
                 new com.complex.platform.settlement.InternalPayDayService.Schedule("turnover_rent", call.getArgument(2), call.getArgument(3),
                         TURNOVER_DUE.minusDays(10), TURNOVER_DUE, TURNOVER_DUE, "pay_days_1", "route_1", 5));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "merchantPayDays", payDays);
-        // AUD-007 退款额度闸已 fail-closed 常在：默认给宽松引擎 + 操作者，令既有「额度内退款成功」用例仍过；
-        // 具体拒绝/额度场景各用例自行覆盖 refundAuthorizationService/currentActor。
-        service.refundAuthorizationService = new RefundAuthorizationService(permissiveRefundRepo());
         // 第十八批 AM 段第 241 条 241-R1：付款确认出款闸的桩——requireApproved 不抛，hasApproved 默认 false（用例按需自设）。
         service.paymentConfirmations = mock(PaymentConfirmationService.class);
         // 第十八批 AV 段 305-R1：业务单号平台侧归属的桩（Mockito 对 Optional 默认返回空＝平台侧查不到，不核批次范围）。
@@ -106,20 +103,6 @@ class FinanceServiceTests {
             return project.isPresent() ? AuthorizationService.ProjectReach.ownOnly(project.get())
                     : new AuthorizationService.ProjectReach(true,true,"org_1",true,java.util.Set.of());
         });
-    }
-
-    private static RefundAuthorizationRepository permissiveRefundRepo() {
-        Instant ts = Instant.parse("2026-06-23T00:00:00Z");
-        return new RefundAuthorizationRepository() {
-            @Override public Optional<RefundAuthorityLimitRecord> findActiveLimit(String st, String sid, String dom, String pid) {
-                return Optional.of(new RefundAuthorityLimitRecord("perm", st, sid, dom, Long.MAX_VALUE, pid, "active", ts, ts));
-            }
-            @Override public boolean isAutoRuleEnabled(String dom, String type, String pid) { return false; }
-            @Override public RefundAuthorityLimitRecord saveLimit(RefundAuthorityLimitRecord l) { return l; }
-            @Override public List<RefundAuthorityLimitRecord> listLimits(String projectId) { return List.of(); }
-            @Override public RefundAutoRuleRecord saveRule(RefundAutoRuleRecord r) { return r; }
-            @Override public List<RefundAutoRuleRecord> listRules(String projectId) { return List.of(); }
-        };
     }
 
     @AfterEach
@@ -872,38 +855,9 @@ class FinanceServiceTests {
         assertThat(refund.refundDirection()).isEqualTo("original");
     }
 
+    /** 第 1137 条 1137-R2：财务退款建单只登记待办，不按本人退款额度拒，单据归原收款所属综合体；出钱前由付款确认把关。 */
     @Test
-    void refundWithoutTieredEngineFailsClosed() {
-        // AUD-007 依赖缺失 fail-closed：分级授权引擎未注入（生产恒注入，此处模拟异常）→ 拒绝而非放行。
-        service.refundAuthorizationService = null;
-        ArApItemRecord item = service.createArApItem(itemRequest("arap-failclosed", "receivable", 30000L));
-        ArApPaymentResponse payment = service.registerArApPayment(item.id(), paymentRequest("pay-failclosed", 30000L));
-        assertThatThrownBy(() -> service.createRefund(new RefundRequest(
-                "refund-failclosed", "refund", List.of(), payment.payment().id(), 10000L, "no engine", null, null)))
-                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REFUND_AUTHORIZATION_UNAVAILABLE");
-    }
-
-    @Test
-    void tieredAuthorizationBlocksOverLimitFinanceRefundButAllowsWithinLimit() {
-        // Stage B（审计 A2，适用所有退款）：开启分级授权后，超额度财务退款被拒（REFUND_REVIEW_REQUIRED）、额度内放行。
-        Instant ts = Instant.parse("2026-06-23T00:00:00Z");
-        RefundAuthorizationRepository refundRepo = new RefundAuthorizationRepository() {
-            @Override
-            public Optional<RefundAuthorityLimitRecord> findActiveLimit(String st, String sid, String dom, String pid) {
-                if ("staff".equals(st) && "finance".equals(dom) && "op1".equals(sid)) {
-                    return Optional.of(new RefundAuthorityLimitRecord(
-                            "l_op1", "staff", "op1", "finance", 20000L, null, "active", ts, ts));
-                }
-                return Optional.empty();
-            }
-            @Override public boolean isAutoRuleEnabled(String dom, String type, String pid) { return false; }
-            @Override public RefundAuthorityLimitRecord saveLimit(RefundAuthorityLimitRecord l) { return l; }
-            @Override public List<RefundAuthorityLimitRecord> listLimits(String projectId) { return List.of(); }
-            @Override public RefundAutoRuleRecord saveRule(RefundAutoRuleRecord r) { return r; }
-            @Override public List<RefundAutoRuleRecord> listRules(String projectId) { return List.of(); }
-        };
-        service.refundAuthorizationService = new RefundAuthorizationService(refundRepo);
-        // 操作者 op1（非平台管理员→闸生效）；isPlatformAdmin 走 mock 默认 false。
+    void financeRefundOfAnyAmountIsRegisteredAsPending() {
         doReturn(new AccessActor("op1", "op1", "staff", "org_1", null, "active"))
                 .when(authorizationService).currentActor();
         doReturn(Optional.of("org_1")).when(authorizationService).currentProjectScopeQuietly();
@@ -915,16 +869,11 @@ class FinanceServiceTests {
         assertThat(payment.item().projectId()).isEqualTo(item.projectId());
         assertThat(financeRepository.findArApItemById(item.id()).orElseThrow().projectId()).isEqualTo(item.projectId());
 
-        // 超额度（30000 > 20000）→ 复核拒，不落退款记录。
-        assertThatThrownBy(() -> service.createRefund(new RefundRequest(
-                "refund-tier-over", "refund", List.of(), payment.payment().id(), 30000L, "over limit", null, "original")))
-                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REFUND_REVIEW_REQUIRED");
-
-        // 额度内（15000 ≤ 20000）→ 放行。
-        FinanceRefundRecord ok = service.createRefund(new RefundRequest(
-                "refund-tier-within", "refund", List.of(), payment.payment().id(), 15000L, "within limit", null, "original"));
-        assertThat(ok.refundAmountCent()).isEqualTo(15000L);
-        assertThat(ok.projectId()).isEqualTo(item.projectId());
+        FinanceRefundRecord registered = service.createRefund(new RefundRequest(
+                "refund-any-amount", "refund", List.of(), payment.payment().id(), 30000L, "多收款项退回", null, "original"));
+        assertThat(registered.refundAmountCent()).isEqualTo(30000L);
+        assertThat(registered.status()).isEqualTo("requested");
+        assertThat(registered.projectId()).isEqualTo(item.projectId());
     }
 
     @Test
@@ -968,7 +917,6 @@ class FinanceServiceTests {
                 com.complex.platform.finance.gateway.PaymentGatewayRouter.alwaysDisabled(),
                 mdmService);
         svc.setRefundTransactionManager(mock(org.springframework.transaction.PlatformTransactionManager.class));
-        svc.refundAuthorizationService = new RefundAuthorizationService(permissiveRefundRepo());
         return svc;
     }
 
@@ -2143,7 +2091,6 @@ class FinanceServiceTests {
                 new com.complex.platform.common.BusinessDayResolver(),
                 new com.complex.platform.finance.gateway.PaymentGatewayRouter(terminalRepo));
         svc.setRefundTransactionManager(mock(org.springframework.transaction.PlatformTransactionManager.class));
-        svc.refundAuthorizationService = new RefundAuthorizationService(permissiveRefundRepo());
         return svc;
     }
 

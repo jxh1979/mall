@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -146,9 +146,11 @@ public class EntityProfitService {
         LocalDate last = end.atEndOfMonth();
         String from = start.toString();
         String to = end.toString();
-        // ①工资单税前应发：小费与服务费应发属代收代付不计（同 210-R1 JdbcMerchantExpenseRepository 工资单月结人工成本）。
-        cost.put("payroll", sum("SELECT COALESCE(SUM(total_cent + tax_cent - tip_cent - service_fee_cent), 0) FROM staff_payroll_statements"
-                + " WHERE payer_company_id = ? AND month BETWEEN ? AND ?", entityId, from, to));
+        // ①工资单税前应发：小费与服务费应发、服务点单份额（第 1104 条，BSM:1715、1144）属代收代付不计（同 JdbcMerchantExpenseRepository 工资单月结人工成本）。
+        cost.put("payroll", sum("SELECT COALESCE(SUM(s.total_cent + s.tax_cent - s.tip_cent - s.service_fee_cent - (SELECT COALESCE(SUM(l.amount_cent), 0)"
+                + " FROM staff_payroll_statement_lines l JOIN staff_commission_ledger c ON c.id = l.source_id AND c.source_type = 'service_order'"
+                + " WHERE l.statement_id = s.id AND l.source_type = 'staff_commission_ledger')), 0) FROM staff_payroll_statements s"
+                + " WHERE s.payer_company_id = ? AND s.month BETWEEN ? AND ?", entityId, from, to));
         // 第 889 条：员工换公司后新公司工资里扣回、补发的原公司提成，按两家往来还给原公司——新公司加回，原公司冲减，两家合起来为零。
         cost.put("payroll_former_payer", sum("SELECT COALESCE(SUM(CASE WHEN s.payer_company_id = ? THEN -l.amount_cent ELSE l.amount_cent END), 0)"
                 + " FROM staff_payroll_statement_lines l JOIN staff_payroll_statements s ON s.id = l.statement_id"

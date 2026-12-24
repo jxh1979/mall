@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.finance.PaymentIntentRecord;
 import java.util.List;
@@ -319,10 +319,8 @@ public interface BarRepository {
     // 2c-2：行锁读取账单（settle/commission 序列化防 TOCTOU）。
     Optional<BarBillRecord> findBillByIdForUpdate(String id);
 
-    // 2c-2：按 bill_id 查已有提成计算（计提查重守卫）。
-    Optional<BarCommissionCalculationRecord> findCommissionByBillId(String billId);
-
     // G/V349：订单列表批量带出已落库提成（费率/金额），供后台提成页与订单页显示【真实落库值】而非页面写死的百分比。
+    // 第 1106 条：收款账单或来源账单在其中的都取；计提查重、重算同用这一处。
     List<BarCommissionCalculationRecord> listCommissionsByBillIds(List<String> billIds);
 
     // 2c-3 reopen 冲正：把账单现有结算流水标 reversed（聚合排除，防反结→重结双计）。返回受影响行数。
@@ -490,9 +488,19 @@ public interface BarRepository {
         return false;
     }
 
-    /** 复核 money B2：一笔账单级退款调整中商品部分的金额（有薪资退款分项按 goods 分项合计，无分项＝全额）。默认＝全额。 */
-    default long refundGoodsCent(String adjustmentId, long amountCent) {
-        return amountCent;
+    /** 一笔账单级退款里退给某张客人原账单的商品金额；collectionBillId＝办退款的收款账单。 */
+    record RefundGoods(String collectionBillId, long amountCent) {
+    }
+
+    /**
+     * 第 1106、1107 条：退给这张客人原账单的账单级退款商品额，不管收款账单是哪张；没有分项的旧退款算账单自己的、整额，退品不在内。
+     * 默认只认账单自己的退款、整额。
+     */
+    default List<RefundGoods> listRefundGoods(String sourceBillId) {
+        return listBillAdjustments(sourceBillId).stream()
+                .filter(a -> "refund".equals(a.adjustmentType()) && "applied".equals(a.status())
+                        && !a.id().startsWith(BarMinSpend.ITEM_VOID_ADJUSTMENT_PREFIX))
+                .map(a -> new RefundGoods(sourceBillId, a.amountCent())).toList();
     }
 
     /** 18T 复核修复⑤：酒吧（bar_id 的商户）归属给定项目的订单（同 listShiftsInProjects）；集合为空返回空。 */

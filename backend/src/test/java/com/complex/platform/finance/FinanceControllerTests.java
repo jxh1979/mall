@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 package com.complex.platform.finance;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -412,6 +412,7 @@ class FinanceControllerTests {
                 "requested",
                 Instant.parse("2026-06-14T00:00:00Z")
         ));
+        when(service.dispatchPreparedRefund(any())).thenAnswer(call -> call.getArgument(0));
 
         mockMvc.perform(post("/api/v1/finance/refunds")
                         .with(user("finance").roles("P0_SMOKE"))

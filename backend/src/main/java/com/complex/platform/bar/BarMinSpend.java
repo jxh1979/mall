@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.util.List;
 import java.util.Optional;
@@ -107,7 +107,7 @@ final class BarMinSpend {
     }
 
     /** 退品路径（BarOrderService 撤单）的调整记录 id 前缀：其明细已作废，进度不再按退款额重复扣减。 */
-    private static final String ITEM_VOID_ADJUSTMENT_PREFIX = "bill_adjustment_void_";
+    static final String ITEM_VOID_ADJUSTMENT_PREFIX = "bill_adjustment_void_";
 
     /** 退品可退额：退后进度仍达标则全退，否则只退超出阈值的部分（其余留款）。 */
     static long refundableCent(long consumedCent, long thresholdCent, long amountCent) {
@@ -121,8 +121,12 @@ final class BarMinSpend {
         if (orderIds.isEmpty()) {
             return 0L;
         }
-        return repository.listBillsByOrderIds(orderIds).stream()
-                .flatMap(bill -> repository.listBillAdjustments(bill.id()).stream())
+        List<String> bills = repository.listBillsByOrderIds(orderIds).stream().map(BarBillRecord::id).toList();
+        // 账单级退款：已实际退出的商品金额不再算低消进度；合单后按客人原账单归桌，不管收款账单是哪张（第 1107 条）。
+        long refunded = includeTopUp ? bills.stream().flatMap(bill -> repository.listRefundGoods(bill).stream())
+                .mapToLong(BarRepository.RefundGoods::amountCent).sum() : 0L;
+        return bills.stream()
+                .flatMap(bill -> repository.listBillAdjustments(bill).stream())
                 .filter(adjustment -> "applied".equals(adjustment.status()))
                 .mapToLong(adjustment -> {
                     boolean billLevel = !adjustment.id().startsWith(ITEM_VOID_ADJUSTMENT_PREFIX);
@@ -131,12 +135,9 @@ final class BarMinSpend {
                         // 账单级留款：商品明细未作废、已在进度里，进度不另加；留款余额照常计。
                         case "min_spend_retained" -> includeTopUp && billLevel ? 0L : adjustment.amountCent();
                         case "min_spend_retained_applied" -> -adjustment.amountCent();
-                        // 账单级退款：已实际退出的商品金额不再算低消进度。
-                        case "refund" -> includeTopUp && billLevel
-                                ? -repository.refundGoodsCent(adjustment.id(), adjustment.amountCent()) : 0L;
                         default -> 0L;
                     };
                 })
-                .sum();
+                .sum() - refunded;
     }
 }
