@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,6 +12,7 @@ import com.complex.platform.customer.CustomerStoredValueAccountRecord;
 import com.complex.platform.finance.RefundPayableSettled;
 import com.complex.platform.support.TestSecurityActors;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,6 +41,7 @@ class BarBillStoredValueRefundJdbcIntegrationTests {
 
     @Autowired private BarBillingService billingService;
     @Autowired private BarOrderService orderService;
+    @Autowired private BarOrderSuspensionService suspensions;
     @Autowired private JdbcBarRepository barRepository;
     @Autowired private CustomerRepository customerRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -148,6 +150,48 @@ class BarBillStoredValueRefundJdbcIntegrationTests {
         assertThat(cardBalance()).isEqualTo(5_000L);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type = 'refund' AND source_id LIKE 'bill_adjustment_void_%'"
                 + " AND counterparty_id IN (?, ?)", Integer.class, customerId, merchantId)).isZero();
+    }
+
+    /** 第 1170 条：50 元拆成两张都刷储值卡，退 40 元的酒：先退所选的 25 元、再退另一张的 15 元，都回原卡；驳回后按原来那两笔扣回。 */
+    @Test
+    void aReturnSpreadOverTwoStoredValueBillsGoesBackToTheCardAndIsTakenAgainWhenRejected() {
+        String billId = seedUnpaidBill(5_000L);
+        String orderId = "order_tk20r2_" + suffix;
+        String part = splitInHalf(billId, orderId);
+        settle(billId, "sv-two-a-" + suffix, 2_500L, "stored_value");
+        settle(part, "sv-two-b-" + suffix, 2_500L, "stored_value");
+        BarOrderItemVoidRecord voided = orderService.voidOrderItem(orderId, new BarOrderItemVoidRequest(
+                "void-two-" + suffix, null, List.of(), "item_tk20r2_4" + suffix, "客人退品", false, billId, null));
+
+        assertThat(cardBalance()).as("退回 40 元").isEqualTo(7_000L);
+        assertThat(jdbcTemplate.queryForList("SELECT payable_amount_cent FROM bar_bills WHERE id IN (?, ?) ORDER BY payable_amount_cent", Long.class, billId, part))
+                .containsExactly(0L, 1_000L);
+        asReviewer(() -> orderService.decideOrderItemVoid(voided.id(), new BarOrderItemVoidDecisionRequest("void-two-decide-" + suffix, "rejected", "不予退品")));
+        assertThat(cardBalance()).as("驳回后扣回").isEqualTo(3_000L);
+        assertThat(jdbcTemplate.queryForList("SELECT payable_amount_cent FROM bar_bills WHERE id IN (?, ?)", Long.class, billId, part))
+                .containsExactly(2_500L, 2_500L);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id = ? AND source_type = 'refund'", Integer.class, merchantId))
+                .as("不挂应付也不挂应收").isZero();
+    }
+
+    /** 第 1170 条：50 元拆 25 元先刷储值卡付清，剩下的挂起后经理批准取消：卡上退回 25 元，那张账单当场就是已退款，不等财务付款。 */
+    @Test
+    void cancellingASuspendedOrderMarksTheStoredValueBillRefunded() {
+        String billId = seedUnpaidBill(5_000L);
+        String orderId = "order_tk20r2_" + suffix;
+        String part = splitInHalf(billId, orderId);
+        settle(part, "sv-hang-" + suffix, 2_500L, "stored_value");
+        jdbcTemplate.update("""
+                INSERT INTO bar_order_suspensions(id, order_id, bill_id, bar_id, merchant_id, table_id, status, amount_cent, reason, suspended_by, suspended_at,
+                    updated_at, cancel_item_ids, cancel_reason, cancel_evidence_attachment_ids, cancel_requested_by, cancel_requested_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'cancel_pending_approval', 2500, '客人称明天来付', ?, now(), now(), jsonb_build_array(?::text, ?::text), '客人不要了',
+                    '[]', ?, now())
+                """, "sus_tk20r2_" + suffix, orderId, billId, "bar_tk20r2_" + suffix, merchantId, "table_tk20r2_" + suffix, "usr_" + merchantId,
+                "item_tk20r2_4" + suffix, "item_tk20r2_1" + suffix, "usr_" + merchantId);
+        asReviewer(() -> suspensions.decideCancel(orderId, new BarOrderSuspensionService.CancelDecisionRequest("hang-" + suffix, "approve", null), new HashMap<>()));
+
+        assertThat(cardBalance()).as("退回 25 元").isEqualTo(8_000L);
+        assertThat(jdbcTemplate.queryForObject("SELECT payment_status FROM bar_bills WHERE id = ?", String.class, part)).isEqualTo("refunded");
     }
 
     /** 复核 money I3：退品驳回把回卡的储值扣回后，同一账单再退款不再 409（扣回冲减原消费已回冲累计）。 */
@@ -270,6 +314,18 @@ class BarBillStoredValueRefundJdbcIntegrationTests {
 
     private Map<String, Object> billStatus(String billId) {
         return jdbcTemplate.queryForMap("SELECT payment_status, settlement_status FROM bar_bills WHERE id = ?", billId);
+    }
+
+    /** 订单里 40 元、10 元各一行，50 元的账单对半拆，返回拆出的那张。 */
+    private String splitInHalf(String billId, String orderId) {
+        Instant now = Instant.now();
+        barRepository.saveProduct(new BarProductRecord("product_tk20r2_" + suffix, "bar_tk20r2_" + suffix, merchantId, "退品酒", "spirit",
+                1_000L, "CNY", null, null, false, "active", now, now, null, null, null, false, null, null, null));
+        for (int quantity : new int[]{4, 1}) {
+            barRepository.saveOrderItem(new BarOrderItemRecord("item_tk20r2_" + quantity + suffix, orderId, "product_tk20r2_" + suffix, "退品酒", quantity,
+                    1_000L, quantity * 1_000L, "pending", now, now, null, 0L, false, null, null, null, false, false, null));
+        }
+        return billingService.splitBill(billId, new BarBillSplitRequest("split-" + suffix, null, List.of(), 2_500L, "客人分开付款", null)).generatedBillId();
     }
 
     private void settle(String billId, String key, long amountCent, String channel) {

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -119,6 +119,9 @@ public class BarOrderSuspensionService implements BarOrderBadDebtReviewPort {
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
     BarBillAnomalyService anomalies;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    BarBillingService billing;
 
     /** 商户闸（在幂等之前）：订单须存在且属本商户。 */
     BarOrderRecord requireOrderScope(String orderId) {
@@ -413,6 +416,8 @@ public class BarOrderSuspensionService implements BarOrderBadDebtReviewPort {
                     jdbc.update("""
                             UPDATE bar_order_item_voids SET status = 'approved', reviewed_by_user_id = ?, reviewed_at = now(), review_reason = ?
                              WHERE id = ?""", reviewer, reviewReason, voided.id());
+                    // 退回储值卡的当场到账，没有财务付款来触发回写。
+                    billing.itemReturns().decided(voided);
                 }
             }
             recheckCancel(orderId);

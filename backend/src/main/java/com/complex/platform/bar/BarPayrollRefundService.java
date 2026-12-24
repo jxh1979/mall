@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.bar.BarBillAdjustmentRequest.RefundLine;
@@ -44,6 +44,14 @@ public class BarPayrollRefundService {
     private long retained(String billId) {
         return p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_collection_adjustments(?) WHERE adjustment_type='min_spend_retained' AND status='applied'",Long.class,billId);
     }
+    /** 收款账单里还能退的商品钱：应付去掉没退的服务费和留在台位账上的。 */
+    long refundableGoods(BarBillRecord collection) {
+        long remainingFee=p.jdbc.queryForObject("""
+            SELECT COALESCE((SELECT sum(amount_cent) FROM bar_payroll_bill_components WHERE collection_bill_id=? AND component_type='service_fee'),0)
+              - COALESCE((SELECT sum(amount_cent) FROM bar_payroll_refund_lines WHERE collection_bill_id=? AND component_type='service_fee'),0)
+            """,Long.class,collection.id(),collection.id());
+        return Math.max(0L,collection.payableAmountCent()-remainingFee-retained(collection.id()));
+    }
     private long remaining(String source,String type,String collection) {
         long original=p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_payroll_bill_components WHERE source_bill_id=? AND component_type=? AND collection_bill_id=?",Long.class,source,type,collection);
         long reserved=p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_payroll_refund_lines WHERE source_bill_id=? AND component_type=? AND collection_bill_id=?",Long.class,source,type,collection);
@@ -80,14 +88,9 @@ public class BarPayrollRefundService {
         }
         if(sum!=total)throw invalid("商品、服务费、小费各原账单退款明细合计必须等于本次实际退款额");
         long tip=lines.stream().filter(l->"tip".equals(l.componentType())).mapToLong(RefundLine::amountCent).sum();
-        long remainingFee=p.jdbc.queryForObject("""
-            SELECT COALESCE((SELECT sum(amount_cent) FROM bar_payroll_bill_components WHERE collection_bill_id=? AND component_type='service_fee'),0)
-              - COALESCE((SELECT sum(amount_cent) FROM bar_payroll_refund_lines WHERE collection_bill_id=? AND component_type='service_fee'),0)
-            """,Long.class,collection.id(),collection.id());
         long goods=lines.stream().filter(l->"goods".equals(l.componentType())).mapToLong(RefundLine::amountCent).sum();
         // 284-R1：可退额扣除已留在台位账上的部分——同额重办或分次退款的留款合计不超过商品实收。
-        long kept=retained(collection.id());
-        if(tip>collection.tipAmountCent() || total-tip>collection.payableAmountCent()-kept || goods>Math.max(0L,collection.payableAmountCent()-remainingFee-kept))
+        if(tip>collection.tipAmountCent() || total-tip>collection.payableAmountCent()-retained(collection.id()) || goods>refundableGoods(collection))
             throw invalid("退款分项超过账单尚可退的小费、服务费或商品金额，不能改名挪用其他分项额度");
         return lines;
     }
@@ -95,9 +98,9 @@ public class BarPayrollRefundService {
         for(var line:lines)p.jdbc.update("INSERT INTO bar_payroll_refund_lines(id,adjustment_id,collection_bill_id,source_bill_id,component_type,amount_cent,ar_ap_item_id) VALUES(?,?,?,?,?,?,?)",
             id("bprf"),adjustment.id(),adjustment.billId(),line.sourceBillId(),line.componentType(),line.amountCent(),adjustment.arApItemId());
     }
-    /** 任一部分仍在退款中就保留未结；退款成功凭实际付款事实确认。 */
+    /** 任一部分仍在退款中就保留未结；退款成功凭实际付款事实确认。第 719 条：退品退的只是商品，不用分项、也不拖住服务费和小费。 */
     void requireResolved(String collectionBill) {
-        var adjustments=p.jdbc.queryForList("SELECT id,amount_cent,ar_ap_item_id FROM bar_bill_adjustments WHERE bill_id=? AND adjustment_type='refund' ORDER BY id",collectionBill);
+        var adjustments=p.jdbc.queryForList("SELECT id,amount_cent,ar_ap_item_id FROM bar_bill_adjustments WHERE bill_id=? AND adjustment_type='refund' AND NOT starts_with(id,'bill_adjustment_void_') ORDER BY id",collectionBill);
         for(var a:adjustments) {
             long expected=((Number)a.get("amount_cent")).longValue();
             long lines=p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_payroll_refund_lines WHERE adjustment_id=?",Long.class,a.get("id"));

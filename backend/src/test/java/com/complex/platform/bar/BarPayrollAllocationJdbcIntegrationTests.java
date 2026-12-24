@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -410,7 +410,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
         shift(first,point(),start,start.plusSeconds(2*3600));
         shift(second,point(),start.plusSeconds(2*3600),end);
         jdbc.update("DELETE FROM bar_payroll_bill_components WHERE source_bill_id=?",bill);
-        sources.recordComponent(bars.findBillById(bill).orElseThrow(),"tip",20000,id());
+        sources.recordComponent(bars.findBillById(bill).orElseThrow(),bars.findBillById(bill).orElseThrow(),"tip",20000,id());
         assertThat(close()).singleElement().extracting(BarPayrollRequests.MonthRun::status).isEqualTo("confirmed");
         assertThat(allocations.confirmedAllocations(first,"2026-09")).singleElement().extracting(BarPayrollAllocation::amountCent).isEqualTo(10000L);
         assertThat(allocations.confirmedAllocations(second,"2026-09")).singleElement().extracting(BarPayrollAllocation::amountCent).isEqualTo(10000L);
@@ -462,6 +462,51 @@ class BarPayrollAllocationJdbcIntegrationTests {
             assertThat(r.status()).isEqualTo("confirmed");assertThat(r.goodsRevenueCent()).isEqualTo(100000);
         });
     }
+    /** 719-R1（BSM:1071「所有冲回都生成一笔反向结算记录」）：收了 1100 元的单退 200 元又被驳回，要收的还是 1100 元；月结过的再结一次不多出行。 */
+    @Test void aRejectedReturnDoesNotRaiseWhatHadToBeCollected() throws Exception {
+        approvedServiceFeeSource();
+        close();
+        returned("refund",20000,"",110000,90000);
+        returned("refund_reversal",20000,":void_reject",90000,110000);
+        assertThat(close()).singleElement().satisfies(r->{
+            assertThat(r.unresolvedSources()).isEmpty();
+            assertThat(r.status()).isEqualTo("confirmed");assertThat(r.payableServiceFeeCent()).isEqualTo(8000);
+        });
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_payroll_runs WHERE merchant_id=?",Integer.class,merchant)).isEqualTo(1);
+    }
+    /** 719-R2（ENUM:257）：结清后退品 200 元，退品没有分项明细、款也还没退出去，服务费照常月结；退款付成后再结一次不多出行。 */
+    @Test void aReturnAfterPayingNeitherNeedsABreakdownNorHoldsTheMonth() throws Exception {
+        approvedServiceFeeSource();
+        String ap=returned("refund",20000,"",110000,90000);
+        for(int round=0;round<2;round++) {
+            assertThat(close()).singleElement().satisfies(r->{
+                assertThat(r.unresolvedSources()).isEmpty();
+                assertThat(r.status()).isEqualTo("confirmed");assertThat(r.payableServiceFeeCent()).isEqualTo(8000);
+            });
+            jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at) VALUES(?,?,20000,'bank_transfer',?,now())",id(),ap,Timestamp.from(end.plusSeconds(1)));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_payroll_runs WHERE merchant_id=?",Integer.class,merchant)).isEqualTo(1);
+    }
+    /** 719-R2：账单上直接办的退款不一样，没有分项明细仍不能月结。 */
+    @Test void aRefundOfTheBillItselfStillNeedsItsBreakdown() throws Exception {
+        approvedServiceFeeSource();
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=90000 WHERE id=?",bill);
+        bars.saveBillAdjustment(new BarBillAdjustmentRecord("bill_adjustment_"+id(),bill,"refund",20000,110000,90000,"客人退款",actor,true,"applied",id(),List.of(),null,"{}",end,end));
+        assertThat(close()).singleElement().satisfies(r->assertThat(r.unresolvedSources()).anyMatch(s->s.contains("完整分项明细")));
+    }
+    /** 已结账单退品（或驳回）在账单上留下的那条记录；退品的应付没付，返回应付编号。 */
+    String returned(String type,long cent,String suffix,long before,long after) {
+        String ap=null;
+        if("refund".equals(type)) {
+            ap=id();
+            jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,unpaid_amount_cent,due_date,status,created_at,updated_at) VALUES(?,?,'payable',?,'refund',?,?,?,'2026-09-02','open',now(),now())",
+                ap,ap,merchant,"bill_adjustment_void_"+bill,cent,cent);
+        }
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=? WHERE id=?",after,bill);
+        bars.saveBillAdjustment(new BarBillAdjustmentRecord("bill_adjustment_void_"+("refund".equals(type)?"":"reject_")+bill,bill,type,cent,before,after,"void item: 客人退酒",
+            actor,true,"applied","void-"+bill+suffix,List.of(),ap,"{}",end,end));
+        return ap;
+    }
     void approvedServiceFeeSource() throws Exception {
         String original=shift(first,point(),start,end);
         String replacement=shift(second,point(),start.plusSeconds(2*3600),end);
@@ -477,7 +522,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
         jdbc.update("DELETE FROM bar_payroll_bill_components WHERE source_bill_id=?",bill);
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=110000,tip_amount_cent=0,paid_amount_cent=110000 WHERE id=?",bill);
         jdbc.update("UPDATE bar_bill_settlements SET settlement_amount_cent=110000 WHERE bill_id=?",bill);
-        sources.recordComponent(bars.findBillById(bill).orElseThrow(),"service_fee",10000,id());
+        sources.recordComponent(bars.findBillById(bill).orElseThrow(),bars.findBillById(bill).orElseThrow(),"service_fee",10000,id());
     }
     @Test void transferRequiresPublishedTargetDutyAndRecognizesRealCoverInsteadOfOriginalWorker() {
         String original=shift(first,point(),start,end);

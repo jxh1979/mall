@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -282,6 +282,29 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
             soft.assertThat(rentAfter).as("本月按本月档补收 50 元的抽成").isEqualTo(500L);
             soft.assertThat(reversals).as("追回不挂营业额抽成冲正应付").isZero();
         });
+    }
+
+    /**
+     * 第 1170 条：600 元的单拆出 200 元刷通用卡（折 33.33），其余 400 元付现金；退 500 元的酒，现金那张退 400、刷卡那张退 100，随后驳回。
+     * 刷卡那张退品时冲回的折扣也要跟着加回来，抽成仍按 600−33.33＝566.67 元。
+     */
+    @Test
+    void aRejectedReturnSpreadOverTwoBillsKeepsTheDiscountOfTheCardBill() throws Exception {
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, 'bar.bill.split_merge')", "role_" + applicantId);
+        String returned = product("two_ret", "威士忌整瓶", 50_000L);
+        String bill = bill("two", product("two_kept", "精酿啤酒塔", 10_000L), returned);
+        String part = call(post("/api/v1/bar/bills/" + bill + "/split").with(applicant), Map.of("idempotency_key", "gcb-split-" + s,
+                "split_amount_cent", 20_000, "reason", "客人分开付款")).path("generated_bill_id").asText();
+        settle(bill, "two-cash", 40_000L, Map.of("payment_channel", "cash"));
+        cardSettle(part, "two-card", 20_000L);
+        JsonNode voided = voidItem(bill, returned, "two");
+        assertThat(cardBalance()).as("刷卡那张退 100 元回卡").isEqualTo(PRINCIPAL + BONUS - 10_000L);
+        reject(voided, "two");
+        assertThat(cardBalance()).as("驳回后扣回").isEqualTo(PRINCIPAL + BONUS - 20_000L);
+        YearMonth month = barMonth(settledAtOf(part));
+        monthReady(month);
+
+        assertThat(rent(month)).isEqualTo(5_667L);
     }
 
     /**

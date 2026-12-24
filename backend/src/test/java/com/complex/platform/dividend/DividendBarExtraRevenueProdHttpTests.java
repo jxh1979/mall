@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -300,7 +300,11 @@ class DividendBarExtraRevenueProdHttpTests {
         });
     }
 
-    /** 平台公司的人派驻来做：使用方改前 −3 元、改后 97 元；平台公司的工资成本不含份额，只剩基本工资 6000 元，本人到手 6400 元不变。 */
+    /**
+     * 平台公司的人派驻来做：使用方改前 −3 元、改后 97 元；平台公司的工资成本不含份额，只剩基本工资 6000 元，本人到手 6400 元不变。
+     * 第 1166 条（BSM:1144「应付给本人的提成、服务费等报酬，由该酒吧按月拨付给人员所属主体」）：份额 400 元由平台公司发进工资，改前酒吧没有往来欠平台公司；
+     * 改后月结挂 400 元应付，两边的利润与成本都不动，再点一次不重复挂。
+     */
     @Test
     void performerFromThePlatformCompanyCostsNeitherSide() throws Exception {
         String platform = company("plt", "娱乐平台公司");
@@ -309,14 +313,22 @@ class DividendBarExtraRevenueProdHttpTests {
         serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
         monthReady(OCT);
         assertThat(pay(performer, null, platform, BASE)).isEqualTo(BASE + SHARE);
+        RequestPostProcessor lenderHr = new WebLoginFixture(mockMvc, jdbc).staff("usr_dbx_lhr_" + s, "staff", platform, null, "staff.payroll.manage");
+        String close = "/api/v1/staff/commission-settlements/close";
+        int booked = send(lenderHr, close, Map.of("month", OCT.toString())).path("settlements").asInt();
         attachExpenses(OCT);
 
         long net = statement(OCT).path("statement").path("net_profit_cent").asLong();
         JsonNode lender = profit(platform, OCT);
         SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(booked).as("挂出的往来").isEqualTo(1);
+            soft.assertThat(jdbc.queryForList("SELECT source_type, direction, counterparty_id, amount_cent, accounting_period FROM ar_ap_items"
+                    + " WHERE merchant_id = ? AND counterparty_id = ?", bar, platform)).containsExactly(Map.of("source_type", "bar_payroll_transfer",
+                    "direction", "payable", "counterparty_id", platform, "amount_cent", SHARE, "accounting_period", OCT.toString()));
             soft.assertThat(net).as("使用方酒吧净利润").isEqualTo(FEE - ROUTE_FEE);
             soft.assertThat(cost(lender, "payroll")).as("平台公司工资成本不含服务点单份额").isEqualTo(BASE);
         });
+        assertThat(send(lenderHr, close, Map.of("month", OCT.toString())).path("settlements").asInt()).isZero();
     }
 
     /** 乙酒吧的人派驻来做：甲改前 −3 元、改后 97 元；乙的人工改前多背 400 元，改后只有基本工资 6000 元。 */

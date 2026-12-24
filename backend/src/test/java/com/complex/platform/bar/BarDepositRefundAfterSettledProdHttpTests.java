@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
@@ -339,22 +340,201 @@ class BarDepositRefundAfterSettledProdHttpTests extends BarDepositProdHttpSuppor
         assertThat(ok(cancel(reservation)).path("status").asText()).isEqualTo("cancelled");
     }
 
+    // ── 第 1168 条（BSM:1025「酒水必须先完成付款才能出品上台」；BSM:1063「该台位优惠后的应付款已全部结清后」；BSM:1080 拆单、合单）：按这一桌的钱付没付清判 ──
+
+    /** 散台 1000 元拆出 400 元，原单 600 元作废：子单付清时还有 600 元没人收，不出品、不退定金；重开的 600 元付清后放行，一共收 1000 元。 */
+    @Test
+    void theVoidedPartMustBeBilledAgainAndPaidFirst() throws Exception {
+        Seat seat = looseTable(seat(MIN, 10));
+        String original = bill(seat.order());
+        String part = split(original, 40_000L);
+        voidAndReverse(original);
+        settle(part, 40_000L);
+        assertThat(refundPayables(seat.reservation())).as("还有 600 元没人收").isZero();
+        notPaid(seat.order());
+
+        String again = bill(seat.order());
+        assertThat(payable(again)).as("重开的").isEqualTo(60_000L);
+        settle(again, 60_000L);
+        ok(deliver(seat.order()));
+        assertThat(refundPayables(seat.reservation())).isEqualTo(1);
+        assertThat(collected()).as("一共收的钱").isEqualTo(100_000L);
+    }
+
+    /** 甲、乙两个散台各 1000 元，乙的账单并给甲：主单 2000 元付清后两桌都能出品，定金各退一次。 */
+    @Test
+    void theTableMergedIntoAPaidBillGetsItsDrinks() throws Exception {
+        Seat a = looseTable(seat(MIN, 10));
+        Seat b = looseTable(seat(MIN, 10));
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        notPaid(b.order());
+        settle(primary, 200_000L);
+        ok(deliver(a.order()));
+        ok(deliver(b.order()));
+        assertThat(refundPayables(a.reservation())).isEqualTo(1);
+        assertThat(refundPayables(b.reservation())).isEqualTo(1);
+    }
+
+    /** 甲 1000 元并乙 600 元，拆出 1200 元（甲 1000、乙 200）：主单 400 元先付清，乙还有 200 元在子单上，不出品、不退定金；子单付清后两桌都退。 */
+    @Test
+    void theMoneyOnAnotherTablesSplitBillHoldsTheTable() throws Exception {
+        Seat a = looseTable(seat(MIN, 10));
+        Seat b = looseTable(seat(60_000L, 6));
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        String part = split(primary, 120_000L);
+        settle(primary, 40_000L);
+        assertThat(refundPayables(b.reservation())).as("乙还有 200 元没付").isZero();
+        notPaid(b.order());
+        settle(part, 120_000L);
+        assertThat(refundPayables(a.reservation())).isEqualTo(1);
+        assertThat(refundPayables(b.reservation())).as("付的是挂在甲名下的子单").isEqualTo(1);
+        ok(deliver(b.order()));
+        assertThat(collected()).isEqualTo(160_000L);
+    }
+
+    /** 同上，乙先关台：主单付清时不退也不没收，子单付清后退。 */
+    @Test
+    void aClosedTableWaitsForTheOtherTablesSplitBill() throws Exception {
+        Seat a = seat(MIN, 10);
+        Seat b = seat(60_000L, 6);
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        String part = split(primary, 120_000L);
+        ok(close(b.session()));
+        settle(primary, 40_000L);
+        assertThat(refundPayables(b.reservation())).as("乙还有 200 元没付").isZero();
+        depositStillPaid(b.reservation());
+        settle(part, 120_000L);
+        assertThat(refundPayables(b.reservation())).isEqualTo(1);
+        assertThat(audits("bar.reservation_deposit_forfeited", b.reservation())).isZero();
+    }
+
+    /** 卡座 1000 元加服务费 100 元，商品全拆出去付清了：服务费没付不出品；带服务费的原单作废了也一样，重开的 100 元付清才放行。 */
+    @Test
+    void theServiceFeeMustBePaidToo() throws Exception {
+        chargeTenPercent();
+        Seat seat = tableType(seat(MIN, 10), "card_seat");
+        String original = bill(seat.order());
+        assertThat(payable(original)).as("前置").isEqualTo(110_000L);
+        settle(split(original, 100_000L), 100_000L);
+        notPaid(seat.order());
+        voidAndReverse(original);
+        notPaid(seat.order());
+        String again = bill(seat.order());
+        assertThat(payable(again)).as("重开的服务费").isEqualTo(10_000L);
+        assertThat(refundPayables(seat.reservation())).isZero();
+        settle(again, 10_000L);
+        ok(deliver(seat.order()));
+        assertThat(refundPayables(seat.reservation())).isEqualTo(1);
+    }
+
+    /** 散台甲 1000 元并乙 600 元，拆出甲的 1000 元付清：主单里只剩乙的钱，不挡甲；乙等主单付清。 */
+    @Test
+    void theMoneyLeftForAnotherTableDoesNotHoldThisOne() throws Exception {
+        Seat a = looseTable(seat(MIN, 10));
+        Seat b = looseTable(seat(60_000L, 6));
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        settle(split(primary, 100_000L), 100_000L);
+        ok(deliver(a.order()));
+        assertThat(refundPayables(a.reservation())).isEqualTo(1);
+        notPaid(b.order());
+        assertThat(refundPayables(b.reservation())).isZero();
+        settle(primary, 60_000L);
+        ok(deliver(b.order()));
+        assertThat(refundPayables(a.reservation())).isEqualTo(1);
+        assertThat(refundPayables(b.reservation())).isEqualTo(1);
+    }
+
+    /** 同上，甲是卡座、100 元服务费留在主单上：甲也要等主单付清。 */
+    @Test
+    void theServiceFeeLeftOnThePrimaryHoldsTheCardSeat() throws Exception {
+        chargeTenPercent();
+        Seat a = tableType(seat(MIN, 10), "card_seat");
+        Seat b = looseTable(seat(60_000L, 6));
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        settle(split(primary, 100_000L), 100_000L);
+        assertThat(payable(primary)).as("乙 600＋甲的服务费 100").isEqualTo(70_000L);
+        notPaid(a.order());
+        assertThat(refundPayables(a.reservation())).isZero();
+        settle(primary, 70_000L);
+        ok(deliver(a.order()));
+        assertThat(refundPayables(a.reservation())).isEqualTo(1);
+    }
+
+    /** 甲补足的 100 元低消留在主单上没付：甲的 900 元拆出去付清了，定金也不退；主单付清后退。 */
+    @Test
+    void theTopUpLeftOnThePrimaryHoldsTheDeposit() throws Exception {
+        Seat a = seat(MIN, 9);
+        transfer(a.session(), table(100_000L));
+        String primary = bill(a.order());
+        mergeBills(primary, bill(seat(0L, 6).order()));
+        topUp(primary, 10_000L);
+        settle(split(primary, 90_000L), 90_000L);
+        assertThat(payable(primary)).as("乙 600＋甲补足的 100").isEqualTo(70_000L);
+        assertThat(refundPayables(a.reservation())).isZero();
+        settle(primary, 70_000L);
+        assertThat(refundPayables(a.reservation())).isEqualTo(1);
+    }
+
+    /** 1000 元没付就全退了，低消 680 元留在台上：再点的一单用留款抵完，留下的 680 元没付清，定金不退。 */
+    @Test
+    void theRetainedMoneyNotYetPaidHoldsTheDeposit() throws Exception {
+        Seat seat = seat(MIN, 10);
+        String first = bill(seat.order());
+        voidLine(seat.order(), first, 10);
+        assertThat(payable(first)).as("留在台上的").isEqualTo(MIN);
+        String second = bill(order(seat.table(), 1));
+        assertThat(payable(second)).as("用留款抵完").isZero();
+        settle(second, 0L);
+        assertThat(refundPayables(seat.reservation())).isZero();
+        settle(first, MIN);
+        assertThat(refundPayables(seat.reservation())).isEqualTo(1);
+    }
+
+    /** 接第 1170 条：1000 元拆成两张各 500 元，退 800 元后一张减到 0、一张剩 200 元：200 元付清，剩下的 2 瓶就能出品，不用再去结那张 0 元的。 */
+    @Test
+    void theBillAReturnBroughtToZeroDoesNotHoldTheRest() throws Exception {
+        Seat seat = looseTable(seat(0L, 8, 2));
+        String original = bill(seat.order());
+        String part = split(original, 50_000L);
+        voidLine(seat.order(), original, 8);
+        assertThat(payable(original)).as("前置").isZero();
+        notPaid(seat.order());
+        settle(part, 20_000L);
+        ok(deliver(seat.order()));
+        assertThat(refundPayables(seat.reservation())).isEqualTo(1);
+    }
+
+    /** 底座开的都是包厢；散台、卡座才要先付款再出品。 */
+    private Seat tableType(Seat seat, String type) {
+        assertThat(jdbc.update("UPDATE bar_tables SET table_type = ? WHERE id = ?", type, seat.table())).isEqualTo(1);
+        return seat;
+    }
+
+    private Seat looseTable(Seat seat) {
+        return tableType(seat, "loose_table");
+    }
+
+    private void notPaid(String order) throws Exception {
+        rejected(deliver(order), 409, "BAR_ORDER_PAYMENT_REQUIRED");
+    }
+
+    /** 后台订单页「标记送达」：没退的明细一次送达。 */
+    private MockHttpServletResponse deliver(String order) throws Exception {
+        return send(clerk, "/api/v1/bar/orders/" + order + "/deliver", Map.of("idempotency_key", key("deliver"), "operator_note", "已送达",
+                "delivery_photo_attachment_ids", List.of(), "delivered_items", jdbc.query(
+                        "SELECT id, quantity FROM bar_order_items WHERE order_id = ? AND NOT voided",
+                        (rs, n) -> Map.<String, Object>of("order_item_id", rs.getString("id"), "quantity", rs.getInt("quantity")), order)));
+    }
+
     /** 账单标异常后由主管「作废并冲正」。 */
     private void voidBill(RequestPostProcessor supervisor, String bill) throws Exception {
         ok(send(supervisor, "/api/v1/bar/bills/" + bill + "/anomaly", Map.of("idempotency_key", key("raise"), "reason", "客人对账单有争议")));
         ok(send(supervisor, "/api/v1/bar/bills/" + bill + "/anomaly/resolve",
                 Map.of("idempotency_key", key("resolve"), "resolution", "voided_reversed", "reason", "核实有误，作废并冲正")));
-    }
-
-    /** 后台「转台」：接手服务员为本酒吧在岗、目标台位点位此刻有班次的员工。 */
-    private void transfer(String session, String target) throws Exception {
-        jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,"
-                + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active','employed',false,now(),now())",
-                "pro_dep_" + s, project, bar, clerkId, "当班服务员" + s, company);
-        jdbc.update("INSERT INTO staff_shift_schedules(id,user_id,work_date,start_at,end_at,point_space_ids,created_by,project_id)"
-                + " VALUES(?,?,current_date,now() - interval '2 hours',now() + interval '4 hours',jsonb_build_array(?::text),?,?)",
-                "sft_dep_" + s, clerkId, space, clerkId, project);
-        ok(send(clerk, "/api/v1/bar/table-sessions/" + session + "/transfer", Map.of("idempotency_key", key("transfer"),
-                "target_table_id", target, "target_service_staff_id", clerkId, "reason", "客人换大台", "session_version", version(session))));
     }
 }

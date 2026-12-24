@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.81
+// 文件版本：V0.82
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -385,6 +385,7 @@ public final class FieldLabels {
         p("commission_mode", "分成方式");
         p("commission_ids", "提成记录编号");
         p("accrual_days", "计提营业日");
+        p("order_days", "下单营业日");
         p("settlement_id", "结算单号");
         p("settlement_mode", "结算方式");
         p("settlement_entity_id", "结算主体");

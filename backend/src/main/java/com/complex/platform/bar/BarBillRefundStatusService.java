@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.finance.RefundPayableSettled;
 import org.springframework.context.event.EventListener;
@@ -37,8 +37,9 @@ public class BarBillRefundStatusService {
                           FROM bar_bill_adjustments a
                           LEFT JOIN ar_ap_items x ON x.id = a.ar_ap_item_id
                          WHERE a.bill_id = ? AND a.adjustment_type = 'refund' AND a.status = 'applied'
-                           AND NOT EXISTS (SELECT 1 FROM bar_order_item_voids v
-                                            WHERE v.bill_adjustment_id = a.id AND v.status IN ('pending', 'rejected'))) r
+                           AND NOT (starts_with(a.id, 'bill_adjustment_void_')
+                                    AND EXISTS (SELECT 1 FROM bar_order_item_voids v JOIN bar_bills w ON w.id = a.bill_id AND w.merchant_id = v.merchant_id
+                                                 WHERE v.idempotency_key = a.idempotency_key AND v.status IN ('pending', 'rejected')))) r
                  WHERE b.id = ? AND b.settlement_status = 'settled'
                    AND b.payment_status IN ('paid', 'partial_refunded', 'refunded')
                 """, billId, billId);

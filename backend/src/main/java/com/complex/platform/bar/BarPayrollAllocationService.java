@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.bar.BarPayrollRequests.*;
@@ -173,7 +173,7 @@ public class BarPayrollAllocationService {
             var rows=p.jdbc.queryForList("""
                 SELECT b.id,b.settlement_status,b.payable_amount_cent,b.tip_amount_cent,b.paid_amount_cent,
                   COALESCE((SELECT sum(s.settlement_amount_cent) FROM bar_bill_settlements s WHERE s.bill_id=b.id AND NOT s.reversed),0) receipt_cent,
-                  COALESCE((SELECT sum(a.amount_cent) FROM bar_bill_adjustments a WHERE a.bill_id=b.id AND a.adjustment_type='refund'),0) refund_cent,
+                  COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'refund' THEN a.amount_cent ELSE -a.amount_cent END) FROM bar_bill_adjustments a WHERE a.bill_id=b.id AND a.adjustment_type IN ('refund','refund_reversal')),0) refund_cent,
                   %s bad_debt
                 FROM bar_bills b WHERE b.id=?
                 """.formatted(BAD_DEBT_UNSETTLED),id);

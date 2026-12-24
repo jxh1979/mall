@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.bar.BarValidation.jsonText;
 import static com.complex.platform.bar.BarValidation.trimToDefault;
@@ -135,7 +135,7 @@ final class BarBillRecords {
     }
 
     static String splitBillNo(String sourceBillNo, String idempotencyKey) {
-        String suffix = "-S" + billSlug(idempotencyKey).substring(0, 6).toUpperCase(Locale.ROOT);
+        String suffix = "-S" + sha256Hex(idempotencyKey).substring(0, 6).toUpperCase(Locale.ROOT);
         String prefix = sourceBillNo == null ? "BILL" : sourceBillNo;
         int maxPrefixLength = Math.max(1, 64 - suffix.length());
         return prefix.substring(0, Math.min(prefix.length(), maxPrefixLength)) + suffix;
@@ -162,14 +162,15 @@ final class BarBillRecords {
         String resolved = slug.isEmpty() ? fallback : slug;
         // 单号唯一性:前截断会把账单号后的区分符(:split:/:merge:/幂等键)截掉,导致同一账单多次操作
         // 生成同一单号→撞主键。改为 >40 用 SHA-256 定长32哈希(保唯一+定长≤64),短的保持可读。
-        if (resolved.length() > 40) {
-            try {
-                return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(resolved.getBytes(java.nio.charset.StandardCharsets.UTF_8))).substring(0, 32);
-            } catch (java.security.NoSuchAlgorithmException e) {
-                throw new IllegalStateException("billSlug hashing unavailable", e);
-            }
+        return resolved.length() > 40 ? sha256Hex(resolved).substring(0, 32) : resolved;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("billSlug hashing unavailable", e);
         }
-        return resolved;
     }
 }

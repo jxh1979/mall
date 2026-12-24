@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -270,6 +270,68 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
                 MONTH, barMerchantId)).containsEntry("amount_cent", 5_700L).containsEntry("calculation_count", 3);
     }
 
+    /** 第 1166 条（BSM:1144「均须分别记录、可分别统计，不得只保存合并后的净额」）：同一人 9 月提成 50 元、服务点单份额 400 元，改前只拨 50 元，改后两笔共 450 元。 */
+    @Test
+    void serviceShareIsTransferredBesideTheCommission() {
+        dispatch(dispatchedUserId, platformCompanyId, "2026-09-01", null);
+        serviceShare("a1", dispatchedUserId, 40_000L, "2026-09-10T14:00:00Z", "2026-09-10T15:00:00Z");
+        assertThat(close(MONTH)).isEqualTo(2);
+        assertThat(payables(MONTH)).containsExactly(
+                Map.of("source_type", "dispatch_commission_transfer", "amount_cent", 5_000L, "label", "", "company", platformCompanyId),
+                Map.of("source_type", "bar_payroll_transfer", "amount_cent", 40_000L, "label", "派驻服务点单份额拨付", "company", platformCompanyId));
+        assertThat(jdbcTemplate.queryForList("SELECT s.route FROM internal_payable_schedules s JOIN ar_ap_items i ON i.id=s.ar_ap_item_id"
+                + " WHERE i.merchant_id=? ORDER BY 1", String.class, barMerchantId))
+                .containsExactly("bar_payroll_transfer", "dispatch_commission_transfer");
+        assertThat(jdbcTemplate.queryForList("SELECT component, amount_cent, calculation_count FROM bar_commission_settlements"
+                + " WHERE month=? AND merchant_id=? ORDER BY component", MONTH, barMerchantId)).containsExactly(
+                Map.of("component", "bar_commission", "amount_cent", 5_000L, "calculation_count", 2),
+                Map.of("component", "service_share", "amount_cent", 40_000L, "calculation_count", 1));
+        assertThat(staffService.listCommissionSettlements(MONTH).items()).filteredOn(row -> barMerchantId.equals(row.merchantId()))
+                .extracting(BarCommissionSettlementRecord::component).containsExactly("bar_commission", "service_share");
+        assertThat(close(MONTH)).isZero();
+        assertThat(payables(MONTH)).hasSize(2);
+    }
+
+    /**
+     * 第 1166 条（BSM:1139「归属月份按服务完成时点所在营业日确定」；裁决 46 派驻起止按营业日判）：派驻 9-30 结束，切点 10 点。10 月没有卡座提成，
+     * 改前一分不拨。北京 10-01 02:30 完成的 400 元归 9 月；最后一夜下单、次日中午才完成的 400 元与 240 元归 10 月，照拨 640 元；期满后下的单不拨。
+     */
+    @Test
+    void serviceShareFollowsTheCompletionMonthAndTheDispatchOnTheOrderingDay() {
+        jdbcTemplate.update("UPDATE bar_commission_calculations SET status='void' WHERE sales_staff_id=?", dispatchedUserId);
+        dispatch(dispatchedUserId, platformCompanyId, "2026-09-01", "2026-09-30");
+        serviceShare("b1", dispatchedUserId, 40_000L, "2026-09-30T14:00:00Z", "2026-09-30T18:30:00Z");
+        serviceShare("b2", dispatchedUserId, 40_000L, "2026-09-30T17:00:00Z", "2026-10-01T04:00:00Z");
+        serviceShare("b3", dispatchedUserId, 24_000L, "2026-09-30T17:30:00Z", "2026-10-01T04:30:00Z");
+        serviceShare("b4", dispatchedUserId, 40_000L, "2026-10-01T05:00:00Z", "2026-10-01T06:00:00Z");
+        assertThat(close(MONTH)).isEqualTo(1);
+        assertThat(payables(MONTH)).extracting(row -> row.get("amount_cent")).containsExactly(40_000L);
+        assertThat(close("2026-10")).isEqualTo(1);
+        assertThat(payables("2026-10")).extracting(row -> row.get("amount_cent")).containsExactly(64_000L);
+        assertThat(jdbcTemplate.queryForMap("SELECT calculation_count, staff_count FROM bar_commission_settlements WHERE month='2026-10' AND merchant_id=?",
+                barMerchantId)).isEqualTo(Map.of("calculation_count", 2, "staff_count", 1));
+    }
+
+    /** 第 1166 条：没登记派驻的不拨；登记了派驻、所属公司就是这家酒吧自己结算公司的不挂自己欠自己（在用的经营主体绑定优先，没有绑定取商户档案）。 */
+    @Test
+    void serviceShareOwedToTheBarsOwnCompanyIsNotBooked() {
+        serviceShare("c1", ownStaffUserId, 40_000L, "2026-09-10T14:00:00Z", "2026-09-10T15:00:00Z");
+        assertThat(shares()).isEmpty();
+        dispatch(ownStaffUserId, barCompanyId, "2026-09-01", null);
+        assertThat(shares()).containsExactly(40_000L);
+        for (String company : List.of(barCompanyId, platformCompanyId)) {
+            jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                    + " VALUES (?, ?, 'management_company', 'active', now(), now())", company, "份额拨付测试公司" + company);
+        }
+        jdbcTemplate.update("UPDATE merchants SET settlement_entity_id=? WHERE id=?", barCompanyId, barMerchantId);
+        assertThat(shares()).isEmpty();
+        jdbcTemplate.update("INSERT INTO business_entity_bindings (id, source_entity_type, source_entity_id, target_entity_type, target_entity_id, binding_type,"
+                + " status, created_at, merchant_id, operation_entity_id, contract_entity_id, settlement_entity_id, effective_from, updated_at)"
+                + " VALUES (gen_random_uuid(), 'merchant', ?, 'business_entity', ?, 'four_party', 'active', now(), ?, ?, ?, ?, DATE '2026-01-01', now())",
+                barMerchantId, platformCompanyId, barMerchantId, platformCompanyId, platformCompanyId, platformCompanyId);
+        assertThat(shares()).containsExactly(40_000L);
+    }
+
     /** 派驻记录登记 / 重复登记拒绝 / 结束 / 列表。 */
     @Test
     void dispatchRecordLifecycle() {
@@ -300,6 +362,43 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
     }
 
     // ---------- helpers ----------
+
+    private int close(String month) {
+        return (int) staffService.closeCommissionSettlement(new StaffCommissionSettlementCloseRequest(UUID.randomUUID().toString(), month)).get("settlements");
+    }
+
+    /** 本酒吧该月挂出的应付，按金额升序。 */
+    private List<Map<String, Object>> payables(String month) {
+        return jdbcTemplate.queryForList("SELECT source_type, amount_cent, COALESCE(display_label, '') AS label, counterparty_id AS company FROM ar_ap_items"
+                + " WHERE direction='payable' AND merchant_id=? AND accounting_period=? ORDER BY amount_cent", barMerchantId, month);
+    }
+
+    /** 本酒吧 9 月归集到的服务点单份额。 */
+    private List<Object> shares() {
+        return staffRepository.aggregateDispatchedCommissions(MONTH).stream()
+                .filter(row -> barMerchantId.equals(row.get("merchant_id")) && "service_share".equals(row.get("component")))
+                .map(row -> (Object) ((Number) row.get("amount_cent")).longValue()).toList();
+    }
+
+    private void dispatch(String user, String company, String start, String end) {
+        jdbcTemplate.update("INSERT INTO staff_dispatch_records (id, user_id, company_id, merchant_id, project_id, start_date, end_date, status, created_at)"
+                + " VALUES (?, ?, ?, ?, ?, ?::date, ?::date, ?, now())", "dsp_" + user, user, company, barMerchantId, projectId, start, end,
+                end == null ? "active" : "ended");
+    }
+
+    /** 一张已完成的点舞服务单（售价 = 份额 ÷ 80%，管理费 20%）与完成时记到本人名下的份额，月份按完成时点的营业日。 */
+    private void serviceShare(String key, String performer, long shareCent, String orderedAt, String completedAt) {
+        String order = "svo_cg07_" + key + "_" + suffix;
+        Instant completed = Instant.parse(completedAt);
+        long price = shareCent * 5 / 4;
+        jdbcTemplate.update("INSERT INTO service_orders (id, catalog_item_id, item_name, price_cent, bar_id, performer_user_id, status, mgmt_fee_cent,"
+                + " dancer_share_cent, project_id, created_at, paid_at, updated_at, completed_at)"
+                + " VALUES (?, 'svc_cg07', '点舞', ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?)", order, price, barMerchantId, performer, price - shareCent,
+                shareCent, projectId, Timestamp.from(Instant.parse(orderedAt)), Timestamp.from(Instant.parse(orderedAt)), Timestamp.from(completed),
+                Timestamp.from(completed));
+        staffRepository.insertCommission("cml_cg07_" + key + "_" + suffix, performer,
+                java.time.YearMonth.from(businessDays.businessDate(null, barMerchantId, completed)).toString(), "service_order", order, shareCent, "点舞", completed);
+    }
 
     private void staffUser(String userId, String companyId) {
         jdbcTemplate.update("INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)"

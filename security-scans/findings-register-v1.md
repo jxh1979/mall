@@ -4,7 +4,7 @@
 
 - Generated from deterministic workspace inputs; execution time is captured by the verification logs.
 - OpenAPI operation count: 1569
-- OpenAPI SHA-256: `dda63b7571d11cf5d926cca32ab8f97afd3492b22c0818c0e73ec564d15e2e43`
+- OpenAPI SHA-256: `b14207df8d5f793e514f388379e0e016f9f2acdc34bd65f00c06b5cf9c0bf13d`
 
 ## status-policy
 

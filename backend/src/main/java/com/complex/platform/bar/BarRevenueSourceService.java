@@ -1,5 +1,5 @@
 package com.complex.platform.bar;
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.sql.Timestamp;
 import java.time.*;
@@ -111,11 +111,11 @@ public class BarRevenueSourceService {
         // 已退成同 BarPayrollRefundService#refunded（第十六批 TK-04-b「退回储值卡的部分即时成功」）：未挂应付的（全额回卡）按退款时点；
         // 挂了应付的（金额只是非储值部分）按付款合计达到应付本身金额、取最后一笔付款时点，部分回卡的混合退款取两者较晚的。
         // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」「在退款发生的当期生成冲正，不回改历史月份」；BSM:1347；追-180「补按当月档」）：
-        // 已结账单退品的退款只退该明细售价（BarOrderService 退品只减应付，服务费、小费不动），分项就是商品；退品被驳回、钱追回的 refund_reversal 为负，
+        // 已结账单退品的退款只退该明细售价（BarItemReturnBilling 退品只减应付，服务费、小费不动），分项就是商品；退品被驳回、钱追回的 refund_reversal 为负，
         // 记追回当期——没挂对冲应收的（全额从卡上扣回）按驳回时点，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两行都不出。
         return jdbc.query("""
             SELECT * FROM (SELECT a.id,a.bill_id,a.amount_cent,a.adjustment_type,bs.completed_at bill_completed_at,
-                (a.adjustment_type='refund_reversal' OR EXISTS(SELECT 1 FROM bar_order_item_voids v WHERE v.bill_adjustment_id=a.id)) item_void,
+                (a.adjustment_type='refund_reversal' OR starts_with(a.id,'bill_adjustment_void_')) item_void,
                 CASE WHEN a.ar_ap_item_id IS NULL THEN a.refunded_at
                   WHEN p.amount>=i.amount_cent THEN CASE WHEN i.amount_cent<a.amount_cent THEN GREATEST(a.refunded_at,p.completed_at) ELSE p.completed_at END
                 END completed_at,

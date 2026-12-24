@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -163,6 +163,39 @@ class CommissionSettlementFinalSnapshotJdbcIntegrationTests {
 
         closeCommissions(hrP).andExpect(status().isOk()).andExpect(jsonPath("$.data.settlements").value(1));
         assertThat(transferAmounts(barY)).containsExactly(3000L);
+    }
+
+    /** 第 1166 条（ENUM:190）：9 月只有服务点单份额 400 元、没有卡座提成的店同样要等全月最终；范围外酒吧 Y 的份额不结。改前直接 200、一条不拨。 */
+    @Test
+    void serviceShareAloneAlsoWaitsForFinalDaysAndStaysInScope() throws Exception {
+        jdbc.update("UPDATE bar_commission_calculations SET status = 'void' WHERE id IN (?, ?)", "cm_csf_x_" + s, "cm_csf_y_" + s);
+        serviceShare("x", barX);
+        serviceShare("y", barY);
+
+        closeCommissions().andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("COMMISSION_DATA_NOT_FINAL"))
+                .andExpect(jsonPath("$.message").value(Matchers.not(Matchers.containsString(barYName))));
+        assertThat(settlementCount(barX)).isZero();
+        assertThat(shareAmounts(barX)).isEmpty();
+
+        closeWithMarks(jdbc, "bar", barX, D20, List.of("orders_verifications", "refunds_reversals"));
+        closeCommissions().andExpect(status().isOk()).andExpect(jsonPath("$.data.settlements").value(1));
+        assertThat(shareAmounts(barX)).containsExactly(40_000L);
+        assertThat(settlementCount(barY)).isZero();
+        assertThat(shareAmounts(barY)).isEmpty();
+    }
+
+    private void serviceShare(String tag, String bar) {
+        String user = "usr_csf_" + tag + "_" + s, order = "svo_csf_" + tag + "_" + s;
+        jdbc.update("INSERT INTO service_orders (id, catalog_item_id, item_name, price_cent, bar_id, performer_user_id, status, mgmt_fee_cent, dancer_share_cent,"
+                + " project_id, created_at, paid_at, updated_at, completed_at) SELECT ?, 'svc_csf', '点舞', 50000, ?, ?, 'completed', 10000, 40000, ?, t, t, t, t"
+                + " FROM (VALUES (TIMESTAMPTZ '2026-09-10 22:00:00+08')) v(t)", order, bar, user, project);
+        jdbc.update("INSERT INTO staff_commission_ledger (id, user_id, month, source_type, source_id, amount_cent, note, created_at, project_id)"
+                + " VALUES (?, ?, ?, 'service_order', ?, 40000, '点舞', now(), ?)", "cml_csf_" + tag + "_" + s, user, MONTH, order, project);
+    }
+
+    private List<Long> shareAmounts(String bar) {
+        return jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'bar_payroll_transfer' AND merchant_id = ?", Long.class, bar);
     }
 
     private ResultActions closeCommissions() throws Exception {
