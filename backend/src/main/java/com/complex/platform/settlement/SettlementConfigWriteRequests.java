@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import java.util.List;
 
@@ -43,10 +43,12 @@ public final class SettlementConfigWriteRequests {
      *
      * <p>S2(V365):第三维由 entitlementType(权益类型)换成 ticketTypeId(票种),对齐 HTML
      * 「可按（项目 × 商户 × 票种）范围另设每月封顶金额」——业务人员按票种谈费率、按票种对账。
+     *
+     * <p>第 1100 条 1100-R5（BSM:521；规矩 112）：minFeeValue、maxFeeValue 必填，单位跟计费方式（比例为万分比、固定额为分）。
      */
     public record ComprehensiveServiceFeeRequest(String idempotencyKey, String projectId, String merchantId,
                                                  String ticketTypeId, Integer feeBps, Long fixedAmountCent,
-                                                 Long monthlyCapAmountCent, String effectiveFrom) {
+                                                 Long monthlyCapAmountCent, String effectiveFrom, Long minFeeValue, Long maxFeeValue) {
     }
 
     /**
@@ -68,9 +70,10 @@ public final class SettlementConfigWriteRequests {
      * channel_fee_configs:渠道费用。第十八批第 3 条(V555,BSM L749 渠道费用分两层)起必填 feeLayer:
      * route=通路费(channel 必填支付通路码,只按比例);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用),
      * 比例(feeBps∈[0,10000])或每张票固定金额(fixedAmountCent,分,≥0)二选一(V381 chk_cfc_fee_mode:配固定金额则 feeBps 必 0)。
+     * 第 1100 条 1100-R4（BSM:521；规矩 111、112）：minFeeValue、maxFeeValue 必填，比例为万分比、每张票固定金额为分；通路费与指明渠道的下限须大于 0。
      */
     public record ChannelFeeRequest(String idempotencyKey, String projectId, String feeLayer, String channel, Integer feeBps,
-                                    Long fixedAmountCent, String effectiveFrom) {
+                                    Long fixedAmountCent, String effectiveFrom, Long minFeeValue, Long maxFeeValue) {
     }
 
     /** ticket_distribution_rank_tiers:by_rank_tier 排名档位梯子(整套替换草案)。 */

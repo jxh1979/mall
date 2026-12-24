@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -177,7 +177,7 @@ class SettlementConfigMasterSelfApproval394Tests {
                         + " \"special_approval_term_value\": 3, \"special_approval_term_unit\": \"month\", \"special_approval_term_min_value\": 1,"
                         + " \"special_approval_term_max_value\": 6, " + from},
                 {BASE + "/merchant-rate", "\"project_id\": \"" + project + "\", \"merchant_id\": \"" + bar + "\", \"per_guest_cent\": 1000"},
-                {BASE + "/comprehensive-service-fee", "\"project_id\": \"" + project + "\", \"fee_bps\": 500, " + from},
+                {BASE + "/comprehensive-service-fee", "\"project_id\": \"" + project + "\", \"fee_bps\": 500, \"min_fee_value\": 1, \"max_fee_value\": 10000, " + from},
                 {BASE + "/combo-discount", "\"rounding_tolerance_cent\": 500, \"rounding_tolerance_min_cent\": 0,"
                         + " \"rounding_tolerance_max_cent\": 1000, " + from},
                 {BASE + "/commission-notice-period", "\"merchant_id\": \"" + bar + "\", \"notice_days\": 3, \"min_days\": 1, \"max_days\": 5, " + from},
@@ -261,7 +261,7 @@ class SettlementConfigMasterSelfApproval394Tests {
     private void saveRouteFee(RequestPostProcessor who) throws Exception {
         LocalDate tomorrow = businessDays.businessDate(project, null, Instant.now()).plusDays(1);
         postJson(BASE + "/channel-fee", who, """
-                {"idempotency_key": "%s", "project_id": "%s", "fee_layer": "route", "channel": "wechat", "fee_bps": 60,
+                {"idempotency_key": "%s", "project_id": "%s", "fee_layer": "route", "channel": "wechat", "fee_bps": 60, "min_fee_value": 1, "max_fee_value": 10000,
                  "effective_from": "%s"}""".formatted(key(), project, tomorrow)).andExpect(status().isOk());
     }
 

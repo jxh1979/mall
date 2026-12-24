@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -419,17 +419,20 @@ class JdbcContractRepository implements ContractRepository {
     @Override
     public SpaceExpiryColorRuleRecord saveColorRule(SpaceExpiryColorRuleRecord r) {
         jdbcTemplate.update("""
-                INSERT INTO space_expiry_color_rules (id, project_id, category_name, color, threshold_days, seq, active)
-                VALUES (:id, :project_id, :category_name, :color, :threshold_days, :seq, :active)
+                INSERT INTO space_expiry_color_rules (id, project_id, category_name, color, threshold_days, min_threshold_days, max_threshold_days, seq, active)
+                VALUES (:id, :project_id, :category_name, :color, :threshold_days, :min_threshold_days, :max_threshold_days, :seq, :active)
                 ON CONFLICT (id) DO UPDATE SET
                     category_name = EXCLUDED.category_name, color = EXCLUDED.color,
-                    threshold_days = EXCLUDED.threshold_days, seq = EXCLUDED.seq, active = EXCLUDED.active
+                    threshold_days = EXCLUDED.threshold_days, min_threshold_days = EXCLUDED.min_threshold_days,
+                    max_threshold_days = EXCLUDED.max_threshold_days, seq = EXCLUDED.seq, active = EXCLUDED.active
                 """, new MapSqlParameterSource()
                 .addValue("id", r.id())
                 .addValue("project_id", r.projectId())
                 .addValue("category_name", r.categoryName())
                 .addValue("color", r.color())
                 .addValue("threshold_days", r.thresholdDays())
+                .addValue("min_threshold_days", r.minThresholdDays())
+                .addValue("max_threshold_days", r.maxThresholdDays())
                 .addValue("seq", r.seq())
                 .addValue("active", r.active()));
         return r;
@@ -438,7 +441,7 @@ class JdbcContractRepository implements ContractRepository {
     @Override
     public List<SpaceExpiryColorRuleRecord> listColorRules(String projectId) {
         return jdbcTemplate.query("""
-                SELECT id, project_id, category_name, color, threshold_days, seq, active
+                SELECT id, project_id, category_name, color, threshold_days, min_threshold_days, max_threshold_days, seq, active
                   FROM space_expiry_color_rules
                  WHERE active AND (project_id = :pid OR (project_id IS NULL AND NOT EXISTS (
                        SELECT 1 FROM space_expiry_color_rules o WHERE o.active AND o.project_id = :pid)))
@@ -915,7 +918,8 @@ class JdbcContractRepository implements ContractRepository {
     private SpaceExpiryColorRuleRecord mapColorRule(ResultSet rs, int n) throws SQLException {
         return new SpaceExpiryColorRuleRecord(
                 rs.getString("id"), rs.getString("project_id"), rs.getString("category_name"), rs.getString("color"),
-                rs.getInt("threshold_days"), rs.getInt("seq"), rs.getBoolean("active"));
+                rs.getInt("threshold_days"), rs.getObject("min_threshold_days", Integer.class), rs.getObject("max_threshold_days", Integer.class),
+                rs.getInt("seq"), rs.getBoolean("active"));
     }
 
     // ---------- json helpers ----------

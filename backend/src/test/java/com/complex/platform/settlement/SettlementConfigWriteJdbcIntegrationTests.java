@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -120,7 +120,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void serviceFeeDraftDoesNotAffectEffectiveUntilActivated() {
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("k1", PROJECT, null, null, 3000, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("k1", PROJECT, null, null, 3000, null, null, next, 1L, 10000L), DRAFTER);
         // 草案不被读,回退全局默认(2000 = V370 等价保值种子:原池内 20% 留存平移为费率)
         assertThat(billRepository.findComprehensiveServiceFee(PROJECT, null, null).feeBps()).isEqualTo(2000);
 
@@ -129,7 +129,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
         assertThat(billRepository.findComprehensiveServiceFee(PROJECT, null, null).feeBps()).isEqualTo(3000);
 
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("k2", PROJECT, null, null, 5000, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("k2", PROJECT, null, null, 5000, null, null, next, 1L, 10000L), DRAFTER);
         // 保值:草案期读侧仍旧生效
         assertThat(billRepository.findComprehensiveServiceFee(PROJECT, null, null).feeBps()).isEqualTo(3000);
 
@@ -148,10 +148,10 @@ class SettlementConfigWriteJdbcIntegrationTests {
                 .setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE)
                 .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         writeService.saveChannelFee(json.readValue("""
-                {"idempotency_key":"lr1","project_id":"%s","fee_layer":"route","channel":"wechat","fee_bps":60,"effective_from":"%s"}
+                {"idempotency_key":"lr1","project_id":"%s","fee_layer":"route","channel":"wechat","fee_bps":60,"min_fee_value":1,"max_fee_value":100,"effective_from":"%s"}
                 """.formatted(PROJECT, next), ChannelFeeRequest.class), DRAFTER);
         writeService.saveChannelFee(json.readValue("""
-                {"idempotency_key":"ls1","project_id":"%s","fee_layer":"sales","channel":"wechat","fee_bps":500,"effective_from":"%s"}
+                {"idempotency_key":"ls1","project_id":"%s","fee_layer":"sales","channel":"wechat","fee_bps":500,"min_fee_value":1,"max_fee_value":1000,"effective_from":"%s"}
                 """.formatted(PROJECT, next), ChannelFeeRequest.class), DRAFTER);
 
         assertThat(jdbcTemplate.queryForObject("""
@@ -198,13 +198,13 @@ class SettlementConfigWriteJdbcIntegrationTests {
         assertThat(billRepository.findDistributionMethod(PROJECT)).isEqualTo("by_rank_tier");
         assertThat(billRepository.findSpecialApprovalTerm(PROJECT).label()).isEqualTo("6 天");
 
-        writeService.saveChannelFee(new ChannelFeeRequest("c1", PROJECT, "sales", null, 500, null, next), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("c1", PROJECT, "sales", null, 500, null, next, 1L, 10000L), DRAFTER);
         assertThat(billRepository.findChannelFee(PROJECT).feeBps()).isZero();
         activate("channel_fee", draftRowId("channel_fee_configs"), APPROVER);
         assertThat(billRepository.findChannelFee(PROJECT).feeBps()).isEqualTo(500);
 
         // V381:渠道专属「每张票固定金额」草案期不生效(该渠道仍落回刚转正的通用 500bps),转正后切固定额。
-        writeService.saveChannelFee(new ChannelFeeRequest("c2", PROJECT, "sales", "meituan", 0, 700L, next), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("c2", PROJECT, "sales", "meituan", 0, 700L, next, 1L, 10000L), DRAFTER);
         assertThat(billRepository.findChannelFee(PROJECT, "meituan").feeBps()).isEqualTo(500);
         assertThat(billRepository.findChannelFee(PROJECT, "meituan").fixedAmountCent()).isNull();
         activate("channel_fee", draftRowId("channel_fee_configs"), APPROVER);
@@ -212,7 +212,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
         assertThat(billRepository.findChannelFee(PROJECT, "meituan").feeBps()).isZero();
 
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("s1", PROJECT, null, null, 250, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("s1", PROJECT, null, null, 250, null, null, next, 1L, 10000L), DRAFTER);
         // 草案不被读 → 回落全局默认 2000(V370 等价保值种子)
         assertThat(billRepository.findComprehensiveServiceFee(PROJECT, null, null).feeBps()).isEqualTo(2000);
         activate("comprehensive_service_fee",
@@ -232,7 +232,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void comprehensiveServiceFeeMonthlyCapDraftThenActivate() {
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("cap1", PROJECT, MERCHANT, TICKET_TYPE, 1000, null, 5000L, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("cap1", PROJECT, MERCHANT, TICKET_TYPE, 1000, null, 5000L, next, 1L, 10000L), DRAFTER);
         // 草案期读侧仍回退全局默认(无封顶、费 0),保值
         assertThat(billRepository.findComprehensiveServiceFee(PROJECT, MERCHANT, TICKET_TYPE).monthlyCapAmountCent())
                 .isNull();
@@ -257,7 +257,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
                 otherTicketType);
 
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("tt1", PROJECT, MERCHANT, TICKET_TYPE, 1500, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("tt1", PROJECT, MERCHANT, TICKET_TYPE, 1500, null, null, next, 1L, 10000L), DRAFTER);
         activate("comprehensive_service_fee",
                 draftRowId("comprehensive_service_fee_configs"), APPROVER);
 
@@ -271,7 +271,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void channelFeeRejectsBothRateAndFixedAmount() {
         assertThatThrownBy(() -> writeService.saveChannelFee(
-                new ChannelFeeRequest("cboth", PROJECT, "sales", null, 100, 100L, next), DRAFTER))
+                new ChannelFeeRequest("cboth", PROJECT, "sales", null, 100, 100L, next, 1L, 10000L), DRAFTER))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("二选一");
     }
@@ -282,15 +282,15 @@ class SettlementConfigWriteJdbcIntegrationTests {
      */
     @Test
     void channelFeeOfZeroIsRejectedExceptOnTheFallbackRow() {
-        writeService.saveChannelFee(new ChannelFeeRequest("z1", PROJECT, "route", "wechat", 1, null, next), DRAFTER);
-        writeService.saveChannelFee(new ChannelFeeRequest("z2", PROJECT, "sales", "meituan", 0, 200L, next), DRAFTER);
-        writeService.saveChannelFee(new ChannelFeeRequest("z3", PROJECT, "sales", null, 0, null, next), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("z1", PROJECT, "route", "wechat", 1, null, next, 1L, 10000L), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("z2", PROJECT, "sales", "meituan", 0, 200L, next, 1L, 10000L), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("z3", PROJECT, "sales", null, 0, null, next, 0L, 0L), DRAFTER);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM channel_fee_configs WHERE project_id = ? AND is_draft = TRUE AND status = 'active'",
                 Integer.class, PROJECT)).isEqualTo(3);
 
-        for (ChannelFeeRequest zero : List.of(new ChannelFeeRequest("z4", PROJECT, "route", "alipay", 0, null, next),
-                new ChannelFeeRequest("z5", PROJECT, "sales", "douyin", 0, null, next),
-                new ChannelFeeRequest("z6", PROJECT, "sales", "douyin", 0, 0L, next))) {
+        for (ChannelFeeRequest zero : List.of(new ChannelFeeRequest("z4", PROJECT, "route", "alipay", 0, null, next, 1L, 10000L),
+                new ChannelFeeRequest("z5", PROJECT, "sales", "douyin", 0, null, next, 1L, 10000L),
+                new ChannelFeeRequest("z6", PROJECT, "sales", "douyin", 0, 0L, next, 1L, 10000L))) {
             assertThatThrownBy(() -> writeService.saveChannelFee(zero, DRAFTER)).as(zero.toString())
                     .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"))
                     .hasMessageContaining("大于 0");
@@ -301,7 +301,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void comprehensiveServiceFeeRejectsUnknownTicketType() {
         assertThatThrownBy(() -> writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("bad1", PROJECT, MERCHANT, "tt_not_exist", 1000, null, null, next),
+                new ComprehensiveServiceFeeRequest("bad1", PROJECT, MERCHANT, "tt_not_exist", 1000, null, null, next, 1L, 10000L),
                 DRAFTER))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("票种不存在");
@@ -458,7 +458,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void activateSoftReplacesOldEffectiveRowKeepingItInactive() {
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("k1", PROJECT, null, null, 3000, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("k1", PROJECT, null, null, 3000, null, null, next, 1L, 10000L), DRAFTER);
         activate("comprehensive_service_fee",
                 draftRowId("comprehensive_service_fee_configs"), APPROVER);
         String oldEffectiveId = jdbcTemplate.queryForObject(
@@ -466,7 +466,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
                 String.class, PROJECT);
 
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("k2", PROJECT, null, null, 5000, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("k2", PROJECT, null, null, 5000, null, null, next, 1L, 10000L), DRAFTER);
         activate("comprehensive_service_fee",
                 draftRowId("comprehensive_service_fee_configs"), APPROVER);
 
@@ -516,7 +516,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void selfActivationForbidden() {
         writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("k1", PROJECT, null, null, 3000, null, null, next), DRAFTER);
+                new ComprehensiveServiceFeeRequest("k1", PROJECT, null, null, 3000, null, null, next, 1L, 10000L), DRAFTER);
         String csfcId = draftRowId("comprehensive_service_fee_configs");
         assertForbidden(() -> activate("comprehensive_service_fee", csfcId, DRAFTER)); // 同人 → 403
         activate("comprehensive_service_fee", csfcId, APPROVER); // 换人可转
@@ -621,7 +621,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void rejectsSentinelProjectId() {
         assertValidationFailed(() -> writeService.saveComprehensiveServiceFee(
-                new ComprehensiveServiceFeeRequest("k1", "__DEFAULT__", null, null, 3000, null, null, next), DRAFTER));
+                new ComprehensiveServiceFeeRequest("k1", "__DEFAULT__", null, null, 3000, null, null, next, 1L, 10000L), DRAFTER));
     }
 
     /** 转正泛化:不存在/非草案 id → 400 DRAFT_NOT_ACTIVATABLE;已下线的 retention 类型 → 400 UNKNOWN_CONFIG_TYPE。 */

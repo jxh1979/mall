@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -64,6 +64,8 @@ class TicketPriceRuleCreateWebShape198R5Tests {
         body.put("weekday_price_cent", 3000);
         body.put("weekend_price_cent", 3000);
         body.put("holiday_price_cent", 3000);
+        body.put("min_value", 2000);
+        body.put("max_value", 4000);
         String id = JsonPath.read(mockMvc.perform(post("/api/v1/ticketing/price-rules").with(manager)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().isOk())

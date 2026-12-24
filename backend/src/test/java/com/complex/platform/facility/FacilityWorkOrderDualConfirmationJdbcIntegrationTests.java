@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
@@ -87,7 +87,8 @@ class FacilityWorkOrderDualConfirmationJdbcIntegrationTests {
     @Test
     void plainRepairFollowsConfiguredAcceptanceEquipmentRepairIsDual() throws Exception {
         mockMvc.perform(post(BASE + "/policies").with(admin).contentType(MediaType.APPLICATION_JSON).content("""
-                {"work_order_type":"repair","priority":"high","response_minutes":60,"handle_minutes":720,
+                {"work_order_type":"repair","priority":"high","response_minutes":60,"min_response_minutes":1,"max_response_minutes":120,
+                 "handle_minutes":720,"min_handle_minutes":1,"max_handle_minutes":1440,
                  "requires_acceptance":true,"acceptance_by":"supervisor","active":true,"idempotency_key":"k1_%s"}
                 """.formatted(suffix))).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT acceptance_by FROM facility_work_order_policy WHERE id='fwop_repair_high'",
@@ -101,7 +102,8 @@ class FacilityWorkOrderDualConfirmationJdbcIntegrationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("accepted"));
 
         mockMvc.perform(post(BASE + "/policies").with(admin).contentType(MediaType.APPLICATION_JSON).content("""
-                {"work_order_type":"repair","priority":"high","response_minutes":60,"handle_minutes":720,
+                {"work_order_type":"repair","priority":"high","response_minutes":60,"min_response_minutes":1,"max_response_minutes":120,
+                 "handle_minutes":720,"min_handle_minutes":1,"max_handle_minutes":1440,
                  "requires_acceptance":true,"acceptance_by":"supervisor_and_reporter","active":true,"idempotency_key":"k2_%s"}
                 """.formatted(suffix))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
@@ -144,7 +146,8 @@ class FacilityWorkOrderDualConfirmationJdbcIntegrationTests {
     @Test
     void internalCollaborationWorkOrderFollowsConfiguredPolicyAndIsNotMerchantSelfService() throws Exception {
         mockMvc.perform(post(BASE + "/policies").with(admin).contentType(MediaType.APPLICATION_JSON).content("""
-                {"work_order_type":"internal_collaboration","priority":"normal","response_minutes":30,"handle_minutes":600,
+                {"work_order_type":"internal_collaboration","priority":"normal","response_minutes":30,"min_response_minutes":1,"max_response_minutes":120,
+                 "handle_minutes":600,"min_handle_minutes":1,"max_handle_minutes":1440,
                  "requires_acceptance":false,"acceptance_by":"handler","active":true,"idempotency_key":"ic1_%s"}
                 """.formatted(suffix))).andExpect(status().isOk());
         String id = JsonPath.read(mockMvc.perform(post(BASE).with(admin).contentType(MediaType.APPLICATION_JSON).content("""

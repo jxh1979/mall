@@ -193,7 +193,7 @@ describe("MerchantWorkOrdersPage 处理时限", () => {
     const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       if (String(url).includes("/work-order-policies") && method === "GET") {
-        return Promise.resolve(json([{ work_order_type: "complaint", priority: "low", handle_minutes: 240 }]));
+        return Promise.resolve(json([{ work_order_type: "complaint", priority: "low", handle_minutes: 240, min_handle_minutes: 60, max_handle_minutes: 480 }]));
       }
       if (method === "PUT") return Promise.resolve(json({ work_order_type: "repair", priority: "critical", handle_minutes: 90 }));
       return Promise.resolve(envelope(ROWS));
@@ -202,16 +202,22 @@ describe("MerchantWorkOrdersPage 处理时限", () => {
     render(<MerchantWorkOrdersPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
       setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
 
-    await waitFor(() => expect(screen.queryByTestId("merchant-work-order-policy-complaint-low")?.textContent ?? "").toContain("240"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-work-order-policy-complaint-low")?.textContent ?? "").toContain("240（60～480）"));
 
     fireEvent.change(screen.getByTestId("merchant-work-order-policy-type"), { target: { value: "repair" } });
     fireEvent.change(screen.getByTestId("merchant-work-order-policy-priority"), { target: { value: "critical" } });
     fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes"), { target: { value: "90" } });
     fireEvent.click(screen.getByTestId("merchant-work-order-policy-save"));
+    // 第 1100 条 1100-R9（BSM:521「未填写上下限的参数不得上线」）：漏填上下限不发请求。
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    expect(screen.getByTestId("merchant-work-order-error").textContent).toContain("下限和上限");
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes-min"), { target: { value: "30" } });
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes-max"), { target: { value: "120" } });
+    fireEvent.click(screen.getByTestId("merchant-work-order-policy-save"));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
     const [putUrl, putInit] = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")!;
     expect(String(putUrl)).toContain("/api/v1/merchant-service/work-order-policies");
-    expect(JSON.parse(String(putInit.body))).toMatchObject({ work_order_type: "repair", priority: "critical", handle_minutes: 90 });
+    expect(JSON.parse(String(putInit.body))).toMatchObject({ work_order_type: "repair", priority: "critical", handle_minutes: 90, min_handle_minutes: 30, max_handle_minutes: 120 });
   });
 });
 
@@ -488,6 +494,8 @@ describe("MerchantWorkOrdersPage 没有工单也能配时限与结单方式（�
     fireEvent.change(screen.getByTestId("merchant-work-order-policy-type"), { target: { value: "repair" } });
     fireEvent.change(screen.getByTestId("merchant-work-order-policy-priority"), { target: { value: "critical" } });
     fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes"), { target: { value: "90" } });
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes-min"), { target: { value: "30" } });
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes-max"), { target: { value: "120" } });
     fireEvent.click(screen.getByTestId("merchant-work-order-policy-save"));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1));
     expect(String(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")![0])).toContain("/api/v1/merchant-service/work-order-policies");

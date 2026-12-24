@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -276,7 +276,7 @@ public class TicketTypeRuleVersionService {
                 repository.savePriceRule(new TicketPriceRuleRecord(r.id(), ticketTypeId, r.variantType(), r.priceMode(), r.weekdayPriceCent(),
                         r.weekendPriceCent(), r.holidayPriceCent(), r.discountRate(), r.channelId(), "CNY", "active",
                         r.eligibilityRule() == null ? Map.of() : r.eligibilityRule(), r.createdAt(), now,
-                        null, null, "none", null, null, null, r.adjustmentAmountCent()));
+                        null, null, "none", null, null, null, r.adjustmentAmountCent(), null, r.minValue(), r.maxValue()));
             }
         }
         for (TicketTypeRuleVersionView.DynamicPricingRule r : version.dynamicPricingRules()) {
@@ -406,7 +406,13 @@ public class TicketTypeRuleVersionService {
                 ? "固定价 平日 " + yuan(r.weekdayPriceCent()) + "，周末 " + yuan(r.weekendPriceCent()) + "，节假日 " + yuan(r.holidayPriceCent())
                 : "amount_delta".equals(r.priceMode()) // 第十八批 AW 段 338-R1
                 ? "按基础价" + (r.adjustmentAmountCent() < 0 ? "减 " : "加 ") + yuan(Math.abs(r.adjustmentAmountCent()))
-                : "按基础价 " + r.discountRate().stripTrailingZeros().toPlainString() + "%");
+                : "按基础价 " + r.discountRate().stripTrailingZeros().toPlainString() + "%")
+                + (r.minValue() == null ? "" : "（下限 " + bound(r, r.minValue()) + "，上限 " + bound(r, r.maxValue()) + "）");
+    }
+
+    /** 1100-R10：上下限单位跟定价方式，打折是百分数，固定价与加减金额是分。 */
+    private static String bound(TicketTypeRuleVersionView.PriceRule r, BigDecimal value) {
+        return "derive_from_calendar_price".equals(r.priceMode()) ? value.stripTrailingZeros().toPlainString() + "%" : yuan(value.longValue());
     }
 
     /** 动态价调整：按比例写「加价/减价 x%」，按固定额写「加价/减价 x 元」，按固定价写「固定价 x 元」（第十八批 AW 段 338-R2）。 */

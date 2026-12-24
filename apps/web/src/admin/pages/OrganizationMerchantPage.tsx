@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -22,6 +22,7 @@ import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBi
 import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
 import { BusinessEntityMaintenanceActions, type EntityStatusRequestRow } from "./BusinessEntityMaintenanceActions";
 import { promptArrivedHoldExtension } from "./merchantArrivedHoldExtension";
+import { promptAdjustmentReviewLevel } from "./merchantReviewLevel";
 
 type MerchantRow = MerchantAdmissionRow & { projectId?: string | null };
 // 第十八批 DV 段第 722 条 722-R3：四类主体绑定列表（GET /api/v1/platform/business-entity-bindings）只取判「已有绑定」要用的字段。
@@ -458,6 +459,16 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
     }
   }
 
+  // 第 1100 条 1100-R12（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核（业务参数，按酒吧可配，须同时配置上下限）」）
+  async function configureAdjustmentReviewLevel(id: string) {
+    setGlobalError(null);
+    try {
+      if (await promptAdjustmentReviewLevel(api, id, setGlobalError)) setActionResult({ action: "merchant_adjustment_review_level_configured", id });
+    } catch (actionError) {
+      reportWriteFailure(actionError, "账单调整复核层级保存失败");
+    }
+  }
+
   async function loadOperatingProjects(row: MerchantRow) {
     try {
       setOperating({ merchant: row, view: await api.get<OperatingProjectsView>(`/api/v1/platform/merchants/${row.id}/operating-projects`) });
@@ -653,6 +664,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
                 { key: "pour-loss-rate", label: "损耗率阈值", permissions: ["merchant.profile.manage"], onClick: () => void configureMerchantPercentParam(row.id, "pour-loss-rate", "损耗率阈值", "未配置，按出厂 5%"), testId: `merchant-pour-loss-rate-${row.id}` },
                 { key: "table-transfer-limit", label: "转台次数上限", permissions: ["merchant.profile.manage"], onClick: () => void configureTableTransferLimit(row.id), testId: `merchant-table-transfer-limit-${row.id}` },
                 { key: "arrived-hold-extension", label: "到店顺延时长", permissions: ["merchant.profile.manage"], onClick: () => void configureArrivedHoldExtension(row.id), testId: `merchant-arrived-hold-extension-${row.id}` },
+                { key: "adjustment-review-level", label: "账单调整复核层级", permissions: ["merchant.profile.manage"], onClick: () => void configureAdjustmentReviewLevel(row.id), testId: `merchant-adjustment-review-level-${row.id}` },
               ]
             : []),
           // 第十八批 DV 段第 722 条 722-R3（PGM:497）：已有商户建四类主体绑定；读主体下拉还要主体查看权限。

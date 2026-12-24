@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -860,19 +860,25 @@ class JdbcCustomerRepository implements CustomerRepository {
     public CustomerMemberLevelRecord saveMemberLevel(CustomerMemberLevelRecord level) {
         jdbcTemplate.update("""
                 INSERT INTO customer_member_levels (
-                    id, level_code, level_name, level_rank, upgrade_threshold,
-                    point_multiplier_basis_points, status, created_at, updated_at
+                    id, level_code, level_name, level_rank, upgrade_threshold, min_upgrade_threshold, max_upgrade_threshold,
+                    point_multiplier_basis_points, min_point_multiplier_basis_points, max_point_multiplier_basis_points,
+                    status, created_at, updated_at
                 )
                 VALUES (
-                    :id, :level_code, :level_name, :level_rank, :upgrade_threshold,
-                    :point_multiplier_basis_points, :status, :created_at, :updated_at
+                    :id, :level_code, :level_name, :level_rank, :upgrade_threshold, :min_upgrade_threshold, :max_upgrade_threshold,
+                    :point_multiplier_basis_points, :min_point_multiplier_basis_points, :max_point_multiplier_basis_points,
+                    :status, :created_at, :updated_at
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     level_code = EXCLUDED.level_code,
                     level_name = EXCLUDED.level_name,
                     level_rank = EXCLUDED.level_rank,
                     upgrade_threshold = EXCLUDED.upgrade_threshold,
+                    min_upgrade_threshold = EXCLUDED.min_upgrade_threshold,
+                    max_upgrade_threshold = EXCLUDED.max_upgrade_threshold,
                     point_multiplier_basis_points = EXCLUDED.point_multiplier_basis_points,
+                    min_point_multiplier_basis_points = EXCLUDED.min_point_multiplier_basis_points,
+                    max_point_multiplier_basis_points = EXCLUDED.max_point_multiplier_basis_points,
                     status = EXCLUDED.status,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
@@ -881,7 +887,11 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("level_name", level.levelName())
                 .addValue("level_rank", level.levelRank())
                 .addValue("upgrade_threshold", level.upgradeThreshold())
+                .addValue("min_upgrade_threshold", level.minUpgradeThreshold())
+                .addValue("max_upgrade_threshold", level.maxUpgradeThreshold())
                 .addValue("point_multiplier_basis_points", level.pointMultiplierBasisPoints())
+                .addValue("min_point_multiplier_basis_points", level.minPointMultiplierBasisPoints())
+                .addValue("max_point_multiplier_basis_points", level.maxPointMultiplierBasisPoints())
                 .addValue("status", level.status())
                 .addValue("created_at", timestampWithTimeZone(level.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(level.updatedAt())));
@@ -901,13 +911,15 @@ class JdbcCustomerRepository implements CustomerRepository {
     public CustomerCheckInTierRecord saveCheckInTier(CustomerCheckInTierRecord tier) {
         jdbcTemplate.update("""
                 INSERT INTO customer_check_in_tiers (
-                    id, project_id, streak_days, award_points, status, created_at, updated_at
+                    id, project_id, streak_days, award_points, min_award_points, max_award_points, status, created_at, updated_at
                 )
-                VALUES (:id, :project_id, :streak_days, :award_points, :status, :created_at, :updated_at)
+                VALUES (:id, :project_id, :streak_days, :award_points, :min_award_points, :max_award_points, :status, :created_at, :updated_at)
                 ON CONFLICT (id) DO UPDATE SET
                     project_id = EXCLUDED.project_id,
                     streak_days = EXCLUDED.streak_days,
                     award_points = EXCLUDED.award_points,
+                    min_award_points = EXCLUDED.min_award_points,
+                    max_award_points = EXCLUDED.max_award_points,
                     status = EXCLUDED.status,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
@@ -915,6 +927,8 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("project_id", tier.projectId())
                 .addValue("streak_days", tier.streakDays())
                 .addValue("award_points", tier.awardPoints())
+                .addValue("min_award_points", tier.minAwardPoints())
+                .addValue("max_award_points", tier.maxAwardPoints())
                 .addValue("status", tier.status())
                 .addValue("created_at", timestampWithTimeZone(tier.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(tier.updatedAt())));
@@ -935,13 +949,17 @@ class JdbcCustomerRepository implements CustomerRepository {
     public CustomerBirthdayRuleRecord saveBirthdayRule(CustomerBirthdayRuleRecord rule) {
         jdbcTemplate.update("""
                 INSERT INTO customer_birthday_rules (
-                    id, rule_name, window_type, multiplier_basis_points, status, created_at, updated_at
+                    id, rule_name, window_type, multiplier_basis_points, min_multiplier_basis_points, max_multiplier_basis_points,
+                    status, created_at, updated_at
                 )
-                VALUES (:id, :rule_name, :window_type, :multiplier_basis_points, :status, :created_at, :updated_at)
+                VALUES (:id, :rule_name, :window_type, :multiplier_basis_points, :min_multiplier_basis_points, :max_multiplier_basis_points,
+                    :status, :created_at, :updated_at)
                 ON CONFLICT (id) DO UPDATE SET
                     rule_name = EXCLUDED.rule_name,
                     window_type = EXCLUDED.window_type,
                     multiplier_basis_points = EXCLUDED.multiplier_basis_points,
+                    min_multiplier_basis_points = EXCLUDED.min_multiplier_basis_points,
+                    max_multiplier_basis_points = EXCLUDED.max_multiplier_basis_points,
                     status = EXCLUDED.status,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
@@ -949,6 +967,8 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("rule_name", rule.ruleName())
                 .addValue("window_type", rule.windowType())
                 .addValue("multiplier_basis_points", rule.multiplierBasisPoints())
+                .addValue("min_multiplier_basis_points", rule.minMultiplierBasisPoints())
+                .addValue("max_multiplier_basis_points", rule.maxMultiplierBasisPoints())
                 .addValue("status", rule.status())
                 .addValue("created_at", timestampWithTimeZone(rule.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(rule.updatedAt())));
@@ -1038,7 +1058,11 @@ class JdbcCustomerRepository implements CustomerRepository {
                 rs.getString("level_name"),
                 rs.getInt("level_rank"),
                 rs.getLong("upgrade_threshold"),
+                rs.getObject("min_upgrade_threshold", Long.class),
+                rs.getObject("max_upgrade_threshold", Long.class),
                 rs.getInt("point_multiplier_basis_points"),
+                rs.getObject("min_point_multiplier_basis_points", Integer.class),
+                rs.getObject("max_point_multiplier_basis_points", Integer.class),
                 rs.getString("status"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
@@ -1050,6 +1074,8 @@ class JdbcCustomerRepository implements CustomerRepository {
                 rs.getString("project_id"),
                 rs.getInt("streak_days"),
                 rs.getLong("award_points"),
+                rs.getObject("min_award_points", Long.class),
+                rs.getObject("max_award_points", Long.class),
                 rs.getString("status"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
@@ -1061,6 +1087,8 @@ class JdbcCustomerRepository implements CustomerRepository {
                 rs.getString("rule_name"),
                 rs.getString("window_type"),
                 rs.getInt("multiplier_basis_points"),
+                rs.getObject("min_multiplier_basis_points", Integer.class),
+                rs.getObject("max_multiplier_basis_points", Integer.class),
                 rs.getString("status"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));

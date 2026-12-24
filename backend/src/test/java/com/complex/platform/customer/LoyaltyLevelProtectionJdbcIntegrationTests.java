@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -106,7 +106,7 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
         String c = customer();
         Instant now = Instant.now();
         account(c, "base", now.minus(1, ChronoUnit.DAYS), null);
-        customers.saveCheckInTier(new CustomerCheckInTierRecord("tier_" + key, null, 1, 500, "active", now, now));
+        customers.saveCheckInTier(new CustomerCheckInTierRecord("tier_" + key, null, 1, 500, null, null, "active", now, now));
         loyalty.checkIn(c, "app");
         loyalty.evaluateLevels(now);
         assertThat(level(c)).as("签到奖励的是积分，不是成长值").isEqualTo("base");
@@ -388,8 +388,9 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
     void adminConfiguredLevelDrivesRegrade() throws Exception {
         String platform = entity("platform");
         RequestPostProcessor who = staff(actor(platform, List.of("customer.loyalty.manage", "customer.loyalty.view")), platform);
-        String body = "{\"level_code\":\"diamond\",\"level_name\":\"钻石\",\"level_rank\":4,\"upgrade_threshold\":1000,"
-                + "\"point_multiplier_basis_points\":20000,\"status\":\"active\"}";
+        String body = "{\"level_code\":\"diamond\",\"level_name\":\"钻石\",\"level_rank\":4,\"upgrade_threshold\":1000,\"min_upgrade_threshold\":0,"
+                + "\"max_upgrade_threshold\":9000,\"point_multiplier_basis_points\":20000,\"min_point_multiplier_basis_points\":10000,"
+                + "\"max_point_multiplier_basis_points\":30000,\"status\":\"active\"}";
 
         loyaltyConfig(who, "member-levels", body).andExpect(status().isOk()).andExpect(jsonPath("$.data.level_code").value("diamond"));
         loyaltyConfig(who, "member-levels", body).andExpect(status().isConflict());
@@ -408,7 +409,8 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
     void adminConfiguredBirthdayRuleApplies() throws Exception {
         String platform = entity("platform");
         RequestPostProcessor who = staff(actor(platform, List.of("customer.loyalty.manage", "customer.loyalty.view")), platform);
-        String body = "{\"rule_name\":\"生日三倍_" + key + "\",\"window_type\":\"birthday_day\",\"multiplier_basis_points\":30000,\"status\":\"active\"}";
+        String body = "{\"rule_name\":\"生日三倍_" + key + "\",\"window_type\":\"birthday_day\",\"multiplier_basis_points\":30000,"
+                + "\"min_multiplier_basis_points\":15000,\"max_multiplier_basis_points\":40000,\"status\":\"active\"}";
 
         loyaltyConfig(who, "birthday-rules", body).andExpect(status().isOk());
         loyaltyConfig(who, "birthday-rules", body).andExpect(status().isConflict());

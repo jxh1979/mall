@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -242,7 +242,7 @@ class SameDayEffectiveConfigWebTests {
                 """.formatted(s, s, bar)))).path("id").asText();
         bind(admin, ticket, template(admin, "单店入场", "entry", null), 9900L, null);
         bind(admin, ticket, template(admin, "本店赠饮", "gift_drink", product), 0L, "platform_funded");
-        data(save("comprehensive-service-fee", "\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"fee_bps\": 500, \"fixed_amount_cent\": null"
+        data(save("comprehensive-service-fee", "\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"fee_bps\": 500, \"fixed_amount_cent\": null, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(project, bar), today));
         String fee = jdbc.queryForObject("SELECT id FROM comprehensive_service_fee_configs WHERE project_id = ? AND merchant_id = ? AND is_draft"
                 + " AND status = 'active'", String.class, project, bar);
@@ -340,7 +340,7 @@ class SameDayEffectiveConfigWebTests {
                 version, poolBar);
 
         JsonNode saved = data(save("channel-fee", "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"meituan\", \"fee_bps\": 0,"
-                .formatted(fx.project) + " \"fixed_amount_cent\": 1300", businessDays.businessDate(fx.project, null, Instant.now())));
+                .formatted(fx.project) + " \"fixed_amount_cent\": 1300, \"min_fee_value\": 1, \"max_fee_value\": 10000", businessDays.businessDate(fx.project, null, Instant.now())));
         assertThat(saved.path("pool_overflow").size()).isEqualTo(1);
         assertThat(saved.path("pool_overflow").path(0).path("excess_cent").asLong()).isEqualTo(57L);
         String draft = jdbc.queryForObject("SELECT id FROM channel_fee_configs WHERE project_id = ? AND channel = 'meituan' AND is_draft"
@@ -396,7 +396,7 @@ class SameDayEffectiveConfigWebTests {
         assertThat(dRoute).containsEntry("payment_channel", "cash").containsEntry("fee_bps", 0).containsEntry("fee_cent", 0L)
                 .containsEntry("config_id", null);
 
-        data(save("channel-fee", "\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"cash\", \"fee_bps\": 60".formatted(project), today));
+        data(save("channel-fee", "\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"cash\", \"fee_bps\": 60, \"min_fee_value\": 1, \"max_fee_value\": 10000".formatted(project), today));
         String route = channelDraft("route", "cash");
         data(activate(reviewer, "channel_fee", route));
         assertThat(jdbc.queryForObject("SELECT status || '|' || version_no FROM channel_fee_configs WHERE id = ?", String.class, route))
@@ -841,7 +841,7 @@ class SameDayEffectiveConfigWebTests {
     }
 
     private String sales(String channel, int bps) {
-        return "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"%s\", \"fee_bps\": %d".formatted(project, channel, bps);
+        return "\"project_id\": \"%s\", \"fee_layer\": \"sales\", \"channel\": \"%s\", \"fee_bps\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000".formatted(project, channel, bps);
     }
 
     private String channelDraft(String layer, String channel) {

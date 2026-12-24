@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -226,6 +226,9 @@ type Form = {
   feeLayer: string;
   channel: string;
   feeBps: string;
+  // 1100-R4、1100-R5：渠道费、综合服务费的一对上下限，单位跟计费方式（feeUnit）。
+  minFeeValue: string;
+  maxFeeValue: string;
   // V369：综合／联合通票凑整允许误差（元，提交时换算成分）；339-R2 连同上下限（元）同填。
   roundingToleranceYuan: string;
   roundingToleranceMinYuan: string;
@@ -257,7 +260,7 @@ const EMPTY_FORM: Form = {
   projectId: "", methodType: "by_rank_tier",
   specialApprovalTermValue: "3", specialApprovalTermUnit: "month", specialApprovalTermMinValue: "", specialApprovalTermMaxValue: "",
   merchantId: "", noticeDays: "", minDays: "", maxDays: "",
-  perGuestCent: "", fixedAmountCent: "", monthlyCapAmountCent: "", ticketTypeId: "", feeLayer: "route", channel: "", feeBps: "",
+  perGuestCent: "", fixedAmountCent: "", monthlyCapAmountCent: "", ticketTypeId: "", feeLayer: "route", channel: "", feeBps: "", minFeeValue: "", maxFeeValue: "",
   roundingToleranceYuan: "5", roundingToleranceMinYuan: "", roundingToleranceMaxYuan: "", roundingAllowedEndings: "089", revenueStream: "all_pass_ticket", managementEntityId: "",
   beneficiaryKind: "entity",
   roleType: "sales", rateBp: "", minRateBp: "", maxRateBp: "",
@@ -279,6 +282,18 @@ function isIntInRange(value: string, min: number, max: number): boolean {
   if (!/^-?\d+$/.test(t)) return false;
   const n = Number(t);
   return n >= min && n <= max;
+}
+
+// 第 1100 条 1100-R4、1100-R5（BSM:521；BSM:755「两种逐票计费方式互斥」；规矩 112）：填了固定额按分、否则按万分比；通路费没有固定额。
+function feeUnit(key: EditKey, form: Form): "分" | "万分比" {
+  return (key === "comprehensive_service_fee" || form.feeLayer === "sales") && orUndef(form.fixedAmountCent) !== undefined ? "分" : "万分比";
+}
+function feeBoundsError(key: EditKey, form: Form, floor: number): string | null {
+  const fixed = feeUnit(key, form) === "分";
+  const max = fixed ? Number.MAX_SAFE_INTEGER : 10000;
+  return isIntInRange(form.minFeeValue, floor, max) && isIntInRange(form.maxFeeValue, floor, max)
+    && isIntInRange(fixed ? form.fixedAmountCent : form.feeBps.trim() || "0", Number(form.minFeeValue), Number(form.maxFeeValue))
+    ? null : `费用下限、上限须同时填写整数（${feeUnit(key, form)}），且 ${floor} ≤ 下限 ≤ 取值 ≤ 上限${fixed ? "" : " ≤ 10000"}。`;
 }
 
 // 草案 summary 里解析 project（rank_tiers 转正按 project 换梯，overview 未单列 projectId，只能从 summary 取）。
@@ -679,6 +694,9 @@ function editSteps(
       <input data-testid="settlement-config-field-projectId" value={form.projectId} onChange={setField("projectId")} placeholder="项目公司编号，空=默认" />
     </label>
   );
+  const feeBoundsFields = (<>
+    <label>费用下限（{feeUnit(key, form)}）<input data-testid="settlement-config-field-minFeeValue" type="number" min={0} value={form.minFeeValue} onChange={setField("minFeeValue")} /></label>
+    <label>费用上限（{feeUnit(key, form)}）<input data-testid="settlement-config-field-maxFeeValue" type="number" min={0} value={form.maxFeeValue} onChange={setField("maxFeeValue")} /></label></>);
   let content: React.ReactNode;
   switch (key) {
     case "distribution_method":
@@ -726,6 +744,7 @@ function editSteps(
         )}
         <label>费率万分比（0~10000，配固定额时须 0）<input data-testid="settlement-config-field-feeBps" type="number" min={0} max={10000} value={form.feeBps} onChange={setField("feeBps")} /></label>
         <label>固定额（分，可留空；与费率二选一）<input data-testid="settlement-config-field-fixedAmountCent" type="number" min={0} value={form.fixedAmountCent} onChange={setField("fixedAmountCent")} /></label>
+        {feeBoundsFields}
         <label>月度封顶（分，可留空 = 不封顶；比例/固定额都受此上限）<input data-testid="settlement-config-field-monthlyCapAmountCent" type="number" min={0} value={form.monthlyCapAmountCent} onChange={setField("monthlyCapAmountCent")} /></label></>);
       break;
     case "pass_gift_cost":
@@ -803,7 +822,8 @@ function editSteps(
         <label>{form.feeLayer === "route" ? "通路费率万分比（1~10000）" : "销售渠道费率万分比（0~10000，配固定金额时须 0）"}<input data-testid="settlement-config-field-feeBps" type="number" min={form.feeLayer === "route" ? 1 : 0} max={10000} value={form.feeBps} onChange={setField("feeBps")} /></label>
         {form.feeLayer === "sales" ? (
           <label>每张票固定金额（分，可留空；与比例二选一）<input data-testid="settlement-config-field-fixedAmountCent" type="number" min={0} value={form.fixedAmountCent} onChange={setField("fixedAmountCent")} /></label>
-        ) : null}</>);
+        ) : null}
+        {feeBoundsFields}</>);
       break;
     case "revenue_stream_attribution":
       content = (<>{projectField}
@@ -894,9 +914,10 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
     if (t === "") return "全部票种通用";
     return ticketTypes.find((x) => x.id === t)?.ticketName ?? t;
   };
+  const feeBounds: GuidedSummaryItem = { label: `费用上下限（${feeUnit(key, form)}）`, value: `下限 ${form.minFeeValue}，上限 ${form.maxFeeValue}` };
   switch (key) {
     case "distribution_method": return [scope, { label: "分配方式", value: METHOD_OPTIONS.find(([v]) => v === form.methodType)?.[1] ?? form.methodType }, { label: "短期经营激励单次有效期上限", value: `${form.specialApprovalTermValue} ${form.specialApprovalTermUnit === "day" ? "天" : "个月"}（下限 ${form.specialApprovalTermMinValue}，上限 ${form.specialApprovalTermMaxValue}）` }];
-    case "comprehensive_service_fee": return [scope, { label: "商户", value: form.merchantId.trim() || "通用" }, { label: "票种", value: ticketTypeLabel(form.ticketTypeId) }, { label: "费率万分比", value: form.feeBps || "0" }, { label: "固定额（分）", value: form.fixedAmountCent.trim() || "—" }, { label: "月度封顶（分）", value: form.monthlyCapAmountCent.trim() || "不封顶" }];
+    case "comprehensive_service_fee": return [scope, { label: "商户", value: form.merchantId.trim() || "通用" }, { label: "票种", value: ticketTypeLabel(form.ticketTypeId) }, { label: "费率万分比", value: form.feeBps || "0" }, { label: "固定额（分）", value: form.fixedAmountCent.trim() || "—" }, feeBounds, { label: "月度封顶（分）", value: form.monthlyCapAmountCent.trim() || "不封顶" }];
     case "pass_gift_cost": return [scope, { label: "票种", value: ticketTypeLabel(form.ticketTypeId) },
       { label: "预扣模式", value: PREDEDUCT_MODE_OPTIONS.find(([v]) => v === form.predeductMode)?.[1] ?? form.predeductMode },
       { label: "按票计整额", value: form.predeductMode === "by_ticket_amount" ? `${form.ticketGiftAmountYuan || "0"} 元` : "由票面推导" },
@@ -909,7 +930,7 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
     case "channel_fee": return [scope, { label: "费用层", value: FEE_LAYER_OPTIONS.find(([v]) => v === form.feeLayer)?.[1] ?? form.feeLayer },
       { label: form.feeLayer === "route" ? "支付通路" : "销售渠道", value: form.channel.trim() || (form.feeLayer === "route" ? "—" : "第三方通用") },
       { label: "费率万分比", value: form.feeBps || "—" },
-      ...(form.feeLayer === "sales" ? [{ label: "每张票固定金额（分）", value: form.fixedAmountCent.trim() || "—" }] : [])];
+      ...(form.feeLayer === "sales" ? [{ label: "每张票固定金额（分）", value: form.fixedAmountCent.trim() || "—" }] : []), feeBounds];
     case "revenue_stream_attribution": return [scope, { label: "收入流业态", value: REVENUE_STREAM_OPTIONS.find(([v]) => v === form.revenueStream)?.[1] ?? form.revenueStream }, { label: "收款方类型", value: BENEFICIARY_KIND_OPTIONS.find(([v]) => v === form.beneficiaryKind)?.[1] ?? form.beneficiaryKind }, { label: "收款主体", value: form.beneficiaryKind === "per_merchant" ? "各商户自己" : (form.managementEntityId || "—") }];
     case "commission_notice_period": return [{ label: "酒吧", value: form.merchantId },
       { label: "提前通告天数", value: form.noticeDays + " 天（下限 " + form.minDays + "，上限 " + form.maxDays + "）" }];
@@ -944,7 +965,7 @@ function validateFields(key: EditKey, form: Form): string | null {
       if (hasFixed && !isIntInRange(form.fixedAmountCent, 0, Number.MAX_SAFE_INTEGER)) return "固定额需为不小于 0 的整数（分）。";
       if (hasFixed && Number(feeStr) !== 0) return "配固定额时费率万分比须为 0（两者二选一）。";
       if (orUndef(form.monthlyCapAmountCent) !== undefined && !isIntInRange(form.monthlyCapAmountCent, 0, Number.MAX_SAFE_INTEGER)) return "月度封顶需为不小于 0 的整数（分），留空 = 不封顶。";
-      return null;
+      return feeBoundsError(key, form, 0);
     }
     case "pass_gift_cost": {
       if (form.predeductMode === "by_ticket_amount") {
@@ -972,7 +993,7 @@ function validateFields(key: EditKey, form: Form): string | null {
     case "channel_fee": {
       if (form.feeLayer === "route") {
         if (orUndef(form.channel) === undefined) return "通路费须填写支付通路码。";
-        return isIntInRange(form.feeBps, 1, 10000) ? null : "通路费率万分比需为 1~10000 的整数。";
+        return isIntInRange(form.feeBps, 1, 10000) ? feeBoundsError(key, form, 1) : "通路费率万分比需为 1~10000 的整数。";
       }
       const chFixed = orUndef(form.fixedAmountCent) !== undefined;
       if (chFixed && !isIntInRange(form.fixedAmountCent, 0, Number.MAX_SAFE_INTEGER)) return "每张票固定金额需为不小于 0 的整数（分）。";
@@ -981,7 +1002,7 @@ function validateFields(key: EditKey, form: Form): string | null {
       if (chFixed && Number(chFee) !== 0) return "比例与每张票固定金额二选一：配了固定金额，费率万分比须为 0。";
       // 511-R8（BSM:749「不得减免」）：指明渠道的填 0 等于免收；不写渠道的通用行照旧可为 0。
       if (orUndef(form.channel) !== undefined && Number(chFee) === 0 && Number(form.fixedAmountCent) === 0) return "指明渠道的销售渠道费，比例与每张票固定金额至少一个大于 0。";
-      return null;
+      return feeBoundsError(key, form, orUndef(form.channel) === undefined ? 0 : 1);
     }
     case "revenue_stream_attribution":
       if (form.beneficiaryKind === "per_merchant") return null;  // 归各商户自己，无单一主体
@@ -1034,6 +1055,7 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
         feeBps: form.feeBps.trim() === "" ? 0 : Number(form.feeBps),
         fixedAmountCent: orUndef(form.fixedAmountCent) === undefined ? null : Number(form.fixedAmountCent),
         monthlyCapAmountCent: orUndef(form.monthlyCapAmountCent) === undefined ? null : Number(form.monthlyCapAmountCent),
+        minFeeValue: Number(form.minFeeValue), maxFeeValue: Number(form.maxFeeValue),
       };
     case "pass_gift_cost":
       return {
@@ -1060,6 +1082,7 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
         idempotencyKey, projectId: project, feeLayer: form.feeLayer, channel: orUndef(form.channel) ?? null,
         feeBps: form.feeBps.trim() === "" ? 0 : Number(form.feeBps),
         fixedAmountCent: form.feeLayer === "route" || orUndef(form.fixedAmountCent) === undefined ? null : Number(form.fixedAmountCent),
+        minFeeValue: Number(form.minFeeValue), maxFeeValue: Number(form.maxFeeValue),
       };
     case "revenue_stream_attribution":
       return {

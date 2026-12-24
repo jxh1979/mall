@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -11,6 +11,7 @@ import com.complex.platform.access.staff.EmployeeNoticeRecord;
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffProfileRecord;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -148,11 +149,18 @@ public class FacilityAlarmService {
                         if (request.responseMinutes() == null || request.responseMinutes() <= 0) {
                             throw ApiException.badRequest("VALIDATION_FAILED", "response_minutes 必须大于 0");
                         }
+                        boolean active = request.active() == null || request.active();
+                        if (active) {
+                            // 1100-R9（BSM:521「未填写上下限的参数不得上线」；规矩 112）：停用的格子不要求。
+                            ParameterBounds.require("响应时限（分钟）", 1, request.minResponseMinutes(), request.responseMinutes(), request.maxResponseMinutes(), null);
+                        }
                         FacilityAlarmPolicyRecord saved = repository.savePolicy(type, priority, request.responseMinutes(),
-                                request.active() == null || request.active(), Instant.now());
+                                request.minResponseMinutes(), request.maxResponseMinutes(), active, Instant.now());
                         auditEventService.recordSuccess("facility.alarm_policy_saved", MANAGE, "facility_alarm_policy",
                                 type + ":" + priority, null, request.idempotencyKey(),
-                                Map.of("response_minutes", saved.responseMinutes(), "active", saved.active()));
+                                active ? Map.of("response_minutes", saved.responseMinutes(), "min_response_minutes", saved.minResponseMinutes(),
+                                        "max_response_minutes", saved.maxResponseMinutes(), "active", true)
+                                        : Map.of("response_minutes", saved.responseMinutes(), "active", false));
                         return saved;
                     }, FacilityAlarmPolicyRecord.class);
         } catch (RuntimeException exception) {

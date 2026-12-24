@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.40
+// 文件版本：V0.41
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -2279,13 +2279,16 @@ class JdbcFinanceRepository implements FinanceRepository {
     public PropertyFeeRateRecord savePropertyFeeRate(PropertyFeeRateRecord rate) {
         jdbcTemplate.update("""
                 INSERT INTO property_fee_rates (
-                    id, project_id, effective_period, rate_per_square_meter_cent, status, created_at, updated_at
+                    id, project_id, effective_period, rate_per_square_meter_cent, min_rate_per_square_meter_cent, max_rate_per_square_meter_cent,
+                    status, created_at, updated_at
                 )
                 VALUES (
-                    :id, :project_id, :effective_period, :rate, :status, :created_at, :updated_at
+                    :id, :project_id, :effective_period, :rate, :min_rate, :max_rate, :status, :created_at, :updated_at
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     rate_per_square_meter_cent = EXCLUDED.rate_per_square_meter_cent,
+                    min_rate_per_square_meter_cent = EXCLUDED.min_rate_per_square_meter_cent,
+                    max_rate_per_square_meter_cent = EXCLUDED.max_rate_per_square_meter_cent,
                     status = EXCLUDED.status,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
@@ -2293,6 +2296,8 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("project_id", rate.projectId())
                 .addValue("effective_period", rate.effectivePeriod())
                 .addValue("rate", rate.ratePerSquareMeterCent())
+                .addValue("min_rate", rate.minRatePerSquareMeterCent())
+                .addValue("max_rate", rate.maxRatePerSquareMeterCent())
                 .addValue("status", rate.status())
                 .addValue("created_at", timestampWithTimeZone(rate.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(rate.updatedAt())));
@@ -2303,7 +2308,8 @@ class JdbcFinanceRepository implements FinanceRepository {
     public Optional<PropertyFeeRateRecord> findEffectivePropertyFeeRate(String projectId, String period) {
         // 精确 period 命中优先（CASE 排序 0），否则回退默认费率（effective_period IS NULL，排序 1）。
         return jdbcTemplate.query("""
-                SELECT id, project_id, effective_period, rate_per_square_meter_cent, status, created_at, updated_at
+                SELECT id, project_id, effective_period, rate_per_square_meter_cent, min_rate_per_square_meter_cent,
+                       max_rate_per_square_meter_cent, status, created_at, updated_at
                   FROM property_fee_rates
                  WHERE project_id = :project_id
                    AND status = 'active'
@@ -2319,7 +2325,8 @@ class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public List<PropertyFeeRateRecord> listPropertyFeeRates(String projectId) {
         return jdbcTemplate.query("""
-                SELECT id, project_id, effective_period, rate_per_square_meter_cent, status, created_at, updated_at
+                SELECT id, project_id, effective_period, rate_per_square_meter_cent, min_rate_per_square_meter_cent,
+                       max_rate_per_square_meter_cent, status, created_at, updated_at
                   FROM property_fee_rates
                  WHERE project_id = :project_id
                  ORDER BY effective_period NULLS FIRST
@@ -2379,6 +2386,8 @@ class JdbcFinanceRepository implements FinanceRepository {
                 rs.getString("project_id"),
                 rs.getString("effective_period"),
                 rs.getLong("rate_per_square_meter_cent"),
+                rs.getObject("min_rate_per_square_meter_cent", Long.class),
+                rs.getObject("max_rate_per_square_meter_cent", Long.class),
                 rs.getString("status"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));

@@ -425,26 +425,32 @@ class JdbcMerchantServiceRepository implements MerchantServiceRepository {
     @Override
     public List<MerchantWorkOrderPolicyRecord> listPolicies() {
         return jdbcTemplate.query("""
-                SELECT work_order_type, priority, handle_minutes, updated_by, updated_at
+                SELECT work_order_type, priority, handle_minutes, min_handle_minutes, max_handle_minutes, updated_by, updated_at
                   FROM merchant_service_work_order_policies
                  ORDER BY work_order_type, priority
                 """, (rs, n) -> new MerchantWorkOrderPolicyRecord(rs.getString("work_order_type"), rs.getString("priority"),
-                rs.getInt("handle_minutes"), rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant()));
+                rs.getInt("handle_minutes"), rs.getObject("min_handle_minutes", Integer.class), rs.getObject("max_handle_minutes", Integer.class),
+                rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant()));
     }
 
     @Override
     public MerchantWorkOrderPolicyRecord savePolicy(MerchantWorkOrderPolicyRecord policy) {
         jdbcTemplate.update("""
-                INSERT INTO merchant_service_work_order_policies (work_order_type, priority, handle_minutes, updated_by, updated_at)
-                VALUES (:type, :priority, :handle_minutes, :updated_by, :updated_at)
+                INSERT INTO merchant_service_work_order_policies (work_order_type, priority, handle_minutes, min_handle_minutes, max_handle_minutes,
+                    updated_by, updated_at)
+                VALUES (:type, :priority, :handle_minutes, :min_handle_minutes, :max_handle_minutes, :updated_by, :updated_at)
                 ON CONFLICT (work_order_type, priority) DO UPDATE SET
                     handle_minutes = EXCLUDED.handle_minutes,
+                    min_handle_minutes = EXCLUDED.min_handle_minutes,
+                    max_handle_minutes = EXCLUDED.max_handle_minutes,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
                 .addValue("type", policy.workOrderType())
                 .addValue("priority", policy.priority())
                 .addValue("handle_minutes", policy.handleMinutes())
+                .addValue("min_handle_minutes", policy.minHandleMinutes())
+                .addValue("max_handle_minutes", policy.maxHandleMinutes())
                 .addValue("updated_by", policy.updatedBy())
                 .addValue("updated_at", timestampWithTimeZone(policy.updatedAt())));
         return policy;

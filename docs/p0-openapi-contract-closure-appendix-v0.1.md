@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.94
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.95
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1560 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1562 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3120 | 人工事件矩阵正文未覆盖 3071 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1560 | 人工任务映射正文未逐项覆盖 1554 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 960 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3124 | 人工事件矩阵正文未覆盖 3075 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1562 | 人工任务映射正文未逐项覆盖 1556 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 961 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -371,8 +371,8 @@
 | `merchant.portal.settlement.dispute` | staff-token | merchant | 2 | submitMerchantPortalSettlementDispute, rejectMerchantPortalSettlementResolution | OpenAPI 补充，以本附录为准 |
 | `merchant.portal.settlement.view` | staff-token | merchant | 5 | listMerchantPortalTicketSettlements, listMerchantPortalNotices, getMerchantPortalPassDistributions, listMerchantPortalPenalties, listMerchantPortalSettlements | OpenAPI 补充，以本附录为准 |
 | `merchant.profile.approve` | staff-token | project-merchant | 1 | approveDeleteMerchant | OpenAPI 补充，以本附录为准 |
-| `merchant.profile.manage` | staff-token | project, project-merchant | 14 | createMerchant, updateMerchant, setMerchantOwner, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantArrivedHoldExtension, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate ... | 已在权限矩阵正文出现 |
-| `merchant.profile.view` | staff-token | platform, project-merchant | 8 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantArrivedHoldExtension, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
+| `merchant.profile.manage` | staff-token | project, project-merchant | 15 | createMerchant, updateMerchant, setMerchantOwner, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantArrivedHoldExtension, configureAdjustmentReviewLevel, configureMerchantStaffBookingNoShowLimit ... | 已在权限矩阵正文出现 |
+| `merchant.profile.view` | staff-token | platform, project-merchant | 9 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantArrivedHoldExtension, getAdjustmentReviewLevel, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
 | `merchant.service_work_order.approve` | staff-token | project-merchant | 1 | approveDeleteMerchantServiceWorkOrder | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.assign` | staff-token | platform, project-merchant | 5 | listMerchantServiceWorkOrderPolicies, saveMerchantServiceWorkOrderPolicy, saveMerchantServiceWorkOrderCloseMethod, assignMerchantServiceWorkOrder, listMerchantServiceWorkOrderOwnerCandidates | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.close` | staff-token | project-merchant | 5 | closeMerchantServiceWorkOrder, cancelMerchantServiceWorkOrderByStaff, archiveMerchantServiceWorkOrder, unarchiveMerchantServiceWorkOrder, requestDeleteMerchantServiceWorkOrder | OpenAPI 补充，以本附录为准 |
@@ -2285,6 +2285,8 @@
 | `merchant_service.work_order.merchant_confirmed` | success | `confirmMerchantServiceWorkOrderByMerchant` | `POST` | `/api/v1/merchant-service/work-orders/{id}/merchant-confirm` | P0-待归类 | `merchant.service_work_order.create` | 接口级事件，以本附录为准 |
 | `merchant_service.work_order.unarchived` | success | `unarchiveMerchantServiceWorkOrder` | `POST` | `/api/v1/merchant-service/work-orders/{id}/unarchive` | P0-待归类 | `merchant.service_work_order.close` | 接口级事件，以本附录为准 |
 | `merchant_service.work_order.viewed` | success | `listMyMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | P0-待归类 | `merchant.service_work_order.process` | 接口级事件，以本附录为准 |
+| `merchant.adjustment_review_level_config_failed` | failure | `configureAdjustmentReviewLevel` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.adjustment_review_level_configured` | success | `configureAdjustmentReviewLevel` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.archive_failed` | failure | `archiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/archive` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.archived` | success | `archiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/archive` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.arrived_hold_extension_config_failed` | failure | `configureMerchantArrivedHoldExtension` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
@@ -2332,6 +2334,7 @@
 | `merchant.view_failed` | failure | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.view_failed` | failure | `getMerchantPourLossRate` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.view_failed` | failure | `getMerchantStaffBookingNoShowLimit` | `GET` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
+| `merchant.viewed` | success | `getAdjustmentReviewLevel` | `GET` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantArrivedHoldExtension` | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantPendingClearAlert` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
@@ -2393,6 +2396,7 @@
 | `not_applicable` | failure | `getAccessGrantPolicy` | `GET` | `/api/v1/access/grant-policy` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getAdjustmentReviewLevel` | `GET` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/{id}` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/{id}` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getAiThresholds` | `GET` | `/api/v1/analytics/ai-thresholds` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
@@ -4264,6 +4268,7 @@
 | GOV-平台治理 | `assignMerchantProject` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/project` | 补商户主项目（最高权限） | `merchant.profile.manage` | `merchant.project_assigned` / `merchant.project_assign_failed` | web | operation 级补充 |
 | GOV-平台治理 | `associateBusinessEntityProject` | `POST` | `/api/v1/platform/business-entities/{entity_id}/projects` | 为经营主体追加关联项目（最高权限） | `entity.binding.manage` | `business_entity.project_associated` / `business_entity.project_associate_failed` | web | operation 级补充 |
 | GOV-平台治理 | `changeBusinessEntityBinding` | `POST` | `/api/v1/platform/business-entity-bindings/{id}/change` | 变更四类主体绑定 | `entity.binding.manage` | `entity_binding.changed` / `entity_binding.change_failed` | web | operation 级补充 |
+| GOV-平台治理 | `configureAdjustmentReviewLevel` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | 配置酒吧账单调整的复核层级（层级与上下限同配） | `merchant.profile.manage` | `merchant.adjustment_review_level_configured` / `merchant.adjustment_review_level_config_failed` | web | operation 级补充 |
 | GOV-平台治理 | `configureMerchantArrivedHoldExtension` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | 配置酒吧到店顺延时长（值与上下限同配） | `merchant.profile.manage` | `merchant.arrived_hold_extension_configured` / `merchant.arrived_hold_extension_config_failed` | web | operation 级补充 |
 | GOV-平台治理 | `configureMerchantPendingClearAlert` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | 配置酒吧待清台提醒时限(值与上下限同配) | `merchant.profile.manage` | `merchant.pending_clear_alert_configured` / `merchant.pending_clear_alert_config_failed` | web | operation 级补充 |
 | GOV-平台治理 | `configureMerchantPourLossRate` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | 配置酒吧损耗率阈值(值与上下限同配) | `merchant.profile.manage` | `merchant.pour_loss_rate_configured` / `merchant.pour_loss_rate_config_failed` | web | operation 级补充 |
@@ -4278,6 +4283,7 @@
 | GOV-平台治理 | `deleteSpaceType` | `DELETE` | `/api/v1/platform/space-types/{id}` | 直接删除空间种类（已停用） | `governance.space.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `evaluateSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/evaluate` | 评估业务动作是否需要主管复核 | `governance.supervisor_review.manage` | `governance.supervisor_review.evaluated` / `governance.supervisor_review.evaluate_failed` | web | operation 级补充 |
 | GOV-平台治理 | `forwardSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/forward` | 把待复核单的当前节点转交给指定人 | `governance.supervisor_review.approve` | `governance.supervisor_review.forwarded` / `not_applicable` | web | operation 级补充 |
+| GOV-平台治理 | `getAdjustmentReviewLevel` | `GET` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | 查询酒吧账单调整的复核层级 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getBusinessEntityShopsInUse` | `GET` | `/api/v1/platform/business-entities/{entity_id}/shops-in-use` | 公司名下在营的店 | `entity.binding.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantArrivedHoldExtension` | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | 查询酒吧到店顺延时长 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | 查询商户经营项目与加经营项目申请 | `merchant.profile.view` | `merchant.viewed` / `merchant.view_failed` | web | operation 级补充 |

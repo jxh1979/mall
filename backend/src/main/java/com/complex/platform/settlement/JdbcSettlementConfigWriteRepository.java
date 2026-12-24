@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -154,18 +154,21 @@ public class JdbcSettlementConfigWriteRepository {
 
     public String upsertComprehensiveServiceFeeDraft(String id, String projectId, String merchantId,
                                                      String ticketTypeId, int feeBps, Long fixedAmountCent,
-                                                     Long monthlyCapAmountCent, LocalDate effectiveFrom, String updatedBy) {
+                                                     Long monthlyCapAmountCent, Long minFeeValue, Long maxFeeValue,
+                                                     LocalDate effectiveFrom, String updatedBy) {
         return jdbcTemplate.queryForObject("""
                 INSERT INTO comprehensive_service_fee_configs
                     (id, project_id, merchant_id, ticket_type_id, fee_bps, fixed_amount_cent,
-                     monthly_cap_amount_cent, effective_from, status, is_draft, updated_by, updated_at)
+                     monthly_cap_amount_cent, min_fee_value, max_fee_value, effective_from, status, is_draft, updated_by, updated_at)
                 VALUES (:id, :project_id, :merchant_id, :ticket_type_id, :fee_bps, :fixed_amount_cent,
-                        :monthly_cap_amount_cent, :effective_from, 'active', TRUE, :updated_by, now())
+                        :monthly_cap_amount_cent, :min_fee_value, :max_fee_value, :effective_from, 'active', TRUE, :updated_by, now())
                 ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), COALESCE(merchant_id, '__ANY__'),
                              COALESCE(ticket_type_id, '__ANY__'), is_draft) WHERE status = 'active' DO UPDATE SET
                     fee_bps = EXCLUDED.fee_bps,
                     fixed_amount_cent = EXCLUDED.fixed_amount_cent,
                     monthly_cap_amount_cent = EXCLUDED.monthly_cap_amount_cent,
+                    min_fee_value = EXCLUDED.min_fee_value,
+                    max_fee_value = EXCLUDED.max_fee_value,
                     effective_from = EXCLUDED.effective_from,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = now()
@@ -175,6 +178,7 @@ public class JdbcSettlementConfigWriteRepository {
                 .addValue("ticket_type_id", ticketTypeId).addValue("fee_bps", feeBps).addValue("effective_from", effectiveFrom)
                 .addValue("fixed_amount_cent", fixedAmountCent)
                 .addValue("monthly_cap_amount_cent", monthlyCapAmountCent)
+                .addValue("min_fee_value", minFeeValue).addValue("max_fee_value", maxFeeValue)
                 .addValue("updated_by", updatedBy), String.class);
     }
 
@@ -219,14 +223,16 @@ public class JdbcSettlementConfigWriteRepository {
 
     /** V381:同一草案槽再带「每张票固定金额」(分,与 fee_bps 二选一,写入面与 chk_cfc_fee_mode 双闸);V555 草案槽按费用层分开。 */
     public String upsertChannelFeeDraft(String id, String projectId, String feeLayer, String channel, int feeBps,
-                                        Long fixedAmountCent, LocalDate effectiveFrom, String updatedBy) {
+                                        Long fixedAmountCent, Long minFeeValue, Long maxFeeValue, LocalDate effectiveFrom, String updatedBy) {
         return jdbcTemplate.queryForObject("""
                 INSERT INTO channel_fee_configs
-                    (id, project_id, fee_layer, channel, fee_bps, fixed_amount_cent, effective_from, status, is_draft, updated_by, updated_at)
-                VALUES (:id, :project_id, :fee_layer, :channel, :fee_bps, :fixed_amount_cent, :effective_from, 'active', TRUE, :updated_by, now())
+                    (id, project_id, fee_layer, channel, fee_bps, fixed_amount_cent, min_fee_value, max_fee_value, effective_from, status, is_draft, updated_by, updated_at)
+                VALUES (:id, :project_id, :fee_layer, :channel, :fee_bps, :fixed_amount_cent, :min_fee_value, :max_fee_value, :effective_from, 'active', TRUE, :updated_by, now())
                 ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), fee_layer, COALESCE(channel, '__ALL__'), is_draft) WHERE status = 'active' DO UPDATE SET
                     fee_bps = EXCLUDED.fee_bps,
                     fixed_amount_cent = EXCLUDED.fixed_amount_cent,
+                    min_fee_value = EXCLUDED.min_fee_value,
+                    max_fee_value = EXCLUDED.max_fee_value,
                     effective_from = EXCLUDED.effective_from,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = now()
@@ -236,6 +242,7 @@ public class JdbcSettlementConfigWriteRepository {
                 .addValue("effective_from", effectiveFrom)
                 .addValue("channel", channel)
                 .addValue("fee_bps", feeBps).addValue("fixed_amount_cent", fixedAmountCent)
+                .addValue("min_fee_value", minFeeValue).addValue("max_fee_value", maxFeeValue)
                 .addValue("updated_by", updatedBy), String.class);
     }
 
@@ -875,6 +882,7 @@ public class JdbcSettlementConfigWriteRepository {
                            'project=' || COALESCE(c.project_id, '__DEFAULT__') || ' 商户=' || COALESCE(c.merchant_id, '__ANY__')
                                || ' 票种=' || COALESCE(tt.ticket_name, '__ANY__')
                                || ' 费=' || CASE WHEN c.fixed_amount_cent IS NULL THEN c.fee_bps || 'bps' ELSE c.fixed_amount_cent || '分' END
+                               || COALESCE('（下限 ' || c.min_fee_value || '，上限 ' || c.max_fee_value || '）', '')
                                || CASE WHEN c.monthly_cap_amount_cent IS NULL THEN '' ELSE ' 封顶' || c.monthly_cap_amount_cent || '分' END
                                || ' 生效起=' || c.effective_from,
                            c.updated_at, c.updated_by
@@ -898,6 +906,7 @@ public class JdbcSettlementConfigWriteRepository {
                                || CASE WHEN fixed_amount_cent IS NOT NULL
                                        THEN ' 每张票固定 ' || fixed_amount_cent || '分'
                                        ELSE ' 费率 ' || fee_bps || 'bps' END
+                               || COALESCE('（下限 ' || min_fee_value || '，上限 ' || max_fee_value || '）', '')
                                || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM channel_fee_configs WHERE is_draft = TRUE AND status = 'active'

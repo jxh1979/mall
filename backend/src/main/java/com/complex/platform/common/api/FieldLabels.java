@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.78
+// 文件版本：V0.79
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1102,6 +1102,31 @@ public final class FieldLabels {
         p("radius_meters", "授权半径（米）");
         p("min_radius_meters", "半径下限（米）");
         p("max_radius_meters", "半径上限（米）");
+        // 第 1100 条：影响钱和业务判断的参数的上下限（同前端 fieldLabels.ts）；费用、层级的单位跟着所在那一项走。
+        p("min_rate_per_square_meter_cent", "每平方米单价下限");
+        p("max_rate_per_square_meter_cent", "每平方米单价上限");
+        p("min_rate_bps", "比例下限（万分比）");
+        p("max_rate_bps", "比例上限（万分比）");
+        p("min_fee_value", "费用下限");
+        p("max_fee_value", "费用上限");
+        p("min_limit_amount_cent", "单笔额度下限");
+        p("max_limit_amount_cent", "单笔额度上限");
+        p("min_upgrade_threshold", "升级门槛下限");
+        p("max_upgrade_threshold", "升级门槛上限");
+        p("min_point_multiplier_basis_points", "积分倍率下限（万分比）");
+        p("max_point_multiplier_basis_points", "积分倍率上限（万分比）");
+        p("min_multiplier_basis_points", "倍率下限（万分比）");
+        p("max_multiplier_basis_points", "倍率上限（万分比）");
+        p("min_award_points", "奖励积分下限");
+        p("max_award_points", "奖励积分上限");
+        p("min_threshold_days", "提前天数下限");
+        p("max_threshold_days", "提前天数上限");
+        p("min_handle_minutes", "处理时长下限（分钟）");
+        p("max_handle_minutes", "处理时长上限（分钟）");
+        p("min_response_minutes", "响应时长下限（分钟）");
+        p("max_response_minutes", "响应时长上限（分钟）");
+        p("min_level", "层级下限");
+        p("max_level", "层级上限");
         // 第 124 条 124-R4 结算单人工过账留痕（同前端 fieldLabels.ts）。
         p("posted_count", "过账笔数");
         // 第十八批 Y 段第 181 条 181-R1 对账差异四态（同前端 fieldLabels.ts）。

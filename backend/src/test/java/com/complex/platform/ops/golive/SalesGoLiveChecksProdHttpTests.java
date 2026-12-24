@@ -1,11 +1,12 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.customer.CustomerTerms;
 import com.complex.platform.support.AppendOnlyTestBypass;
 import com.complex.platform.support.TicketSalesContractTestFixtures;
@@ -61,6 +62,7 @@ class SalesGoLiveChecksProdHttpTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private SalesGoLiveChecks checks;
+    @Autowired private PiiCipher pii;
 
     private final String s = String.valueOf(System.nanoTime());
     private final String project = "b200_sp_" + s;
@@ -137,6 +139,7 @@ class SalesGoLiveChecksProdHttpTests {
 
     @Test
     void sixMemberLevelsWithThresholdsAndABirthdayRule() {
+        jdbc.update("UPDATE customer_check_in_tiers SET status = 'inactive'");
         checkInTier(null);
         jdbc.update("UPDATE customer_member_levels SET status = 'archived' WHERE status = 'active'");
         jdbc.update("UPDATE customer_birthday_rules SET status = 'inactive'");
@@ -147,8 +150,29 @@ class SalesGoLiveChecksProdHttpTests {
 
         level(6, 9000);
         jdbc.update("UPDATE customer_member_levels SET upgrade_threshold = 2000 WHERE level_name = '等级3' AND level_code LIKE ?", "%" + s);
-        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status) VALUES(?,?,'birthday_day',20000,'active')",
-                "b200_br_" + s, "生日双倍" + s);
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,min_multiplier_basis_points,max_multiplier_basis_points,"
+                + "status) VALUES(?,?,'birthday_day',20000,10001,30000,'active')", "b200_br_" + s, "生日双倍" + s);
+        assertThat(missing("member_levels")).isEmpty();
+
+        // 1100-R7（BSM:521「未填写上下限的参数不得上线」）：门槛、倍率、生日倍率、连续签到奖励都要有上下限，补一样少一样。
+        jdbc.update("UPDATE customer_member_levels SET min_upgrade_threshold = NULL, max_upgrade_threshold = NULL WHERE level_name IN ('等级1', '等级2')"
+                + " AND level_code LIKE ?", "%" + s);
+        jdbc.update("UPDATE customer_member_levels SET min_point_multiplier_basis_points = NULL, max_point_multiplier_basis_points = NULL"
+                + " WHERE level_name IN ('等级2', '等级3') AND level_code LIKE ?", "%" + s);
+        jdbc.update("UPDATE customer_birthday_rules SET min_multiplier_basis_points = NULL, max_multiplier_basis_points = NULL");
+        jdbc.update("UPDATE customer_check_in_tiers SET min_award_points = NULL, max_award_points = NULL");
+        checkInTier(project);
+        List<String> expected = new ArrayList<>(List.of("「等级1」还没定上限和下限：升级门槛", "「等级2」还没定上限和下限：升级门槛、积分倍率", "「等级3」还没定上限和下限：积分倍率",
+                "生日倍率还没定上限和下限", "连续签到奖励还没定上限和下限"));
+        String level = "UPDATE customer_member_levels SET min_upgrade_threshold = 0, max_upgrade_threshold = 100000, min_point_multiplier_basis_points = 1,"
+                + " max_point_multiplier_basis_points = 100000 WHERE level_name = '";
+        for (String fill : List.of(level + "等级1'", level + "等级2'", level + "等级3'",
+                "UPDATE customer_birthday_rules SET min_multiplier_basis_points = 10001, max_multiplier_basis_points = 30000 WHERE status = 'active'",
+                "UPDATE customer_check_in_tiers SET min_award_points = 0, max_award_points = 100 WHERE status = 'active'")) {
+            assertThat(missing("member_levels")).containsExactlyElementsOf(expected);
+            jdbc.update(fill);
+            expected.removeFirst();
+        }
         assertThat(missing("member_levels")).isEmpty();
     }
 
@@ -199,6 +223,31 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("ticket_service_fee")).isEmpty();
     }
 
+    /** 1100-R5（BSM:755「纯游乐票、纯游乐通票和演出票不收取娱乐平台公司的门票综合服务费」；BSM:521）：每张票按结算实际会用的那一行看有没有上下限，几张票用同一行只列一次。 */
+    @Test
+    void serviceFeesInUseNeedTheirBounds() {
+        jdbc.update("UPDATE comprehensive_service_fee_configs SET min_fee_value = NULL, max_fee_value = NULL");
+        benefit(ticket("游乐通票", null), "碰碰车", "virtual", shop("amusement", "游乐场"), null, null, null);
+        assertThat(missing("ticket_service_fee")).as("只有纯游乐通票").isEmpty();
+
+        String bar = shop("bar", "甲酒吧");
+        benefit(ticket("畅玩票", null), "酒吧入场", "virtual", bar, null, null, null);
+        assertThat(missing("ticket_service_fee")).containsExactly("通票「畅玩票" + s + "」的综合服务费还没定上限和下限");
+        benefit(ticket("狂欢票", null), "酒吧入场", "virtual", bar, null, null, null);
+        assertThat(missing("ticket_service_fee")).as("两张通票用平台同一行").singleElement().asString()
+                .contains("通票「畅玩票" + s + "」", "通票「狂欢票" + s + "」", "、").endsWith("的综合服务费还没定上限和下限");
+        serviceFee(null, null);
+        assertThat(missing("ticket_service_fee")).as("本综合体带上下限的新版盖过平台那行").isEmpty();
+
+        String ladies = ticket("甲吧女士票", bar);
+        ticket("甲吧男士票", bar);
+        serviceFee(bar, null);
+        serviceFee(bar, ladies);
+        assertThat(missing("ticket_service_fee")).isEmpty();
+        jdbc.update("UPDATE comprehensive_service_fee_configs SET min_fee_value = NULL, max_fee_value = NULL WHERE ticket_type_id = ?", ladies);
+        assertThat(missing("ticket_service_fee")).as("女士票用自己那条").containsExactly("「甲酒吧" + s + "」的「甲吧女士票" + s + "」的综合服务费还没定上限和下限");
+    }
+
     @Test
     void shopRedeemedBenefitsNeedAnApprovedInternalPrice() {
         String bar = shop("bar", "甲酒吧");
@@ -235,7 +284,7 @@ class SalesGoLiveChecksProdHttpTests {
     @Test
     void customerTermsMustNoLongerBePlaceholders() {
         assertThat(missing("customer_terms")).as("发布包里现在还是占位").containsExactly("会员条款和隐私条款还是占位内容，没有换成法务定稿的正文");
-        SalesGoLiveChecks published = new SalesGoLiveChecks(jdbc, null, null, new CustomerTerms(new MockEnvironment()), null, null, null);
+        SalesGoLiveChecks published = new SalesGoLiveChecks(jdbc, null, null, new CustomerTerms(new MockEnvironment()), null, null, null, null);
         assertThat(published.byKey().get("customer_terms").apply(project)).isEmpty();
     }
 
@@ -244,8 +293,7 @@ class SalesGoLiveChecksProdHttpTests {
     void everyPaymentChannelInUseNeedsARouteFee() {
         jdbc.update("UPDATE channel_fee_configs SET fee_bps = 0, fixed_amount_cent = NULL WHERE fee_layer = 'sales' AND project_id IS NULL");
         String type = ticket("畅玩票", null);
-        jdbc.update("INSERT INTO integration_channel_ticket_type_map(id,provider_code,channel,external_product_id,ticket_type_id,status,created_at,updated_at)"
-                + " VALUES(?,'b200',?,?,?,'active',now(),now())", "b200_map_" + s, "meituan", "b200_ext_" + s, type);
+        soldOn("meituan", type);
         String commission = "「美团」没有已生效的销售渠道费";
         assertThat(missing("route_fees")).containsExactly("「微信」没有已生效的通路费", "「支付宝」没有已生效的通路费", "「银联」没有已生效的通路费",
                 "「聚合支付」没有已生效的通路费", "「刷卡」没有已生效的通路费", "「美团」没有已生效的通路费", commission);
@@ -264,11 +312,38 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("route_fees")).as("通路费填 0 等于没配").containsExactly("「微信」没有已生效的通路费", commission);
         jdbc.update("UPDATE channel_fee_configs SET fee_bps = 60 WHERE project_id = ? AND channel = 'wechat'", project);
 
-        String general = "UPDATE channel_fee_configs SET fee_bps = ?, fixed_amount_cent = ? WHERE fee_layer = 'sales' AND project_id IS NULL AND channel IS NULL";
+        String general = "UPDATE channel_fee_configs SET fee_bps = ?, fixed_amount_cent = ?, min_fee_value = 0, max_fee_value = 1000"
+                + " WHERE fee_layer = 'sales' AND project_id IS NULL AND channel IS NULL";
         jdbc.update(general, 500, null);
         assertThat(missing("route_fees")).as("通用佣金 5%").isEmpty();
         jdbc.update(general, 0, 200);
         assertThat(missing("route_fees")).as("每张固定 2 元").isEmpty();
+    }
+
+    /** 1100-R4（BSM:521「未填写上下限的参数不得上线」）：在用的每条通路费、销售渠道费都要有上下限，补一条少一条；几个渠道用同一条通用行只列一次，没在卖的渠道不查。 */
+    @Test
+    void channelFeesInUseNeedTheirBounds() {
+        jdbc.update("UPDATE channel_fee_configs SET status = 'inactive' WHERE project_id IS NULL AND channel IS NOT NULL");
+        jdbc.update("UPDATE channel_fee_configs SET fee_bps = 500, fixed_amount_cent = NULL WHERE fee_layer = 'sales' AND project_id IS NULL AND channel IS NULL");
+        String type = ticket("畅玩票", null);
+        soldOn("meituan", type);
+        soldOn("douyin", type);
+        List<String> channels = List.of("wechat", "alipay", "unionpay", "aggregate_pay", "pos", "douyin", "meituan");
+        channels.forEach(channel -> routeFee(channel, false));
+        routeFee("koubei", false);
+        jdbc.update("UPDATE channel_fee_configs SET min_fee_value = NULL, max_fee_value = NULL");
+        List<String> expected = new ArrayList<>(List.of("微信", "支付宝", "银联", "聚合支付", "刷卡", "抖音", "美团").stream()
+                .map(name -> "「" + name + "」的通路费还没定上限和下限").toList());
+        String shared = "「抖音」、「美团」的销售渠道费还没定上限和下限";
+        expected.add(shared);
+        for (String channel : channels) {
+            assertThat(missing("route_fees")).containsExactlyElementsOf(expected);
+            jdbc.update("UPDATE channel_fee_configs SET min_fee_value = 1, max_fee_value = 1000 WHERE project_id = ? AND channel = ?", project, channel);
+            expected.removeFirst();
+        }
+        assertThat(missing("route_fees")).containsExactly(shared);
+        jdbc.update("UPDATE channel_fee_configs SET min_fee_value = 0, max_fee_value = 1000 WHERE fee_layer = 'sales' AND project_id IS NULL AND channel IS NULL");
+        assertThat(missing("route_fees")).isEmpty();
     }
 
     @Test
@@ -296,6 +371,32 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("refund_limits")).isEmpty();
         jdbc.update("UPDATE access_users SET status = 'disabled' WHERE id = ?", accountant);
         assertThat(missing("refund_limits")).containsExactly(finance);
+    }
+
+    /** 1100-R6（BSM:521「退款与授权的额度上限」「未填写上下限的参数不得上线」）：只看能办退款的人实际会用到的那条在用额度。 */
+    @Test
+    void refundLimitsInUseNeedTheirBounds() throws Exception {
+        jdbc.update("UPDATE access_users SET status = 'inactive'");
+        WebLoginFixture web = new WebLoginFixture(mvc, jdbc);
+        String zhang = "b200_zha_" + s;
+        String li = "b200_li_" + s;
+        web.staff(zhang, "staff", project, null, "finance.refund.create");
+        web.staff(li, "staff", project, null, "finance.refund.create");
+        for (String[] who : new String[][] {{zhang, "张三"}, {li, "李四"}}) {
+            jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,employment_status) VALUES(?,?,?,?,'approved','active','employed')",
+                    "p" + who[0], project, who[0], pii.encrypt(who[1]));
+        }
+        for (String user : List.of(zhang, li, "b200_nobody_" + s)) {
+            refundLimit(user, "finance", 100000);
+        }
+        assertThat(missing("refund_limits")).isEmpty();
+        jdbc.update("UPDATE refund_authority_limits SET min_limit_amount_cent = NULL, max_limit_amount_cent = NULL");
+        assertThat(missing("refund_limits")).containsExactly("退款额度还没定上限和下限：「张三」、「李四」");
+
+        jdbc.update("UPDATE refund_authority_limits SET min_limit_amount_cent = 0, max_limit_amount_cent = 1000000 WHERE subject_id = ?", li);
+        assertThat(missing("refund_limits")).containsExactly("退款额度还没定上限和下限：「张三」");
+        refundLimit(zhang, "finance", 50000, project);
+        assertThat(missing("refund_limits")).as("本综合体单独定的那条先用").isEmpty();
     }
 
     @Test
@@ -364,7 +465,8 @@ class SalesGoLiveChecksProdHttpTests {
     }
 
     private void level(int rank, long threshold) {
-        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,upgrade_threshold,status) VALUES(?,?,?,?,?,'active')",
+        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,upgrade_threshold,min_upgrade_threshold,max_upgrade_threshold,"
+                + "min_point_multiplier_basis_points,max_point_multiplier_basis_points,status) VALUES(?,?,?,?,?,0,100000,1,100000,'active')",
                 "b200_l" + rank + "_" + s, "L" + rank + "_" + s, "等级" + rank, rank, threshold);
     }
 
@@ -375,13 +477,16 @@ class SalesGoLiveChecksProdHttpTests {
         body.put("project_id", "");
         body.put("streak_days", days);
         body.put("award_points", 0);
+        body.put("min_award_points", 0);
+        body.put("max_award_points", 0);
         return mvc.perform(post("/api/v1/loyalty/config/check-in-tiers").with(who).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(body))).andReturn().getResponse();
     }
 
     /** projectId 为空＝全平台档位；不送的填 0 分。 */
     private void checkInTier(String projectId) {
-        jdbc.update("INSERT INTO customer_check_in_tiers(id,project_id,streak_days,award_points) VALUES(?,?,7,0)", "b200_ci" + (++seq) + "_" + s, projectId);
+        jdbc.update("INSERT INTO customer_check_in_tiers(id,project_id,streak_days,award_points,min_award_points,max_award_points) VALUES(?,?,7,0,0,100)",
+                "b200_ci" + (++seq) + "_" + s, projectId);
     }
 
     private void giftCost(boolean draft) {
@@ -390,17 +495,30 @@ class SalesGoLiveChecksProdHttpTests {
     }
 
     private void serviceFee(String bar, String type) {
-        jdbc.update("INSERT INTO comprehensive_service_fee_configs(id,project_id,merchant_id,ticket_type_id,fee_bps,status,is_draft) VALUES(?,?,?,?,500,'active',FALSE)",
+        jdbc.update("INSERT INTO comprehensive_service_fee_configs(id,project_id,merchant_id,ticket_type_id,fee_bps,min_fee_value,max_fee_value,status,is_draft)"
+                + " VALUES(?,?,?,?,500,0,1000,'active',FALSE)",
                 "b200_f" + (++seq) + "_" + s, project, bar, type);
     }
 
     private void routeFee(String channel, boolean draft) {
-        jdbc.update("INSERT INTO channel_fee_configs(id,project_id,fee_layer,channel,fee_bps,status,is_draft) VALUES(?,?,'route',?,60,'active',?)",
+        jdbc.update("INSERT INTO channel_fee_configs(id,project_id,fee_layer,channel,fee_bps,min_fee_value,max_fee_value,status,is_draft)"
+                + " VALUES(?,?,'route',?,60,0,1000,'active',?)",
                 "b200_r" + (++seq) + "_" + s, project, channel, draft);
     }
 
     private void refundLimit(String user, String domain, long cents) {
-        jdbc.update("INSERT INTO refund_authority_limits(id,subject_type,subject_id,refund_domain,limit_amount_cent,status) VALUES(?,'staff',?,?,?,'active')",
-                "b200_rl" + (++seq) + "_" + s, user, domain, cents);
+        refundLimit(user, domain, cents, null);
+    }
+
+    /** projectId 为空＝全平台通用的额度。 */
+    private void refundLimit(String user, String domain, long cents, String projectId) {
+        jdbc.update("INSERT INTO refund_authority_limits(id,subject_type,subject_id,refund_domain,limit_amount_cent,min_limit_amount_cent,max_limit_amount_cent,"
+                + "project_id,status) VALUES(?,'staff',?,?,?,0,1000000,?,'active')", "b200_rl" + (++seq) + "_" + s, user, domain, cents, projectId);
+    }
+
+    /** 票已和第三方售卖渠道的商品对应上。 */
+    private void soldOn(String channel, String type) {
+        jdbc.update("INSERT INTO integration_channel_ticket_type_map(id,provider_code,channel,external_product_id,ticket_type_id,status,created_at,updated_at)"
+                + " VALUES(?,'b200',?,?,?,'active',now(),now())", "b200_map" + (++seq) + "_" + s, channel, "b200_ext" + seq + "_" + s, type);
     }
 }

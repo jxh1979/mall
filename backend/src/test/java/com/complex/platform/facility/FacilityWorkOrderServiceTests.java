@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -668,7 +668,7 @@ class FacilityWorkOrderServiceTests {
     }
 
     private FacilityWorkOrderPolicyRequest policyRequest(String type, String priority, String acceptanceBy) {
-        return new FacilityWorkOrderPolicyRequest(type, priority, 60, 720, true, acceptanceBy, true, "k_pol");
+        return new FacilityWorkOrderPolicyRequest(type, priority, 60, 1, 120, 720, 1, 1440, true, acceptanceBy, true, "k_pol");
     }
 
     /** 业务动作应当成功：被业务规则拒绝时按断言失败报出（RED 读作断言失败而非异常）。 */
@@ -704,7 +704,7 @@ class FacilityWorkOrderServiceTests {
     private void seedPolicy(String type, String priority, int response, int handle, boolean requires, String acceptanceBy) {
         Instant now = Instant.now();
         workOrders.savePolicy(new FacilityWorkOrderPolicyRecord("fwop_" + type + "_" + priority,
-                type, priority, response, handle, requires, acceptanceBy, true, now, now));
+                type, priority, response, null, null, handle, null, null, requires, acceptanceBy, true, now, now));
     }
 
     private FacilityEquipmentRecord equipment(String id, String status) {

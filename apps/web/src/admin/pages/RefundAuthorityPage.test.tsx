@@ -6,6 +6,7 @@ import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "
 
 const LIMITS = [
   { id: "lim-1", subjectType: "staff", subjectId: "u-9", refundDomain: "ticket", limitAmountCent: 50000, status: "active" },
+  { id: "lim-2", subjectType: "staff", subjectId: "u-8", refundDomain: "bar", limitAmountCent: 50000, minLimitAmountCent: 10000, maxLimitAmountCent: 80000, status: "active" },
 ];
 const RULES = [
   { id: "rule-1", refundDomain: "bar", ruleType: "expired_unused", enabled: true, status: "active" },
@@ -64,6 +65,29 @@ describe("RefundAuthorityPage 零英文枚举", () => {
     expect(row).toContain("到期未用");
     expect(row).not.toContain("bar");
     expect(row).not.toContain("expired_unused");
+  });
+});
+
+// 第 1100 条 1100-R6（BSM:521「还必须写明取值的上限与下限，超出该区间的配置一律拒绝生效」，点名「退款与授权的额度上限」；规矩 112）。
+describe("RefundAuthorityPage 退款额度上下限", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("额度须连同上下限一起填，漏填或越界不提交，填齐后带三个数；列表显示上下限，没填的写「没填」", async () => {
+    const api = makeApi();
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("refund-limit-lim-2")?.textContent).toContain("100.00～800.00"));
+    expect(screen.getByTestId("refund-limit-lim-1").textContent).toContain("没填");
+    fireEvent.change(screen.getByLabelText("员工编号"), { target: { value: "u-9" } });
+    fireEvent.change(screen.getByLabelText("单笔额度（元）"), { target: { value: "500" } });
+    fireEvent.click(screen.getByTestId("refund-limit-save"));
+    for (const [min, max] of [["100", ""], ["100", "499"], ["100", "800"]]) {
+      fireEvent.change(screen.getByTestId("refund-limit-min"), { target: { value: min } });
+      fireEvent.change(screen.getByTestId("refund-limit-max"), { target: { value: max } });
+      expect(api.post).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("refund-limit-save"));
+    }
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/finance/refund-authority/limits",
+      expect.objectContaining({ subjectId: "u-9", limitAmountCent: 50000, minLimitAmountCent: 10000, maxLimitAmountCent: 80000 })));
   });
 });
 

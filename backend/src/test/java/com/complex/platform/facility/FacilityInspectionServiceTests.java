@@ -309,7 +309,7 @@ class FacilityInspectionServiceTests {
             String type, String priority, int response, int handle, boolean requires, String acceptanceBy) {
         Instant now = Instant.now();
         workOrders.savePolicy(new FacilityWorkOrderPolicyRecord("fwop_" + type + "_" + priority,
-                type, priority, response, handle, requires, acceptanceBy, true, now, now));
+                type, priority, response, null, null, handle, null, null, requires, acceptanceBy, true, now, now));
     }
 
     static class InMemoryInspectionRepository implements FacilityInspectionRepository {

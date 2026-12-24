@@ -1,7 +1,8 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
+import { BoundsInputs, boundsText, inWholeBounds } from "../components/BoundsInputs";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { shortId } from "../format/ids";
@@ -40,6 +41,7 @@ const MEDIA_LABELS: Record<string, string> = { image: "照片", video: "视频",
 type FacilityWorkOrderPolicyRow = {
   id: string; workOrderType: string; priority: string; responseMinutes: number; handleMinutes: number;
   requiresAcceptance: boolean; acceptanceBy: string; active: boolean;
+  minResponseMinutes?: number | null; maxResponseMinutes?: number | null; minHandleMinutes?: number | null; maxHandleMinutes?: number | null;
 };
 type InspectionTemplateRow = {
   id: string; name: string; inspectionType: string; cycleDays?: number | null; abnormalMode: string; active: boolean;
@@ -61,7 +63,7 @@ type FacilityFaultRuleRow = {
 };
 type FacilityAlarmDetailRow = { alarm: FacilityAlarmRow; attempts?: FacilityAlarmAttemptRow[]; takeovers?: { userId: string; kind: string; takenOverAt?: string | null }[]; rules?: FacilityFaultRuleRow[] };
 type FacilityAlarmDutyRow = { id: string; projectId: string; shiftId: string; shiftUserId?: string | null; shiftStartAt?: string | null; shiftEndAt?: string | null; dutyRole: string; contactPhone: string; cancelledAt?: string | null };
-type FacilityAlarmPolicyRow = { alarmType: string; priority: string; responseMinutes: number; active: boolean };
+type FacilityAlarmPolicyRow = { alarmType: string; priority: string; responseMinutes: number; minResponseMinutes?: number | null; maxResponseMinutes?: number | null; active: boolean };
 // HP-F03 楼宇设备报废单（BSM「楼宇机电设备」L1408）：审批、实物处置、款项三项事实分开。
 type FacilityScrapRow = {
   id: string; equipmentId: string; equipmentName?: string | null; reason?: string | null; disposalMethod: string;
@@ -129,6 +131,8 @@ const ALARM_LABELS: Record<string, string> = {
   first: "首接", handover: "换班接手",
 };
 const alarmZh = (v?: string | null) => (v == null || v === "" ? "-" : (ALARM_LABELS[v] ?? zh(v)));
+// 保存是整格覆盖、又没有读接口：时限和验收方不预填，换类型或优先级也清空，免得把别的数盖到这一格。
+const BLANK_POLICY = { workOrderType: "repair", priority: "normal", responseMinutes: "", responseMin: "", responseMax: "", handleMinutes: "", handleMin: "", handleMax: "", requiresAcceptance: true, acceptanceBy: "", active: true };
 const DEFAULT_POLICIES: FacilityWorkOrderPolicyRow[] = [
   { id: "fwop_repair_urgent", workOrderType: "repair", priority: "urgent", responseMinutes: 30, handleMinutes: 240, requiresAcceptance: true, acceptanceBy: "supervisor", active: true },
   { id: "fwop_repair_high", workOrderType: "repair", priority: "high", responseMinutes: 60, handleMinutes: 720, requiresAcceptance: true, acceptanceBy: "supervisor", active: true },
@@ -205,7 +209,7 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [alarmNotice, setAlarmNotice] = React.useState<string | null>(null);
   const [alarmPolicies, setAlarmPolicies] = React.useState<FacilityAlarmPolicyRow[]>([]);
   const [dutyForm, setDutyForm] = React.useState({ shiftId: "", dutyRole: "primary", contactPhone: "", cancelReason: "" });
-  const [alarmPolicyForm, setAlarmPolicyForm] = React.useState({ alarmType: "elevator", priority: "urgent", responseMinutes: "" });
+  const [alarmPolicyForm, setAlarmPolicyForm] = React.useState({ alarmType: "elevator", priority: "urgent", responseMinutes: "", minMinutes: "", maxMinutes: "" });
   const [ruleForm, setRuleForm] = React.useState({ projectId: "", equipmentId: "", equipmentType: "elevator", faultScenario: "", handlingRequirement: "" });
   const [dispositionForm, setDispositionForm] = React.useState({ alarmId: "", appliedRuleId: "", judgement: "" });
   const [scrapRows, setScrapRows] = React.useState<FacilityScrapRow[]>([]);
@@ -218,7 +222,7 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
   // 能看到本人项目以外的项目就显示（复核：角色只勾了 B、只看得到 B 一个时也显示），默认不选（后端按设备、空间或模板所在项目，否则本人项目），选了才提交 projectId。
   const [workOrderForm, setWorkOrderForm] = React.useState({ workOrderType: "repair", priority: "normal", title: "", equipmentId: "", spaceId: "", reporterId: "", reporterType: "staff", source: "platform", projectId: "" });
   const [workOrderAction, setWorkOrderAction] = React.useState({ assigneeId: "", resolution: "", satisfaction: "5", note: "", confirmerId: "", reassignReason: "", customerFeedback: "" });
-  const [policyForm, setPolicyForm] = React.useState({ workOrderType: "repair", priority: "normal", responseMinutes: "60", handleMinutes: "720", requiresAcceptance: true, acceptanceBy: "supervisor", active: true });
+  const [policyForm, setPolicyForm] = React.useState(BLANK_POLICY);
   const [templateForm, setTemplateForm] = React.useState({ name: "", inspectionType: "security", cycleDays: "7", abnormalMode: "light", checklist: "现场照片,关键设备状态", scopeNote: "", projectId: "" });
   const [taskForm, setTaskForm] = React.useState({ templateId: "", inspectionType: "security", title: "", scheduleMode: "manual", assigneeId: "", scheduledDate: "", dueDate: "", spaceId: "", projectId: "" });
   const [selectedTaskId, setSelectedTaskId] = React.useState("");
@@ -367,13 +371,14 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   async function saveAlarmPolicy() {
-    const responseMinutes = positiveInt(alarmPolicyForm.responseMinutes);
-    if (!responseMinutes) {
-      setGlobalError("响应时限须填写正整数分钟");
+    // 1100-R9（BSM:521；规矩 112）：时限连同上下限一起填，下同。
+    if (!inWholeBounds(alarmPolicyForm.responseMinutes, alarmPolicyForm.minMinutes, alarmPolicyForm.maxMinutes, 1)) {
+      setGlobalError("请填写响应时限和它的下限和上限（分钟，正整数），响应时限须在上下限内");
       return;
     }
     const saved = await api.post<FacilityAlarmPolicyRow>("/api/v1/facility/alarms/policies", {
-      alarmType: alarmPolicyForm.alarmType, priority: alarmPolicyForm.priority, responseMinutes, active: true,
+      alarmType: alarmPolicyForm.alarmType, priority: alarmPolicyForm.priority, active: true, responseMinutes: Number(alarmPolicyForm.responseMinutes),
+      minResponseMinutes: Number(alarmPolicyForm.minMinutes), maxResponseMinutes: Number(alarmPolicyForm.maxMinutes),
     });
     setAlarmPolicies((current) => [...current.filter((row) => row.alarmType !== saved.alarmType || row.priority !== saved.priority), saved]);
     setActionResult({ action: "facility_alarm_policy_saved", alarmType: saved.alarmType, priority: saved.priority });
@@ -589,11 +594,27 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   async function savePolicy() {
+    if (!inWholeBounds(policyForm.responseMinutes, policyForm.responseMin, policyForm.responseMax, 1)) {
+      setGlobalError("请填写响应时限和它的下限和上限（分钟，正整数），响应时限须在上下限内");
+      return;
+    }
+    if (!inWholeBounds(policyForm.handleMinutes, policyForm.handleMin, policyForm.handleMax, 1)) {
+      setGlobalError("请填写处理时限和它的下限和上限（分钟，正整数），处理时限须在上下限内");
+      return;
+    }
+    if (!policyForm.acceptanceBy) {
+      setGlobalError("请选择验收方");
+      return;
+    }
     const saved = await api.post<FacilityWorkOrderPolicyRow>("/api/v1/facility/work-orders/policies", {
       workOrderType: policyForm.workOrderType,
       priority: policyForm.priority,
-      responseMinutes: positiveInt(policyForm.responseMinutes),
-      handleMinutes: positiveInt(policyForm.handleMinutes),
+      responseMinutes: Number(policyForm.responseMinutes),
+      minResponseMinutes: Number(policyForm.responseMin),
+      maxResponseMinutes: Number(policyForm.responseMax),
+      handleMinutes: Number(policyForm.handleMinutes),
+      minHandleMinutes: Number(policyForm.handleMin),
+      maxHandleMinutes: Number(policyForm.handleMax),
       requiresAcceptance: policyForm.requiresAcceptance,
       acceptanceBy: policyForm.acceptanceBy,
       active: policyForm.active,
@@ -785,8 +806,8 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
       fields: [
         { label: "工单类型", value: zh(row.workOrderType) },
         { label: "优先级", value: zh(row.priority) },
-        { label: "响应时限", value: `${row.responseMinutes} 分钟` },
-        { label: "处理时限", value: `${row.handleMinutes} 分钟` },
+        { label: "响应时限", value: `${row.responseMinutes} 分钟${boundsText(row.minResponseMinutes, row.maxResponseMinutes)}` },
+        { label: "处理时限", value: `${row.handleMinutes} 分钟${boundsText(row.minHandleMinutes, row.maxHandleMinutes)}` },
         { label: "是否需验收", value: row.requiresAcceptance ? "需验收" : "无需" },
         { label: "验收方", value: row.requiresAcceptance ? zh(row.acceptanceBy) : "-" },
         { label: "状态", value: row.active ? "启用" : "停用" },
@@ -1032,16 +1053,18 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="facility-work-order-policies-table">
             <thead><tr><th>类型</th><th>优先级</th><th>响应/处理分钟</th><th>验收</th><th>状态</th><th>详情</th></tr></thead>
-            <tbody>{policyRows.map((row) => <tr key={`${row.workOrderType}-${row.priority}`} className="admin-row-clickable" tabIndex={0} data-testid={`facility-work-order-policy-${row.workOrderType}-${row.priority}`} onClick={() => openPolicyDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPolicyDetail(row); } }}><td>{zh(row.workOrderType)}</td><td>{zh(row.priority)}</td><td>{row.responseMinutes} / {row.handleMinutes}</td><td>{row.requiresAcceptance ? zh(row.acceptanceBy) : "无需"}</td><td>{row.active ? "启用" : "停用"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看时限策略详情" onClick={(event) => { event.stopPropagation(); openPolicyDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+            <tbody>{policyRows.map((row) => <tr key={`${row.workOrderType}-${row.priority}`} className="admin-row-clickable" tabIndex={0} data-testid={`facility-work-order-policy-${row.workOrderType}-${row.priority}`} onClick={() => openPolicyDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPolicyDetail(row); } }}><td>{zh(row.workOrderType)}</td><td>{zh(row.priority)}</td><td>{row.responseMinutes}{boundsText(row.minResponseMinutes, row.maxResponseMinutes)} / {row.handleMinutes}{boundsText(row.minHandleMinutes, row.maxHandleMinutes)}</td><td>{row.requiresAcceptance ? zh(row.acceptanceBy) : "无需"}</td><td>{row.active ? "启用" : "停用"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看时限策略详情" onClick={(event) => { event.stopPropagation(); openPolicyDetail(row); }}>查看详情</button></td></tr>)}</tbody>
           </table>
         </div>
         <div className="admin-inline-form" data-testid="facility-work-order-policy-form">
-          <select data-testid="facility-policy-type" aria-label="策略类型" value={policyForm.workOrderType} onChange={(event) => setPolicyForm({ ...policyForm, workOrderType: event.target.value })}>{WORK_ORDER_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          <select data-testid="facility-policy-priority" aria-label="策略优先级" value={policyForm.priority} onChange={(event) => setPolicyForm({ ...policyForm, priority: event.target.value })}>{PRIORITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          <input data-testid="facility-policy-response" aria-label="响应分钟" type="number" min="1" value={policyForm.responseMinutes} onChange={(event) => setPolicyForm({ ...policyForm, responseMinutes: event.target.value })} />
-          <input data-testid="facility-policy-handle" aria-label="处理分钟" type="number" min="1" value={policyForm.handleMinutes} onChange={(event) => setPolicyForm({ ...policyForm, handleMinutes: event.target.value })} />
+          <select data-testid="facility-policy-type" aria-label="策略类型" value={policyForm.workOrderType} onChange={(event) => setPolicyForm({ ...BLANK_POLICY, workOrderType: event.target.value, priority: policyForm.priority })}>{WORK_ORDER_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          <select data-testid="facility-policy-priority" aria-label="策略优先级" value={policyForm.priority} onChange={(event) => setPolicyForm({ ...BLANK_POLICY, workOrderType: policyForm.workOrderType, priority: event.target.value })}>{PRIORITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          <input data-testid="facility-policy-response" aria-label="响应分钟" type="number" min="1" placeholder="响应时限（分钟）" value={policyForm.responseMinutes} onChange={(event) => setPolicyForm({ ...policyForm, responseMinutes: event.target.value })} />
+          <BoundsInputs name="响应时限" unit="分钟" min={policyForm.responseMin} max={policyForm.responseMax} testId="facility-policy-response" onChange={(responseMin, responseMax) => setPolicyForm({ ...policyForm, responseMin, responseMax })} />
+          <input data-testid="facility-policy-handle" aria-label="处理分钟" type="number" min="1" placeholder="处理时限（分钟）" value={policyForm.handleMinutes} onChange={(event) => setPolicyForm({ ...policyForm, handleMinutes: event.target.value })} />
+          <BoundsInputs name="处理时限" unit="分钟" min={policyForm.handleMin} max={policyForm.handleMax} testId="facility-policy-handle" onChange={(handleMin, handleMax) => setPolicyForm({ ...policyForm, handleMin, handleMax })} />
           <label><input data-testid="facility-policy-requires-acceptance" type="checkbox" checked={policyForm.requiresAcceptance} onChange={(event) => setPolicyForm({ ...policyForm, requiresAcceptance: event.target.checked })} />需验收</label>
-          <select data-testid="facility-policy-acceptance-by" aria-label="验收方" value={policyForm.acceptanceBy} onChange={(event) => setPolicyForm({ ...policyForm, acceptanceBy: event.target.value })}><option value="handler">处理人</option><option value="supervisor">主管</option><option value="reporter">报告人</option></select>
+          <select data-testid="facility-policy-acceptance-by" aria-label="验收方" value={policyForm.acceptanceBy} onChange={(event) => setPolicyForm({ ...policyForm, acceptanceBy: event.target.value })}><option value="">请选择验收方</option><option value="handler">处理人</option><option value="supervisor">主管</option><option value="reporter">报告人</option></select>
           <PermissionButton permissionsState={effectivePermissions} permissions={WORK_ORDER} data-testid="facility-policy-save" onClick={() => void savePolicy()}>保存时限策略</PermissionButton>
         </div>
 
@@ -1175,12 +1198,13 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
           <select data-testid="facility-alarm-policy-type" aria-label="告警类型" value={alarmPolicyForm.alarmType} onChange={(event) => setAlarmPolicyForm({ ...alarmPolicyForm, alarmType: event.target.value })}>{EQUIPMENT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           <select data-testid="facility-alarm-policy-priority" aria-label="告警优先级" value={alarmPolicyForm.priority} onChange={(event) => setAlarmPolicyForm({ ...alarmPolicyForm, priority: event.target.value })}>{PRIORITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           <input data-testid="facility-alarm-policy-minutes" aria-label="响应时限分钟" type="number" min="1" placeholder="响应时限（分钟）" value={alarmPolicyForm.responseMinutes} onChange={(event) => setAlarmPolicyForm({ ...alarmPolicyForm, responseMinutes: event.target.value })} />
+          <BoundsInputs name="响应时限" unit="分钟" min={alarmPolicyForm.minMinutes} max={alarmPolicyForm.maxMinutes} testId="facility-alarm-policy-minutes" onChange={(minMinutes, maxMinutes) => setAlarmPolicyForm({ ...alarmPolicyForm, minMinutes, maxMinutes })} />
           <PermissionButton permissionsState={effectivePermissions} permissions={ALARM_MANAGE} data-testid="facility-alarm-policy-save" onClick={() => void saveAlarmPolicy()}>保存响应时限</PermissionButton>
         </div>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="facility-alarm-policies-table">
             <thead><tr><th>告警类型</th><th>优先级</th><th>响应时限</th></tr></thead>
-            <tbody>{alarmPolicies.map((row) => <tr key={`${row.alarmType}-${row.priority}`}><td>{zh(row.alarmType)}</td><td>{zh(row.priority)}</td><td>{row.responseMinutes} 分钟</td></tr>)}</tbody>
+            <tbody>{alarmPolicies.map((row) => <tr key={`${row.alarmType}-${row.priority}`}><td>{zh(row.alarmType)}</td><td>{zh(row.priority)}</td><td>{row.responseMinutes} 分钟{boundsText(row.minResponseMinutes, row.maxResponseMinutes)}</td></tr>)}</tbody>
           </table>
         </div>
         <h3>故障处置规则（专业负责人＋维保单位两方确认后生效）</h3>

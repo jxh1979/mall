@@ -23,7 +23,7 @@ const CONSTRAINT_KEYWORDS = new Set([
 
 function buildSchema() {
   const tables = new Map(); // tableName -> Set<column>
-  const files = fs.readdirSync(migrationDir).filter((f) => /^V\d+__.*\.sql$/.test(f));
+  const files = fs.readdirSync(migrationDir).filter((f) => /^V\d+__.*\.sql$/.test(f)).sort((a, b) => Number(/^V(\d+)/.exec(a)[1]) - Number(/^V(\d+)/.exec(b)[1]));
   for (const file of files) {
     const sql = fs.readFileSync(path.join(migrationDir, file), "utf8");
 

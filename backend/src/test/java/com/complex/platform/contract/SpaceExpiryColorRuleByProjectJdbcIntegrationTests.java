@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -226,7 +226,8 @@ class SpaceExpiryColorRuleByProjectJdbcIntegrationTests {
                 + (projectId == null ? "" : "\"project_id\":\"" + projectId + "\",")
                 + (ruleId == null ? "" : "\"id\":\"" + ruleId + "\",")
                 + (active == null ? "" : "\"active\":" + active + ",")
-                + "\"category_name\":\"" + category + "\",\"color\":\"" + color + "\",\"threshold_days\":" + days + "}";
+                + "\"category_name\":\"" + category + "\",\"color\":\"" + color + "\",\"threshold_days\":" + days
+                + ",\"min_threshold_days\":1,\"max_threshold_days\":365}";
         return mockMvc.perform(post(RULES).with(session).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

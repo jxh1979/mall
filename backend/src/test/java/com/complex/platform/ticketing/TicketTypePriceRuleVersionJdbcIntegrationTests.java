@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -452,7 +452,7 @@ class TicketTypePriceRuleVersionJdbcIntegrationTests {
     private ResultActions priceRule(String type, String variant, int discount, String key) throws Exception {
         return send(post("/api/v1/ticketing/price-rules"), """
                 {"idempotency_key": "%s", "ticket_type_id": "%s", "variant_type": "%s", "price_mode": "derive_from_calendar_price",
-                 "discount_rate": %d}
+                 "discount_rate": %d, "min_value": 60, "max_value": 95}
                 """.formatted(key, type, variant, discount));
     }
 

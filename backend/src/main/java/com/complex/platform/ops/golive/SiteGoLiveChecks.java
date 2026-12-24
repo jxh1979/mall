@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarEntryService;
@@ -238,30 +238,33 @@ class SiteGoLiveChecks implements GoLiveChecks {
                 + (rs.getInt("n") == 0 ? "还没有在用的存酒库房" : "有 " + rs.getInt("n") + " 个在用的存酒库房，只能留 1 个"), projectId, projectId, projectId);
     }
 
-    /** 都是全平台一套：告警响应时限四类设备 × 三级；商户服务工单处理时限四类 × 四级；设施工单响应和处理时限七类 × 三级（出厂只带 11 格）。 */
+    /** 都是全平台一套，每格时限都要连同上下限：告警响应时限四类设备 × 三级；商户服务工单处理时限四类 × 四级；设施工单响应和处理时限七类 × 三级（出厂只带 11 格的时限）。 */
     private List<String> alarmDeadlines(String projectId) {
         List<String> missing = new ArrayList<>(jdbc.query("""
                 SELECT t.name AS type_name, p.name AS priority_name
                   FROM (VALUES (1, 'elevator', '电梯扶梯'), (2, 'hvac', '暖通空调'), (3, 'power', '配电供电'), (4, 'water_fire', '给排水消防')) t(n, code, name)
                  CROSS JOIN (VALUES (1, 'urgent', '紧急'), (2, 'high', '高'), (3, 'normal', '普通')) p(n, code, name)
-                 WHERE NOT EXISTS (SELECT 1 FROM facility_alarm_response_policies r WHERE r.alarm_type = t.code AND r.priority = p.code AND r.active)
+                 WHERE NOT EXISTS (SELECT 1 FROM facility_alarm_response_policies r WHERE r.alarm_type = t.code AND r.priority = p.code AND r.active
+                         AND r.min_response_minutes IS NOT NULL)
                  ORDER BY t.n, p.n
-                """, (rs, n) -> "「" + rs.getString("type_name") + "」的「" + rs.getString("priority_name") + "」告警还没定响应时限"));
+                """, (rs, n) -> "「" + rs.getString("type_name") + "」的「" + rs.getString("priority_name") + "」告警还没定响应时限和上下限"));
         jdbc.queryForList("""
                 WITH gaps AS (
                     SELECT 1 AS kind, t.n, t.name, string_agg(p.name, '、' ORDER BY p.n) AS levels
                       FROM (VALUES (1, 'repair', '报修'), (2, 'cleaning', '保洁'), (3, 'complaint', '投诉'), (4, 'service', '其他服务请求')) t(n, code, name)
                      CROSS JOIN (VALUES (1, 'low', '低'), (2, 'medium', '中'), (3, 'high', '高'), (4, 'critical', '紧急')) p(n, code, name)
-                     WHERE NOT EXISTS (SELECT 1 FROM merchant_service_work_order_policies r WHERE r.work_order_type = t.code AND r.priority = p.code)
+                     WHERE NOT EXISTS (SELECT 1 FROM merchant_service_work_order_policies r WHERE r.work_order_type = t.code AND r.priority = p.code
+                             AND r.min_handle_minutes IS NOT NULL)
                      GROUP BY t.n, t.name
                     UNION ALL
                     SELECT 2, t.n, t.name, string_agg(p.name, '、' ORDER BY p.n)
                       FROM (VALUES (1, 'repair', '报修'), (2, 'cleaning', '保洁'), (3, 'complaint', '投诉'), (4, 'rectification', '整改'), (5, 'inspection', '巡检'),
                                    (6, 'internal_collaboration', '内部协作工单'), (7, 'other', '其他')) t(n, code, name)
                      CROSS JOIN (VALUES (1, 'normal', '普通'), (2, 'high', '高'), (3, 'urgent', '紧急')) p(n, code, name)
-                     WHERE NOT EXISTS (SELECT 1 FROM facility_work_order_policy r WHERE r.work_order_type = t.code AND r.priority = p.code AND r.active)
+                     WHERE NOT EXISTS (SELECT 1 FROM facility_work_order_policy r WHERE r.work_order_type = t.code AND r.priority = p.code AND r.active
+                             AND r.min_response_minutes IS NOT NULL AND r.min_handle_minutes IS NOT NULL)
                      GROUP BY t.n, t.name)
-                SELECT CASE kind WHEN 1 THEN '商户服务工单还没定处理时限：' ELSE '设施工单还没定响应和处理时限：' END
+                SELECT CASE kind WHEN 1 THEN '商户服务工单还没定处理时限和上下限：' ELSE '设施工单还没定响应、处理时限和上下限：' END
                        || string_agg(name || '（' || levels || '）', '、' ORDER BY n)
                   FROM gaps GROUP BY kind ORDER BY kind
                 """, String.class).forEach(missing::add);
@@ -309,6 +312,7 @@ class SiteGoLiveChecks implements GoLiveChecks {
                     CASE WHEN m.table_transfer_limit_min IS NULL THEN '转台次数' END,
                     CASE WHEN m.arrived_hold_extension_min_minutes IS NULL THEN '到店后保留时长' END,
                     CASE WHEN m.staff_booking_no_show_limit_min_pct IS NULL THEN '员工代订爽约率' END,
+                    CASE WHEN m.adjustment_review_min_level IS NULL THEN '账单调整复核层级' END,
                     CASE WHEN (SELECT r.min_value FROM saved_bottle_renewal_policy r WHERE r.policy_key = 'extension_days'
                         AND r.scope_id IN ('bar:' || m.id, 'global') ORDER BY (r.scope_id = 'global') LIMIT 1) IS NULL THEN '存酒转存顺延天数' END,
                     CASE WHEN NOT EXISTS (SELECT 1 FROM bar_business_day_configs d WHERE d.bar_id = m.id AND d.status = 'approved' AND d.effective_at <= now())
@@ -322,7 +326,8 @@ class SiteGoLiveChecks implements GoLiveChecks {
                 rs -> { missing.add("「" + rs.getString("merchant_name") + "」还没定上限和下限：" + rs.getString("blank")); }, projectId, projectId);
         jdbc.query("""
                 SELECT project_name, blank FROM (SELECT a.id, a.project_name, concat_ws('、',
-                    CASE WHEN NOT EXISTS (SELECT 1 FROM amusement_over_capacity_policy c WHERE c.project_id = a.id AND c.enabled AND c.operating_capacity > 0)
+                    CASE WHEN NOT EXISTS (SELECT 1 FROM amusement_over_capacity_policy c WHERE c.project_id = a.id AND c.enabled
+                        AND c.operating_capacity BETWEEN 1 AND a.capacity)
                         THEN '运营容量（软上限）' END,
                     CASE WHEN jsonb_array_length(a.inspection_points) = 0 THEN '巡检点位' END) AS blank
                   FROM amusement_projects a JOIN merchants m ON m.id = a.merchant_id LEFT JOIN spaces s ON s.id = a.space_id
@@ -331,6 +336,12 @@ class SiteGoLiveChecks implements GoLiveChecks {
         jdbc.query("SELECT t.ticket_name FROM ticket_types t WHERE t.project_id = ? AND t.bar_id IS NULL AND t.status = 'published' AND t.archived_at IS NULL"
                 + " AND t.delete_status = 'none' AND NOT EXISTS (SELECT 1 FROM ticket_type_gift_floors f WHERE f.ticket_type_id = t.id) AND "
                 + SalesGoLiveChecks.HAS_BAR_BENEFIT + " ORDER BY t.ticket_name", rs -> { missing.add("通票「" + rs.getString("ticket_name") + "」还没定每张最低赠酒杯数的上限和下限"); }, projectId);
+        // 会用到的规则同 TicketPricingService.resolveCustomerPrice；会员价、渠道价不强制上下限（BSM:2013 只点名这三种）。
+        jdbc.query("SELECT t.ticket_name, string_agg(DISTINCT v.name, '、') AS variants FROM ticket_types t JOIN ticket_price_rules r ON r.ticket_type_id = t.id"
+                + " AND r.status = 'active' AND r.archived_at IS NULL AND r.delete_status = 'none' AND r.min_value IS NULL"
+                + " JOIN (VALUES ('new_customer', '新人票价'), ('student', '学生票价'), ('group', '多人票价')) v(code, name) ON v.code = r.variant_type WHERE "
+                + SalesGoLiveChecks.ON_SALE + " GROUP BY t.id, t.ticket_name ORDER BY t.ticket_name",
+                rs -> { missing.add("「" + rs.getString("ticket_name") + "」的" + rs.getString("variants") + "还没定上限和下限"); }, projectId);
         if (none("bar_payroll_rules WHERE rule_kind = 'charge' AND project_id = ? AND status = 'approved' AND effective_from <= ?", projectId, today)) {
             missing.add("卡座服务费的收费比例还没定上限和下限");
         }
@@ -355,13 +366,20 @@ class SiteGoLiveChecks implements GoLiveChecks {
         Optional<PropertyFeeRateRecord> propertyFee = finance.findEffectivePropertyFeeRate(projectId, YearMonth.from(today).toString());
         if (propertyFee.isEmpty()) {
             missing.add("本月起的物业费单价还没定");
-        } else if (propertyFee.get().ratePerSquareMeterCent() > 0) {
+        } else if (propertyFee.get().minRatePerSquareMeterCent() == null) {
+            missing.add("物业费单价还没定上限和下限");
+        }
+        if (propertyFee.isPresent() && propertyFee.get().ratePerSquareMeterCent() > 0) {
             // 面积空着的商户出账时会被跳过；填 0 是没有铺位、不收。
             jdbc.query("SELECT m.merchant_name FROM merchants m WHERE " + SalesGoLiveChecks.IN_BUSINESS + " AND m.area_square_meter IS NULL ORDER BY m.merchant_name, m.id",
                     rs -> { missing.add("「" + rs.getString("merchant_name") + "」的计租面积还没填，物业费出不了账"); }, projectId, projectId);
         }
-        if (none("space_expiry_color_rules WHERE active AND project_id = ?", projectId)) {
+        List<Boolean> colours = jdbc.queryForList("SELECT min_threshold_days IS NOT NULL FROM space_expiry_color_rules WHERE active AND project_id = ?",
+                Boolean.class, projectId);
+        if (colours.isEmpty()) {
             missing.add("铺位即将到期的颜色和提前天数还没按本综合体填过");
+        } else if (colours.contains(false)) {
+            missing.add("铺位到期提前天数还没定上限和下限");
         }
         return missing;
     }

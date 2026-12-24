@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -8,6 +8,7 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.money.MoneyRounding;
@@ -89,6 +90,7 @@ public class EntityTaxService {
     /** 第十八批 DN 段第 695 条 695-R1（PGM:302「其计算精度、舍入方式……一律按照……专业财税、开票系统要求执行」）：税率版本的舍入方式闭集（V859 CHECK 同集）。 */
     public static final Map<String, String> ROUNDING_LABELS = Map.of("HALF_UP", "四舍五入", "DOWN", "直接舍去", "UP", "见分进一");
     private static final String RATE_SELECT = "SELECT c.id, c.business_entity_id, e.entity_name, c.income_type, c.tax_type, c.applicable, c.rate_bps,"
+            + " c.min_rate_bps, c.max_rate_bps,"
             + " c.rounding_mode, c.effective_from, c.reason, CASE WHEN c.status = 'withdrawn' THEN 'withdrawn'"
             // 第十八批 DS 段第 698 条 698-R1（ENUM:201「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」；
             // JDS-12）：V863 停用的出厂预填（没有复核单）显示「已停用（出厂预填未经三审）」，与经复核驳回的区分。
@@ -342,6 +344,12 @@ public class EntityTaxService {
                     }
                     if (r.applicable() == null) throw invalid("请选择有没有这笔费用");
                     if (r.rateBps() == null || r.rateBps() < 0 || r.rateBps() > 10000) throw invalid("比例须在 0%～100% 之间");
+                    // 第 1100 条 1100-R3（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）：没有这笔费用的不收上下限。
+                    if (r.applicable()) {
+                        ParameterBounds.require("税率（万分比）", 0, r.minRateBps(), r.rateBps(), r.maxRateBps(), 10000);
+                    } else if (r.minRateBps() != null || r.maxRateBps() != null) {
+                        throw invalid("没有这笔费用时不填下限和上限");
+                    }
                     String rounding = r.roundingMode() == null ? null : r.roundingMode().trim();
                     if (rounding == null || !ROUNDING_LABELS.containsKey(rounding)) throw invalid("请选择舍入方式（四舍五入、直接舍去、见分进一）");
                     if (r.effectiveFrom() == null) throw invalid("须填写生效起始日期");
@@ -366,13 +374,16 @@ public class EntityTaxService {
                     String summary = entityName + " " + INCOME_LABELS.get(incomeType) + " " + TAX_LABELS.get(taxType) + "：原生效版本 "
                             + (before == null ? "未配置" : rateText(before.applicable(), before.rateBps())
                                     + (before.effectiveFrom() == null ? "（自始有效）" : "（" + before.effectiveFrom() + " 起）"))
-                            + " → 新版本 " + rateText(r.applicable(), r.rateBps()) + "，舍入方式" + ROUNDING_LABELS.get(rounding) + "，" + from
+                            + " → 新版本 " + rateText(r.applicable(), r.rateBps())
+                            + (r.applicable() ? "（上下限 " + percent(r.minRateBps()) + "～" + percent(r.maxRateBps()) + "）" : "")
+                            + "，舍入方式" + ROUNDING_LABELS.get(rounding) + "，" + from
                             + " 起生效（此前发生的业务仍按原版本）";
                     var review = submitReview(r.idempotencyKey(), evidence, r.parallelLines(), RATE, id, reason, summary);
-                    jdbc.update("INSERT INTO settlement_tax_configs(id, business_entity_id, income_type, tax_type, applicable, rate_bps, rounding_mode,"
-                                    + " effective_from, status, is_draft, reason, evidence_attachment_ids, review_id, created_by, updated_by, updated_at)"
-                                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', TRUE, ?, ?::jsonb, ?, ?, ?, clock_timestamp())",
-                            id, entity, incomeType, taxType, r.applicable(), r.rateBps(), rounding, from, reason, encode(evidence), review.reviewId(),
+                    jdbc.update("INSERT INTO settlement_tax_configs(id, business_entity_id, income_type, tax_type, applicable, rate_bps, min_rate_bps,"
+                                    + " max_rate_bps, rounding_mode, effective_from, status, is_draft, reason, evidence_attachment_ids, review_id, created_by, updated_by, updated_at)"
+                                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', TRUE, ?, ?::jsonb, ?, ?, ?, clock_timestamp())",
+                            id, entity, incomeType, taxType, r.applicable(), r.rateBps(), r.minRateBps(), r.maxRateBps(), rounding, from,
+                            reason, encode(evidence), review.reviewId(),
                             auth.currentActor().id(), auth.currentActor().id());
                     return jdbc.query(RATE_SELECT + " WHERE c.id = ?", this::rateRow, id).getFirst();
                 }, saved -> ((EntityTaxDeclaration.Rate) saved).id(), Map.of());
@@ -626,13 +637,18 @@ public class EntityTaxService {
 
     private EntityTaxDeclaration.Rate rateRow(ResultSet rs, int n) throws SQLException {
         return new EntityTaxDeclaration.Rate(rs.getString("id"), rs.getString("business_entity_id"), rs.getString("entity_name"),
-                rs.getString("income_type"), rs.getString("tax_type"), rs.getBoolean("applicable"), rs.getInt("rate_bps"), rs.getString("rounding_mode"),
+                rs.getString("income_type"), rs.getString("tax_type"), rs.getBoolean("applicable"), rs.getInt("rate_bps"),
+                rs.getObject("min_rate_bps", Integer.class), rs.getObject("max_rate_bps", Integer.class), rs.getString("rounding_mode"),
                 rs.getObject("effective_from", LocalDate.class), rs.getString("reason"), rs.getString("review_status"), rs.getString("review_id"),
                 rs.getString("created_by"));
     }
 
     private static String rateText(boolean applicable, int bps) {
-        return applicable ? "有，" + BigDecimal.valueOf(bps, 2).toPlainString() + "%" : "没有这笔费用";
+        return applicable ? "有，" + percent(bps) : "没有这笔费用";
+    }
+
+    private static String percent(int bps) {
+        return BigDecimal.valueOf(bps, 2).toPlainString() + "%";
     }
 
     private <T> List<T> list(String text, Class<T> type) {

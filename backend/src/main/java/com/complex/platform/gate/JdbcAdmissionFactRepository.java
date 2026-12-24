@@ -146,6 +146,17 @@ public class JdbcAdmissionFactRepository {
         return !owners.isEmpty() && !owners.contains(merchantId);
     }
 
+    /** 1100-R12（BSM:2019「按可配置层级主管复核（业务参数，按酒吧可配…）」）：账单所属酒吧配的复核层级代码，没配返回空。 */
+    public Optional<String> billAdjustmentReviewLevel(String billId) {
+        return jdbcTemplate.queryForList("""
+                SELECT CASE m.adjustment_review_level WHEN 1 THEN 'one_level_up' WHEN 2 THEN 'two_levels_up' ELSE 'top_authority' END
+                  FROM bar_bills b
+                  JOIN merchants m ON m.id = b.merchant_id
+                 WHERE b.id = :bill_id
+                   AND m.adjustment_review_level IS NOT NULL
+                """, Map.of("bill_id", billId), String.class).stream().findFirst();
+    }
+
     public Optional<String> resolveSpaceId(String objectType, String objectId) {
         if (objectType == null || objectType.isBlank() || objectId == null || objectId.isBlank()) {
             return Optional.empty();

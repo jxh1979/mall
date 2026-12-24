@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -51,7 +51,7 @@ const RATES = [
   { id: "stc_3", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "goods", tax_type: "cultural_fee", applicable: false, rate_bps: 0,
     effective_from: "2026-04-01", reason: "供货货款不计", status: "rejected", review_id: "review_10", rounding_mode: "UP" },
   { id: "stc_4", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "all", tax_type: "corporate_income", applicable: true, rate_bps: 2500,
-    effective_from: "2026-01-01", reason: "企业所得税比例", status: "approved", review_id: "review_11", rounding_mode: "HALF_UP" },
+    min_rate_bps: 1500, max_rate_bps: 3000, effective_from: "2026-01-01", reason: "企业所得税比例", status: "approved", review_id: "review_11", rounding_mode: "HALF_UP" },
   // 第十八批 DS 段第 698 条 698-R1：V863 停用的出厂预填（没有复核单）；第 710 条：本人提交审批中的版本与已撤回的版本。
   { id: "stc_ticket_vat", business_entity_id: null, entity_name: null, income_type: "ticket", tax_type: "vat", applicable: true, rate_bps: 600,
     effective_from: null, reason: "出厂预填未经财务、税务、法务三审与最高确认，按第 698 条停用", status: "retired", review_id: null, rounding_mode: "HALF_UP" },
@@ -223,6 +223,8 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     fireEvent.change(screen.getByTestId("entity-tax-rate-tax"), { target: { value: "vat" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-income"), { target: { value: "catering" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-percent"), { target: { value: "9" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-min"), { target: { value: "3" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-max"), { target: { value: "13" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-from"), { target: { value: "2026-03-01" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-reason"), { target: { value: "餐饮增值税调整" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-rounding"), { target: { value: "HALF_UP" } });
@@ -240,6 +242,8 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
       tax_type: "vat",
       applicable: true,
       rate_bps: 900,
+      min_rate_bps: 300,
+      max_rate_bps: 1300,
       rounding_mode: "HALF_UP",
       effective_from: "2026-03-01",
       reason: "餐饮增值税调整",
@@ -266,6 +270,8 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     expect(screen.getByTestId("entity-tax-rate-rounding").textContent).toContain("见分进一");
     fireEvent.change(screen.getByTestId("entity-tax-rate-income"), { target: { value: "catering" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-percent"), { target: { value: "6" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-min"), { target: { value: "0" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-max"), { target: { value: "13" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-from"), { target: { value: "2026-03-01" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-reason"), { target: { value: "按开票系统口径舍去" } });
     for (const code of ["finance_review", "tax_review", "legal_review"]) {
@@ -281,6 +287,36 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     fireEvent.click(screen.getByTestId("entity-tax-rate-save"));
     await waitFor(() => expect(lastPost?.url).toContain("/api/v1/finance/entity-taxes/rates"));
     expect(lastPost?.body).toMatchObject({ income_type: "catering", tax_type: "vat", rate_bps: 600, rounding_mode: "DOWN" });
+  });
+
+  // 第 1100 条 1100-R3（BSM:521「还必须写明取值的上限与下限，超出该区间的配置一律拒绝生效」；规矩 112）：有这笔费用的税率须连同上下限一起填；「没有这笔费用」不收上下限。
+  it("税率须连同上下限一起填，越界不提交；没有这笔费用时不出上下限框、也不带上下限；列表显示上下限", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-tab-rates")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("entity-tax-tab-rates"));
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-rate-row-stc_4")?.textContent).toContain("25.00%（上下限 15.00%～30.00%）"));
+    expect(screen.getByTestId("entity-tax-rate-row-stc_1").textContent).toContain("6.00%（上下限没填）");
+    fireEvent.click(screen.getByTestId("entity-tax-rate-open"));
+    fireEvent.change(screen.getByTestId("entity-tax-rate-income"), { target: { value: "catering" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-percent"), { target: { value: "6" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-rounding"), { target: { value: "HALF_UP" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-from"), { target: { value: "2026-03-01" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-reason"), { target: { value: "餐饮不计" } });
+    for (const code of ["finance_review", "tax_review", "legal_review"]) {
+      fireEvent.change(screen.getByTestId(`entity-tax-rate-${code}`), { target: { value: `usr_${code}` } });
+    }
+    for (const [min, max] of [["", "13"], ["7", "13"], ["3", "101"]]) {
+      fireEvent.change(screen.getByTestId("entity-tax-rate-min"), { target: { value: min } });
+      fireEvent.change(screen.getByTestId("entity-tax-rate-max"), { target: { value: max } });
+      fireEvent.click(screen.getByTestId("entity-tax-rate-guided-next"));
+      expect(screen.getByTestId("entity-tax-rate-guided-error").textContent).toContain("下限和上限");
+    }
+    fireEvent.click(screen.getByTestId("entity-tax-rate-applicable"));
+    expect(screen.queryByTestId("entity-tax-rate-min")).toBeNull();
+    fireEvent.click(screen.getByTestId("entity-tax-rate-guided-next"));
+    fireEvent.click(screen.getByTestId("entity-tax-rate-save"));
+    await waitFor(() => expect(lastPost?.body).toMatchObject({ applicable: false, rate_bps: 0 }));
+    expect(lastPost?.body).not.toHaveProperty("min_rate_bps");
   });
 
   // 第十八批 BU 段 374-R4（ENUM:201「每个主体 × 每类收入 × 每种税（增值税/文化事业建设费/附加税）后台各自配」；BSM:1760「税率、税目、发票对象和红冲流程

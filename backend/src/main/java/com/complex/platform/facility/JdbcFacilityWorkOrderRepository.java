@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -28,7 +28,8 @@ class JdbcFacilityWorkOrderRepository implements FacilityWorkOrderRepository {
     /** 在办六态（{@link FacilityWorkOrderService#ACTIVE_STATUSES}）。 */
     private static final String ACTIVE = "('pending_assign','assigned','processing','pending_review','pending_acceptance','accepted')";
     private static final String POLICY_COLS = """
-            id, work_order_type, priority, response_minutes, handle_minutes, requires_acceptance, acceptance_by,
+            id, work_order_type, priority, response_minutes, min_response_minutes, max_response_minutes,
+            handle_minutes, min_handle_minutes, max_handle_minutes, requires_acceptance, acceptance_by,
             active, created_at, updated_at
             """;
 
@@ -49,15 +50,19 @@ class JdbcFacilityWorkOrderRepository implements FacilityWorkOrderRepository {
     @Override
     public FacilityWorkOrderPolicyRecord savePolicy(FacilityWorkOrderPolicyRecord r) {
         jdbcTemplate.update("""
-                INSERT INTO facility_work_order_policy (id, work_order_type, priority, response_minutes,
-                    handle_minutes, requires_acceptance, acceptance_by, active, created_at, updated_at)
-                VALUES (:id, :work_order_type, :priority, :response_minutes, :handle_minutes,
-                    :requires_acceptance, :acceptance_by, :active, :created_at, :updated_at)
+                INSERT INTO facility_work_order_policy (id, work_order_type, priority, response_minutes, min_response_minutes, max_response_minutes,
+                    handle_minutes, min_handle_minutes, max_handle_minutes, requires_acceptance, acceptance_by, active, created_at, updated_at)
+                VALUES (:id, :work_order_type, :priority, :response_minutes, :min_response_minutes, :max_response_minutes,
+                    :handle_minutes, :min_handle_minutes, :max_handle_minutes, :requires_acceptance, :acceptance_by, :active, :created_at, :updated_at)
                 ON CONFLICT (id) DO UPDATE SET
                     work_order_type = EXCLUDED.work_order_type,
                     priority = EXCLUDED.priority,
                     response_minutes = EXCLUDED.response_minutes,
+                    min_response_minutes = EXCLUDED.min_response_minutes,
+                    max_response_minutes = EXCLUDED.max_response_minutes,
                     handle_minutes = EXCLUDED.handle_minutes,
+                    min_handle_minutes = EXCLUDED.min_handle_minutes,
+                    max_handle_minutes = EXCLUDED.max_handle_minutes,
                     requires_acceptance = EXCLUDED.requires_acceptance,
                     acceptance_by = EXCLUDED.acceptance_by,
                     active = EXCLUDED.active,
@@ -233,7 +238,9 @@ class JdbcFacilityWorkOrderRepository implements FacilityWorkOrderRepository {
         return new MapSqlParameterSource()
                 .addValue("id", r.id()).addValue("work_order_type", r.workOrderType())
                 .addValue("priority", r.priority()).addValue("response_minutes", r.responseMinutes())
-                .addValue("handle_minutes", r.handleMinutes()).addValue("requires_acceptance", r.requiresAcceptance())
+                .addValue("min_response_minutes", r.minResponseMinutes()).addValue("max_response_minutes", r.maxResponseMinutes())
+                .addValue("handle_minutes", r.handleMinutes()).addValue("min_handle_minutes", r.minHandleMinutes())
+                .addValue("max_handle_minutes", r.maxHandleMinutes()).addValue("requires_acceptance", r.requiresAcceptance())
                 .addValue("acceptance_by", r.acceptanceBy()).addValue("active", r.active())
                 .addValue("created_at", timestampWithTimeZone(r.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(r.updatedAt()));
@@ -258,7 +265,8 @@ class JdbcFacilityWorkOrderRepository implements FacilityWorkOrderRepository {
     private FacilityWorkOrderPolicyRecord mapPolicy(ResultSet rs, int n) throws SQLException {
         return new FacilityWorkOrderPolicyRecord(
                 rs.getString("id"), rs.getString("work_order_type"), rs.getString("priority"),
-                rs.getInt("response_minutes"), rs.getInt("handle_minutes"), rs.getBoolean("requires_acceptance"),
+                rs.getInt("response_minutes"), nullableInt(rs, "min_response_minutes"), nullableInt(rs, "max_response_minutes"),
+                rs.getInt("handle_minutes"), nullableInt(rs, "min_handle_minutes"), nullableInt(rs, "max_handle_minutes"), rs.getBoolean("requires_acceptance"),
                 rs.getString("acceptance_by"), rs.getBoolean("active"),
                 nullableInstant(rs, "created_at"), nullableInstant(rs, "updated_at"));
     }

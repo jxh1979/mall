@@ -74,7 +74,7 @@ class RefundAuthorizationJdbcIntegrationTests {
         String user = "usr_" + java.util.UUID.randomUUID();
         List<String> projects = List.of("project_admin_web_1794000000123_k3f9x2ab", "project_admin_web_1794000050456_p7q1z8cd");
         assertThatCode(() -> projects.forEach(project -> {
-            configService.upsertLimit(new RefundAuthorityLimitRequest("limit-893", "staff", user, "ticket", 10_000L, project, "active"));
+            configService.upsertLimit(new RefundAuthorityLimitRequest("limit-893", "staff", user, "ticket", 10_000L, 0L, 10_000L, project, "active"));
             configService.upsertRule(new RefundAutoRuleRequest("rule-893", "ticket", "expired_unused", true, project, "active"));
         })).doesNotThrowAnyException();
         for (String project : projects) {

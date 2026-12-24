@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -373,7 +373,7 @@ class ConfigDraftWithdrawWebTests {
     private ResultActions saveMeituan(long fixedCent, LocalDate from) throws Exception {
         return postJson(drafter, BASE + "/channel-fee", """
                 {"idempotency_key": "%s", "project_id": "%s", "fee_layer": "sales", "channel": "meituan", "fee_bps": 0, "fixed_amount_cent": %d,
-                 "effective_from": "%s"}""".formatted(key(), fx.project, fixedCent, from));
+                 "min_fee_value": 1, "max_fee_value": 10000, "effective_from": "%s"}""".formatted(key(), fx.project, fixedCent, from));
     }
 
     private String channelDraft() {

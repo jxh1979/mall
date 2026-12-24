@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import java.time.Instant;
@@ -113,6 +113,7 @@ public record EntityTaxDeclaration(
      * 233-R2 税率版本（V646 settlement_tax_configs，按主体 × 收入类型 × 税种）：businessEntityId 为空＝平台默认；effectiveFrom 为空＝出厂种子、自始有效；
      * status 由 is_draft 与 status 两列换算：pending_review 待财税法审核与最高确认、approved 已生效、rejected 已驳回；第十八批 DS 段第 698 条：
      * retired 已停用（出厂预填未经三审，V863 停用、没有复核单）、withdrawn 已撤回（第 710 条）。createdBy 为提交人（出厂种子为空），页面据此把非提交人的撤回钮置灰。
+     * 第 1100 条 1100-R3：minRateBps、maxRateBps 为比例的下限、上限（万分比），空＝还没填或没有这笔费用。
      */
     public record Rate(
             String id,
@@ -122,6 +123,8 @@ public record EntityTaxDeclaration(
             String taxType,
             boolean applicable,
             int rateBps,
+            Integer minRateBps,
+            Integer maxRateBps,
             // 695-R1 该版本涉税金额的舍入方式（HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一，精度到分；PGM:302）。
             String roundingMode,
             LocalDate effectiveFrom,
@@ -136,7 +139,7 @@ public record EntityTaxDeclaration(
     public record WithdrawRequest(String idempotencyKey) {
     }
 
-    /** 233-R2「提交税率版本」：rateBps 万分比 0～10000（页面按百分数输入后转换）；企业所得税 incomeType 固定 all；其他税费不配比例。 */
+    /** 233-R2「提交税率版本」：rateBps 万分比 0～10000（页面按百分数输入后转换），有这笔费用时连同上下限必填；企业所得税 incomeType 固定 all；其他税费不配比例。 */
     public record RateRequest(
             String idempotencyKey,
             String businessEntityId,
@@ -144,6 +147,8 @@ public record EntityTaxDeclaration(
             String taxType,
             Boolean applicable,
             Integer rateBps,
+            Integer minRateBps,
+            Integer maxRateBps,
             // 695-R1 必填，闭集 HALF_UP、DOWN、UP。
             String roundingMode,
             LocalDate effectiveFrom,

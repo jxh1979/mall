@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -95,6 +95,23 @@ class AmusementSoftCapacityDisposalJdbcTests {
         verify("second").andExpect(status().isOk()).andExpect(jsonPath("$.data.operating_capacity_reached").value(true));
     }
 
+    /**
+     * 第 1100 条 1100-R11（ENUM:154「动态容量只在单个项目运营容量（软上限）的已批准配置范围内调整……不改变安全容量」；BSM:1296）：启用时软上限须在 1 人到项目安全容量之间，
+     * 超过或填 0 都 400 并写明范围；停用时不核。
+     */
+    @Test void operatingCapacityMustStayWithinSafetyCapacity() throws Exception {
+        seed(5);
+        policy(5, "block_hard").andExpect(status().isOk());
+        for (int outside : new int[] {6, 0}) {
+            policy(outside, "block_hard").andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.message").value("软上限须在 1 人到项目安全容量 5 人之间"));
+        }
+        assertThat(jdbc.queryForObject("SELECT operating_capacity FROM amusement_over_capacity_policy WHERE project_id=?", Integer.class, f.project()))
+                .isEqualTo(5);
+        policy(0, "block_hard", false).andExpect(status().isOk()).andExpect(jsonPath("$.data.enabled").value(false));
+    }
+
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
 
     private void seed(int capacity) {
@@ -108,10 +125,14 @@ class AmusementSoftCapacityDisposalJdbcTests {
 
     /** 后台「项目与场次」页软上限处置方式表单实发形状。 */
     private ResultActions policy(int operatingCapacity, String mode) throws Exception {
+        return policy(operatingCapacity, mode, true);
+    }
+
+    private ResultActions policy(int operatingCapacity, String mode, boolean enabled) throws Exception {
         return mockMvc.perform(put("/api/v1/amusement/projects/" + f.project() + "/over-capacity-policy").with(web(configurer))
                 .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of(
                         "idempotency_key", "a409-policy-" + UUID.randomUUID(), "operating_capacity", operatingCapacity,
-                        "disposal_mode", mode))));
+                        "disposal_mode", mode, "enabled", enabled))));
     }
 
     /** 员工端门票核销屏实发形状（蛇形键、credential_type=qr）。 */

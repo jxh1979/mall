@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.94
+# P0 OpenAPI Operation 验收矩阵 V1.95
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1560 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1562 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -393,6 +393,8 @@
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/table-transfer-limit` | `configureMerchantTableTransferLimit` | 配置酒吧转台次数上限(值与上下限同配) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.table_transfer_limit_configured` | `merchant.table_transfer_limit_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | `getMerchantArrivedHoldExtension` | 查询酒吧到店顺延时长 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `not_applicable` |
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | `configureMerchantArrivedHoldExtension` | 配置酒吧到店顺延时长（值与上下限同配） | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.arrived_hold_extension_configured` | `merchant.arrived_hold_extension_config_failed` |
+| platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | `getAdjustmentReviewLevel` | 查询酒吧账单调整的复核层级 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `not_applicable` |
+| platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/adjustment-review-level` | `configureAdjustmentReviewLevel` | 配置酒吧账单调整的复核层级（层级与上下限同配） | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.adjustment_review_level_configured` | `merchant.adjustment_review_level_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | `getMerchantStaffBookingNoShowLimit` | 查询酒吧员工代订爽约率上限 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `merchant.view_failed` |
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | `configureMerchantStaffBookingNoShowLimit` | 配置酒吧员工代订爽约率上限(值与上下限同配) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.staff_booking_no_show_limit_configured` | `merchant.staff_booking_no_show_limit_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | `getMerchantPourLossRate` | 查询酒吧损耗率阈值 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `merchant.view_failed` |

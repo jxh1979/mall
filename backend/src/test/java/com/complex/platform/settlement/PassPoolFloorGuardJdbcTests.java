@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -348,12 +348,12 @@ class PassPoolFloorGuardJdbcTests {
     }
 
     private String channelFee(String layer, String channel, int bps, Long fixed) {
-        return body("\"project_id\": \"%s\", \"fee_layer\": \"%s\", \"channel\": \"%s\", \"fee_bps\": %d, \"fixed_amount_cent\": %s"
+        return body("\"project_id\": \"%s\", \"fee_layer\": \"%s\", \"channel\": \"%s\", \"fee_bps\": %d, \"fixed_amount_cent\": %s, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(fx.project, layer, channel, bps, fixed), tomorrow);
     }
 
     private String serviceFee(String merchant, String ticketType, int bps, LocalDate from) {
-        return body("\"project_id\": \"%s\", \"merchant_id\": %s, \"ticket_type_id\": \"%s\", \"fee_bps\": %d"
+        return body("\"project_id\": \"%s\", \"merchant_id\": %s, \"ticket_type_id\": \"%s\", \"fee_bps\": %d, \"min_fee_value\": 1, \"max_fee_value\": 10000"
                 .formatted(fx.project, quoted(merchant), ticketType, bps), from);
     }
 

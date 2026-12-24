@@ -1,7 +1,8 @@
-// 文件版本：V0.30
+// 文件版本：V0.31
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
+import { BoundsInputs, boundsText, inWholeBounds } from "../components/BoundsInputs";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { Tabs } from "antd";
@@ -45,7 +46,7 @@ type FlowTemplate = {
 const CONTRACT_TYPES = ["new", "expiry_termination", "change"];
 const CONTRACT_TYPE_LABELS: Record<string, string> = { new: "新建", expiry_termination: "到期终止", change: "变更" };
 const LINE_LABELS: Record<string, string> = { business_review: "业务审核", finance_review: "财务审核", legal_review: "法务审核", tax_review: "税务审核" };
-type ColorRule = { id: string; projectId?: string | null; categoryName: string; color: string; thresholdDays: number };
+type ColorRule = { id: string; projectId?: string | null; categoryName: string; color: string; thresholdDays: number; minThresholdDays?: number | null; maxThresholdDays?: number | null };
 // 第十八批 BW 段 386-R2（BSM:1354「分类、颜色和提前天数按综合体后台可配」）：着色分类按综合体取（该综合体自己的，没有则平台默认）；不选＝本人所在综合体。
 const colorRulesPath = (projectId: string) =>
   "/api/v1/contracts/expiry-color-rules" + (projectId ? `?project_id=${encodeURIComponent(projectId)}` : "");
@@ -171,7 +172,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [spaceId, setSpaceId] = React.useState("");
   const [billPeriod, setBillPeriod] = React.useState("");
   // 386-R2/R3：projectId＝着色分类所属综合体（空＝本人所在综合体）；id＝正在改的那一条（空＝新增）。
-  const [colorForm, setColorForm] = React.useState({ id: "", projectId: "", categoryName: "", color: "#F59E0B", thresholdDays: "30" });
+  const [colorForm, setColorForm] = React.useState({ id: "", projectId: "", categoryName: "", color: "#F59E0B", thresholdDays: "30", minDays: "", maxDays: "" });
   // 批2b: 提成规则(阶梯超额累进)配置——填合同条款时建，挂 contract_id。
   const [turnoverForm, setTurnoverForm] = React.useState({ contractId: "", merchantId: "", ruleName: "", minYuan: "", effectiveFrom: "", effectiveTo: "" });
   const [turnoverTiers, setTurnoverTiers] = React.useState<Array<{ upperWan: string; ratePct: string }>>([{ upperWan: "", ratePct: "" }]);
@@ -624,16 +625,17 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   async function addColorRule() {
-    const days = Number(colorForm.thresholdDays);
-    if (!colorForm.categoryName.trim() || !Number.isFinite(days) || days <= 0) {
-      setGlobalError("着色分类需填写分类名与正整数提前天数");
+    // 1100-R8（BSM:521；规矩 112）：提前天数连同上下限一起填。
+    if (!colorForm.categoryName.trim() || !inWholeBounds(colorForm.thresholdDays, colorForm.minDays, colorForm.maxDays, 1)) {
+      setGlobalError("着色分类需填写分类名、提前天数和它的下限和上限（天，正整数），提前天数须在上下限内");
       return;
     }
     const editing = colorForm.id;
     try {
       await api.post("/api/v1/contracts/expiry-color-rules", {
         id: editing || undefined, projectId: colorForm.projectId || undefined,
-        categoryName: colorForm.categoryName.trim(), color: colorForm.color, thresholdDays: days,
+        categoryName: colorForm.categoryName.trim(), color: colorForm.color,
+        thresholdDays: Number(colorForm.thresholdDays), minThresholdDays: Number(colorForm.minDays), maxThresholdDays: Number(colorForm.maxDays),
       });
     } catch (e) {
       setGlobalError(e instanceof Error ? e.message : String(e));
@@ -1158,11 +1160,11 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                 <tr key={r.id} data-testid={`contract-color-${r.id}`}>
                   <td>{r.categoryName}</td>
                   <td><span style={{ background: r.color, padding: "0 12px" }}>{r.color}</span></td>
-                  <td>{r.thresholdDays}</td>
+                  <td>{r.thresholdDays}{boundsText(r.minThresholdDays, r.maxThresholdDays)}</td>
                   <td>{r.projectId ? "本综合体" : "平台默认"}</td>
                   <td>{r.projectId ? (<>
                     <PermissionButton permissionsState={effectivePermissions} permissions={COLOR_CFG} data-testid={`contract-color-edit-${r.id}`}
-                      onClick={() => setColorForm({ ...colorForm, id: r.id, categoryName: r.categoryName, color: r.color, thresholdDays: String(r.thresholdDays) })}>改</PermissionButton>
+                      onClick={() => setColorForm({ ...colorForm, id: r.id, categoryName: r.categoryName, color: r.color, thresholdDays: String(r.thresholdDays), minDays: String(r.minThresholdDays ?? ""), maxDays: String(r.maxThresholdDays ?? "") })}>改</PermissionButton>
                     <PermissionButton permissionsState={effectivePermissions} permissions={COLOR_CFG} data-testid={`contract-color-remove-${r.id}`}
                       onClick={() => void removeColorRule(r)}>移除</PermissionButton>
                   </>) : null}</td>
@@ -1176,6 +1178,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           <input aria-label="分类名" placeholder="分类名(如 临期红)" value={colorForm.categoryName} onChange={(e) => setColorForm({ ...colorForm, categoryName: e.target.value })} />
           <input aria-label="颜色" type="color" value={colorForm.color} onChange={(e) => setColorForm({ ...colorForm, color: e.target.value })} />
           <input aria-label="提前天数" type="number" min="1" placeholder="提前天数" value={colorForm.thresholdDays} onChange={(e) => setColorForm({ ...colorForm, thresholdDays: e.target.value })} />
+          <BoundsInputs name="提前天数" unit="天" min={colorForm.minDays} max={colorForm.maxDays} testId="contract-color-days" onChange={(minDays, maxDays) => setColorForm({ ...colorForm, minDays, maxDays })} />
           <PermissionButton permissionsState={effectivePermissions} permissions={COLOR_CFG}
             data-testid="contract-color-add" onClick={() => void addColorRule()}>{colorForm.id ? "保存修改" : "新增着色分类"}</PermissionButton>
         </div>

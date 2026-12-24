@@ -1,7 +1,8 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.ticketing.dto.EntitlementTemplateRequest;
@@ -232,6 +233,20 @@ public class TicketCatalogService {
         validateNonNegative(actual.weekdayPriceCent(), "weekday_price_cent");
         validateNonNegative(actual.weekendPriceCent(), "weekend_price_cent");
         validateNonNegative(actual.holidayPriceCent(), "holiday_price_cent");
+        // 第 1100 条 1100-R10（BSM:2013「新人优惠、学生票、多人票……须同时配置上下限」；BSM:521）：这三种必填；会员价、渠道价可不填，填了照核。
+        if (Set.of("new_customer", "student", "group").contains(variantType) || actual.minValue() != null || actual.maxValue() != null) {
+            if (amountDelta) {
+                ParameterBounds.require("加减金额（分）", null, actual.minValue(), actual.adjustmentAmountCent(), actual.maxValue(), null);
+            } else if ("fixed_price".equals(priceMode)) {
+                for (Long price : new Long[] {actual.weekdayPriceCent(), actual.weekendPriceCent(), actual.holidayPriceCent()}) {
+                    if (price != null) {
+                        ParameterBounds.require("固定价（分）", 0, actual.minValue(), price, actual.maxValue(), null);
+                    }
+                }
+            } else {
+                ParameterBounds.require("折扣（百分数）", 0, actual.minValue(), actual.discountRate(), actual.maxValue(), 100);
+            }
+        }
         Instant now = Instant.now();
         // 第十八批 AS 段 297-R2（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」；裁决 61「改动另存一份
         //   草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架跨域组合通票新建派生价只存进草稿版、返回草稿态，不进现表，获批时写入。
@@ -253,7 +268,8 @@ public class TicketCatalogService {
                 now,
                 now,
                 null, null, "none", null, null, null,
-                amountDelta ? actual.adjustmentAmountCent() : null
+                amountDelta ? actual.adjustmentAmountCent() : null,
+                null, actual.minValue(), actual.maxValue()
         );
         if (staged) {
             Draft d = openDraft(ruleTicketType, bindings);

@@ -1,7 +1,8 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { BoundsInputs, inBounds } from "../components/BoundsInputs";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps } from "../types";
 import { PermissionButton } from "../security/Can";
@@ -15,7 +16,7 @@ import { RowActions, type RowAction } from "../components/RowActions";
 import { BarArrivalReminderSection, TicketExpiryReminderSection } from "./CustomerFacingSettingsSections";
 import { dynamicAdjustment, dynamicConditions } from "./DynamicPricingPage";
 import { TicketRefundableRequest } from "./TicketRefundableRequest";
-import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
+import { priceBounds, priceModeLabel, priceModeValue } from "./ticketPriceModes";
 import { TICKET_SALE_STATUS_LABELS, TicketTypeSaleSettings, saleTimeLabel } from "./TicketTypeSaleSettings";
 import { ConcessionApplicationSelect } from "./TicketConcessionApplicationSelect";
 import { TicketFinalApproverField } from "./TicketFinalApproverField";
@@ -77,6 +78,9 @@ type PriceRuleRow = {
   weekdayPriceCent: number | null;
   // 第十八批 AW 段 338-R3：按基础价加减金额（分，负数为减免），只在 amount_delta 时有值。
   adjustmentAmountCent?: number | null;
+  // 1100-R10：下限、上限，折扣是百分数，固定价与加减金额是分；空＝没填过。
+  minValue?: number | null;
+  maxValue?: number | null;
   status: string;
   archivedAt?: string | null;
   deleteStatus?: string;
@@ -198,7 +202,8 @@ type RuleVersionRow = {
   domainAllocations: Array<{ domain: string; domainName: string | null; componentTotalCent: number; discountShareCent: number; roundingShareCent: number }>;
   // 第十八批 AS 段 297-R4（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」）：版本另记的两份清单。
   priceRules: Array<{ id: string; variantType: string; priceMode: string; weekdayPriceCent: number | null; weekendPriceCent: number | null;
-    holidayPriceCent: number | null; discountRate: number | string | null; channelId: string | null; adjustmentAmountCent?: number | null }>;
+    holidayPriceCent: number | null; discountRate: number | string | null; channelId: string | null; adjustmentAmountCent?: number | null;
+    minValue?: number | string | null; maxValue?: number | string | null }>;
   dynamicPricingRules: Array<{ id: string; ruleName: string; priority: number; effectiveFrom: string; effectiveTo: string; salesChannel: string | null;
     adjustmentType: string; adjustmentRate: number | string | null; adjustmentAmountCent: number | null;
     conditionRule?: { timeFrom?: string; timeTo?: string; daySoldMin?: number } | null }>;
@@ -282,7 +287,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   // 区3 通票组装（票种绑权益）
   const [bindForm, setBindForm] = React.useState({ ticketTypeId: "", templateId: "", quantity: "1", totalTimes: "1", numPeople: "1", componentPriceYuan: "", costBearer: "", applicationId: "" });
   // 区4 派生价规则
-  const [ruleForm, setRuleForm] = React.useState({ ticketTypeId: "", variantType: "new_customer", priceMode: "derive_from_calendar_price", discount: "80", fixedYuan: "", amountYuan: "" }); // 第十八批 AT 段 334-R1：折扣按百分数（80＝八折），同后端 0～100。
+  const [ruleForm, setRuleForm] = React.useState({ ticketTypeId: "", variantType: "new_customer", priceMode: "derive_from_calendar_price", discount: "80", fixedYuan: "", amountYuan: "", min: "", max: "" }); // 第十八批 AT 段 334-R1：折扣按百分数（80＝八折），同后端 0～100。
   // 批3 第三方券:把权益模板配成第三方券 + 对账文件核销回流导入。
   const [pvConfig, setPvConfig] = React.useState({ templateId: "", settlementMode: "free_marketing", partnerKind: "merchant", partnerId: "", internalYuan: "" });
   const [pvRedeem, setPvRedeem] = React.useState({ code: "", redeemedDate: "", externalRef: "" });
@@ -384,7 +389,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         { label: "票种", value: <TraceLink navigateTo={navigateTo} pageId="ADM-TKT-001" objectId={row.ticketTypeId}>{tickets.find((t) => t.id === row.ticketTypeId)?.ticketName ?? row.ticketTypeId}</TraceLink> },
         { label: "人群/渠道", value: VARIANT_LABELS[row.variantType] ?? row.variantType },
         { label: "定价方式", value: priceModeLabel(row.priceMode) },
-        { label: "折扣/价格", value: priceModeValue(row) },
+        { label: "折扣/价格", value: priceModeValue(row) + priceBounds(row) },
         { label: "状态", value: formatBusinessStatus(row.status) },
         { label: "规则编号", value: row.id },
       ],
@@ -725,6 +730,15 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       setGlobalError("按基础价加减金额须填不为 0 的加减金额（元，负数为减免）");
       return;
     }
+    // 1100-R10（BSM:2013「新人优惠、学生票、多人票……须同时配置上下限」）：这三种必填；会员价、渠道价可不填，填了照核。
+    const percent = !fixed && !amountDelta;
+    const bounded = ["new_customer", "student", "group"].includes(ruleForm.variantType) || ruleForm.min.trim() !== "" || ruleForm.max.trim() !== "";
+    if (bounded && !(inBounds(fixed ? ruleForm.fixedYuan : amountDelta ? ruleForm.amountYuan : ruleForm.discount, ruleForm.min, ruleForm.max, amountDelta ? null : 0)
+      && (!percent || Number(ruleForm.max) <= 100))) {
+      setGlobalError(`派生价、下限、上限（${percent ? "%" : "元"}）须同时填写，且 ${amountDelta ? "" : "0 ≤ "}下限 ≤ 派生价 ≤ 上限${percent ? " ≤ 100" : ""}`);
+      return;
+    }
+    const bound = (value: string) => (!bounded ? null : percent ? Number(value) : Math.round(Number(value) * 100));
     try {
       const saved = await api.post<{ status?: string }>("/api/v1/ticketing/price-rules", {
         idempotency_key: crypto.randomUUID(),
@@ -736,6 +750,8 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         weekday_price_cent: fixed ? Math.round(Number(ruleForm.fixedYuan) * 100) : null,
         weekend_price_cent: fixed ? Math.round(Number(ruleForm.fixedYuan) * 100) : null,
         holiday_price_cent: fixed ? Math.round(Number(ruleForm.fixedYuan) * 100) : null,
+        min_value: bound(ruleForm.min),
+        max_value: bound(ruleForm.max),
       });
       // 第十八批 AS 段 297-R4（第十八批裁决 63、61）：已上架跨域组合通票的派生价只存进规则草稿版（后端回 draft），提交审批获批后生效。
       if (saved?.status === "draft") {
@@ -1179,7 +1195,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         <div key={p.id}>{`${VARIANT_LABELS[p.variantType] ?? p.variantType} · ${p.priceMode === "fixed_price"
           ? `固定价 平日 ¥${yuan(p.weekdayPriceCent)}、周末 ¥${yuan(p.weekendPriceCent)}、节假日 ¥${yuan(p.holidayPriceCent)}`
           : p.priceMode === "amount_delta" ? `按基础价${priceModeValue(p)}`
-          : `按基础价 ${String(p.discountRate ?? "—")}%`} · ${p.channelId ? formatBusinessStatus(p.channelId) : "全部渠道"}`}</div>
+          : `按基础价 ${String(p.discountRate ?? "—")}%`}${priceBounds(p)} · ${p.channelId ? formatBusinessStatus(p.channelId) : "全部渠道"}`}</div>
       )))],
       ["动态价规则", (v) => (v.dynamicPricingRules.length === 0 ? "无" : v.dynamicPricingRules.map((d) => (
         <div key={d.id}>{`${d.ruleName} · ${d.effectiveFrom}～${d.effectiveTo} · ${d.salesChannel ? formatBusinessStatus(d.salesChannel) : "全部渠道"} · `
@@ -1895,7 +1911,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
                 <td onClick={(event) => event.stopPropagation()}><TraceLink navigateTo={navigateTo} pageId="ADM-TKT-001" objectId={row.ticketTypeId}>{tickets.find((t) => t.id === row.ticketTypeId)?.ticketName ?? row.ticketTypeId}</TraceLink></td>
                 <td>{VARIANT_LABELS[row.variantType] ?? row.variantType}</td>
                 <td>{priceModeLabel(row.priceMode)}</td>
-                <td>{priceModeValue(row)}</td>
+                <td>{priceModeValue(row)}{priceBounds(row)}</td>
                 <td>{formatBusinessStatus(row.status)}</td>
                 <td>{archiveLabel(row)}</td>
                 <td onClick={(event) => event.stopPropagation()}>{catalogActions("price-rules", row)}</td>
@@ -1917,7 +1933,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
             <option key={v} value={v}>{VARIANT_LABELS[v]}</option>
           ))}
         </select>
-        <select aria-label="定价方式" value={ruleForm.priceMode} onChange={(event) => setRuleForm({ ...ruleForm, priceMode: event.target.value })}>
+        <select aria-label="定价方式" value={ruleForm.priceMode} onChange={(event) => setRuleForm({ ...ruleForm, priceMode: event.target.value, min: "", max: "" })}>
           <option value="derive_from_calendar_price">按基础价折扣</option>
           <option value="fixed_price">固定价</option>
           <option value="amount_delta">按基础价加减金额</option>
@@ -1929,6 +1945,8 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         ) : (
           <input aria-label="折扣率" type="number" min={0} max={100} step="0.01" value={ruleForm.discount} onChange={(event) => setRuleForm({ ...ruleForm, discount: event.target.value })} placeholder="折扣率（%，80＝8 折，100＝不打折）" />
         )}
+        <BoundsInputs name="派生价" unit={ruleForm.priceMode === "derive_from_calendar_price" ? "%" : "元"} min={ruleForm.min} max={ruleForm.max}
+          testId="price-rule-bounds" onChange={(min, max) => setRuleForm({ ...ruleForm, min, max })} />
         <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.price_variant.manage"]} data-testid="price-rule-create"
           {...pricingGate(pricingScope, tickets.find((t) => t.id === ruleForm.ticketTypeId)?.barId)} onClick={() => void createRule()}>
           新建派生价

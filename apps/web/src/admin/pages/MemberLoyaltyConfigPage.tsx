@@ -1,7 +1,8 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { BoundsInputs, boundsText, inBounds, inWholeBounds } from "../components/BoundsInputs";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps } from "../types";
 import { PermissionButton } from "../security/Can";
@@ -11,9 +12,11 @@ type MemberLevelRow = {
   id: string; levelCode: string; levelName: string; levelRank: number;
   upgradeThreshold: number;
   pointMultiplierBasisPoints: number; status: string;
+  minUpgradeThreshold?: number | null; maxUpgradeThreshold?: number | null;
+  minPointMultiplierBasisPoints?: number | null; maxPointMultiplierBasisPoints?: number | null;
 };
-type CheckInTierRow = { id: string; projectId?: string | null; streakDays: number; awardPoints: number; status: string };
-type BirthdayRuleRow = { id: string; ruleName: string; windowType: string; multiplierBasisPoints: number; status: string };
+type CheckInTierRow = { id: string; projectId?: string | null; streakDays: number; awardPoints: number; minAwardPoints?: number | null; maxAwardPoints?: number | null; status: string };
+type BirthdayRuleRow = { id: string; ruleName: string; windowType: string; multiplierBasisPoints: number; minMultiplierBasisPoints?: number | null; maxMultiplierBasisPoints?: number | null; status: string };
 
 const VIEW = ["customer.loyalty.view"];
 const MANAGE = ["customer.loyalty.manage"];
@@ -28,13 +31,19 @@ function label(pairs: Array<[string, string]>, code?: string | null): string {
 function bpToMultiplier(bp?: number | null): string {
   return bp == null ? "—" : `${(bp / 10000).toFixed(2)} 倍`;
 }
+const BP = 10000;
+// 库里的数带进输入框、输入框换回库里的数；倍率按「倍」填，原样带出不四舍五入，免得数值和它的上下限对不上。
+const toText = (value?: number | null, scale = 1) => (value == null ? "" : String(value / scale));
+const toNumber = (value: string, scale = 1) => (value.trim() === "" ? null : Math.round(Number(value) * scale));
+// 1100-R7（BSM:521；规矩 112）：在用的上下限必填；停用的可以不填，填了照核。
+const boundsNeeded = (status: string, min: string, max: string) => status === "active" || min.trim() !== "" || max.trim() !== "";
 
-type LevelForm = { editingId: string; levelCode: string; levelName: string; levelRank: string; upgradeThreshold: string; multiplier: string; status: string };
-const EMPTY_LEVEL: LevelForm = { editingId: "", levelCode: "", levelName: "", levelRank: "", upgradeThreshold: "", multiplier: "1.0", status: "active" };
-type TierForm = { editingId: string; projectId?: string | null; streakDays: string; awardPoints: string; status: string };
-const EMPTY_TIER: TierForm = { editingId: "", streakDays: "", awardPoints: "", status: "active" };
-type BirthdayForm = { editingId: string; ruleName: string; windowType: string; multiplier: string; status: string };
-const EMPTY_BIRTHDAY: BirthdayForm = { editingId: "", ruleName: "", windowType: "birthday_day", multiplier: "2.0", status: "active" };
+type LevelForm = { editingId: string; levelCode: string; levelName: string; levelRank: string; upgradeThreshold: string; thresholdMin: string; thresholdMax: string; multiplier: string; multiplierMin: string; multiplierMax: string; status: string };
+const EMPTY_LEVEL: LevelForm = { editingId: "", levelCode: "", levelName: "", levelRank: "", upgradeThreshold: "", thresholdMin: "", thresholdMax: "", multiplier: "1.0", multiplierMin: "", multiplierMax: "", status: "active" };
+type TierForm = { editingId: string; projectId?: string | null; streakDays: string; awardPoints: string; awardMin: string; awardMax: string; status: string };
+const EMPTY_TIER: TierForm = { editingId: "", streakDays: "", awardPoints: "", awardMin: "", awardMax: "", status: "active" };
+type BirthdayForm = { editingId: string; ruleName: string; windowType: string; multiplier: string; multiplierMin: string; multiplierMax: string; status: string };
+const EMPTY_BIRTHDAY: BirthdayForm = { editingId: "", ruleName: "", windowType: "birthday_day", multiplier: "2.0", multiplierMin: "", multiplierMax: "", status: "active" };
 
 /**
  * 会员等级与忠诚度配置页（ADM-CUS-004）：会员等级档位/升级门槛/积分倍率、连续签到阶梯奖励、生日加倍规则。
@@ -78,12 +87,20 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
     if (!levelForm.levelCode.trim() || !levelForm.levelName.trim()) { setGlobalError("请填写等级代码与等级名称"); return; }
     const mult = Math.round(Number(levelForm.multiplier) * 10000);
     if (!Number.isFinite(mult) || mult <= 0) { setGlobalError("积分倍率需为大于 0 的数字（如 1.0、1.5）"); return; }
+    if (boundsNeeded(levelForm.status, levelForm.thresholdMin, levelForm.thresholdMax) && !inWholeBounds(levelForm.upgradeThreshold, levelForm.thresholdMin, levelForm.thresholdMax)) {
+      setGlobalError("请填写升级门槛的下限和上限（成长值，整数），升级门槛须在上下限内"); return;
+    }
+    if (boundsNeeded(levelForm.status, levelForm.multiplierMin, levelForm.multiplierMax) && !inBounds(levelForm.multiplier, levelForm.multiplierMin, levelForm.multiplierMax, 1 / BP)) {
+      setGlobalError("请填写积分倍率的下限和上限（倍，大于 0），积分倍率须在上下限内"); return;
+    }
     await api.post("/api/v1/loyalty/config/member-levels", {
       id: levelForm.editingId || null,
       levelCode: levelForm.levelCode.trim(), levelName: levelForm.levelName.trim(),
       levelRank: Number(levelForm.levelRank) || 0,
       upgradeThreshold: Number(levelForm.upgradeThreshold) || 0,
+      minUpgradeThreshold: toNumber(levelForm.thresholdMin), maxUpgradeThreshold: toNumber(levelForm.thresholdMax),
       pointMultiplierBasisPoints: mult, status: levelForm.status,
+      minPointMultiplierBasisPoints: toNumber(levelForm.multiplierMin, BP), maxPointMultiplierBasisPoints: toNumber(levelForm.multiplierMax, BP),
     });
     setActionResult({ action: levelForm.editingId ? "member_level_updated" : "member_level_created", levelCode: levelForm.levelCode.trim() });
     setLevelForm(EMPTY_LEVEL); reload();
@@ -92,9 +109,13 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
   async function saveTier() {
     if (Number(tierForm.streakDays) < 1) { setGlobalError("连续签到天数需为不小于 1 的整数"); return; }
     if (Number(tierForm.awardPoints) < 0) { setGlobalError("奖励积分需为不小于 0 的数字"); return; }
+    if (boundsNeeded(tierForm.status, tierForm.awardMin, tierForm.awardMax) && !inWholeBounds(tierForm.awardPoints, tierForm.awardMin, tierForm.awardMax)) {
+      setGlobalError("请填写奖励积分的下限和上限（整数），奖励积分须在上下限内；不送就都填 0"); return;
+    }
     await api.post("/api/v1/loyalty/config/check-in-tiers", {
       id: tierForm.editingId || null, projectId: tierForm.editingId ? tierForm.projectId : projectId.trim(),
       streakDays: Number(tierForm.streakDays), awardPoints: Number(tierForm.awardPoints), status: tierForm.status,
+      minAwardPoints: toNumber(tierForm.awardMin), maxAwardPoints: toNumber(tierForm.awardMax),
     });
     setActionResult({ action: tierForm.editingId ? "check_in_tier_updated" : "check_in_tier_created", streakDays: Number(tierForm.streakDays) });
     setTierForm(EMPTY_TIER); reload();
@@ -104,10 +125,14 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
     if (!birthdayForm.ruleName.trim()) { setGlobalError("请填写生日规则名称"); return; }
     const mult = Math.round(Number(birthdayForm.multiplier) * 10000);
     if (!Number.isFinite(mult) || mult <= 10000) { setGlobalError("生日倍率需大于 1.0 倍（如 2.0）"); return; }
+    if (boundsNeeded(birthdayForm.status, birthdayForm.multiplierMin, birthdayForm.multiplierMax) && !inBounds(birthdayForm.multiplier, birthdayForm.multiplierMin, birthdayForm.multiplierMax, 1 + 1 / BP)) {
+      setGlobalError("请填写生日倍率的下限和上限（倍，大于 1），生日倍率须在上下限内"); return;
+    }
     await api.post("/api/v1/loyalty/config/birthday-rules", {
       id: birthdayForm.editingId || null,
       ruleName: birthdayForm.ruleName.trim(), windowType: birthdayForm.windowType,
       multiplierBasisPoints: mult, status: birthdayForm.status,
+      minMultiplierBasisPoints: toNumber(birthdayForm.multiplierMin, BP), maxMultiplierBasisPoints: toNumber(birthdayForm.multiplierMax, BP),
     });
     setActionResult({ action: birthdayForm.editingId ? "birthday_rule_updated" : "birthday_rule_created", ruleName: birthdayForm.ruleName.trim() });
     setBirthdayForm(EMPTY_BIRTHDAY); reload();
@@ -134,10 +159,10 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
               {levels.map((r) => (
                 <tr key={r.id} data-testid={`member-level-${r.id}`}>
                   <td>{r.levelRank}</td><td>{r.levelCode}</td><td>{r.levelName}</td>
-                  <td>{r.upgradeThreshold}</td>
-                  <td>{bpToMultiplier(r.pointMultiplierBasisPoints)}</td><td>{label(LEVEL_STATUSES, r.status)}</td>
+                  <td>{r.upgradeThreshold}{boundsText(r.minUpgradeThreshold, r.maxUpgradeThreshold)}</td>
+                  <td>{bpToMultiplier(r.pointMultiplierBasisPoints)}{boundsText(r.minPointMultiplierBasisPoints, r.maxPointMultiplierBasisPoints, BP)}</td><td>{label(LEVEL_STATUSES, r.status)}</td>
                   <td><PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`member-level-edit-${r.id}`}
-                    onClick={() => setLevelForm({ editingId: r.id, levelCode: r.levelCode, levelName: r.levelName, levelRank: String(r.levelRank), upgradeThreshold: String(r.upgradeThreshold), multiplier: (r.pointMultiplierBasisPoints / 10000).toFixed(2), status: r.status })}>编辑</PermissionButton></td>
+                    onClick={() => setLevelForm({ editingId: r.id, levelCode: r.levelCode, levelName: r.levelName, levelRank: String(r.levelRank), upgradeThreshold: String(r.upgradeThreshold), thresholdMin: toText(r.minUpgradeThreshold), thresholdMax: toText(r.maxUpgradeThreshold), multiplier: toText(r.pointMultiplierBasisPoints, BP), multiplierMin: toText(r.minPointMultiplierBasisPoints, BP), multiplierMax: toText(r.maxPointMultiplierBasisPoints, BP), status: r.status })}>编辑</PermissionButton></td>
                 </tr>
               ))}
               {levels.length === 0 && <tr><td colSpan={7} className="admin-muted-action">暂无等级配置。</td></tr>}
@@ -149,7 +174,9 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
           <label>名称<input aria-label="等级名称" placeholder="金卡" value={levelForm.levelName} onChange={(e) => setLevelForm({ ...levelForm, levelName: e.target.value })} /></label>
           <label>排序<input aria-label="等级排序" type="number" min="0" value={levelForm.levelRank} onChange={(e) => setLevelForm({ ...levelForm, levelRank: e.target.value })} /></label>
           <label>升级门槛<input aria-label="升级门槛" type="number" min="0" placeholder="滚动统计周期内的成长值" value={levelForm.upgradeThreshold} onChange={(e) => setLevelForm({ ...levelForm, upgradeThreshold: e.target.value })} /></label>
+          <BoundsInputs name="升级门槛" unit="成长值" min={levelForm.thresholdMin} max={levelForm.thresholdMax} testId="member-level-threshold" onChange={(thresholdMin, thresholdMax) => setLevelForm({ ...levelForm, thresholdMin, thresholdMax })} />
           <label>积分倍率<input aria-label="积分倍率" type="number" min="0" step="0.1" placeholder="1.0" value={levelForm.multiplier} onChange={(e) => setLevelForm({ ...levelForm, multiplier: e.target.value })} /></label>
+          <BoundsInputs name="积分倍率" unit="倍" min={levelForm.multiplierMin} max={levelForm.multiplierMax} testId="member-level-multiplier" onChange={(multiplierMin, multiplierMax) => setLevelForm({ ...levelForm, multiplierMin, multiplierMax })} />
           <label>状态<select aria-label="等级状态" value={levelForm.status} onChange={(e) => setLevelForm({ ...levelForm, status: e.target.value })}>{LEVEL_STATUSES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select></label>
           <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="member-level-save" onClick={() => void saveLevel()}>{levelForm.editingId ? "保存修改" : "新增等级"}</PermissionButton>
           {levelForm.editingId && <button type="button" data-testid="member-level-cancel" onClick={() => setLevelForm(EMPTY_LEVEL)}>取消编辑</button>}
@@ -163,9 +190,9 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
             <tbody>
               {tiers.map((r) => (
                 <tr key={r.id} data-testid={`check-in-tier-${r.id}`}>
-                  <td>{r.streakDays}</td><td>{r.awardPoints}</td><td>{label(TIER_STATUSES, r.status)}</td>
+                  <td>{r.streakDays}</td><td>{r.awardPoints}{boundsText(r.minAwardPoints, r.maxAwardPoints)}</td><td>{label(TIER_STATUSES, r.status)}</td>
                   <td><PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`check-in-tier-edit-${r.id}`}
-                    onClick={() => setTierForm({ editingId: r.id, projectId: r.projectId ?? null, streakDays: String(r.streakDays), awardPoints: String(r.awardPoints), status: r.status })}>编辑</PermissionButton></td>
+                    onClick={() => setTierForm({ editingId: r.id, projectId: r.projectId ?? null, streakDays: String(r.streakDays), awardPoints: String(r.awardPoints), awardMin: toText(r.minAwardPoints), awardMax: toText(r.maxAwardPoints), status: r.status })}>编辑</PermissionButton></td>
                 </tr>
               ))}
               {tiers.length === 0 && <tr><td colSpan={4} className="admin-muted-action">暂无签到阶梯配置。</td></tr>}
@@ -175,6 +202,7 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
         <div className="admin-form-grid" data-testid="check-in-tier-form">
           <label>连续天数<input aria-label="连续签到天数" type="number" min="1" placeholder="7" value={tierForm.streakDays} onChange={(e) => setTierForm({ ...tierForm, streakDays: e.target.value })} /></label>
           <label>奖励积分<input aria-label="签到奖励积分" type="number" min="0" placeholder="100" value={tierForm.awardPoints} onChange={(e) => setTierForm({ ...tierForm, awardPoints: e.target.value })} /></label>
+          <BoundsInputs name="奖励积分" unit="分" min={tierForm.awardMin} max={tierForm.awardMax} testId="check-in-tier-award" onChange={(awardMin, awardMax) => setTierForm({ ...tierForm, awardMin, awardMax })} />
           <label>状态<select aria-label="签到阶梯状态" value={tierForm.status} onChange={(e) => setTierForm({ ...tierForm, status: e.target.value })}>{TIER_STATUSES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select></label>
           <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="check-in-tier-save" onClick={() => void saveTier()}>{tierForm.editingId ? "保存修改" : "新增阶梯"}</PermissionButton>
           {tierForm.editingId && <button type="button" data-testid="check-in-tier-cancel" onClick={() => setTierForm(EMPTY_TIER)}>取消编辑</button>}
@@ -188,9 +216,9 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
             <tbody>
               {birthdays.map((r) => (
                 <tr key={r.id} data-testid={`birthday-rule-${r.id}`}>
-                  <td>{r.ruleName}</td><td>{label(WINDOW_TYPES, r.windowType)}</td><td>{bpToMultiplier(r.multiplierBasisPoints)}</td><td>{label(TIER_STATUSES, r.status)}</td>
+                  <td>{r.ruleName}</td><td>{label(WINDOW_TYPES, r.windowType)}</td><td>{bpToMultiplier(r.multiplierBasisPoints)}{boundsText(r.minMultiplierBasisPoints, r.maxMultiplierBasisPoints, BP)}</td><td>{label(TIER_STATUSES, r.status)}</td>
                   <td><PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`birthday-rule-edit-${r.id}`}
-                    onClick={() => setBirthdayForm({ editingId: r.id, ruleName: r.ruleName, windowType: r.windowType, multiplier: (r.multiplierBasisPoints / 10000).toFixed(2), status: r.status })}>编辑</PermissionButton></td>
+                    onClick={() => setBirthdayForm({ editingId: r.id, ruleName: r.ruleName, windowType: r.windowType, multiplier: toText(r.multiplierBasisPoints, BP), multiplierMin: toText(r.minMultiplierBasisPoints, BP), multiplierMax: toText(r.maxMultiplierBasisPoints, BP), status: r.status })}>编辑</PermissionButton></td>
                 </tr>
               ))}
               {birthdays.length === 0 && <tr><td colSpan={5} className="admin-muted-action">暂无生日加倍规则。</td></tr>}
@@ -201,6 +229,7 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
           <label>规则名称<input aria-label="生日规则名称" placeholder="生日双倍积分" value={birthdayForm.ruleName} onChange={(e) => setBirthdayForm({ ...birthdayForm, ruleName: e.target.value })} /></label>
           <label>生效窗口<select aria-label="生日生效窗口" value={birthdayForm.windowType} onChange={(e) => setBirthdayForm({ ...birthdayForm, windowType: e.target.value })}>{WINDOW_TYPES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select></label>
           <label>倍率<input aria-label="生日倍率" type="number" min="1" step="0.1" placeholder="2.0" value={birthdayForm.multiplier} onChange={(e) => setBirthdayForm({ ...birthdayForm, multiplier: e.target.value })} /></label>
+          <BoundsInputs name="生日倍率" unit="倍" min={birthdayForm.multiplierMin} max={birthdayForm.multiplierMax} testId="birthday-rule-multiplier" onChange={(multiplierMin, multiplierMax) => setBirthdayForm({ ...birthdayForm, multiplierMin, multiplierMax })} />
           <label>状态<select aria-label="生日规则状态" value={birthdayForm.status} onChange={(e) => setBirthdayForm({ ...birthdayForm, status: e.target.value })}>{TIER_STATUSES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select></label>
           <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="birthday-rule-save" onClick={() => void saveBirthday()}>{birthdayForm.editingId ? "保存修改" : "新增规则"}</PermissionButton>
           {birthdayForm.editingId && <button type="button" data-testid="birthday-rule-cancel" onClick={() => setBirthdayForm(EMPTY_BIRTHDAY)}>取消编辑</button>}

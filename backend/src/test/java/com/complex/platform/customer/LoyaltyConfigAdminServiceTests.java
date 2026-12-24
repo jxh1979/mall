@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -36,7 +36,7 @@ class LoyaltyConfigAdminServiceTests {
         when(authorization.allowsPlatformScope(any(), any())).thenReturn(true);
         when(repository.saveMemberLevel(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        service.saveMemberLevel(new MemberLevelConfigRequest(null, "gold", "金卡", 2, 5000L, 15000, "active"));
+        service.saveMemberLevel(new MemberLevelConfigRequest(null, "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active"));
 
         ArgumentCaptor<CustomerMemberLevelRecord> saved = ArgumentCaptor.forClass(CustomerMemberLevelRecord.class);
         org.mockito.Mockito.verify(repository).saveMemberLevel(saved.capture());
@@ -49,7 +49,7 @@ class LoyaltyConfigAdminServiceTests {
         when(authorization.allowsPlatformScope(any(), any())).thenReturn(false);
 
         assertThatThrownBy(() -> service.saveMemberLevel(new MemberLevelConfigRequest(
-                null, "gold", "金卡", 2, 5000L, 15000, "active")))
+                null, "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("FORBIDDEN"));
         org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).saveMemberLevel(any());
     }
@@ -60,7 +60,7 @@ class LoyaltyConfigAdminServiceTests {
         when(repository.listAllMemberLevels()).thenReturn(java.util.List.of());
 
         assertThatThrownBy(() -> service.saveMemberLevel(new MemberLevelConfigRequest(
-                "member_level_ghost", "gold", "金卡", 2, 5000L, 15000, "active")))
+                "member_level_ghost", "gold", "金卡", 2, 5000L, 0L, 9000L, 15000, 10000, 20000, "active")))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("未找到");
     }
@@ -70,7 +70,7 @@ class LoyaltyConfigAdminServiceTests {
         when(authorization.allowsPlatformScope(any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> service.saveBirthdayRule(new BirthdayRuleConfigRequest(
-                null, "生日双倍", "birthday_day", 10000, "active")))
+                null, "生日双倍", "birthday_day", 10000, 10000, 30000, "active")))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("multiplier_basis_points");
     }
@@ -82,7 +82,7 @@ class LoyaltyConfigAdminServiceTests {
                 .thenReturn(AuthorizationService.ProjectReach.ownOnly("prj_A"));
 
         assertThatThrownBy(() -> service.saveCheckInTier(new CheckInTierConfigRequest(
-                null, "prj_A", 0, 100L, "active")))
+                null, "prj_A", 0, 100L, 0L, 500L, "active")))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("streak_days");
     }
@@ -95,7 +95,7 @@ class LoyaltyConfigAdminServiceTests {
                 .thenReturn(AuthorizationService.ProjectReach.ownOnly("prj_A"));
         when(repository.saveCheckInTier(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        service.saveCheckInTier(new CheckInTierConfigRequest(null, "prj_X", 7, 200L, "active"));
+        service.saveCheckInTier(new CheckInTierConfigRequest(null, "prj_X", 7, 200L, 0L, 500L, "active"));
 
         ArgumentCaptor<CustomerCheckInTierRecord> saved = ArgumentCaptor.forClass(CustomerCheckInTierRecord.class);
         org.mockito.Mockito.verify(repository).saveCheckInTier(saved.capture());

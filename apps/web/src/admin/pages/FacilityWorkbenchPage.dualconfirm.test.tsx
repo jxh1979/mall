@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -112,8 +112,8 @@ describe("FacilityWorkbenchPage 主管验收＋提单方确认双闸（HP-F02）
     await waitFor(() => expect(screen.queryByTestId("facility-work-order-policy-repair-high")?.textContent).toContain("主管"));
     expect(screen.getByTestId("facility-work-order-policy-repair-high").textContent).not.toContain("提单方确认");
     const options = Array.from((screen.getByTestId("facility-policy-acceptance-by") as HTMLSelectElement).options).map((o) => o.value);
-    expect(options).toEqual(["handler", "supervisor", "reporter"]);
-    expect((screen.getByTestId("facility-policy-acceptance-by") as HTMLSelectElement).value).toBe("supervisor");
+    expect(options).toEqual(["", "handler", "supervisor", "reporter"]);
+    expect((screen.getByTestId("facility-policy-acceptance-by") as HTMLSelectElement).value).toBe("");
 
     fireEvent.click(screen.getByTestId("facility-work-order-wo-1"));
     await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")?.textContent).toContain("提单确认承接人"));

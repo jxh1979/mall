@@ -1,14 +1,15 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemberLoyaltyConfigPage } from "./MemberLoyaltyConfigPage";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "../types";
 
-const LEVELS = [{ id: "member_level_1", levelCode: "gold", levelName: "金卡", levelRank: 2, upgradeThreshold: 5000, pointMultiplierBasisPoints: 15000, status: "active" }];
-const TIERS = [{ id: "check_in_tier_1", projectId: "prj_A", streakDays: 7, awardPoints: 100, status: "active" },
-  { id: "check_in_tier_0", projectId: null, streakDays: 3, awardPoints: 10, status: "active" }];
-const BIRTHDAYS = [{ id: "birthday_rule_1", ruleName: "生日双倍", windowType: "birthday_day", multiplierBasisPoints: 20000, status: "active" }];
+const LEVELS = [{ id: "member_level_1", levelCode: "gold", levelName: "金卡", levelRank: 2, upgradeThreshold: 5000, pointMultiplierBasisPoints: 15000, status: "active",
+  minUpgradeThreshold: 1000, maxUpgradeThreshold: 9000, minPointMultiplierBasisPoints: 10000, maxPointMultiplierBasisPoints: 20000 }];
+const TIERS = [{ id: "check_in_tier_1", projectId: "prj_A", streakDays: 7, awardPoints: 100, minAwardPoints: 50, maxAwardPoints: 200, status: "active" },
+  { id: "check_in_tier_0", projectId: null, streakDays: 3, awardPoints: 10, minAwardPoints: 0, maxAwardPoints: 20, status: "active" }];
+const BIRTHDAYS = [{ id: "birthday_rule_1", ruleName: "生日双倍", windowType: "birthday_day", multiplierBasisPoints: 20000, minMultiplierBasisPoints: 15000, maxMultiplierBasisPoints: 30000, status: "active" }];
 
 function makeApi(post = vi.fn().mockResolvedValue({})): AdminApiClient {
   const get = vi.fn().mockImplementation((url: string) => {
@@ -23,6 +24,15 @@ const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grant
 function renderPage(api: AdminApiClient, setGlobalError = vi.fn()) {
   const props: AdminPageProps = { api, user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(), setGlobalError, effectivePermissions: ADMIN_PERMS };
   render(<MemberLoyaltyConfigPage {...props} />);
+}
+
+const fill = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+function fillLevelNumbers() {
+  fireEvent.change(screen.getByLabelText("升级门槛"), { target: { value: "100" } });
+  fill("member-level-threshold-min", "0");
+  fill("member-level-threshold-max", "500");
+  fill("member-level-multiplier-min", "1");
+  fill("member-level-multiplier-max", "1.5");
 }
 
 describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => {
@@ -43,10 +53,12 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.change(screen.getByLabelText("等级代码"), { target: { value: "silver" } });
     fireEvent.change(screen.getByLabelText("等级名称"), { target: { value: "银卡" } });
     fireEvent.change(screen.getByLabelText("积分倍率"), { target: { value: "1.2" } });
+    fillLevelNumbers();
     fireEvent.click(screen.getByTestId("member-level-save"));
     await waitFor(() => expect(post).toHaveBeenCalledWith(
       "/api/v1/loyalty/config/member-levels",
-      expect.objectContaining({ levelCode: "silver", levelName: "银卡", pointMultiplierBasisPoints: 12000 }),
+      expect.objectContaining({ levelCode: "silver", levelName: "银卡", pointMultiplierBasisPoints: 12000, minPointMultiplierBasisPoints: 10000, maxPointMultiplierBasisPoints: 15000,
+        upgradeThreshold: 100, minUpgradeThreshold: 0, maxUpgradeThreshold: 500 }),
     ));
   });
 
@@ -59,10 +71,13 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     await waitFor(() => expect(screen.getByTestId("member-levels-table").textContent).toContain("金卡"));
     fireEvent.change(screen.getByLabelText("等级代码"), { target: { value: "silver" } });
     fireEvent.change(screen.getByLabelText("等级名称"), { target: { value: "银卡" } });
+    fillLevelNumbers();
     fireEvent.click(screen.getByTestId("member-level-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("projectId");
     fireEvent.change(screen.getByLabelText("生日规则名称"), { target: { value: "生日双倍积分" } });
+    fill("birthday-rule-multiplier-min", "1.5");
+    fill("birthday-rule-multiplier-max", "3");
     fireEvent.click(screen.getByTestId("birthday-rule-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1]?.[0]).toBe("/api/v1/loyalty/config/birthday-rules");
@@ -83,6 +98,7 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.change(screen.getByLabelText("综合体编号查询"), { target: { value: "prj_A" } });
     fireEvent.change(screen.getByLabelText("等级代码"), { target: { value: "silver" } });
     fireEvent.change(screen.getByLabelText("等级名称"), { target: { value: "银卡" } });
+    fillLevelNumbers();
     fireEvent.click(screen.getByTestId("member-level-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("graceDays");
@@ -98,6 +114,8 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     await waitFor(() => expect(screen.getByTestId("check-in-tiers-table").textContent).toContain("100"));
     fireEvent.change(screen.getByLabelText("连续签到天数"), { target: { value: "7" } });
     fireEvent.change(screen.getByLabelText("签到奖励积分"), { target: { value: "0" } });
+    fill("check-in-tier-award-min", "0");
+    fill("check-in-tier-award-max", "0");
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
     expect(setGlobalError).not.toHaveBeenCalled();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -110,6 +128,44 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1]?.[1]).toMatchObject({ id: "check_in_tier_0", projectId: null });
+  });
+
+  // 第 1100 条 1100-R7（BSM:521「未填写上下限的参数不得上线」；规矩 112）：在用的要连上下限一起填，停用不要求；倍率按「倍」填、换成万分比提交。
+  it("1100-R7 列表写出上下限；在用时漏填上下限不发请求，停用不要求", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    const setGlobalError = vi.fn();
+    renderPage(makeApi(post), setGlobalError);
+    await waitFor(() => expect(screen.getByTestId("member-levels-table").textContent).toContain("5000（1000～9000）"));
+    expect(screen.getByTestId("member-levels-table").textContent).toContain("1.50 倍（1～2）");
+    expect(screen.getByTestId("check-in-tiers-table").textContent).toContain("100（50～200）");
+    expect(screen.getByTestId("birthday-rules-table").textContent).toContain("2.00 倍（1.5～3）");
+
+    fireEvent.click(screen.getByTestId("member-level-edit-member_level_1"));
+    fill("member-level-threshold-max", "");
+    fireEvent.click(screen.getByTestId("member-level-save"));
+    expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("升级门槛的下限和上限"));
+    fill("member-level-threshold-max", "9000");
+    fill("member-level-multiplier-min", "1.6");
+    fireEvent.click(screen.getByTestId("member-level-save"));
+    expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("积分倍率的下限和上限"));
+
+    fireEvent.click(screen.getByTestId("check-in-tier-edit-check_in_tier_1"));
+    fill("check-in-tier-award-min", "");
+    fireEvent.click(screen.getByTestId("check-in-tier-save"));
+    expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("奖励积分的下限和上限"));
+
+    fireEvent.click(screen.getByTestId("birthday-rule-edit-birthday_rule_1"));
+    fill("birthday-rule-multiplier-min", "1");
+    fireEvent.click(screen.getByTestId("birthday-rule-save"));
+    expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("生日倍率的下限和上限"));
+    expect(post).not.toHaveBeenCalled();
+
+    fill("birthday-rule-multiplier-min", "");
+    fill("birthday-rule-multiplier-max", "");
+    fireEvent.change(screen.getByLabelText("生日规则状态"), { target: { value: "inactive" } });
+    fireEvent.click(screen.getByTestId("birthday-rule-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ id: "birthday_rule_1", status: "inactive", minMultiplierBasisPoints: null, maxMultiplierBasisPoints: null });
   });
 
   it("签到天数小于 1 被前端拦下报错不发请求", async () => {

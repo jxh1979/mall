@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -2033,7 +2033,7 @@ class FinanceServiceTests {
     void propertyFeeBilledAtFixedRatePerSquareMeter() {
         // 费率 1000 分/㎡（10 元）；商户面积 120.50 ㎡ → 应收 = 1000 × 120.50 = 120500 分。
         service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-1", "project_1", "2026-06", 1000L, "active"));
+                "pfr-1", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("120.50"));
 
         List<PropertyFeeBillRecord> bills = service.billPropertyFee(new PropertyFeeBillRequest(
@@ -2054,7 +2054,7 @@ class FinanceServiceTests {
     @Test
     void propertyFeeBillingIsIdempotentAndNoRefundNoTopUp() {
         service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-2", "project_1", "2026-06", 1000L, "active"));
+                "pfr-2", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("100.00"));
 
         List<PropertyFeeBillRecord> first = service.billPropertyFee(new PropertyFeeBillRequest(
@@ -2064,7 +2064,7 @@ class FinanceServiceTests {
 
         // 费率事后上调，再以不同幂等键对同 (项目,期,商户) 计费 → 已计费跳过，不补不退、不二次挂账。
         service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-2b", "project_1", "2026-06", 5000L, "active"));
+                "pfr-2b", "project_1", "2026-06", 5000L, 0L, 10000L, "active"));
         List<PropertyFeeBillRecord> second = service.billPropertyFee(new PropertyFeeBillRequest(
                 "pf-bill-2b", "note", List.of(), "project_1", "2026-06", List.of("merchant_1")));
         assertThat(second).isEmpty();                                       // 已计费跳过
@@ -2074,7 +2074,7 @@ class FinanceServiceTests {
     @Test
     void propertyFeeSkipsMerchantWithMissingArea() {
         service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-3", "project_1", "2026-06", 1000L, "active"));
+                "pfr-3", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
         // merchant_no_area 未登记面积 → 跳过；merchant_1 有面积 → 计费。
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("80.00"));
 
@@ -2101,9 +2101,9 @@ class FinanceServiceTests {
     void propertyFeeExactPeriodRateOverridesProjectDefault() {
         // 默认费率 800 分/㎡（effectivePeriod=null）+ 2026-06 精确费率 1000 分/㎡。
         service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-def", "project_1", null, 800L, "active"));
+                "pfr-def", "project_1", null, 800L, 0L, 10000L, "active"));
         service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-jun", "project_1", "2026-06", 1000L, "active"));
+                "pfr-jun", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("10.00"));
         financeRepository.seedMerchantArea("merchant_2", new java.math.BigDecimal("10.00"));
 

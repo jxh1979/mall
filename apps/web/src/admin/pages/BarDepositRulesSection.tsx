@@ -1,7 +1,8 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { BarVenueSelect } from "../components/BarVenueSelect";
+import { BoundsInputs, inBounds } from "../components/BoundsInputs";
 import { FormModal } from "../components/FormModal";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { useAdminResource } from "../hooks/useAdminResource";
@@ -22,9 +23,6 @@ type Props = Pick<AdminPageProps, "api" | "user" | "setGlobalError" | "effective
 
 const scopeName = (rule: DepositRule) => rule.scopeType === "bar" ? "全店" : TABLE_TYPES[rule.scopeId] ?? "其他台型";
 const stopped = (rule: DepositRule) => !(rule.fixedAmountCent || rule.ratioBps);
-// 第 1091 条 1091-R10（BSM:1063「须同时配置上下限」；规矩 112）：定金和免费取消时限都要连上下限一起填。
-const inBounds = (value: string, min: string, max: string) =>
-  [value, min, max].every((item) => item.trim() !== "") && Number(min) >= 0 && Number(min) <= Number(value) && Number(value) <= Number(max);
 const cents = (value: string) => Math.round(Number(value) * 100);
 
 export function BarDepositRulesSection(props: Props) {
@@ -79,6 +77,7 @@ function BarDepositRules({ api, setGlobalError, effectivePermissions, barId }: P
     });
   }
 
+  // 第 1091 条 1091-R10（BSM:1063「须同时配置上下限」；规矩 112）：定金和免费取消时限都要连上下限一起填。
   function formProblem(): string | null {
     if (!form || !(Number(form.amount) > 0)) return "定金须大于 0；不开放自助订台请点「停用」。";
     if (!inBounds(form.amount, form.min, form.max)) return "请填写定金的下限和上限，下限不小于 0，定金须在上下限内。";
@@ -139,14 +138,13 @@ function BarDepositRules({ api, setGlobalError, effectivePermissions, barId }: P
           <option value="fixed">固定金额</option><option value="min_consumption_ratio">按最低消费的比例</option></select></label>
         <label>{form?.mode === "fixed" ? "定金（元）" : "占最低消费的百分比（%）"}<input data-testid="bar-deposit-rule-amount" type="number" min={0} step="0.01" value={form?.amount ?? ""}
           onChange={(event) => set({ amount: event.target.value })} /></label>
-        <label>定金下限（{unit}）<input data-testid="bar-deposit-rule-min" type="number" min={0} step="0.01" value={form?.min ?? ""} onChange={(event) => set({ min: event.target.value })} /></label>
-        <label>定金上限（{unit}）<input data-testid="bar-deposit-rule-max" type="number" min={0} step="0.01" value={form?.max ?? ""} onChange={(event) => set({ max: event.target.value })} /></label>
+        <BoundsInputs name="定金" unit={unit} min={form?.min ?? ""} max={form?.max ?? ""} testId="bar-deposit-rule" onChange={(min, max) => set({ min, max })} />
         {form?.scope === "bar" ? (
           <>
             <label>免费取消时限（预订时间前多少分钟）<input data-testid="bar-deposit-rule-minutes" type="number" min={0} step={1} value={form.minutes}
               onChange={(event) => set({ minutes: event.target.value })} /></label>
-            <label>免费取消时限下限（分钟）<input data-testid="bar-deposit-rule-minutes-min" type="number" min={0} step={1} value={form.minutesMin} onChange={(event) => set({ minutesMin: event.target.value })} /></label>
-            <label>免费取消时限上限（分钟）<input data-testid="bar-deposit-rule-minutes-max" type="number" min={0} step={1} value={form.minutesMax} onChange={(event) => set({ minutesMax: event.target.value })} /></label>
+            <BoundsInputs name="免费取消时限" unit="分钟" min={form.minutesMin} max={form.minutesMax} testId="bar-deposit-rule-minutes"
+              onChange={(minutesMin, minutesMax) => set({ minutesMin, minutesMax })} />
           </>
         ) : null}
       </FormModal>

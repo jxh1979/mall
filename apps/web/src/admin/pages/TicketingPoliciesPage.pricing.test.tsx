@@ -184,10 +184,65 @@ describe("TicketingPoliciesPage 派生价按基础价加减金额（338-R3）", 
     fireEvent.change(screen.getByLabelText("定价方式"), { target: { value: "amount_delta" } });
     await waitFor(() => expect(screen.queryByLabelText("加减金额（元，负数为减免）")).not.toBeNull());
     fireEvent.change(screen.getByLabelText("加减金额（元，负数为减免）"), { target: { value: "-10" } });
+    fireEvent.change(screen.getByTestId("price-rule-bounds-min"), { target: { value: "-30" } });
+    fireEvent.change(screen.getByTestId("price-rule-bounds-max"), { target: { value: "-5" } });
     fireEvent.click(screen.getByTestId("price-rule-create"));
 
     await waitFor(() => expect(postSpy.mock.calls.some((c) => String((c as unknown[])[0]) === "/api/v1/ticketing/price-rules")).toBe(true));
     const body = (postSpy.mock.calls.find((c) => String((c as unknown[])[0]) === "/api/v1/ticketing/price-rules") as unknown as [string, Record<string, unknown>])[1];
-    expect(body).toMatchObject({ ticket_type_id: "tt-1", price_mode: "amount_delta", adjustment_amount_cent: -1000, discount_rate: null });
+    expect(body).toMatchObject({ ticket_type_id: "tt-1", price_mode: "amount_delta", adjustment_amount_cent: -1000, discount_rate: null, min_value: -3000, max_value: -500 });
+  });
+
+  // 第 1100 条 1100-R10（BSM:2013「新人优惠、学生票、多人票由后台配置规则（业务参数，按票种可配，须同时配置上下限）」）。
+  it("学生票漏填上下限或折扣越界不发请求，填齐按百分数提交；会员价可不填；换定价方式清掉上下限；列表与明细写出上下限", async () => {
+    const postSpy = vi.fn(async (..._args: unknown[]) => ({ status: "active" }) as unknown);
+    const setGlobalError = vi.fn();
+    const api = {
+      get: vi.fn(async (path: string) => {
+        if (path.includes("/price-rules")) {
+          return { items: [{ id: "pr-s", ticketTypeId: "tt-1", variantType: "student", priceMode: "derive_from_calendar_price", discountRate: 80,
+            weekdayPriceCent: null, minValue: 60, maxValue: 90, status: "active" }, { id: "pr-d", ticketTypeId: "tt-1", variantType: "group",
+            priceMode: "amount_delta", discountRate: null, weekdayPriceCent: null, adjustmentAmountCent: -2000, minValue: -3000, maxValue: -1000,
+            status: "active" }] } as unknown;
+        }
+        if (path.includes("/ticketing/ticket-types")) return { items: TICKETS } as unknown;
+        return { items: [] } as unknown;
+      }),
+      post: postSpy,
+      put: vi.fn(async () => ({}) as unknown),
+    } as unknown as AdminApiClient;
+    render(<TicketingPoliciesPage {...({ api, user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(),
+      setGlobalError, effectivePermissions: ADMIN_PERMS } as unknown as AdminPageProps)} />);
+
+    await waitFor(() => expect(screen.queryByTestId("price-rule-pr-s")?.textContent ?? "").toContain("80%（下限 60%，上限 90%）"));
+    expect(screen.getByTestId("price-rule-pr-d").textContent).toContain("减 ¥20.00（下限 -30.00 元，上限 -10.00 元）");
+    fireEvent.click(screen.getByTestId("price-rule-pr-s"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("80%（下限 60%，上限 90%）");
+
+    const bounds = (min: string, max: string) => {
+      fireEvent.change(screen.getByTestId("price-rule-bounds-min"), { target: { value: min } });
+      fireEvent.change(screen.getByTestId("price-rule-bounds-max"), { target: { value: max } });
+    };
+    const rulePosts = () => postSpy.mock.calls.filter((c) => c[0] === "/api/v1/ticketing/price-rules").map((c) => c[1] as Record<string, unknown>);
+    fireEvent.change(screen.getByLabelText("派生票种"), { target: { value: "tt-1" } });
+    fireEvent.change(screen.getByLabelText("人群/渠道"), { target: { value: "student" } });
+    for (const [min, max] of [["", ""], ["85", "95"], ["60", "101"]] as const) {
+      setGlobalError.mockClear();
+      bounds(min, max);
+      fireEvent.click(screen.getByTestId("price-rule-create"));
+      await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("派生价、下限、上限（%）须同时填写，且 0 ≤ 下限 ≤ 派生价 ≤ 上限 ≤ 100"));
+    }
+    expect(rulePosts()).toEqual([]);
+    bounds("60", "90");
+    fireEvent.click(screen.getByTestId("price-rule-create"));
+    await waitFor(() => expect(rulePosts()).toEqual([expect.objectContaining({ variant_type: "student", discount_rate: 80, min_value: 60, max_value: 90 })]));
+
+    fireEvent.change(screen.getByLabelText("定价方式"), { target: { value: "fixed_price" } });
+    await waitFor(() => expect(screen.getByTestId("price-rule-bounds-min")).toHaveValue(null));
+    expect(screen.getByTestId("price-rule-bounds-max").closest("label")?.textContent).toBe("派生价上限（元）");
+    fireEvent.change(screen.getByLabelText("人群/渠道"), { target: { value: "member" } });
+    fireEvent.change(screen.getByLabelText("固定价（元）"), { target: { value: "88" } });
+    fireEvent.click(screen.getByTestId("price-rule-create"));
+    await waitFor(() => expect(rulePosts()[1]).toMatchObject({ variant_type: "member", weekday_price_cent: 8800, min_value: null, max_value: null }));
   });
 });
