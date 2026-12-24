@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -9,12 +9,13 @@ import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
+import { FormModal } from "../components/FormModal";
 import type { AdminPageProps } from "../types";
 import { RowActions, type RowAction } from "../components/RowActions";
 
 type CatalogRow = { id: string; name?: string; priceCent?: number; durationMinutes?: number; active?: boolean; archivedAt?: string | null; deleteStatus?: string | null; mgmtFeeMode?: string; mgmtFeeValue?: number; feeVersion?: number; nextMgmtFeeMode?: string | null; nextMgmtFeeValue?: number | null; nextEffectiveFrom?: string | null; nextRequestedBy?: string | null; nextApprovedBy?: string | null };
 type PayConfigRow = { barId: string; barName?: string; qrContent?: string | null };
-type OrderRow = { id: string; itemName?: string; priceCent?: number; tableId?: string; performerUserId?: string; orderedBy?: string; status?: string; cancelReason?: string; paidAt?: string; mgmtFeeCent?: number; dancerShareCent?: number; createdAt?: string };
+type OrderRow = { id: string; itemName?: string; priceCent?: number; tableId?: string; performerUserId?: string; orderedBy?: string; status?: string; cancelReason?: string; refundStatus?: string | null; paidAt?: string; mgmtFeeCent?: number; dancerShareCent?: number; createdAt?: string };
 
 const TEXT = {
   title: "服务点单",
@@ -34,6 +35,8 @@ const SELF_ACTIVATE_HINT = "管理费草案须由起草人以外的人复核转�
 const DELETE_APPROVE_HINT = "服务目录删除须由最高权限本人批准";
 
 const STATUS_LABELS: Record<string, string> = { created: "待收款", paid: "已收款", pending_accept: "待接单(旧)", accepted: "已接单(旧)", completed: "已完成", cancelled: "已取消" };
+// 第 1105 条：收款后取消登记的原路退款退到哪一步（取财务退款单的状态）。
+const REFUND_LABELS: Record<string, string> = { requested: "待退", processing: "退款中", success: "已退", failed: "退款失败" };
 const FEE_MODE_LABELS: Record<string, string> = { none: "免收", percent: "比例", fixed: "固定" };
 function feeText(mode?: string | null, value?: number | null) {
   if (!mode || mode === "none") return "免收";
@@ -96,6 +99,10 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
   const draftMinDate = useScopeBusinessDate(api, isMaster || user.accountType === "platform_admin" ? null : user.organizationId ?? null,
     null, feeDraftFor !== null);
   const [kpiFocus, setKpiFocus] = React.useState<KpiTarget | null>(readKpiFocusFromUrl);
+  const [cancelFor, setCancelFor] = React.useState<OrderRow | null>(null);
+  const [cancelReason, setCancelReason] = React.useState("");
+  const [cancelError, setCancelError] = React.useState("");
+  const [cancelling, setCancelling] = React.useState(false);
   // 行明细抽屉：整行可点 → 该服务单完整字段（枚举中文·金额¥·时间中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
@@ -261,11 +268,26 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
     } catch (e) { setGlobalError(e instanceof Error ? e.message : "保存公司收款码失败"); }
   }
 
-  const cancelOrder = async (id: string) => {
-    await api.post(`/api/v1/services/orders/${id}/cancel`, { reason: "后台取消" });
-    setActionResult({ action: "service_order_cancelled", id });
-    await reload();
-  };
+  function openCancel(row: OrderRow) {
+    setCancelReason("");
+    setCancelError("");
+    setCancelFor(row);
+  }
+
+  async function cancelOrder(id: string) {
+    setCancelling(true);
+    setCancelError("");
+    try {
+      await api.post(`/api/v1/services/orders/${id}/cancel`, { reason: cancelReason.trim() });
+      setActionResult({ action: "service_order_cancelled", id });
+      setCancelFor(null);
+      await reload();
+    } catch (actionError) {
+      setCancelError(actionError instanceof Error ? actionError.message : "取消服务单失败");
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   const paidCount = orders.filter((row) => row.status === "paid").length;
   const completedCount = orders.filter((row) => row.status === "completed").length;
@@ -308,6 +330,7 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
         { label: "舞者应得", value: money(row.dancerShareCent) },
         { label: "状态", value: STATUS_LABELS[row.status ?? ""] ?? row.status ?? "—" },
         { label: "取消原因", value: row.cancelReason ?? "—" },
+        { label: "退款", value: REFUND_LABELS[row.refundStatus ?? ""] ?? "—" },
         { label: "下单时间", value: cnDate(row.createdAt) },
         { label: "收款时间", value: cnDate(row.paidAt) },
         auditTraceField(navigateTo, "service_order", row.id),
@@ -458,10 +481,10 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
                   <td onClick={(event) => event.stopPropagation()}><TraceLink navigateTo={navigateTo} pageId="ADM-ACC-001" objectId={row.performerUserId}>{row.performerUserId ?? "—"}</TraceLink></td>
                   <td>{money(row.mgmtFeeCent)}</td>
                   <td>{money(row.dancerShareCent)}</td>
-                  <td>{STATUS_LABELS[row.status ?? ""] ?? row.status ?? "—"}{row.cancelReason ? `(${row.cancelReason})` : ""}</td>
+                  <td>{STATUS_LABELS[row.status ?? ""] ?? row.status ?? "—"}{row.cancelReason ? `(${row.cancelReason})` : ""}{row.refundStatus ? `，${REFUND_LABELS[row.refundStatus] ?? "退款状态待核实"}` : ""}</td>
                   <td onClick={(event) => event.stopPropagation()}>
                     {row.status === "created" || row.status === "paid" || row.status === "pending_accept" || row.status === "accepted" ? (
-                      <button type="button" data-testid={`svc-cancel-${row.id}`} onClick={() => void cancelOrder(row.id)}>取消</button>
+                      <button type="button" data-testid={`svc-cancel-${row.id}`} onClick={() => openCancel(row)}>取消</button>
                     ) : "—"}
                   </td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看服务单详情" onClick={(event) => { event.stopPropagation(); openOrderDetail(row); }}>查看详情</button></td></tr>
@@ -470,6 +493,12 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
           </table>
         </div>
       </AdminDataState>
+      <FormModal open={cancelFor !== null} title={`取消服务单 · ${cancelFor?.itemName ?? cancelFor?.id ?? ""}`} testId="svc-cancel-form" submitTestId="svc-cancel-submit" submitLabel="确认取消"
+        description={cancelFor?.paidAt && (cancelFor.priceCent ?? 0) > 0 ? `这一单已收款，取消后将自动登记原路退款 ${((cancelFor.priceCent ?? 0) / 100).toFixed(2)} 元。` : undefined}
+        submitting={cancelling} submitDisabled={!cancelReason.trim()} error={cancelError || undefined}
+        onClose={() => setCancelFor(null)} onSubmit={() => { if (cancelFor) void cancelOrder(cancelFor.id); }}>
+        <label>取消理由（必填）<input data-testid="svc-cancel-reason" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} /></label>
+      </FormModal>
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );

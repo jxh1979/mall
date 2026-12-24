@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -300,7 +300,7 @@ class BarBillAnomalyJdbcIntegrationTests {
                 String.class, bill);
         String commission = "bba_cm_" + suffix;
         jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,"
-                + "commission_amount_cent,status,created_at) VALUES(?,?,'bba_sales','sales',30000,1500,4500,'calculated',now())", commission, bill);
+                + "commission_amount_cent,status,created_at,source_bill_id) VALUES(?,?,'bba_sales','sales',30000,1500,4500,'calculated',now(),?)", commission, bill, bill);
         // 销售为派驻人员，本月提成已月结拨付所属主体（月结在作废之前）。
         String company = "bba_co_" + suffix;
         String zone = LocalZone.ID.getId();
@@ -380,8 +380,8 @@ class BarBillAnomalyJdbcIntegrationTests {
                 .minusSeconds(60);
         String commission = "bba_cm_" + suffix;
         jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,"
-                + "commission_amount_cent,status,created_at) VALUES(?,?,'bba_sales','sales',30000,1500,4500,'calculated',?)",
-                commission, bill, Timestamp.from(accruedAt));
+                + "commission_amount_cent,status,created_at,source_bill_id) VALUES(?,?,'bba_sales','sales',30000,1500,4500,'calculated',?,?)",
+                commission, bill, Timestamp.from(accruedAt), bill);
         String company = "bba_co_" + suffix;
         jdbc.update("INSERT INTO staff_dispatch_records(id,user_id,company_id,merchant_id,project_id,start_date,end_date,status)"
                 + " VALUES(?,'bba_sales',?,?,?,?,?,'ended')", "bba_dsp_" + suffix, company, merchant, project,

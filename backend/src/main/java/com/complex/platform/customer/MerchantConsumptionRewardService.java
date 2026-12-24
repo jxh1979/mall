@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>积分记待确认，成长值完成即记。</li>
  *   <li>TK-04-b（BSM L823；ENUM L72、L75、L77；台账 §31 Q38B）：等待期届满且无待处理的对应退款才转为可用并形成商户积分发行费；
  *       退款成功部分按原锁定规则从有效消费中排除（剩余仍按原完成时点），已可用后退款从原获分会员扣回、不足挂待追回；
- *       客人端与账单端查看本单奖励结果。服务点单无退款（第十批 TK-22 裁决），只有酒吧账单对账。</li>
+ *       客人端与账单端查看本单奖励结果。服务点单完成才产生积分、完成后不能退款（第 1105 条），只有酒吧账单对账。</li>
  * </ul>
  */
 @Service
@@ -207,10 +207,10 @@ public class MerchantConsumptionRewardService {
         jdbc.queryForList("SELECT bill_id FROM bar_bill_adjustments WHERE id = ?", String.class, event.sourceId()).forEach(this::reconcileBarBill);
     }
 
-    /** 酒吧账单有效消费。 */
+    /** 酒吧账单有效消费。合过单的，合进来的各桌的留款与抵用一起算（第 1106、1107 条）。 */
     private static final String BAR_EFFECTIVE = """
             b.payable_amount_cent + COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'min_spend_retained' THEN -a.amount_cent ELSE a.amount_cent END)
-                FROM bar_bill_adjustments a WHERE a.bill_id = b.id AND a.status = 'applied'
+                FROM bar_collection_adjustments(b.id) a WHERE a.status = 'applied'
                  AND a.adjustment_type IN ('min_spend_retained', 'min_spend_retained_applied')), 0)""";
 
     private record Reward(String id, String sourceType, String sourceId, String customerId, long effective, String pointsRuleId,

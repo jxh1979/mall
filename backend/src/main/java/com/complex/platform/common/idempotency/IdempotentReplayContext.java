@@ -1,6 +1,6 @@
 package com.complex.platform.common.idempotency;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 
@@ -172,6 +172,12 @@ public final class IdempotentReplayContext {
     /** M723：该单次来源是否正是本请求里这名操作人刚消耗的——是则本请求内再核验时仍视为有效、不再消耗。 */
     public boolean consumedInThisRequest(String actorId, String source) {
         return actorId != null && actorId.equals(consumedBy) && consumedSources.contains(source);
+    }
+
+    /** 第 1137 条：本请求用掉了准入闸的放行单，即主管批过的正是这次提交的内容。不在控制器调用里时为假。 */
+    public static boolean consumedAdmissionRelease() {
+        IdempotentReplayContext request = CURRENT.get();
+        return request != null && request.consumedSources.stream().anyMatch(source -> source.startsWith("admission_release:"));
     }
 
     /** 本请求的权限核验是凭「用掉单次来源的那次成功请求」的重放通过的：只能返回第一次的结果，不得再执行、不得再消耗。 */

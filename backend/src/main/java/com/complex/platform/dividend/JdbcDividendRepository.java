@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -814,6 +814,18 @@ class JdbcDividendRepository implements DividendRepository {
                 SELECT COALESCE(SUM(deposit_amount_cent), 0) FROM bar_reservations
                  WHERE merchant_id = :merchant_id AND deposit_settlement = 'forfeited'
                    AND deposit_settled_at >= :from AND deposit_settled_at < :to
+                """, new MapSqlParameterSource()
+                        .addValue("merchant_id", merchantId)
+                        .addValue("from", timestampWithTimeZone(from))
+                        .addValue("to", timestampWithTimeZone(to)));
+    }
+
+    @Override
+    public long sumCompletedServiceMgmtFeeCent(String merchantId, Instant from, Instant to) {
+        return sumOrZero("""
+                SELECT COALESCE(SUM(mgmt_fee_cent), 0) FROM service_orders
+                 WHERE bar_id = :merchant_id AND status = 'completed'
+                   AND completed_at >= :from AND completed_at < :to
                 """, new MapSqlParameterSource()
                         .addValue("merchant_id", merchantId)
                         .addValue("from", timestampWithTimeZone(from))

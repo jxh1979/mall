@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
 /**
  * 第十八批 CR 段第 395 条 395-R2 首类、DH 段改接共用框架（E1-R12、EC-R4）：卡座销售提成费率（bar_commission_rate_configs，项目 × 商户 × 角色档）的追溯重算器。
  *
- * <p>可申请的版本＝曾经生效过的（非草案、active 或 inactive、填了生效起始日期，已-1、追-32）。单据＝酒吧账单提成计提（bar_commission_calculations，一单一行）。
+ * <p>可申请的版本＝曾经生效过的（非草案、active 或 inactive、填了生效起始日期，已-1、追-32）。单据＝酒吧账单提成计提（bar_commission_calculations，合过单的每张客人原账单一行）。
  * 范围内的单据：未作废、角色档同该版本、账单所属酒吧（及其所属项目）落在该版本范围内、账单营业日（开台营业日，没有按下单时点所属该酒吧营业日）与开台或下单时刻
  * 在追溯范围内（{@link RetroScope#covers}，当天只收启用那一刻之前的单，追-34）、综合体在勾选里（追-35），且下单时锁定的不是比该版本更具体的配置、也没有被更具体的
  * 版本追溯过（已-4、追-37、追-38、追-39）。各店按通告期先后换到该版本的（第 727、821 条），范围最晚到最后一家店换过来那天，逐单只收本店换过来之前的。
@@ -144,7 +144,7 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
         LocalDate today = businessDays.businessDate(null, doc.closeScopeId(), exec.executedAt());
         String month = YearMonth.from(today).toString();
         Map<String, Object> accrual = jdbc.queryForMap("""
-                SELECT c.created_at, b.bill_no FROM bar_commission_calculations c JOIN bar_bills b ON b.id = c.bill_id WHERE c.id = :id
+                SELECT c.created_at, b.bill_no FROM bar_commission_calculations c JOIN bar_bills b ON b.id = c.source_bill_id WHERE c.id = :id
                 """, Map.of("id", doc.documentId()));
         staffRepository.insertCommission(id, payee, month, LEDGER_SOURCE, exec.applicationId(), impact,
                 "卡座提成追溯" + (impact > 0 ? "补付" : "追收") + "（账单 " + accrual.get("bill_no") + "，营业日 " + RetroText.date(doc.businessDate())
@@ -243,7 +243,7 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
                   JOIN settlement_config_retro_applications a ON a.id = i.application_id AND a.status = 'executed'
                   JOIN staff_commission_ledger l ON l.id = i.adjustment_ref
                   JOIN bar_commission_calculations c ON c.id = i.document_id
-                  JOIN bar_bills b ON b.id = c.bill_id
+                  JOIN bar_bills b ON b.id = c.source_bill_id
                  WHERE i.phase = 'executed' AND i.document_type = :type AND c.bill_id = :bill AND i.impact_cent <> 0 AND i.adjustment_ref IS NOT NULL
                  ORDER BY a.executed_at, a.id, i.document_id
                 """, Map.of("type", DOCUMENT_TYPE, "bill", billId))) {
@@ -336,14 +336,15 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
         // SQL 按开台营业日或下单自然日前后各放一天粗筛，再逐笔按营业日与时刻精筛（同 BusinessDayResolver#barCommissionIdsInMonth）。
         jdbc.query("""
                 SELECT c.id, c.sales_staff_id, c.commission_base_cent, c.commission_amount_cent, c.commission_rate_bp, b.settlement_status,
-                       b.bill_no, src.business_date AS session_business_date, ts.opened_at, b.bar_id,
+                       s.bill_no, src.business_date AS session_business_date, ts.opened_at, b.bar_id,
                        locked.id AS locked_rate_id, locked.project_id AS locked_project, locked.merchant_id AS locked_merchant,
                        COALESCE(b.merchant_id, b.bar_id) AS merchant_id, m.project_id, o.created_at AS ordered_at
                   FROM bar_commission_current c
                   JOIN bar_bills b ON b.id = c.bill_id
-                  JOIN bar_orders o ON o.id = b.order_id
+                  JOIN bar_bills s ON s.id = c.source_bill_id
+                  JOIN bar_orders o ON o.id = s.order_id
                   LEFT JOIN bar_commission_rate_configs locked ON locked.id = o.commission_rate_snapshot -> c.sales_role_type ->> 'id'
-                  LEFT JOIN bar_order_service_sources src ON src.order_id = b.order_id
+                  LEFT JOIN bar_order_service_sources src ON src.order_id = s.order_id
                   LEFT JOIN bar_table_sessions ts ON ts.id = src.session_id
                   LEFT JOIN merchants m ON m.id = COALESCE(b.merchant_id, b.bar_id)
                  WHERE c.status NOT IN ('void', 'cancelled')

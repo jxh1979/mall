@@ -1,4 +1,4 @@
-// 文件版本：V0.37
+// 文件版本：V0.38
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -404,6 +404,10 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/services/orders": [
       { id: "svo-e2e-1", item_name: "点舞", price_cent: 30000, table_id: "tbl-1", performer_user_id: "usr_dancer_1",
         status: "created", mgmt_fee_cent: 3000, dancer_share_cent: 27000, created_at: "2026-07-02T20:00:00Z" },
+      // 第 1105 条：收款后取消的，写明退到哪一步。
+      { id: "svo-e2e-2", item_name: "点舞", price_cent: 30000, table_id: "tbl-1", performer_user_id: "usr_dancer_1",
+        status: "cancelled", cancel_reason: "客人临时离场", refund_status: "requested", paid_at: "2026-07-02T19:05:00Z",
+        mgmt_fee_cent: 3000, dancer_share_cent: 27000, created_at: "2026-07-02T19:00:00Z" },
     ],
     "/api/v1/staff/profiles": [
       { id: "profile-navigation-1", user_id: "usr_staff_1", name: "示例员工", merchant_id: null, registration_status: "approved", employment_status: "employed", status: "active", sales_position: true, archived_at: null, delete_status: "none" },

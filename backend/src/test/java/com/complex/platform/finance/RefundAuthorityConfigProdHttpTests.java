@@ -51,7 +51,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 第 1136 条 1136-R3（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：退款额度与
  * 自动放行规则存成草案、另一人转正后按日生效；第 1135 条 1135-R5（PGM:659「所有业务数据默认按项目隔离」）：两个写口按请求里的综合体核范围。
  *
- * <p>prod 档真实网页登录、真实角色、蛇形键，退款走财务退款真实接口。夹具随测试事务回滚；预期失败的请求放进保存点发。
+ * <p>prod 档真实网页登录、真实角色、蛇形键，额度够不够用门票、酒吧退款共用的判断核（财务退款不看个人额度，第 1137 条）。夹具随测试事务回滚；预期失败的请求放进保存点发。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -94,7 +94,6 @@ class RefundAuthorityConfigProdHttpTests {
     private final String b = "rac_b_" + s;
     private final String bar = "rac_bar_" + s;
     private WebLoginFixture web;
-    private RequestPostProcessor clerk;
     private RequestPostProcessor financeA;
     private RequestPostProcessor secondA;
     private LocalDate today;
@@ -109,7 +108,7 @@ class RefundAuthorityConfigProdHttpTests {
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, project_id, created_at, updated_at)"
                 + " VALUES (?, ?, 'bar', 'active', ?, now(), now())", bar, "退款额度酒吧" + s, a);
         web = new WebLoginFixture(mockMvc, jdbc);
-        clerk = web.staff(user("clerk"), "staff", a, null, "finance.refund.create", "finance.ar_ap.view");
+        web.staff(user("clerk"), "staff", a, null, "finance.refund.create", "finance.ar_ap.view");
         financeA = finance("a1", a);
         secondA = finance("a2", a);
         today = LocalDate.parse(data(mockMvc.perform(get(CONFIG + "/business-date?project_id=" + a).with(financeA))).path("business_date").asText());
@@ -117,14 +116,13 @@ class RefundAuthorityConfigProdHttpTests {
 
     /**
      * 1136-R3①：员工额度 500 元在用，财务甲提交 5000 元——转正前该员工退 1000 元仍是超额，甲自己转正 403，乙转正后退得成，旧版下线留库。
-     * 修前提交即生效：第一次退款就过，断言红。
+     * 修前提交即生效：第一次判断就够额度，断言红。
      */
     @Test
     void changedLimitWaitsForAnotherPerson() throws Exception {
         limitInUse(50000);
-        String payment = payment();
         JsonNode saved = data(limit(financeA, user("clerk"), 500000, a, today));
-        refusedOverLimit(isolated(() -> refund(payment, 100000)));
+        assertThat(tier(100000)).isEqualTo(RefundTier.REVIEW_REQUIRED);
         assertThat(saved.path("is_draft").asBoolean()).isTrue();
         assertThat(saved.path("effective_from").asText()).isEqualTo(today.toString());
         assertThat(saved.path("updated_by").asText()).isEqualTo(user("a1"));
@@ -133,7 +131,7 @@ class RefundAuthorityConfigProdHttpTests {
         assertRefused(isolated(() -> activate(financeA, "refund_authority_limit", draft)), "SELF_ACTIVATION_FORBIDDEN");
         data(activate(secondA, "refund_authority_limit", draft));
 
-        data(refund(payment, 100000));
+        assertThat(tier(100000)).isEqualTo(RefundTier.WITHIN_LIMIT);
         assertThat(limits()).containsExactlyInAnyOrder("50000|inactive|false", "500000|active|false");
         JsonNode rows = data(mockMvc.perform(get(LIMITS + "?project_id=" + a).with(financeA))).path("items");
         assertThat(rows.findValuesAsText("limit_amount_cent")).as("列表带全部版本").contains("50000", "500000");
@@ -154,21 +152,19 @@ class RefundAuthorityConfigProdHttpTests {
     @Test
     void limitFromTomorrowIsNotUsedToday() throws Exception {
         limitInUse(50000);
-        String payment = payment();
         String draft = data(limit(financeA, user("clerk"), 500000, a, today.plusDays(1))).path("id").asText();
-        refusedOverLimit(isolated(() -> refund(payment, 100000)));
+        assertThat(tier(100000)).isEqualTo(RefundTier.REVIEW_REQUIRED);
         data(activate(secondA, "refund_authority_limit", draft));
-        refusedOverLimit(isolated(() -> refund(payment, 100000)));
+        assertThat(tier(100000)).isEqualTo(RefundTier.REVIEW_REQUIRED);
         activation.activateDue(Instant.now().plus(Duration.ofDays(2)));
-        data(refund(payment, 100000));
+        assertThat(tier(100000)).isEqualTo(RefundTier.WITHIN_LIMIT);
     }
 
     /** 1136-R3④：只有草案的员工等同没配额度，退 1 分也不行；生效起始日期必填、不得早于今天。 */
     @Test
     void draftAloneGivesNoLimit() throws Exception {
-        String payment = payment();
         data(limit(financeA, user("clerk"), 500000, a, today));
-        refusedOverLimit(isolated(() -> refund(payment, 1)));
+        assertThat(tier(1)).isEqualTo(RefundTier.REVIEW_REQUIRED);
         assertThat(isolated(() -> limit(financeA, user("clerk"), 500000, a, null)).getResponse().getStatus()).isEqualTo(400);
         assertThat(isolated(() -> limit(financeA, user("clerk"), 500000, a, today.minusDays(1))).getResponse().getStatus()).isEqualTo(400);
         assertThat(isolated(() -> rule(financeA, true, a, null)).getResponse().getStatus()).isEqualTo(400);
@@ -261,32 +257,15 @@ class RefundAuthorityConfigProdHttpTests {
                 "settlement.config.manage");
     }
 
-    /** 该员工在甲综合体办财务退款的在用额度（分），上下限 0～1 万元。 */
+    /** 该员工在甲综合体办门票退款的在用额度（分），上下限 0～1 万元。 */
     private void limitInUse(long cent) {
         jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent, min_limit_amount_cent,"
-                + " max_limit_amount_cent, project_id) VALUES (?, 'staff', ?, 'finance', ?, 0, 1000000, ?)", "rac_l_" + s, user("clerk"), cent, a);
-    }
-
-    /** 甲综合体已收 2000 元的一笔应收，返回收款编号。 */
-    private String payment() {
-        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent, unpaid_amount_cent,"
-                + " currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
-                + " VALUES (?, ?, 'receivable', ?, 'manual', ?, 200000, 200000, 0, 'CNY', current_date, '2026-10', 'settled', now(), now(), ?, ?)",
-                "rac_i_" + s, "RAC-" + s, bar, "rac_i_" + s, bar, a);
-        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, bank_flow_ref, created_at)"
-                + " VALUES (?, ?, 200000, 'bank_transfer', now(), ?, now())", "rac_p_" + s, "rac_i_" + s, "RAC-FLOW-" + s);
-        return "rac_p_" + s;
-    }
-
-    private ResultActions refund(String payment, long cent) throws Exception {
-        return postJson(clerk, "/api/v1/finance/refunds", """
-                {"idempotency_key": "%s", "target_id": "%s", "refund_amount_cent": %d, "reason": "客户申请退款", "refund_direction": "original"}"""
-                .formatted(key(), payment, cent));
+                + " max_limit_amount_cent, project_id) VALUES (?, 'staff', ?, 'ticket', ?, 0, 1000000, ?)", "rac_l_" + s, user("clerk"), cent, a);
     }
 
     private ResultActions limit(RequestPostProcessor who, String staff, long cent, String project, LocalDate from) throws Exception {
         return postJson(who, LIMITS, """
-                {"idempotency_key": "%s", "subject_type": "staff", "subject_id": "%s", "refund_domain": "finance", "limit_amount_cent": %d,
+                {"idempotency_key": "%s", "subject_type": "staff", "subject_id": "%s", "refund_domain": "ticket", "limit_amount_cent": %d,
                  "min_limit_amount_cent": 0, "max_limit_amount_cent": 1000000, "project_id": %s, "effective_from": %s}"""
                 .formatted(key(), staff, cent, quoted(project), quoted(from)));
     }
@@ -309,6 +288,10 @@ class RefundAuthorityConfigProdHttpTests {
         return mockMvc.perform(post(CONFIG + "/" + type + "/" + id + "/activate").with(who));
     }
 
+    private RefundTier tier(long cent) {
+        return refunds.classify("ticket", cent, user("clerk"), null, a);
+    }
+
     private RefundTier ruleTier() {
         return refunds.classify("finance", 1, null, "expired_unused", a);
     }
@@ -324,10 +307,6 @@ class RefundAuthorityConfigProdHttpTests {
 
     private ResultActions postJson(RequestPostProcessor who, String path, String body) throws Exception {
         return mockMvc.perform(post(path).with(who).contentType(MediaType.APPLICATION_JSON).content(body));
-    }
-
-    private void refusedOverLimit(MvcResult result) throws Exception {
-        assertRefused(result, "REFUND_REVIEW_REQUIRED");
     }
 
     private void assertNationwide(MvcResult result) throws Exception {

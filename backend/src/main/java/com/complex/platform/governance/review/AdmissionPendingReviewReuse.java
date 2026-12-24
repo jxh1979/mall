@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.util.Optional;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -24,10 +24,11 @@ public class AdmissionPendingReviewReuse {
 
     /** 没有本次受闸提交的内容摘要（不在过闸期间）或没有发起人时不去重，返回空。对象类型、对象为空时按动作补齐，同 blockForAdmission。 */
     public Optional<String> lockAndFindPending(String actionType, String objectType, String objectId, String initiatedBy) {
-        String content = SupervisorReviewService.GATED_REQUEST_CONTENT.get();
-        if (content == null || initiatedBy == null) {
+        SupervisorReviewService.GatedRequest gated = SupervisorReviewService.GATED_REQUEST_CONTENT.get();
+        if (gated == null || initiatedBy == null) {
             return Optional.empty();
         }
+        String content = gated.contentDigest();
         String type = objectType == null || objectType.isBlank() ? actionType : objectType;
         String id = objectId == null || objectId.isBlank() ? actionType : objectId;
         MapSqlParameterSource params = new MapSqlParameterSource()

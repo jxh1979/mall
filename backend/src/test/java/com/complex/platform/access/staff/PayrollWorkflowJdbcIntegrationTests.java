@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static org.assertj.core.api.Assertions.*;
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
@@ -584,8 +584,8 @@ class PayrollWorkflowJdbcIntegrationTests {
     }
     String barCommission(String bill,long amount) {
         String id="pw_cm_"+key();
-        jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,commission_amount_cent,status,created_at) VALUES(?,?,?,'sales',30000,1500,?,'calculated',?::timestamptz)",
-            id,bill,user,amount,month+"-15T12:00:00+08:00");
+        jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,commission_amount_cent,status,created_at,source_bill_id) VALUES(?,?,?,'sales',30000,1500,?,'calculated',?::timestamptz,?)",
+            id,bill,user,amount,month+"-15T12:00:00+08:00",bill);
         return id;
     }
 

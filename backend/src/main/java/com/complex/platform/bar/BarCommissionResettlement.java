@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -13,6 +13,7 @@ import com.complex.platform.settlement.InternalPayDayService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,12 +40,31 @@ class BarCommissionResettlement {
         this.retro = retro;
     }
 
+    /**
+     * 第 1106 条：副单合进主单，已计提的改挂主单，归谁、费率、金额不变。主单已有同一张原账单那行的（拆出去的又并回来），由主单那行重算，
+     * 副单这行冲到 0 作废；反结前已随工资发过的照作废追扣，工资单上的待定一并结清。
+     */
+    void follow(BarBillRecord primary, BarBillRecord secondary, List<BarCommissionCalculationRecord> rows, List<String> sources, String actor) {
+        for (BarCommissionCalculationRecord row : rows) {
+            if (!sources.contains(row.sourceBillId())) {
+                jdbc.update("UPDATE bar_commission_calculations SET bill_id=? WHERE id=?", primary.id(), row.id());
+            } else if (!List.of("void", "cancelled").contains(row.status())) {
+                record(secondary, row, 0L, 0L, actor);
+                jdbc.update("UPDATE bar_commission_calculations SET status='void' WHERE id=?", row.id());
+                recovery.getObject().bookReceivables(row.salesStaffId(), false);
+                jdbc.update("UPDATE staff_payroll_pending_sources SET status='resolved', resolved_at=clock_timestamp()"
+                        + " WHERE source_type='BAR_COMMISSION_PENDING' AND status='pending' AND source_id=?", row.id());
+            }
+        }
+    }
+
+    /** 算在原账单那天、写原账单号；锁日结、派驻与拨付照旧。 */
     void record(BarBillRecord bill, BarCommissionCalculationRecord previous, long base, long amount, String actor) {
         var payroll = recovery.getObject();
         payroll.lock(previous.salesStaffId());
         Instant now = Instant.now();
         String bar = bill.merchantId() == null ? bill.barId() : bill.merchantId();
-        LocalDate sold = days.barBillBusinessDate(bill.id());
+        LocalDate sold = days.barBillBusinessDate(previous.sourceBillId());
         YearMonth soldMonth = YearMonth.from(sold);
         // 第 819 条。账单那天已锁日结的不回写旧日，差额计入本次变动所在的月份。
         YearMonth month = finance.lockedDailyCloseExistsForDate(sold, bar)
@@ -56,15 +76,16 @@ class BarCommissionResettlement {
                 """, Long.class, previous.id(), bill.id(), month.toString(), previous.commissionBaseCent(), base,
                 previous.commissionRateBp(), previous.commissionAmountCent(), amount, actor, java.sql.Timestamp.from(now));
         long delta = amount - previous.commissionAmountCent();
-        if (delta != 0) transfer(bill, previous, bar, soldMonth, month, previous.id() + "#" + seq, delta, now);
-        long retroDelta = retro.settle(bill.id(), base, amount, Long.toString(seq));
+        if (delta != 0) transfer(previous, bar, soldMonth, month, previous.id() + "#" + seq, delta, now);
+        long retroDelta = retro.settle(previous.id(), base, amount, Long.toString(seq));
         if (delta < 0 || retroDelta < 0) payroll.bookReceivables(previous.salesStaffId(), false);
     }
 
     /** 原月已拨付的补挂差额。计入以后月份的，原月拨付（含还没做的）仍按原数，差额同样单独挂。 */
-    private void transfer(BarBillRecord bill, BarCommissionCalculationRecord previous, String bar, YearMonth soldMonth, YearMonth month,
+    private void transfer(BarCommissionCalculationRecord previous, String bar, YearMonth soldMonth, YearMonth month,
                           String source, long delta, Instant now) {
         var accrual = days.merchantBusinessDate(null, bar, previous.createdAt());
+        String billNo = jdbc.queryForObject("SELECT bill_no FROM bar_bills WHERE id=?", String.class, previous.sourceBillId());
         for (Map<String,Object> row : jdbc.queryForList("""
                 SELECT d.company_id, d.project_id FROM staff_dispatch_records d
                   LEFT JOIN bar_commission_settlements s ON s.month=? AND s.merchant_id=d.merchant_id AND s.company_id=d.company_id
@@ -81,7 +102,7 @@ class BarCommissionResettlement {
             var entry = new ArApItemRecord(item, "ARAP-DCS-" + key, delta > 0 ? "payable" : "receivable",
                     (String) row.get("company_id"), "dispatch_commission_transfer", source, cents, 0L, cents, "CNY",
                     schedule.dueDate(), month.toString(), delta > 0 ? "pending_payment" : "pending_collection",
-                    now, now, bar, project, null, null, "派驻提成重结差额（" + bill.billNo() + "）");
+                    now, now, bar, project, null, null, "派驻提成重结差额（" + billNo + "）");
             finance.appendArApItem(entry);
             payDays.record(entry, schedule, project);
             finance.saveArApItemSource(new ArApItemSourceRecord("arap_src_" + item, item, "dispatch_commission_transfer", source, cents, now));

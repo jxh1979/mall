@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -1273,20 +1273,7 @@ class JdbcBarRepository implements BarRepository {
                 """, Map.of("order_ids", orderIds), rowMapper::mapBill);
     }
 
-    // 2c-2 提成防重：按 bill_id 查已有提成计算（calculateCommission 查重守卫用，避免同一账单多幂等键重复计提）。
-    @Override
-    public Optional<BarCommissionCalculationRecord> findCommissionByBillId(String billId) {
-        return jdbcTemplate.query("""
-                SELECT id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,
-                       commission_rate_bp, commission_amount_cent, status, created_at
-                  FROM bar_commission_current
-                 WHERE bill_id = :bill_id
-                 ORDER BY created_at ASC, id
-                 LIMIT 1
-                """, Map.of("bill_id", billId), rowMapper::mapCommission).stream().findFirst();
-    }
-
-    // G/V349：订单列表批量带出提成（避免逐单 N+1）。同一账单至多一条（计提防重），故不做去重。
+    // G/V349：订单列表批量带出提成（避免逐单 N+1）。同一收款账单每张来源账单至多一条（计提防重），故不做去重。
     @Override
     public List<BarCommissionCalculationRecord> listCommissionsByBillIds(List<String> billIds) {
         if (billIds.isEmpty()) {
@@ -1294,9 +1281,9 @@ class JdbcBarRepository implements BarRepository {
         }
         return jdbcTemplate.query("""
                 SELECT id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,
-                       commission_rate_bp, commission_amount_cent, status, created_at
+                       commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id
                   FROM bar_commission_current
-                 WHERE bill_id IN (:bill_ids)
+                 WHERE bill_id IN (:bill_ids) OR source_bill_id IN (:bill_ids)
                  ORDER BY created_at ASC, id
                 """, Map.of("bill_ids", billIds), rowMapper::mapCommission);
     }
@@ -1663,11 +1650,11 @@ class JdbcBarRepository implements BarRepository {
         jdbcTemplate.update("""
                 INSERT INTO bar_commission_calculations (
                     id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,
-                    commission_rate_bp, commission_amount_cent, status, created_at
+                    commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id
                 )
                 VALUES (
                     :id, :bill_id, :sales_staff_id, :sales_role_type, :commission_base_cent,
-                    :commission_rate_bp, :commission_amount_cent, :status, :created_at
+                    :commission_rate_bp, :commission_amount_cent, :status, :created_at, :source_bill_id
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     sales_staff_id = EXCLUDED.sales_staff_id,
@@ -1931,13 +1918,17 @@ class JdbcBarRepository implements BarRepository {
     }
 
     @Override
-    public long refundGoodsCent(String adjustmentId, long amountCent) {
-        List<Long> goods = jdbcTemplate.query("""
-                SELECT CASE WHEN count(*) = 0 THEN NULL
-                            ELSE CAST(COALESCE(SUM(amount_cent) FILTER (WHERE component_type = 'goods'), 0) AS BIGINT) END AS goods
-                  FROM bar_payroll_refund_lines WHERE adjustment_id = :id
-                """, Map.of("id", adjustmentId), (rs, rowNum) -> (Long) rs.getObject("goods", Long.class));
-        return goods.isEmpty() || goods.get(0) == null ? amountCent : goods.get(0);
+    public List<RefundGoods> listRefundGoods(String sourceBillId) {
+        return jdbcTemplate.query("""
+                SELECT a.bill_id, l.amount_cent
+                  FROM bar_payroll_refund_lines l JOIN bar_bill_adjustments a ON a.id = l.adjustment_id
+                 WHERE l.source_bill_id = :id AND l.component_type = 'goods' AND a.adjustment_type = 'refund' AND a.status = 'applied'
+                UNION ALL
+                SELECT a.bill_id, a.amount_cent FROM bar_bill_adjustments a
+                 WHERE a.bill_id = :id AND a.adjustment_type = 'refund' AND a.status = 'applied'
+                   AND NOT starts_with(a.id, 'bill_adjustment_void_')
+                   AND NOT EXISTS (SELECT 1 FROM bar_payroll_refund_lines l WHERE l.adjustment_id = a.id)
+                """, Map.of("id", sourceBillId), (rs, rowNum) -> new RefundGoods(rs.getString("bill_id"), rs.getLong("amount_cent")));
     }
 
     // ── 库存原子扣补 / 流水改道成本管道 / 支付意向 ────────────────────────────────

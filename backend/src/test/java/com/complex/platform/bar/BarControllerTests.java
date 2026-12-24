@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 package com.complex.platform.bar;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -487,7 +487,7 @@ class BarControllerTests {
     }
 
     private BarCommissionCalculationRecord commission(int rateBp, long amountCent) {
-        return new BarCommissionCalculationRecord("commission_1", "bill_1", "staff_sales", "sales", 128800L, rateBp, amountCent, "calculated", Instant.parse("2026-06-14T00:00:00Z"));
+        return new BarCommissionCalculationRecord("commission_1", "bill_1", "staff_sales", "sales", 128800L, rateBp, amountCent, "calculated", Instant.parse("2026-06-14T00:00:00Z"), "bill_1");
     }
 
     private BarBillAdjustmentRecord billAdjustment() {

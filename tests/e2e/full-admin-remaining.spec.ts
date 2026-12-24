@@ -1,4 +1,4 @@
-// 文件版本：V0.43
+// 文件版本：V0.44
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -339,6 +339,7 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     await expect(page.getByTestId("service-orders-page")).toBeVisible();
     await expect(page.getByTestId("service-catalog-table")).toContainText("点舞");
     await expect(page.getByTestId("service-orders-table")).toContainText("待收款");
+    await expect(page.getByTestId("service-orders-table")).toContainText("已取消(客人临时离场)，待退");
     await expect(page.getByTestId("svc-payconfig-editor")).toBeVisible();
     await expect(page.getByTestId("svc-payqr-input-bar-main")).toBeVisible();
     await expect(page.getByTestId("service-catalog-editor")).toBeVisible();

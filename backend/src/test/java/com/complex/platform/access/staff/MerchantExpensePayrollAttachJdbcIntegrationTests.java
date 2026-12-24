@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -771,8 +771,8 @@ class MerchantExpensePayrollAttachJdbcIntegrationTests {
                 + " VALUES (?, ?, ?, ?, ?, 100000, 100000, 100000, 'CNY', 'paid', 'settled', ?::timestamptz, ?::timestamptz, ?, ?)",
                 bill, bill, order, bar, table, at, at, bar, staff);
         jdbc.update("INSERT INTO bar_commission_calculations (id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,"
-                + " commission_rate_bp, commission_amount_cent, status, created_at) VALUES (?, ?, ?, 'staff_sales', 100000, 300, ?, 'calculated',"
-                + " ?::timestamptz)", id, bill, staff, amount, at);
+                + " commission_rate_bp, commission_amount_cent, status, created_at, source_bill_id) VALUES (?, ?, ?, 'staff_sales', 100000, 300, ?, 'calculated',"
+                + " ?::timestamptz, ?)", id, bill, staff, amount, at, bill);
         return id;
     }
 

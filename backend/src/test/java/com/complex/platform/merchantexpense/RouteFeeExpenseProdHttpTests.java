@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,6 +70,7 @@ class RouteFeeExpenseProdHttpTests {
 
     private static final String OCT = "2026-10";
     private static final String NOV = "2026-11";
+    private static final String DEC = "2026-12";
 
     @DynamicPropertySource
     static void masterPublicKey(DynamicPropertyRegistry registry) {
@@ -277,7 +278,7 @@ class RouteFeeExpenseProdHttpTests {
     }
 
     /**
-     * 511-R2 定金与服务点单：微信定金 300 元（114 分）达标退回，退回那月 −114，没收的不冲；服务点单 200 元 10 月收、11 月取消，11 月 −120、10 月不动。
+     * 511-R2 定金与服务点单：微信定金 300 元（114 分）达标退回，退回那月 −114，没收的不冲；服务点单 200 元 10 月收、11 月 2 日取消当天退成，11 月 −120、10 月不动。
      */
     @Test
     void refundedDepositAndCancelledServiceOrderReverseInTheirMonth() throws Exception {
@@ -286,7 +287,7 @@ class RouteFeeExpenseProdHttpTests {
         String kept = bar("dpk");
         deposit(kept, "wechat", 30_000, "2026-10-07T15:00", "forfeited", "2026-11-02T23:00");
         String service = bar("svc");
-        serviceOrder(service, 20_000, "2026-10-10T23:00", "2026-11-02T22:00");
+        refundServiceOrder(serviceOrder(service, 20_000, "2026-10-10T23:00", "2026-11-02T22:00"), 20_000, "success", "2026-11-02T22:30");
         sync(OCT);
         sync(NOV);
         assertThat(fees(back, OCT)).containsExactly("wx:114");
@@ -294,10 +295,34 @@ class RouteFeeExpenseProdHttpTests {
         assertThat(fees(kept, OCT)).containsExactly("wx:114");
         assertThat(fees(kept, NOV)).as("没收的钱没退，手续费不冲").isEmpty();
         assertThat(fees(service, OCT)).containsExactly("agg1:120");
-        assertThat(fees(service, NOV)).as("取消那月冲回").containsExactly("agg1:-120");
+        assertThat(fees(service, NOV)).as("退成那月冲回").containsExactly("agg1:-120");
         sync(OCT);
         sync(NOV);
         assertThat(fees(service, NOV)).as("重跑一行不加").hasSize(1);
+    }
+
+    /**
+     * 第 1105 条（BSM:749「退款时，退掉部分的通路费一并冲回」，按财务核实退成的那一刻冲）：点舞 500 元 10 月 10 日收（0.60%＝3.00 元）、11 月 2 日取消、12 月 1 日退成，
+     * 中间费率改成 0.80%：10 月 300、11 月不动、12 月按收款时的费率 −300；还没退成、退款失败的不冲。
+     */
+    @Test
+    void cancelledServiceOrderReversesItsFeeOnlyOnceTheRefundSucceeds() throws Exception {
+        String late = bar("svl");
+        refundServiceOrder(serviceOrder(late, 50_000, "2026-10-10T23:00", "2026-11-02T22:00"), 50_000, "success", "2026-12-01T15:00");
+        String waiting = bar("svw");
+        refundServiceOrder(serviceOrder(waiting, 50_000, "2026-10-10T23:00", "2026-11-02T22:00"), 50_000, "requested", null);
+        refundServiceOrder(serviceOrder(waiting, 50_000, "2026-10-10T23:10", "2026-11-02T22:00"), 50_000, "failed", null);
+        replaceRate("agg1", "agg2", 80, "2026-12-01T00:00");
+        for (String month : List.of(OCT, NOV, DEC)) {
+            sync(month);
+        }
+
+        assertThat(fees(late, OCT)).containsExactly("agg1:300");
+        assertThat(fees(late, NOV)).as("取消了还没退，手续费不冲").isEmpty();
+        assertThat(fees(late, DEC)).as("退成那月按原费率冲回").containsExactly("agg1:-300");
+        assertThat(fees(waiting, OCT)).containsExactly("agg1:600");
+        assertThat(fees(waiting, NOV)).as("待退、退款失败都不冲").isEmpty();
+        assertThat(fees(waiting, DEC)).isEmpty();
     }
 
     /**
@@ -744,10 +769,20 @@ class RouteFeeExpenseProdHttpTests {
         pay(item, method, cent, at);
     }
 
-    private void serviceOrder(String bar, long cent, String paidAt, String cancelledAt) {
+    private String serviceOrder(String bar, long cent, String paidAt, String cancelledAt) {
+        String id = "rfe_so_" + ++seq + "_" + s;
         jdbc.update("INSERT INTO service_orders (id, catalog_item_id, item_name, price_cent, bar_id, performer_user_id, status, paid_at, updated_at)"
-                + " VALUES (?, 'rfe_cat', '点舞', ?, ?, 'usr_rfe_dancer', ?, ?, ?)", "rfe_so_" + ++seq + "_" + s, cent, bar,
+                + " VALUES (?, 'rfe_cat', '点舞', ?, ?, 'usr_rfe_dancer', ?, ?, ?)", id, cent, bar,
                 cancelledAt == null ? "paid" : "cancelled", at(paidAt), at(cancelledAt == null ? paidAt : cancelledAt));
+        return id;
+    }
+
+    /** 服务点单取消时登记的原路退款；succeededAt 是财务核实退成的时刻。 */
+    private void refundServiceOrder(String order, long cent, String status, String succeededAt) {
+        jdbc.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, refund_channel, refund_direction, reason, status, project_id,"
+                + " source_type, requested_by, created_at, updated_at, succeeded_at) VALUES (?, ?, ?, 'aggregate_pay', 'original', '客人临时离场', ?, ?,"
+                + " 'service_order', 'usr_rfe_clerk', now(), now(), ?)", "rfe_rf_" + ++seq + "_" + s, order, cent, status, project,
+                succeededAt == null ? null : at(succeededAt));
     }
 
     /** 登记退款并挂应付，paidAt 不为空时由财务付清；返回应付单编号（rfe_ap_＋退款编号）。 */

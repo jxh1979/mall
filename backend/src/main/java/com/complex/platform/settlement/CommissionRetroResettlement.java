@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
@@ -29,23 +29,23 @@ public class CommissionRetroResettlement {
         this.ledger = ledger;
     }
 
-    /** baseCent、amountCent 为重结后的基数与按原费率算的提成，作废传 0。返回本次补的追溯差额，没有追溯过的为 0。 */
-    public long settle(String billId, long baseCent, long amountCent, String key) {
+    /** 第 1106 条起按提成行。baseCent、amountCent 为重结后的基数与按原费率算的提成，作废传 0。返回本次补的追溯差额，没有追溯过的为 0。 */
+    public long settle(String commissionId, long baseCent, long amountCent, String key) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT i.application_id, i.adjustment_ref, r.rate_bp, c.sales_staff_id, c.created_at, b.bill_no, b.bar_id,
+                SELECT i.application_id, i.adjustment_ref, r.rate_bp, c.sales_staff_id, c.created_at, c.source_bill_id, b.bill_no, b.bar_id,
                        COALESCE(b.merchant_id, b.bar_id) AS merchant_id,
                        (SELECT COALESCE(SUM(l.amount_cent), 0) FROM settlement_config_retro_items x
                           JOIN staff_commission_ledger l ON l.source_type = 'settlement_retro' AND l.source_id = x.application_id
                            AND l.user_id = c.sales_staff_id AND (split_part(l.id, '~', 1) = x.adjustment_ref OR l.id = x.reversal_ref)
                          WHERE x.phase = 'executed' AND x.document_type = i.document_type AND x.document_id = c.id) AS posted
                   FROM bar_commission_calculations c
-                  JOIN bar_bills b ON b.id = c.bill_id
+                  JOIN bar_bills b ON b.id = c.source_bill_id
                   JOIN settlement_config_retro_items i ON i.document_type = 'bar_commission_calculation' AND i.document_id = c.id
                    AND i.phase = 'executed' AND i.adjustment_ref IS NOT NULL
                   JOIN settlement_config_retro_applications a ON a.id = i.application_id AND a.status = 'executed'
                   JOIN bar_commission_rate_configs r ON r.id = a.config_id AND r.role_type = c.sales_role_type
-                 WHERE c.bill_id = ? ORDER BY a.executed_at DESC, a.id DESC LIMIT 1
-                """, billId);
+                 WHERE c.id = ? ORDER BY a.executed_at DESC, a.id DESC LIMIT 1
+                """, commissionId);
         if (rows.isEmpty()) return 0L;
         Map<String, Object> row = rows.getFirst();
         long delta = MoneyRounding.bpsOf(baseCent, ((Number) row.get("rate_bp")).intValue()) - amountCent - ((Number) row.get("posted")).longValue();
@@ -64,7 +64,7 @@ public class CommissionRetroResettlement {
                     today, month, 0, null, Map.of(), 0L, new SettlementConfigRetroRecalculator.RetroParties());
             ledger.post(exec, new RetroLedger.Entry(application, "dispatch", delta, "entity", dispatch.companyId(), bar, dispatch.projectId(),
                     dispatch.projectId(), CommissionRateRetroRecalculator.DISPATCH_SOURCE, id,
-                    List.of(YearMonth.from(days.barBillBusinessDate(billId)).toString()), month,
+                    List.of(YearMonth.from(days.barBillBusinessDate((String) row.get("source_bill_id"))).toString()), month,
                     StaffService.nextInternalPayDayAfter(staff.internalSettlementPayDays(), today), "派驻、营销人员提成", null, null, null));
         });
         return delta;

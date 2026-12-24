@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -83,7 +83,7 @@ class BarSalesAttributionJdbcTests {
                 + "'bar.table_commission.calculate','bar.payroll.view','bar.table_session.transfer'";
         String staffRole = role("st", staffPermissions);
         String managerRole = role("mg", staffPermissions + ",'bar.table_session.attribution_reassign','bar.table_session.merge',"
-                + "'bar.bill.hang','bar.bill.hang_cancel'");
+                + "'bar.bill.hang','bar.bill.hang_cancel','bar.bill.split_merge'");
         salesA = account("a", staffRole);
         clerkB = account("b", staffRole);
         managerM = account("m", managerRole);
@@ -348,6 +348,52 @@ class BarSalesAttributionJdbcTests {
         assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_orders WHERE id=?", String.class, order2)).isEqualTo(user("b"));
         assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_bills WHERE id=?", String.class, bill2)).isEqualTo(user("b"));
         assertCommission(bill2, user("b"), "non_sales", "calculated");
+    }
+
+    /**
+     * 第 1106 条（BSM:1080「合单时，销售提成归订台人员」「依据各付款客人各自所属的台位分别确定」）：两桌合单、已计提还没收钱，店长把副单那桌改派给 C：
+     * 只有那桌的提成归 C、按 C 的岗位档重算；主单收完钱后再改派 409。
+     */
+    @Test
+    void reassignOnAnUnpaidMergedBillOnlyMovesItsOwnTablesCommission() throws Exception {
+        String[] first = seatedWithCommission();
+        String[] second = seatedWithCommission();
+        mergeBills(first[2], second[2]);
+
+        reassign(managerM, second[0], "marketing", user("c")).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForList("SELECT sales_staff_id || '|' || sales_role_type || '|' || status FROM bar_commission_calculations"
+                + " WHERE bill_id=? ORDER BY sales_role_type", String.class, first[2]))
+                .containsExactly(user("c") + "|non_sales|calculated", user("a") + "|sales|calculated");
+        assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_bills WHERE id=?", String.class, second[2])).isEqualTo(user("c"));
+
+        jdbc.update("UPDATE bar_bills SET settlement_status='settled', payment_status='paid', paid_amount_cent=payable_amount_cent WHERE id=?", first[2]);
+        reassign(managerM, second[0], "marketing", user("b")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("BAR_BILL_ALREADY_SETTLED"));
+        assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_bills WHERE id=?", String.class, second[2])).isEqualTo(user("c"));
+    }
+
+    /** 同上：拆出去的一张算过提成又并回来，那行已作废；之后改派不把它带回来。 */
+    @Test
+    void reassignDoesNotReviveTheCommissionOfAPartMergedBack() throws Exception {
+        String[] seated = seatedWithCommission();
+        String part = JsonPath.read(mockMvc.perform(post("/api/v1/bar/bills/" + seated[2] + "/split").with(managerM).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\":\"bsa-sp-" + suffix + "\",\"split_amount_cent\":1000,\"reason\":\"分开付款\"}")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.generated_bill_id");
+        commission(clerkB, part).andExpect(status().isOk());
+        mergeBills(seated[2], part);
+
+        reassign(managerM, seated[0], "marketing", user("c")).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForList("SELECT c.sales_staff_id || '|' || c.status FROM bar_commission_calculations c JOIN bar_bills b ON b.id=c.bill_id"
+                + " WHERE b.order_id=? ORDER BY c.status", String.class, seated[1]))
+                .containsExactly(user("c") + "|calculated", user("a") + "|void");
+    }
+
+    private void mergeBills(String primary, String secondary) throws Exception {
+        mockMvc.perform(post("/api/v1/bar/bills/" + primary + "/merge").with(managerM).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\":\"bsa-bm-" + seq.incrementAndGet() + "-" + suffix + "\",\"merged_bill_id\":\"" + secondary
+                        + "\",\"reason\":\"客人要求合并结账\"}")).andExpect(status().isOk());
     }
 
     // ── 86-R3：卡座开台主责服务人按当日该场次排班指派 ─────────────────────────────────────────────

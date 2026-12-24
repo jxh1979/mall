@@ -111,7 +111,8 @@ public class ActionGateAspect {
         }
         if (!guarded.admissionAction().isEmpty()) {
             // M724-F16：摘要只包住过准入闸这一次调用，不包权限闸与业务方法；finally 还原成进入前的值
-            String outer = SupervisorReviewService.bindGatedRequestContent(contentDigestOf(joinPoint.getArgs()));
+            SupervisorReviewService.GatedRequest outer = SupervisorReviewService.bindGatedRequestContent(
+                    new SupervisorReviewService.GatedRequest(contentDigestOf(joinPoint.getArgs()), reviewNoteOf(joinPoint.getArgs())));
             try {
                 admissionGuard.check(guarded.admissionAction(), guarded.objectType(), resolveObjectId(joinPoint, guarded));
             } finally {
@@ -148,6 +149,15 @@ public class ActionGateAspect {
         } catch (JsonProcessingException | IllegalArgumentException | NoSuchAlgorithmException unserializable) {
             throw new IllegalStateException("gated request content is not serializable", unserializable);
         }
+    }
+
+    private static String reviewNoteOf(Object[] args) {
+        for (Object arg : args) {
+            if (arg instanceof ReviewNoted noted) {
+                return noted.reviewNote();
+            }
+        }
+        return null;
     }
 
     /**

@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -838,6 +838,13 @@ public class DividendService {
                 revenue += forfeited;
                 addLine(lines, statementId, merchantId, seq, "revenue_bar", forfeited,
                         "没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日）" + window, now);
+            }
+            // 第 1104 条（BSM:1715、1139）：服务点单只有管理费是酒吧收入，另起一行；服务人员份额由工资单发，不当人工（见 attachPayrollLabor）。
+            long serviceFee = repository.sumCompletedServiceMgmtFeeCent(merchantId, from, to);
+            if (serviceFee != 0L) {
+                revenue += serviceFee;
+                addLine(lines, statementId, merchantId, seq, "revenue_bar", serviceFee,
+                        "服务点单管理费（按服务完成时点所属营业日）" + window, now);
             }
         }
         long ticketServiceFee = 0L;

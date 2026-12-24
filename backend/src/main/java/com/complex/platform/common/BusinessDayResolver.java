@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
  * <p>游乐核销与场次不经本类，直接用综合体已批准的版本（新建综合体即带一条出厂版本），见 AmusementBusinessDayService。
  */
 @Component
-// 文件版本：V0.05
+// 文件版本：V0.06
 public class BusinessDayResolver {
 
     /** 出厂起点：上午 10:00。 */
@@ -130,7 +130,7 @@ public class BusinessDayResolver {
                 .addValue("to", java.sql.Date.valueOf(month.atEndOfMonth().plusDays(1)));
         List<String> ids = new ArrayList<>();
         template.query("SELECT c.id AS commission_id, " + BAR_BILL_DAY_COLUMNS
-                + " FROM bar_commission_calculations c JOIN bar_bills b ON b.id = c.bill_id" + BAR_BILL_DAY_JOINS + """
+                + " FROM bar_commission_calculations c JOIN bar_bills b ON b.id = c.source_bill_id" + BAR_BILL_DAY_JOINS + """
                  WHERE (CAST(:staff AS VARCHAR) IS NULL OR c.sales_staff_id = :staff)
                    AND COALESCE(src.business_date, (o.created_at AT TIME ZONE :zone)::date) BETWEEN :from AND :to
                  ORDER BY c.id

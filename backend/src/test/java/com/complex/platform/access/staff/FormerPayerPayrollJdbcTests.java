@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -84,7 +84,8 @@ class FormerPayerPayrollJdbcTests {
     /** 多发 100 元：新公司工资单单列一行扣 100 并写原公司名，新公司付原公司 100；扣完以后的月份不再扣、不再挂。 */
     @Test
     void overpaidCommissionIsDeductedByTheNewPayerWhichThenOwesTheFormerPayer() {
-        String commission = paidCommission(30_000);
+        String commission = mergedCommission(30_000);
+        assertThat(pay(JULY, former, formerShop, 100_000).statement().totalCent()).isEqualTo(130_000L);
         jdbc.update("UPDATE bar_commission_calculations SET commission_amount_cent=20000 WHERE id=?", commission);
 
         StatementDetail august = pay(AUGUST, current, currentShop, 100_000);
@@ -173,7 +174,7 @@ class FormerPayerPayrollJdbcTests {
     /** 录错更正的提成率追溯：扣与补按当时发这笔提成的公司判断，同样挂往来。 */
     @Test
     void commissionRetroCorrectionsAreSettledBetweenTheTwoCompanies() {
-        String high = commission(30_000), low = commission(10_000);
+        String high = mergedCommission(30_000), low = commission(10_000);
         pay(JULY, former, formerShop, 100_000);
         String taken = retro(high, 30_000, -5_000), given = retro(low, 10_000, 2_000);
 
@@ -296,10 +297,23 @@ class FormerPayerPayrollJdbcTests {
     }
 
     private String commission(long amount) {
+        String bill = bill();
+        return commission(bill, bill, user, amount);
+    }
+
+    private String commission(String bill, String source, String sales, long amount) {
         String id = "cm_fpp_" + key();
-        jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,commission_amount_cent,status,created_at)"
-                + " VALUES(?,?,?,'sales',300000,1000,?,'calculated',TIMESTAMPTZ '2025-07-15 12:00:00+08')", id, bill(), user, amount);
+        jdbc.update("INSERT INTO bar_commission_calculations(id,bill_id,sales_staff_id,sales_role_type,commission_base_cent,commission_rate_bp,commission_amount_cent,status,created_at,source_bill_id)"
+                + " VALUES(?,?,?,'sales',300000,1000,?,'calculated',TIMESTAMPTZ '2025-07-15 12:00:00+08',?)", id, bill, sales, amount, source);
         return id;
+    }
+
+    /** 这名员工的一桌合到同事那桌一起收款，各有各的提成行（第 1106 条）；返回这名员工那行。 */
+    private String mergedCommission(long amount) {
+        String primary = bill(), secondary = bill();
+        jdbc.update("UPDATE bar_bills SET payment_status='merged', settlement_status='merged' WHERE id=?", secondary);
+        commission(primary, primary, actor, 50_000);
+        return commission(primary, secondary, user, amount);
     }
 
     private String bill() {

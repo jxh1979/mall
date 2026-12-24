@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1645,7 +1645,7 @@ public class JdbcStaffRepository {
                   FROM staff_commission_ledger
                  WHERE user_id = :user_id AND month = :month
                 UNION ALL
-                SELECT 'bar_table' AS source_type, bill_id AS source_id,
+                SELECT 'bar_table' AS source_type, source_bill_id AS source_id,
                        commission_amount_cent AS amount_cent, CAST(NULL AS VARCHAR) AS note, created_at
                   FROM bar_commission_current
                  WHERE id IN (:commission_ids)

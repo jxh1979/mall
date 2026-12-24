@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.82
+// 文件版本：V0.83
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
@@ -271,11 +271,6 @@ public class FinanceService implements TerminationSettlementPort {
     // 第三轮裁决第 4 条：登记收付款后回调合同域推进「押金抵扣中」「欠费追缴中」结算单（合同域实现）。构造器 @Lazy 注入防初始化环
     // （与合同域注入 TerminationSettlementPort 同范式）；旧构造传 null＝不回调（不接合同域的单测）。
     private final TerminationSettlementProgressPort settlementProgress;
-
-    // Stage B（审计 A2，适用所有退款）：退款分级授权引擎 + 功能标志（默认关）。用字段注入以免改既有多处构造点；
-    // 可为 null（旧构造/单测未注入）；包私有便于单测置位。开标志后超额财务退款须复核（见 requireRefundTierAuthorized）。
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    RefundAuthorizationService refundAuthorizationService;
 
     // 第十八批 BK 段第 384 条 384-R2（PGM:664「单店层面的财务工作——……差异认定……由该酒吧对应的财务 BP 负责」）：库存差异过账按盘点单范围闸
     // （商户账号按本商户，不挂商户的账号按过账码可触及盘点库房所在综合体），台账行带该综合体。字段注入以免改既有构造点；
@@ -1544,7 +1539,7 @@ public class FinanceService implements TerminationSettlementPort {
         // ROOT-03-R19 订台定金到账时台位已被先付者占（ENUM 第 100 行「冲突时先支付定金者得」）、ROOT-03-R7 扫码点单付款成功时该桌已结束接待
         // （BSM 第 1025 行「付款成功订单才成立」）、第 886 条停车费（没用于本次停车的付款、退掉没用过的停车抵免券）：同样只登记原路待退。
         String source = requireEnum(sourceType, Set.of("ticket_payment_rejection", "channel_ticket_rejection",
-                "bar_deposit_rejection", "bar_scan_order_rejection", "parking_refund"), "退款来源");
+                "bar_deposit_rejection", "bar_scan_order_rejection", "parking_refund", "service_order"), "退款来源");
         String target = requireText(sourceId, "原付款记录");
         long amount = requirePositive(amountCent, "原收款金额");
         String route = requireText(channel, "原收款渠道");
@@ -1553,7 +1548,8 @@ public class FinanceService implements TerminationSettlementPort {
         // ROOT-03-R17/R20：客人确认付款（客人会话）与服务端结算/超时作业（无登录上下文）按原订单登记原路待退，不过员工的商户/项目范围闸。
         String internalRequester = internalTicketRefundRequester();
         // 第十八批 EI 段第 741 条 741-R4：订台定金显式带综合体的只有财务处置冻结定金，调用方已核过可触及综合体；不挂商户的平台侧财务也能办。
-        boolean scopeChecked = internalRequester != null || "bar_deposit_rejection".equals(source) && project != null;
+        // 第 1105 条：服务点单取消同理，取消入口已按服务单核过；派驻的点单员、不挂店的综合体运营也能取消。
+        boolean scopeChecked = internalRequester != null || "service_order".equals(source) || "bar_deposit_rejection".equals(source) && project != null;
         if (!scopeChecked) checkMerchantOwnership(merchantId);
         String id = "refund_rejected_" + stableToken(source, target);
         repository.lockRefundSource(id);
@@ -1907,7 +1903,7 @@ public class FinanceService implements TerminationSettlementPort {
      * 第十八批 AL 段第 245 条 245-R1（ENUM:190「日结锁定后的补录须上级审批」；PGM:528「任一节点驳回则整单退回起草人」）：锁账补录复核单的审批结论回写
      * （照 {@link FinanceReconciliationDifferenceService#decided}）。只认本动作与对象，补录须仍待审且复核单号相符（防重放）；通过即按类型落账（原批准三分支，
      * 落账失败整笔批准回滚、补录与复核单保持待审），驳回不改账；都记批准人＝终审或驳回节点审批人、决定时刻。审批人身份、申请人与受益人不得审批由统一审批链
-     * 承担，不再另判审批人范围与自审；退款补录的退款分级授权闸照旧按当前操作人（终审人）的退款额度判（控制席判定）。
+     * 承担，不再另判审批人范围与自审；退款补录不看终审人的退款额度，建出的待办执行前照常先过付款确认（第 1137 条 1137-R2）。
      */
     @org.springframework.context.event.EventListener
     @Transactional
@@ -1940,7 +1936,7 @@ public class FinanceService implements TerminationSettlementPort {
         } else if (approve && "refund".equals(adjustment.kind())) {
             // 186-R2（控制席并入，同根）：退款补录批准即按所退的原收款走现有原路退款路径建退款待办，台账、台账锁与日结汇总不动。
             // 审批人由统一审批按组织层级定（第十八批 AL 段 245-R1）；permission 传 null 只为跳过 requireNotLocked（同 186-R1），
-            // 可退余额、分级授权、只退应收、沿原收款渠道、后收先退各闸仍在 refund 里照判；现场渠道设备闸（控制席判定）不在后台审批时判，
+            // 可退余额、只退应收、沿原收款渠道、后收先退各闸仍在 refund 里照判；现场渠道设备闸（控制席判定）不在后台审批时判，
             // 现金、刷卡的待办在退款办理处登记执行与核实时照判。
             refund(new RefundRequest("adj_" + adjustment.id(), null, List.of(), refundBackfillTarget(item.id()).id(),
                     adjustment.adjustmentAmountCent(), adjustment.reason(), adjustment.paymentMethod(), DEFAULT_REFUND_DIRECTION), null);
@@ -2795,33 +2791,10 @@ public class FinanceService implements TerminationSettlementPort {
     }
 
     /**
-     * 分级授权闸（适用所有退款）：把退款额按 {@link RefundAuthorizationService#classify} 判档——额度内/规则既定放行，
-     * 超额（REVIEW_REQUIRED）因单步退款无独立复核状态机而直接拒（REFUND_REVIEW_REQUIRED），须由额度内的授权人办理。
-     *
-     * <p>AUD-007 fail-closed：不再受功能标志控制、不再对平台管理员隐式旁路——闸常在；引擎缺失
-     * （仅旧兼容/单测构造，生产恒注入）时拒绝而非放行。如需给管理员更高额度，走同一 (subject, domain, project) 显式额度配置 + 审计。
-     * <p>AUD-008：projectId 为权威综合体归属，由调用方从原支付/单据的项目归属传入，不信任请求体。
-     */
-    private void requireRefundTierAuthorized(String domain, long amountCent, String projectId) {
-        // AUD-007 fail-closed：不再受功能标志控制、不再对平台管理员隐式旁路——闸常在；引擎缺失
-        //   （仅旧兼容/单测构造，生产恒注入）时拒绝而非放行。管理员更高额度走同一显式额度配置 + 审计。
-        if (refundAuthorizationService == null) {
-            throw ApiException.forbidden("REFUND_AUTHORIZATION_UNAVAILABLE",
-                    "退款分级授权引擎不可用，超限退款不能自助处理");
-        }
-        var actor = authorizationService.currentActor();
-        // AUD-008：projectId 由调用方从原支付/单据的权威综合体归属传入，不信任请求体。
-        if (refundAuthorizationService.classify(domain, amountCent, actor.id(), null, projectId)
-                == RefundAuthorizationService.RefundTier.REVIEW_REQUIRED) {
-            throw ApiException.forbidden("REFUND_REVIEW_REQUIRED",
-                    "退款金额超过自助授权限额，须由有权限的审批人处理");
-        }
-    }
-
-    /**
      * permission 为 null 仅限第十八批 Z 段 186-R2 锁定后退款补录经上级批准（第十八批 AL 段 245-R1 起审批人由统一审批按组织层级定，见 lockedBackfillDecided），
      * 只跳过本处范围闸与日结锁定拦截（同 settleArApItem），以及现场渠道设备闸（控制席判定：设备闸管「钱当面退出去」那一步，
      * 补录批准只建退款待办；现金、刷卡的待办登记执行与核实时仍由 requireRefundExecutionAuthority 照判），其余各闸照判。
+     * 第 1137 条 1137-R2（BSM:806、1804；第十八批裁决 55）：这里只登记待办、不出钱，不按本人退款额度拒；出钱前统一由付款确认把关。
      */
     private FinanceRefundRecord refund(RefundRequest request, String permission) {
         RefundRequest actual = requireRequest(request);
@@ -2860,11 +2833,6 @@ public class FinanceService implements TerminationSettlementPort {
             throw ApiException.badRequest("VALIDATION_FAILED",
                     "退款金额超过可退余额（支付金额：" + payment.amountCent() + "，已退及待退：" + alreadyRefunded + "）");
         }
-
-        // Stage B 分级授权（功能标志默认关）：超额度财务退款须复核。财务退款为单步台账动作、无独立审批环节，
-        // 故超额（REVIEW_REQUIRED）直接拒（REFUND_REVIEW_REQUIRED），由额度内的授权人办理。
-        // AUD-008 权威综合体：projectId 取自原支付对应 AR/AP 单据的归属（item.projectId()），而非请求体/页面筛选器。
-        requireRefundTierAuthorized("finance", refundAmountCent, item.projectId());
 
         if (!"receivable".equals(item.direction())) {
             throw ApiException.badRequest("REFUND_REQUIRES_RECEIVABLE", "仅已实际收到的款项可在本入口向原付款人退款");
@@ -2940,8 +2908,9 @@ public class FinanceService implements TerminationSettlementPort {
                     FinanceRefundRecord refund = scopedRefund(refundId, true, "finance.refund.create");
                     requireRefundOpenForExecution(refund);
                     requireRefundExecutionAuthority(refund, actual.deviceId());
-                    // 第十八批 AM 段第 241 条 241-R5（第十八批裁决 55「所有应付都先走付款确认……退款……」）：重试派发前须有已通过的付款确认。
-                    requirePaymentConfirmed("finance_refund", refund.id());
+                    // 第十八批 AM 段第 241 条 241-R5（第十八批裁决 55「所有应付都先走付款确认……退款……」）：重试派发前须有已通过的付款确认；
+                    // 最高权限本人除外（第 1137 条）。
+                    if (paymentConfirmations == null || !paymentConfirmations.refundCleared(refund.id())) requirePaymentConfirmed("finance_refund", refund.id());
                     if (!canDispatchRefund(refund)) {
                         throw ApiException.conflict("REFUND_ROUTE_UNAVAILABLE", "尚无可自动执行的原收款路线，请核实原路退款待办");
                     }
@@ -3037,8 +3006,9 @@ public class FinanceService implements TerminationSettlementPort {
                     String reference = requireText(actual.paymentReference(), "原路执行流水号");
                     requireText(actual.operatorNote(), "执行说明");
                     // 第十八批 AM 段第 241 条 241-R5（第十八批裁决 55「所有应付都先走付款确认……退款……」）：登记原路执行（现金、刷卡现场退亦然）前
-                    // 须有已通过的付款确认。
-                    requirePaymentConfirmed("finance_refund", refund.id());
+                    // 须有已通过的付款确认；最高权限本人除外（第 1137 条）；服务点单取消的退款除外（第 1105 条；BSM:2019「不另增人工退款审批或线下退款步骤」）。
+                    if (!"service_order".equals(refund.sourceType())
+                            && (paymentConfirmations == null || !paymentConfirmations.refundCleared(refund.id()))) requirePaymentConfirmed("finance_refund", refund.id());
                     repository.findReadyRefundAttempt(refund.id()).ifPresent(attempt -> repository.claimRefundAttempt(attempt.id()));
                     String operator = authorizationService.currentActor().id();
                     repository.appendRefundAttempt(new FinanceRefundAttemptRecord(
@@ -3186,11 +3156,7 @@ public class FinanceService implements TerminationSettlementPort {
         }
         requireDeviceContextForOnsiteChannel(refund.refundChannel(), deviceId);
         requireManagedDeviceForFinanceAction(deviceId, "finance.refund");
-        if ("dealer_order_refund".equals(refund.sourceType())) {
-            requireDealerRefundSource(refund, false, false);
-        } else {
-            requireRefundTierAuthorized("finance", refund.refundAmountCent(), refund.projectId());
-        }
+        if ("dealer_order_refund".equals(refund.sourceType())) requireDealerRefundSource(refund, false, false);
     }
 
     private void requireDealerRefundBeforeReplay(String refundId, boolean execution, String key) {
@@ -3286,13 +3252,15 @@ public class FinanceService implements TerminationSettlementPort {
                 CURRENCY_CNY, refund.refundChannel(), refund.originalPaymentRef());
     }
 
-    private FinanceRefundRecord dispatchPreparedRefund(FinanceRefundRecord prepared) {
-        // 外层业务未提交时不调用渠道；已提交的原单可经 retry 继续同一个待派发尝试。
-        // 第十八批 AM 段第 241 条 241-R5（第十八批裁决 55）：付款确认通过之前不派发网关——建单时一律不派，确认通过后经重试派发。
-        if (!canDispatchRefund(prepared) || paymentConfirmations == null || !paymentConfirmations.hasApproved("finance_refund", prepared.id())
+    FinanceRefundRecord dispatchPreparedRefund(FinanceRefundRecord prepared) {
+        // 外层业务未提交时不调用渠道；已提交的原单可经 retry 继续同一个待派发尝试。建单、重试带准入动作，ActionGateAspect 把整个方法包在事务里，
+        // 方法内这一次派不出去，由 FinanceController 等它返回（已提交）后再派一次（第 1137 条）。
+        // 第十八批 AM 段第 241 条 241-R5（第十八批裁决 55）：付款确认通过之前不派发网关——建单时不派，确认通过后经重试派发；最高权限本人不需付款确认，
+        // 建单、重试当场派发（第 1137 条）。
+        if (!canDispatchRefund(prepared) || paymentConfirmations == null || !paymentConfirmations.refundCleared(prepared.id())
                 || org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) return prepared;
         FinanceRefundAttemptRecord claimed = refundTransaction(() -> {
-            FinanceRefundRecord current = scopedRefund(prepared.id(), true);
+            FinanceRefundRecord current = scopedRefund(prepared.id(), true, "finance.refund.create");
             if (!"requested".equals(current.status())) return null;
             var ready = repository.findReadyRefundAttempt(current.id());
             if (ready.isEmpty() || !repository.claimRefundAttempt(ready.get().id())) return null;
@@ -3308,7 +3276,7 @@ public class FinanceService implements TerminationSettlementPort {
         }
         PaymentGatewayResult actualResult = result;
         return refundTransaction(() -> applyRefundGatewayResult(
-                scopedRefund(prepared.id(), true), claimed, actualResult, false));
+                scopedRefund(prepared.id(), true, "finance.refund.create"), claimed, actualResult, false));
     }
 
     private FinanceRefundRecord applyRefundGatewayResult(FinanceRefundRecord refund,

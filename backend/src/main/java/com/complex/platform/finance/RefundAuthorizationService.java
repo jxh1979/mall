@@ -3,7 +3,7 @@ package com.complex.platform.finance;
 import org.springframework.stereotype.Service;
 
 /**
- * 退款分级授权引擎（审计 A2 升级，用户拍板「规则自动退 / 员工额度自助 / 超额复核」，适用所有退款）。
+ * 退款分级授权引擎（审计 A2 升级，用户拍板「规则自动退 / 员工额度自助 / 超额复核」），管票务、酒吧两域的退款。
  *
  * <p>把一笔退款判到三档之一：
  * <ol>
@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>AUD-008：{@code projectId} 为权威综合体归属，由调用方从原订单/账单/支付/操作者 scope 推导（不信任请求体）。
  * 不同综合体的同一员工/规则各自独立命中，绝不跨综合体串配置。
+ *
+ * <p>第 1137 条 1137-R2：财务退款不按额度拒，由付款确认把关；finance 域的额度只供上线核对（BSM:1970）。
  */
 @Service
 public class RefundAuthorizationService {

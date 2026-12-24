@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -38,7 +38,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>口径分流按主体名下有无酒吧商户或名下有游乐项目或有过游乐域内结算行的游乐商户（经营主体同 210-R1：生效绑定的运营主体，否则商户档案上的经营主体），不按主体角色
  * （V410 后酒吧公司也是 management_company）。有的按持股分红口径逐店取：酒吧取商品收入减已退成商品分项（catering）、月结定格的服务费扣留
- * （nonstd_service，BSM:1719）、已确认月度分账单本店专属直付（ticket）与其余分账（spv_service），另取没收的订台定金（catering，第十八批 DQ 段第 620 条）与
+ * （nonstd_service，BSM:1719）与服务点单管理费（nonstd_service，第 1104 条，BSM:1715）、已确认月度分账单本店专属直付（ticket）与其余分账（spv_service），另取没收的订台定金（catering，第十八批 DQ 段第 620 条）与
  * 通票送酒结算款及其内部结算价追溯（spv_service，第十八批 DQ 段第 530 条）；第十八批 CC 段 401-R1（ENUM:297「引进参股的游乐项目
  * 的参股方为引进该项目的域主管公司」；BSM:753「与实际提供服务的游乐商户结算」；按常理比照第十八批裁决 60 对酒吧经营主体的处理）起，名下有游乐项目或有过游乐域内结算行的
  * 游乐商户（引进参股的游乐项目经营主体）取游乐域内结算收入（game，同持股分红正式单 revenue_amusement）。其余主体按平台口径取归到本主体的部分：组合通票业态份额（扣出归娱乐平台公司的
@@ -288,6 +288,8 @@ public class EntityIncomeService {
         items.add(new IncomeItem("nonstd_service", withheld, name + "：月结定格的服务费扣留"));
         // 第十八批 DQ 段第 620 条 620-R1（看-13；BSM:1062「按爽约发生当日所属的营业日归属账期」）：没收的订台定金，同持股分红正式单 revenue_bar 那一行。
         items.add(new IncomeItem("catering", dividends.sumForfeitedBarDepositCent(merchantId, from, to), name + "：没收的订台定金"));
+        // 第 1104 条（BSM:1715、1139）：服务点单管理费，同持股分红正式单那一行。
+        items.add(new IncomeItem("nonstd_service", dividends.sumCompletedServiceMgmtFeeCent(merchantId, from, to), name + "：服务点单管理费"));
         // 单一酒吧门票直付及其跨月撤销的追收明细（FS-021-R2 exclusive_recovery）同归门票收入，其余（含分池追收与续算）为可分配池分账。
         jdbc.query("SELECT CASE WHEN i.distribution_method IN ('exclusive_full', 'exclusive_recovery') THEN 'ticket' ELSE 'spv_service' END"
                         + " AS income_type,"

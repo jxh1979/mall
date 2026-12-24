@@ -1,20 +1,25 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.idempotency.IdempotentReplayContext;
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.PaymentChannelPolicy;
 import com.complex.platform.finance.PaymentIntentRecord;
 import com.complex.platform.finance.RefundAuthorizationService;
 import com.complex.platform.finance.dto.PaymentIntentRequest;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -119,6 +124,7 @@ public class BarBillingService {
      * 第十八批 AK 段第 222 条 222-R1（PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成。」；PGM:528「⑤同一笔操作重复提交不重复生效」）：
      * 本单已开出的账单＝未作废的最早一张（拆出的账单开得比原单晚；客人扫码已付单成单时随单记的已结清账单也算）。已作废的不算已开——
      * 作废并冲正后再开不是重复提交；并入的主单已作废的同样不算（第 1054 条）。订单不存在或不属于本商户的返回空，由 {@link #createBill} 照旧拒绝并留失败痕。
+     * 第 1108 条：还有消费没有账单在收、或作废过的账单带走的服务费还没补上的，也返回空，由 {@link #createBill} 只开那部分；拆出、补足的账单排在后面，再点一次返回重开的那张。
      */
     Optional<BarBillRecord> issuedBill(String orderId) {
         BarOrderRecord order = repository.findOrderById(orderId).orElse(null);
@@ -130,18 +136,41 @@ public class BarBillingService {
         } catch (ApiException outOfScope) {
             return Optional.empty();
         }
-        return repository.listBillsByOrderIds(List.of(order.id())).stream()
-                .filter(this::collecting)
-                .min(java.util.Comparator.comparing(BarBillRecord::createdAt));
+        // 先算覆盖额、后读账单：倒过来的话，中间别人刚开出一张，会把拆出的那张当成已开的返回。
+        Map<String, Long> covered = payrollSources == null ? Map.of() : payrollSources.covered(order.id());
+        List<BarBillRecord> bills = repository.listBillsByOrderIds(List.of(order.id()));
+        Optional<BarBillRecord> issued = bills.stream().filter(this::collecting)
+                .min(java.util.Comparator.comparing((BarBillRecord b) -> b.id().startsWith("bill_split_") || b.id().startsWith("bill_topup_"))
+                        .thenComparing(BarBillRecord::createdAt));
+        if (payrollSources == null) {
+            return issued;
+        }
+        long coveredCent = covered.values().stream().mapToLong(Long::longValue).sum();
+        if (orderedCent(order.id()) > coveredCent || bills.stream().anyMatch(bill -> !collecting(bill))
+                && payrollSources.chargeDue(order.id(), order.tableId(), coveredCent) > 0) {
+            return Optional.empty();
+        }
+        // 合过又拆的，收着本单的可能是挂在别桌订单名下的子单。
+        return issued.or(() -> covered.keySet().stream().findFirst().flatMap(repository::findBillById));
+    }
+
+    /** 第 925 条（BSM:823「已取消或已退款部分按原规则从有效消费中排除」）：订单没撤的明细合计。 */
+    private long orderedCent(String orderId) {
+        return repository.listOrderItems(orderId).stream().filter(item -> !item.voided()).mapToLong(BarOrderItemRecord::amountCent).sum();
     }
 
     /**
      * 第 925 条：退品的金额落到现在还收这笔钱的账单——指定的账单（或它并入的主单）已作废的，找本单在 after 之后开出的；已合入主单的，跟到主单（BSM:1079）。没有返回 null。
+     * 第 1108 条（PGM:303）：要减掉的 returnedCent（加回的传 0）抵得过还没有账单在收的消费的，也返回 null——拆出的子单作废还没重开，从别的账单减会减到别桌头上。
      */
-    String liveBillId(String billId, String orderId, Instant after) {
+    String liveBillId(String billId, String orderId, Instant after, long returnedCent) {
         BarBillRecord bill = billId == null ? null : repository.findBillById(billId).orElse(null);
-        if (bill != null && !billsOrder(bill, orderId)) {
+        if (bill != null && !billsOrder(mergedInto(bill).orElse(bill), orderId)) {
             return billId;
+        }
+        if (returnedCent > 0 && payrollSources != null && returnedCent
+                <= orderedCent(orderId) - payrollSources.covered(orderId).values().stream().mapToLong(Long::longValue).sum()) {
+            return null;
         }
         if (bill == null || !collecting(bill)) {
             bill = repository.listBillsByOrderIds(List.of(orderId)).stream()
@@ -162,7 +191,8 @@ public class BarBillingService {
         return mergedInto(bill).filter(primary -> !"void".equals(primary.settlementStatus())).isPresent();
     }
 
-    private Optional<BarBillRecord> mergedInto(BarBillRecord bill) {
+    /** 最终并入的主单，没合单的就是自己。 */
+    Optional<BarBillRecord> mergedInto(BarBillRecord bill) {
         Optional<BarBillRecord> current = Optional.of(bill);
         while (current.isPresent() && "merged".equals(current.get().settlementStatus())) {
             String merged = current.get().id();
@@ -177,7 +207,12 @@ public class BarBillingService {
      * 第 925 条：撤单期间开出的账单没算这条，驳回撤单后补进小计与应付，卡座类台位按新小计补收服务费差额（BSM:1077「按每笔账单打折、扣券之前的消费额的固定比例收取」）。
      * shortcut: 拆过或合过的账单只补消费额、不补服务费（服务费按客人原账单登记，拆合后的小计核不上），要补时先让服务费登记支持按原账单补差。
      */
-    void addRestoredItem(BarBillRecord bill, long amountCent, String key, String reason) {
+    void addRestoredItem(BarBillRecord bill, String orderId, long amountCent, String key, String reason) {
+        Map<String, Long> shares = shares(bill);
+        if (shares.size() > 1) {
+            shares.merge(sourceOf(shares, orderId), amountCent, Long::sum);
+            payrollSources.saveShares(bill.id(), shares);
+        }
         BarBillRecord restored = repository.saveBill(billWithAmounts(bill, bill.subtotalAmountCent() + amountCent, bill.discountAmountCent(),
                 bill.depositDeductAmountCent(), bill.payableAmountCent() + amountCent, bill.paidAmountCent(),
                 bill.paymentStatus(), bill.settlementStatus(), Instant.now()));
@@ -185,7 +220,7 @@ public class BarBillingService {
                 .anyMatch(operation -> List.of("split", "merge").contains(operation.operationType()))) {
             return;
         }
-        long serviceFee = payrollSources.requiredCharge(restored) - payrollSources.requiredCharge(bill);
+        long serviceFee = payrollSources.requiredCharge(restored);
         if (serviceFee > 0) {
             applyBillAdjustment(bill.id(), new BarBillAdjustmentRequest(key + ":service-fee", null, List.of(), "service_fee", serviceFee,
                     reason, authorizationService.currentActor().id()));
@@ -194,14 +229,17 @@ public class BarBillingService {
 
     BarBillRecord createBill(String orderId, BarOrderBillCreateRequest request) {
         requireRequest(request);
+        // 第 1108 条（PGM:303）：同时点两次的排队，后到的按先开出的账单重算，不开第二张。
+        if (jdbc != null) jdbc.queryForList("SELECT id FROM bar_orders WHERE id = ? FOR UPDATE", orderId);
         BarOrderRecord order = repository.findOrderById(orderId)
                 .orElseThrow(() -> ApiException.notFound("BAR_ORDER_NOT_FOUND", "酒吧订单不存在或已被删除"));
         checkMerchantOwnership(order.merchantId());
-        // 第 925 条（BSM:823「已取消或已退款部分按原规则从有效消费中排除」）：开单前已撤的明细不进账单。
-        long subtotal = repository.listOrderItems(order.id()).stream()
-                .filter(item -> !item.voided())
-                .mapToLong(BarOrderItemRecord::amountCent)
-                .sum();
+        Optional<BarBillRecord> issued = issuedBill(order.id());
+        if (issued.isPresent()) {
+            return issued.get();
+        }
+        long subtotal = Math.max(0L, orderedCent(order.id()) - (payrollSources == null ? 0L
+                : payrollSources.covered(order.id()).values().stream().mapToLong(Long::longValue).sum()));
         // 第十批 TK-24-R1（BSM L889「定金不抵扣消费、不计入最低消费累计」；DEC-R6-05）：开单不再抵扣订台定金，
         // deposit_deduct_amount_cent 恒 0（历史账单只读保留）；定金达标后由 BarDepositSettlementService 原路退回。
         // 第十批 TK-25-R2（BSM L1064「以该笔留款抵付的部分不重复收款、不重复确认收入」）：台组未抵用留款先抵本单应付。
@@ -637,7 +675,10 @@ public class BarBillingService {
         BarBillAdjustmentRequest actual = requireRequest(request);
         BarBillRecord bill = repository.findBillByIdForUpdate(billId)
                 .orElseThrow(() -> ApiException.notFound("BAR_BILL_NOT_FOUND", "账单不存在或已被删除"));
-        checkMerchantOwnership(bill.merchantId());
+        boolean master = authorizationService.isMasterAuthority(authorizationService.currentActor());
+        if (!master) {
+            checkMerchantOwnership(bill.merchantId());
+        }
         String type = requireText(actual.adjustmentType(), "adjustment_type");
         boolean settled = "settled".equals(bill.settlementStatus());
         // refund（退款）是结账后操作，必须在已结算账单上执行；其余调整（加项/免单/挂账）只能在未结算前执行。
@@ -658,7 +699,7 @@ public class BarBillingService {
         String settlementStatus = bill.settlementStatus();
         Instant refundedAt = null;
         long afterTip = bill.tipAmountCent();
-        long retained = 0L;
+        Map<String, Long> retained = Map.of();
         java.util.List<BarBillAdjustmentRequest.RefundLine> refundLines = java.util.List.of();
         if ("service_fee".equals(type) || "min_spend_top_up".equals(type)) {
             if ("service_fee".equals(type)) {
@@ -697,12 +738,10 @@ public class BarBillingService {
             if (payrollRefunds != null) refundLines = payrollRefunds.validate(bill, actual.refundLines(), amount);
             long tipRefund = refundLines.stream().filter(l -> "tip".equals(l.componentType())).mapToLong(BarBillAdjustmentRequest.RefundLine::amountCent).sum();
             // 第十批 TK-25-R1（BSM L1064「退款后该台位累计消费将低于……最低消费的，不退款——该笔金额留在本台位账上」）：
-            // 商品部分按台组低消进度拆可退/留款；留款单独记 min_spend_retained（不减应付、不出金），分项从末尾商品行扣减。
-            long goodsRequested = refundLines.isEmpty() ? amount
-                    : refundLines.stream().filter(l -> "goods".equals(l.componentType())).mapToLong(BarBillAdjustmentRequest.RefundLine::amountCent).sum();
-            retained = minSpendRetainedCent(bill, goodsRequested);
-            if (retained > 0) {
-                amount -= retained;
+            // 商品部分按台组低消进度拆可退/留款；留款单独记 min_spend_retained（不减应付、不出金），从对应商品行扣减。
+            retained = minSpendRetained(bill, refundLines, amount);
+            if (!retained.isEmpty()) {
+                amount -= retained.values().stream().mapToLong(Long::longValue).sum();
                 refundLines = reduceGoodsLines(refundLines, retained);
                 if (amount == 0L) {
                     BarBillAdjustmentRecord kept = saveMinSpendRetained(bill, retained, beforePayable, reason, requestedBy, actual.idempotencyKey(), Instant.now());
@@ -711,10 +750,14 @@ public class BarBillingService {
                 }
             }
             afterTip = Math.subtractExact(bill.tipAmountCent(), tipRefund);
-            // AUD-007 分级授权 fail-closed 常在：超额度退款须复核——单步退款无独立复核状态机，超额/无额度直接拒，由额度内授权人办理。
-            // AUD-008 权威综合体：酒吧账单不自带 project，取操作者授权 scope（非请求体）；平台/无组织 → null=仅全局配置。
-            requireRefundTierAuthorized("bar", amount,
-                    authorizationService.currentProjectScopeQuietly().orElse(null));
+            // 第 1137 条（BSM:806、BSM:2019）：主管批过的按批的办，最高权限本人直接办，都不判申请人额度。
+            // 没经复核放行的（如准入策略停用后）照旧按额度拒（AUD-007）；AUD-008 综合体取操作者授权 scope，平台/无组织 → null=仅全局配置。
+            if (!master && !IdempotentReplayContext.consumedAdmissionRelease()) {
+                requireRefundTierAuthorized("bar", amount,
+                        authorizationService.currentProjectScopeQuietly().orElse(null));
+            }
+            swapShares(bill, refundLines.stream().filter(l -> "goods".equals(l.componentType())).collect(java.util.stream.Collectors.toMap(
+                    BarBillAdjustmentRequest.RefundLine::sourceBillId, BarBillAdjustmentRequest.RefundLine::amountCent)));
             afterPayable = beforePayable - amount + tipRefund;
             refundedAt = Instant.now();
             // RC1①：退款过账到 finance ar_ap 台账（direction=payable, source_type=refund），表示"应退/已退"。
@@ -780,12 +823,16 @@ public class BarBillingService {
                 requireText(actual.idempotencyKey(), "idempotency_key"),
                 safeList(actual.evidenceAttachmentIds()),
                 arApItemId,
-                billAdjustmentSnapshot(bill, afterPayable, paymentStatus, settlementStatus, arApItemId),
+                // 补足归补足的那桌，整单减免各桌按比例担；退款有分项，不另记。
+                List.of("waiver", "min_spend_top_up").contains(type)
+                        ? sourced(bill, "waiver".equals(type) ? null : bill.orderId(), amount,
+                                billAdjustmentSnapshot(bill, afterPayable, paymentStatus, settlementStatus, arApItemId))
+                        : billAdjustmentSnapshot(bill, afterPayable, paymentStatus, settlementStatus, arApItemId),
                 now,
                 refundedAt
         ));
         if ("refund".equals(type) && payrollRefunds != null) payrollRefunds.record(savedAdjustment, refundLines);
-        if (retained > 0) saveMinSpendRetained(bill, retained, afterPayable, reason, requestedBy, actual.idempotencyKey(), now);
+        if (!retained.isEmpty()) saveMinSpendRetained(bill, retained, afterPayable, reason, requestedBy, actual.idempotencyKey(), now);
         if ("refund".equals(type)) {
             resettleCommission(bill);
             reconcileRewards(bill.id());
@@ -846,7 +893,7 @@ public class BarBillingService {
         );
         repository.saveBill(updatedSource);
         repository.saveBill(generated);
-        if (payrollSources != null) payrollSources.recordSplit(source.id(), generated.id());
+        if (payrollSources != null) payrollSources.recordSplit(source, generated.id(), amount, commissionBases(source));
         return repository.saveBillOperation(new BarBillOperationRecord(
                 "bill_operation_" + billSlug(source.id() + ":split:" + key),
                 "split",
@@ -901,10 +948,16 @@ public class BarBillingService {
         );
         updatedPrimary = billWithTip(updatedPrimary, Math.addExact(primary.tipAmountCent(), secondary.tipAmountCent()));
         BarBillRecord mergedSecondary = billWithTip(billWithAmounts(secondary, 0L, 0L, 0L, 0L, 0L, "merged", "merged", now), 0L);
-        if (payrollSources != null) payrollSources.recordMerge(primary.id(), secondary.id());
+        if (payrollSources != null) payrollSources.recordMerge(primary, secondary);
         repository.saveBill(updatedPrimary);
         repository.saveBill(mergedSecondary);
         if (suspensions != null) suspensions.onBillsMerged(primary.id(), secondary.id());
+        // 第 1106 条：副单已计提的跟到主单，归谁、费率、金额不变；主单已有同一张原账单那行的（拆出去的又并回来），副单那行冲掉作废。
+        List<BarCommissionCalculationRecord> moved = commissions(secondary);
+        if (!moved.isEmpty()) {
+            commissionResettlement.follow(updatedPrimary, mergedSecondary, moved,
+                    commissions(primary).stream().map(BarCommissionCalculationRecord::sourceBillId).toList(), requestedBy);
+        }
         return repository.saveBillOperation(new BarBillOperationRecord(
                 "bill_operation_" + billSlug(primary.id() + ":merge:" + secondary.id() + ":" + key),
                 "merge",
@@ -922,50 +975,250 @@ public class BarBillingService {
         ));
     }
 
-    private long commissionBase(BarBillRecord bill) {
-        // 裁决#4 / 开发文档 §6.9A.2：提成基数 = 可计提消费额 − 排除项合计。
-        // 排除项中"免单(waiver)/退款(refund)"已落 bar_bill_adjustments（V079），按净额扣除：
-        // waiver+refund 为减项，其 V124 反向冲销 waiver_reversal/refund_reversal（退菜退酒被拒时撤销原减免）回加，
-        // 避免免单/退款被撤销后仍少发提成。仅统计 applied 态记录（applyBillAdjustment/void 流程均落 applied）。
-        // 注意：抹零(round_off)经业主确认无此业务；通票免费酒水/票务权益赠饮在核销环节即为 0 元平台赠饮单、
-        // 不进 subtotal，故无需在此扣除（见 §7.2 赠饮核销闭环）。赠菜成本(gift)见下方 giftDeduction（F-TXN-05）。
-        long commissionExcluded = repository.listBillAdjustments(bill.id()).stream()
-                .filter(a -> "applied".equals(a.status()))
-                .mapToLong(a -> switch (a.adjustmentType()) {
-                    // 第十批 TK-25-R2（Q28「不重复收款、收入或奖励」）：留款抵用部分原账单已计提，不再计入本单基数。
-                    case "waiver", "min_spend_retained_applied" -> a.amountCent();
-                    // 第 819 条。退款里的服务费和小费本来就不在提成基数里，只减商品部分。
-                    case "refund" -> repository.refundGoodsCent(a.id(), a.amountCent());
-                    case "waiver_reversal", "refund_reversal" -> -a.amountCent();
-                    // 第十八批 AU 段收尾复核（BSM:1064「结账补足的差额按普通消费计入该商户营业额、营业额抽成基数与销售提成基数」；ENUM:117；
-                    // 决策台账 B-08「补足差额按普通消费计入营业额、抽成和提成基数」）：补足额不在 subtotal 里，在此加回提成基数。
-                    case "min_spend_top_up" -> -a.amountCent();
-                    default -> 0L;
-                })
-                .sum();
-        // F-TXN-05 赠菜扣提成：吧台随单赠送项(is_gift)对客 amount_cent=0 已不计入 subtotal，其成本再按
-        // 商品内部结算价(V152 internal_settlement_price_cent)× 数量从提成基数扣除——即赠送项成本不计提成。
-        // 商品未录内部价时该项不扣（orElse 0，向后兼容既有商品）。
-        long giftDeduction = repository.listOrderItems(bill.orderId()).stream()
+    // ========================================================================
+    // 第 1106 条（BSM:1080「合单时，销售提成归订台人员、小费归服务人员，依据各付款客人各自所属的台位分别确定」）：
+    // 一张收款账单里各张客人原账单各占多少、各扣多少；只有一张原账单时就是账单自己的数。
+    // ========================================================================
+    private static final String GOODS_BY_SOURCE = "goods_by_source";
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private Map<String, Long> shares(BarBillRecord bill) {
+        return payrollSources == null ? new LinkedHashMap<>(Map.of(bill.id(), bill.subtotalAmountCent())) : payrollSources.shares(bill);
+    }
+
+    /** 这张订单在收款账单里的那张原账单；对不上的算自己那桌。 */
+    private String sourceOf(Map<String, Long> shares, String orderId) {
+        return repository.listBillsByOrderIds(List.of(orderId)).stream().map(BarBillRecord::id).filter(shares::containsKey)
+                .findFirst().orElseGet(() -> shares.keySet().iterator().next());
+    }
+
+    /** 第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录留款金额」）：这张订单的留款记在哪张账单上——合到别桌收款的记在它自己那张原账单上。 */
+    String ownBillId(BarBillRecord bill, String orderId) {
+        return orderId.equals(bill.orderId()) ? bill.id() : sourceOf(shares(bill), orderId);
+    }
+
+    /** 收的不只是自己这张原账单的钱时，把一笔减免、补足或退品落在哪张原账单、各多少写进它的快照；orderId 为空＝整单减免，按此刻各桌净商品额比例分。 */
+    String sourced(BarBillRecord bill, String orderId, long amountCent, String snapshot) {
+        Map<String, Long> shares = shares(bill);
+        if (shares.keySet().equals(java.util.Set.of(bill.id()))) {
+            return snapshot;
+        }
+        Map<String, Long> split = orderId == null ? spread(amountCent, sourceNets(bill)) : Map.of(sourceOf(shares, orderId), amountCent);
+        return snapshot.substring(0, snapshot.length() - 1) + split.entrySet().stream()
+                .map(e -> "\"" + jsonText(e.getKey()) + "\":" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",", ",\"" + GOODS_BY_SOURCE + "\":{", "}}"));
+    }
+
+    /** 一笔调整各张原账单担多少；快照没写的归它所在的账单，那张不是原账单的归第一张。 */
+    private static Map<String, Long> goodsBySource(BarBillAdjustmentRecord adjustment, Map<String, Long> shares) {
+        String first = shares.keySet().iterator().next();
+        Map<String, Long> split = new LinkedHashMap<>();
+        try {
+            JSON.readTree(trimToDefault(adjustment.snapshotJson(), "{}")).path(GOODS_BY_SOURCE).fields().forEachRemaining(e ->
+                    split.merge(shares.containsKey(e.getKey()) ? e.getKey() : first, e.getValue().asLong(), Long::sum));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("bar bill adjustment snapshot is not json: " + adjustment.id(), e);
+        }
+        return split.isEmpty() ? Map.of(shares.containsKey(adjustment.billId()) ? adjustment.billId() : first, adjustment.amountCent()) : split;
+    }
+
+    /** 按比例分到各原账单，四舍五入到分，最后一张取余数；都没有净额时归第一张。 */
+    private static Map<String, Long> spread(long amountCent, Map<String, Long> weights) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        long left = amountCent;
+        long total = weights.values().stream().mapToLong(w -> Math.max(0L, w)).sum();
+        for (Map.Entry<String, Long> weight : weights.entrySet()) {
+            long part = total == 0L ? left : MoneyRounding.prorate(left, Math.max(0L, weight.getValue()), total);
+            out.put(weight.getKey(), part);
+            left -= part;
+            total -= Math.max(0L, weight.getValue());
+        }
+        return out;
+    }
+
+    /** 收款账单和一路合进它的各张账单。 */
+    private List<String> family(String billId) {
+        List<String> family = new ArrayList<>(List.of(billId));
+        for (int i = 0; i < family.size(); i++) {
+            String id = family.get(i);
+            repository.listBillOperations(id).stream()
+                    .filter(operation -> "merge".equals(operation.operationType()) && id.equals(operation.primaryBillId()))
+                    .forEach(operation -> family.add(operation.secondaryBillId()));
+        }
+        return family;
+    }
+
+    /**
+     * 各张原账单的净商品额（未扣赠品成本，可为负）＝份额 − 减免、留款抵用、退款 ＋ 它们的冲销与低消补足。
+     * 裁决#4 / 开发文档 §6.9A.2：提成基数 = 可计提消费额 − 排除项合计，只统计 applied 态记录；抹零经业主确认无此业务，
+     * 通票免费酒水/票务权益赠饮在核销环节即为 0 元平台赠饮单、不进 subtotal，无需在此扣除。
+     * shortcut: 整单券只存一个折扣额，用券以后又反结、再拆合或再减免的，按新的净额重新分摊；要按用券那刻分，先把用券时的分摊记下来。
+     */
+    private Map<String, Long> sourceNets(BarBillRecord bill) {
+        Map<String, Long> shares = shares(bill);
+        Map<String, Long> nets = new LinkedHashMap<>(shares);
+        Map<String, Long> refunds = new LinkedHashMap<>();
+        List<String> family = family(bill.id());
+        family.stream().flatMap(id -> repository.listBillAdjustments(id).stream()).filter(a -> "applied".equals(a.status())).forEach(a -> {
+            switch (a.adjustmentType()) {
+                // 第十批 TK-25-R2（Q28「不重复收款、收入或奖励」）：留款抵用部分原账单已计提，不再计入本单基数。
+                case "waiver", "min_spend_retained_applied" -> goodsBySource(a, shares).forEach((s, cent) -> nets.merge(s, -cent, Long::sum));
+                // 第十八批 AU 段收尾复核（BSM:1064「结账补足的差额按普通消费计入该商户营业额、营业额抽成基数与销售提成基数」；ENUM:117；
+                // 决策台账 B-08「补足差额按普通消费计入营业额、抽成和提成基数」）：补足额不在 subtotal 里，在此加回提成基数。
+                case "waiver_reversal", "min_spend_top_up" -> goodsBySource(a, shares).forEach((s, cent) -> nets.merge(s, cent, Long::sum));
+                case "refund_reversal" -> goodsBySource(a, shares).forEach((s, cent) -> refunds.merge(s, cent, Long::sum));
+                case "refund" -> {
+                    if (a.id().startsWith(BarMinSpend.ITEM_VOID_ADJUSTMENT_PREFIX)) {
+                        goodsBySource(a, shares).forEach((s, cent) -> refunds.merge(s, -cent, Long::sum));
+                    }
+                }
+                default -> { }
+            }
+        });
+        // 第 819 条。账单级退款里的服务费和小费本来就不在提成基数里，只减商品部分。
+        java.util.Set<String> refundable = new java.util.LinkedHashSet<>(shares.keySet());
+        refundable.addAll(family);
+        for (String source : refundable) {
+            repository.listRefundGoods(source).stream().filter(refund -> family.contains(refund.collectionBillId())).forEach(refund ->
+                    refunds.merge(shares.containsKey(source) ? source : shares.keySet().iterator().next(), -refund.amountCent(), Long::sum));
+        }
+        // 券在结账时抵，按退款前的净额分（ENUM:83）。
+        spread(bill.discountAmountCent(), nets).forEach((s, cent) -> nets.merge(s, -cent, Long::sum));
+        refunds.forEach((s, cent) -> nets.merge(s, cent, Long::sum));
+        return nets;
+    }
+
+    private Map<String, Long> commissionBases(BarBillRecord bill) {
+        Map<String, Long> bases = sourceNets(bill);
+        bases.replaceAll((source, net) -> Math.max(0L, net - giftCost(bill, source)));
+        return bases;
+    }
+
+    /** 各张原账单还能换走多少：不超过它在这张账单里的份额，也不超过还计着提成的部分。 */
+    private Map<String, Long> spare(BarBillRecord bill, Map<String, Long> shares) {
+        Map<String, Long> spare = commissionBases(bill);
+        spare.replaceAll((source, base) -> Math.min(base, shares.get(source)));
+        return spare;
+    }
+
+    /**
+     * 第 1106、1108 条（BSM:1071「不计提成项含……退款」；PGM:303）：合单又拆以后，某桌退的（returned：原账单 → 退多少）比它在本单剩的份额多，
+     * 差额先拿本单别桌的份额，向还在收这桌的别张账单换过来，各张应付不变。不换的话差额没处减，提成多发，本单再作废也会多开。
+     * 对方算过的提成当即重算，本单的由调用方落账后重算。
+     */
+    private void swapShares(BarBillRecord bill, Map<String, Long> returned) {
+        if (payrollSources == null) return;
+        Map<String, Long> here = shares(bill);
+        Map<String, Long> spare = spare(bill, here);
+        returned.forEach((source, cent) -> spare.merge(source, -cent, Long::sum));
+        List<String> tables = List.copyOf(spare.keySet());
+        for (String lacking : tables) {
+            if (spare.get(lacking) >= 0L) continue;
+            String orderId = repository.findBillById(lacking).orElse(bill).orderId();
+            for (String id : payrollSources.covered(orderId).keySet()) {
+                if (id.equals(bill.id())) continue;
+                BarBillRecord other = repository.findBillByIdForUpdate(id).orElseThrow();
+                Map<String, Long> there = shares(other);
+                String its = sourceOf(there, orderId);
+                long left = spare(other, there).get(its);
+                for (String table : tables) {
+                    long cut = Math.min(Math.min(left, -spare.get(lacking)), spare.get(table));
+                    if (cut <= 0L) continue;
+                    move(here, table, lacking, cut);
+                    move(spare, table, lacking, cut);
+                    move(there, its, table, cut);
+                    left -= cut;
+                }
+                payrollSources.saveShares(bill.id(), here);
+                payrollSources.saveShares(other.id(), there);
+                resettleCommission(other);
+            }
+        }
+    }
+
+    /** 退品只知道是哪张订单的：先看本单里有没有它的原账单，拆得本单一分都不剩的，看还在收它的别张账单。 */
+    void swapShares(BarBillRecord bill, String orderId, long amountCent) {
+        if (payrollSources == null) return;
+        List<String> own = repository.listBillsByOrderIds(List.of(orderId)).stream().map(BarBillRecord::id).toList();
+        java.util.stream.Stream.concat(java.util.stream.Stream.of(bill.id()), payrollSources.covered(orderId).keySet().stream())
+                .flatMap(id -> shares(repository.findBillById(id).orElseThrow()).keySet().stream()).filter(own::contains).findFirst()
+                .ifPresent(source -> swapShares(bill, Map.of(source, amountCent)));
+    }
+
+    private static void move(Map<String, Long> cents, String from, String to, long cent) {
+        cents.merge(from, -cent, Long::sum);
+        cents.merge(to, cent, Long::sum);
+    }
+
+    /**
+     * F-TXN-05 赠菜扣提成：吧台随单赠送项(is_gift)对客 amount_cent=0 已不计入 subtotal，其成本再按
+     * 商品内部结算价(V152 internal_settlement_price_cent)× 数量从提成基数扣除——即赠送项成本不计提成。
+     * 商品未录内部价时该项不扣（orElse 0，向后兼容既有商品）。一张订单只扣一次（第 1106 条）：
+     * 算在它最早一张还在收、不是拆出来的账单上，没有就算在最早一张还在收的上。
+     */
+    private long giftCost(BarBillRecord bill, String source) {
+        String orderId = source.equals(bill.id()) ? bill.orderId()
+                : repository.findBillById(source).map(BarBillRecord::orderId).orElse(bill.orderId());
+        long cost = repository.listOrderItems(orderId).stream()
                 .filter(BarOrderItemRecord::isGift)
                 .mapToLong(it -> repository.findProductById(it.productId())
                         .map(BarProductRecord::internalSettlementPriceCent)
                         .map(price -> price * it.quantity())
                         .orElse(0L))
                 .sum();
-        return Math.max(0L, bill.subtotalAmountCent() - bill.discountAmountCent() - commissionExcluded - giftDeduction);
+        return cost == 0L ? 0L : repository.listBillsByOrderIds(List.of(orderId)).stream().filter(this::collecting)
+                .min(java.util.Comparator.comparing((BarBillRecord b) -> b.id().startsWith("bill_split_")).thenComparing(BarBillRecord::createdAt))
+                .flatMap(this::mergedInto).filter(bearer -> bearer.id().equals(bill.id())).map(bearer -> cost).orElse(0L);
     }
 
-    /** 第 819、823 条。结清、退款和退款冲销落账后都调，基数或按现行岗位费率算出的金额变了才记差额。 */
+    /** 这张收款账单的提成行，每张原账单一行。 */
+    private List<BarCommissionCalculationRecord> commissions(BarBillRecord bill) {
+        return repository.listCommissionsByBillIds(List.of(bill.id())).stream().filter(c -> bill.id().equals(c.billId())).toList();
+    }
+
+    /** 给一张原账单落提成行。销售与岗位档：和收款账单同一订单的取收款账单快照，否则取原账单快照；没有销售归属的不产生提成。 */
+    private Optional<BarCommissionCalculationRecord> newCommission(BarBillRecord bill, String source, String id, long base, Instant createdAt) {
+        BarBillRecord sold = repository.findBillById(source).filter(b -> !b.orderId().equals(bill.orderId())).orElse(bill);
+        if (trimToNull(sold.salesStaffId()) == null) {
+            return Optional.empty();
+        }
+        // G/V349：角色档读账单上开单时快照的 sales_role_type（该列此前建了却没人读，判档逻辑与 createBill 重复了一遍）。
+        // 改前是【反的】：按「挂没挂 salesStaffId」判——挂了人就 sales 拿 15%、没挂人才 10%；
+        // 而 PRD §5b 说的是「非销售人员售卖【或被归属为】卡座销售按 10%」，即被归属的人要按其岗位判，
+        // 原实现等于把「有归属」当成「是销售岗」，非销售岗员工被挂上归属反而多拿 5 个点。
+        String roleType = requireSalesRoleType(sold);
+        // P0-D/CFG-01（V340）：提成率由「结算配置中心 → 卡座提成费率」按 项目公司 × 商户 × 角色档 下发，
+        // 不再写死 sales?1500:1000。出厂种子 = 原写死值（销售 1500bp / 非销售 1000bp）→ 本次改造零行为改变。
+        // 依据：bar PRD §4/§8/§11「卡座提成率后台可配（默认销售 15%/非销售 10%）」+ DEC-CFG-ALL-NUMERIC-001。
+        int rateBp = requireCommissionRateBp(sold, roleType);
+        // R-7(D15.1「提成」明列):提成额四舍五入到分,旧 `base * rateBp / 10_000` 整除截断使员工恒少拿。
+        return Optional.of(repository.saveCommissionCalculation(new BarCommissionCalculationRecord(id, bill.id(), sold.salesStaffId(), roleType,
+                base, rateBp, MoneyRounding.bpsOf(base, rateBp), "calculated", createdAt, source)));
+    }
+
+    /**
+     * 第 819、823 条。结清、退款和退款冲销落账后都调，基数或按现行岗位费率算出的金额变了才记差额。
+     * 第 1106 条：逐张原账单重算；计提后才合进来的那桌先补一行 0，再记 0 到应计的差额。一行都没计提过的不动。
+     */
     void resettleCommission(BarBillRecord bill) {
         if (!"settled".equals(bill.settlementStatus())) return;
-        repository.findCommissionByBillId(bill.id()).filter(c -> !List.of("void", "cancelled").contains(c.status())).ifPresent(c -> {
-            long base = commissionBase(bill);
+        List<BarCommissionCalculationRecord> rows = commissions(bill);
+        List<BarCommissionCalculationRecord> live = new ArrayList<>(rows.stream()
+                .filter(c -> !List.of("void", "cancelled").contains(c.status())).toList());
+        if (live.isEmpty()) return;
+        Map<String, Long> bases = commissionBases(bill);
+        Instant createdAt = live.getFirst().createdAt();
+        bases.keySet().stream().filter(source -> rows.stream().noneMatch(c -> source.equals(c.sourceBillId()))).forEach(source ->
+                newCommission(bill, source, "commission_" + billSlug(bill.id() + ":" + source), 0L, createdAt).ifPresent(live::add));
+        // 逐人锁工资，按人排序免得两张账单交叉等锁。
+        live.sort(java.util.Comparator.comparing(BarCommissionCalculationRecord::salesStaffId));
+        for (BarCommissionCalculationRecord c : live) {
+            long base = bases.getOrDefault(c.sourceBillId(), 0L);
             long amount = MoneyRounding.bpsOf(base, c.commissionRateBp());
             if (base != c.commissionBaseCent() || amount != c.commissionAmountCent()) {
                 commissionResettlement.record(bill, c, base, amount, authorizationService.currentActor().id());
             }
-        });
+        }
     }
 
     BarCommissionCalculationRecord calculateCommission(String billId, CommissionCalculateRequest request) {
@@ -974,10 +1227,16 @@ public class BarBillingService {
         if (bodyBillId != null && !billId.equals(bodyBillId)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求体中的账单编号必须与路径一致");
         }
-        // 2c-2：行锁读取账单，序列化并发计提。
-        BarBillRecord bill = repository.findBillByIdForUpdate(billId)
+        BarBillRecord requested = repository.findBillById(billId)
                 .orElseThrow(() -> ApiException.notFound("BAR_BILL_NOT_FOUND", "账单不存在或已被删除"));
-        checkMerchantOwnership(bill.merchantId());
+        checkMerchantOwnership(requested.merchantId());
+        // 2c-2：行锁读取账单，序列化并发计提。第 1106 条：点到已合并的副单，按它最终并入的主单计。
+        BarBillRecord collecting = requested;
+        do {
+            collecting = mergedInto(collecting).flatMap(b -> repository.findBillByIdForUpdate(b.id()))
+                    .orElseThrow(() -> ApiException.notFound("BAR_BILL_NOT_FOUND", "账单不存在或已被删除"));
+        } while ("merged".equals(collecting.settlementStatus()));
+        BarBillRecord bill = collecting;
         // 第十七批（操作员裁决补充第 1 条「作废时……冲回已发积分、成长值和提成（工资单不再挂待定）」）：作废并冲正的账单不再计提成
         // （作废时已有的提成同一事务置 void，见 BarBillAnomalyService）。
         if ("void".equals(bill.paymentStatus())) {
@@ -988,42 +1247,24 @@ public class BarBillingService {
         if (suspensions != null && suspensions.badDebtConfirmed(bill)) {
             throw ApiException.conflict("BAR_BILL_BAD_DEBT", "该账单所属订单已确认坏账，不产生销售提成");
         }
-        // 2c-2 提成防重：同一账单已计提则返回已有（幂等），不重复建提成台账与 finance 应付，杜绝多幂等键刷提成。
-        java.util.Optional<BarCommissionCalculationRecord> existingCommission = repository.findCommissionByBillId(bill.id());
-        if (existingCommission.isPresent()) {
-            return existingCommission.get();
-        }
+        // 2c-2 提成防重：同一账单已计提则返回已有（幂等），不重复建提成台账与 finance 应付，杜绝多幂等键刷提成；只补还没有的那几桌。
+        List<BarCommissionCalculationRecord> rows = new ArrayList<>(commissions(bill));
+        Instant now = Instant.now();
+        commissionBases(bill).forEach((source, base) -> {
+            if (rows.stream().noneMatch(c -> source.equals(c.sourceBillId()))) {
+                newCommission(bill, source, "commission_" + billSlug(actual.idempotencyKey() + (rows.isEmpty() ? "" : ":" + source)), base, now)
+                        .ifPresent(rows::add);
+            }
+        });
         // 第十八批 I 段 86-R4（BSM 第 1070 行「一张账单的提成只计一次、只归帮该客人预订的那个人；自来客不产生销售提成」；DEC-R8-95）：
         // 账单没有销售归属（自来客等）即不产生销售提成，不落提成行。
-        if (trimToNull(bill.salesStaffId()) == null) {
+        if (rows.isEmpty()) {
             throw ApiException.conflict("BAR_COMMISSION_NO_SALES", "该账单没有帮客人预订的销售人员（自来客等），不产生销售提成");
         }
-        // G/V349：角色档读账单上开单时快照的 sales_role_type（该列此前建了却没人读，判档逻辑与 createBill 重复了一遍）。
-        // 改前是【反的】：按「挂没挂 salesStaffId」判——挂了人就 sales 拿 15%、没挂人才 10%；
-        // 而 PRD §5b 说的是「非销售人员售卖【或被归属为】卡座销售按 10%」，即被归属的人要按其岗位判，
-        // 原实现等于把「有归属」当成「是销售岗」，非销售岗员工被挂上归属反而多拿 5 个点。
-        String roleType = requireSalesRoleType(bill);
-        // P0-D/CFG-01（V340）：提成率由「结算配置中心 → 卡座提成费率」按 项目公司 × 商户 × 角色档 下发，
-        // 不再写死 sales?1500:1000。出厂种子 = 原写死值（销售 1500bp / 非销售 1000bp）→ 本次改造零行为改变。
-        // 依据：bar PRD §4/§8/§11「卡座提成率后台可配（默认销售 15%/非销售 10%）」+ DEC-CFG-ALL-NUMERIC-001。
-        int rateBp = requireCommissionRateBp(bill, roleType);
-        long base = commissionBase(bill);
-        // R-7(D15.1「提成」明列):提成额四舍五入到分,旧 `base * rateBp / 10_000` 整除截断使员工恒少拿。
-        long amount = MoneyRounding.bpsOf(base, rateBp);
-        BarCommissionCalculationRecord saved = repository.saveCommissionCalculation(new BarCommissionCalculationRecord(
-                "commission_" + billSlug(actual.idempotencyKey()),
-                bill.id(),
-                bill.salesStaffId(),
-                roleType,
-                base,
-                rateBp,
-                amount,
-                "calculated",
-                Instant.now()
-        ));
         // CG-07（BSM「营销人员的归属与报酬」「派驻人员的成本与报酬」）：提成不再按单对员工本人挂 finance 应付；
         // 金额留在 bar_commission_calculations，由工资单按月汇总，并由酒吧按月拨付人员所属主体（StaffService 提成月结）。
-        return saved;
+        String own = sourceOf(shares(bill), requested.orderId());
+        return rows.stream().filter(c -> own.equals(c.sourceBillId())).findFirst().orElse(rows.getFirst());
     }
 
     /**
@@ -1191,46 +1432,49 @@ public class BarBillingService {
         return saved;
     }
 
-    /** 第十批 TK-25-R1：退品/退款的商品金额按台组低消进度拆出留款额；无开台会话归属 = 0（沿用全额退）。 */
-    private long minSpendRetainedCent(BarBillRecord bill, long goodsAmountCent) {
-        if (goodsAmountCent <= 0 || bill.orderId() == null) {
-            return 0L;
-        }
-        return repository.findSessionIdByOrderId(bill.orderId())
-                .map(sessionId -> goodsAmountCent - BarMinSpend.refundableCent(
-                        BarMinSpend.consumedCent(repository, sessionId),
-                        BarMinSpend.thresholdCent(repository, sessionId), goodsAmountCent))
-                .orElse(0L);
-    }
-
-    /** 留款记录：不动应付、不出金，仍计入低消进度，供后续账单抵用（createBill）。 */
-    private BarBillAdjustmentRecord saveMinSpendRetained(BarBillRecord bill, long retainedCent, long payableCent,
-            String reason, String requestedBy, String idempotencyKey, Instant now) {
-        return repository.saveBillAdjustment(new BarBillAdjustmentRecord(
-                "bill_adjustment_" + billSlug(bill.id() + ":min_spend_retained:" + idempotencyKey),
-                bill.id(), "min_spend_retained", retainedCent, payableCent, payableCent,
-                "退款留款（低消）: " + reason, requestedBy, true, "applied", idempotencyKey + ":retained", List.of(), null,
-                billAdjustmentSnapshot(bill, payableCent, bill.paymentStatus(), bill.settlementStatus(), null), now, null));
-    }
-
-    /** 留款从末尾商品分项扣减（分项合计须等于实际退款额，供薪资退款分项核对）。 */
-    private static java.util.List<BarBillAdjustmentRequest.RefundLine> reduceGoodsLines(
-            java.util.List<BarBillAdjustmentRequest.RefundLine> lines, long retainedCent) {
-        java.util.List<BarBillAdjustmentRequest.RefundLine> out = new java.util.ArrayList<>();
-        long left = retainedCent;
-        for (int i = lines.size() - 1; i >= 0; i--) {
-            BarBillAdjustmentRequest.RefundLine line = lines.get(i);
-            if ("goods".equals(line.componentType()) && left > 0) {
-                long cut = Math.min(left, line.amountCent());
+    /**
+     * 第十批 TK-25-R1：退款的商品金额按台组低消进度拆出留款额，返回各原账单留多少；无开台会话归属的不留（沿用全额退）。
+     * 第 1107 条（BSM:1065「该笔金额留在本台位账上」）：退哪桌的酒看哪桌的低消；同一桌有几张原账单的先合计再判，从末尾那张往前留。
+     */
+    private Map<String, Long> minSpendRetained(BarBillRecord bill, List<BarBillAdjustmentRequest.RefundLine> lines, long amountCent) {
+        Map<String, Long> goods = new LinkedHashMap<>();
+        if (lines.isEmpty()) goods.put(bill.id(), amountCent);
+        lines.stream().filter(l -> "goods".equals(l.componentType())).forEach(l -> goods.put(l.sourceBillId(), l.amountCent()));
+        Map<String, List<String>> tables = new LinkedHashMap<>();
+        goods.keySet().forEach(source -> repository.findBillById(source).map(BarBillRecord::orderId).flatMap(repository::findSessionIdByOrderId)
+                .ifPresent(session -> tables.computeIfAbsent(BarMinSpend.rootSessionId(repository, session), key -> new ArrayList<>()).add(source)));
+        Map<String, Long> retained = new LinkedHashMap<>();
+        tables.forEach((session, sources) -> {
+            long refund = sources.stream().mapToLong(goods::get).sum();
+            long left = refund - BarMinSpend.refundableCent(BarMinSpend.consumedCent(repository, session),
+                    BarMinSpend.thresholdCent(repository, session), refund);
+            for (String source : sources.reversed()) {
+                long cut = Math.min(left, goods.get(source));
+                if (cut > 0) retained.put(source, cut);
                 left -= cut;
-                if (line.amountCent() - cut > 0) {
-                    out.add(0, new BarBillAdjustmentRequest.RefundLine(line.sourceBillId(), line.componentType(), line.amountCent() - cut));
-                }
-            } else {
-                out.add(0, line);
             }
-        }
-        return out;
+        });
+        return retained;
+    }
+
+    /** 留款记录：不动应付、不出金，仍计入低消进度，供后续账单抵用（createBill）。几桌都有留款的各存一行，返回第一行；同一张订单的几份记在同一张账单上，合计成一行。 */
+    private BarBillAdjustmentRecord saveMinSpendRetained(BarBillRecord bill, Map<String, Long> retained, long payableCent,
+            String reason, String requestedBy, String idempotencyKey, Instant now) {
+        Map<String, Long> kept = new LinkedHashMap<>();
+        retained.forEach((source, cent) -> kept.merge(ownBillId(bill, repository.findBillById(source).orElse(bill).orderId()), cent, Long::sum));
+        return kept.entrySet().stream().map(own -> repository.saveBillAdjustment(new BarBillAdjustmentRecord(
+                "bill_adjustment_" + billSlug(own.getKey() + ":min_spend_retained:" + idempotencyKey),
+                own.getKey(), "min_spend_retained", own.getValue(), payableCent, payableCent,
+                "退款留款（低消）: " + reason, requestedBy, true, "applied", idempotencyKey + ":retained", List.of(), null,
+                billAdjustmentSnapshot(bill, payableCent, bill.paymentStatus(), bill.settlementStatus(), null), now, null))).toList().getFirst();
+    }
+
+    /** 留款从对应原账单的商品分项扣减（分项合计须等于实际退款额，供薪资退款分项核对）。 */
+    private static java.util.List<BarBillAdjustmentRequest.RefundLine> reduceGoodsLines(
+            java.util.List<BarBillAdjustmentRequest.RefundLine> lines, Map<String, Long> retained) {
+        return lines.stream().map(l -> !"goods".equals(l.componentType()) ? l : new BarBillAdjustmentRequest.RefundLine(
+                l.sourceBillId(), l.componentType(), l.amountCent() - retained.getOrDefault(l.sourceBillId(), 0L)))
+                .filter(l -> l.amountCent() > 0).toList();
     }
 
     /**

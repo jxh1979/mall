@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceArApLedgerPage } from "./FinanceArApLedgerPage";
@@ -244,5 +244,14 @@ describe("财务退款付款确认", () => {
     expect(posts[0]!.url).toContain("/api/v1/finance/refunds/refund-9/payment-confirmations");
     expect(posts[0]!.body).toMatchObject({ final_approver_id: "usr_boss", parallel_lines: [
       { line_code: "finance_review", final_approver_id: "usr_f" }, { line_code: "legal_review", final_approver_id: "usr_l" }] });
+  });
+
+  // 第 1105 条（BSM:2019「由点单员取消后系统自动按原收款路径退款，不另增人工退款审批或线下退款步骤」）：只有服务点单取消的退款不走付款确认，别的来源照旧。
+  it.each([["service_order", false], ["parking_refund", true]])("来源 %s 的待办理退款要不要付款确认：%s", async (sourceType, needed) => {
+    mount("requested", grants, { sourceType, attempts: [], refundChannel: "aggregate_pay" });
+    await openRefund();
+    await waitFor(() => expect(screen.getByTestId("finance-refund-detail").textContent?.includes("服务点单取消自动登记，不用审批；原路退款后登记流水，由另一人核实。")).toBe(!needed));
+    expect(screen.queryByTestId("payment-confirmation-panel") !== null).toBe(needed);
+    expect(screen.getByRole("button", { name: "登记本人已执行退款" })).toBeEnabled();
   });
 });

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +32,7 @@ class FinanceRefundLifecycleTests {
     private final FinanceRepository repository = mock(FinanceRepository.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
     private final PaymentGatewayRouter gateway = mock(PaymentGatewayRouter.class);
-    // 第十八批 AM 段第 241 条 241-R5：付款确认桩——requireApproved 不抛，hasApproved 默认 false（未确认不派发网关），按用例置真。
+    // 第十八批 AM 段第 241 条 241-R5：付款确认桩——requireApproved 不抛，refundCleared 默认 false（未确认不派发网关），按用例置真。
     private final PaymentConfirmationService confirmations = mock(PaymentConfirmationService.class);
     private final Map<String, FinanceRefundRecord> refunds = new LinkedHashMap<>();
     private final List<FinanceRefundAttemptRecord> attempts = new ArrayList<>();
@@ -47,7 +47,6 @@ class FinanceRefundLifecycleTests {
                         new InMemoryIdempotencyRepository(), new ObjectMapper()), audit),
                 audit, authorization, new BusinessDayResolver(), gateway);
         service.setRefundTransactionManager(mock(org.springframework.transaction.PlatformTransactionManager.class));
-        service.refundAuthorizationService = mock(RefundAuthorizationService.class);
         service.refundEvidenceValidator = mock(EvidenceAttachmentValidator.class);
         service.paymentConfirmations = confirmations;
         actor("finance");
@@ -130,7 +129,7 @@ class FinanceRefundLifecycleTests {
 
     /** 第十八批 AM 段第 241 条 241-R5：付款确认通过后经重试派发原单的待派发尝试。 */
     private FinanceRefundRecord confirmedRetry(FinanceRefundRecord refund) {
-        when(confirmations.hasApproved("finance_refund", refund.id())).thenReturn(true);
+        when(confirmations.refundCleared(refund.id())).thenReturn(true);
         return service.retryFinanceRefund(refund.id(), operation("confirmed-" + refund.id()));
     }
 

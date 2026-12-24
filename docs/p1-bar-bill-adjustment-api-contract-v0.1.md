@@ -1,4 +1,4 @@
-# P1 酒吧账单调整 API 契约 V0.13
+# P1 酒吧账单调整 API 契约 V0.14
 
 ## 1. 文档定位
 
@@ -34,7 +34,7 @@
 |---|---:|---|
 | `idempotencyKey` | 是 | 幂等键，同一账单同一幂等键只允许形成一次调整结果 |
 | `adjustmentType` | 是 | 支持 `service_fee`、`min_spend_top_up`、`on_account` |
-| `amountCent` | 是 | 金额，单位分；服务费必须大于 0；低消补差须等于本台当前低消差额（大于 0，第十八批 AY 段第 346 条）；挂账必须为 0 |
+| `amountCent` | 是 | 金额，单位分；服务费必须大于 0，并等于这张订单按仍在收的消费算出来还没收的服务费（第十八批 GE 段第 1108 条）；低消补差须等于本台当前低消差额（大于 0，第十八批 AY 段第 346 条）；挂账必须为 0 |
 | `reason` | 是 | 调整原因，用于运营复盘和审计 |
 | `evidenceAttachmentIds` | 否 | 凭证、截图、审批附件 ID 列表 |
 
@@ -78,6 +78,7 @@
 | `BAR_BILL_NOT_FOUND` | 账单不存在 |
 | `BAR_BILL_NOT_ADJUSTABLE` | 账单已结清，不能再调整（低消补差在所在开台会话仍开台时另开补足账单，不报此码） |
 | `BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH` | 低消补差金额不等于本台当前低消差额，应付不变（第十八批 AY 段第 346 条） |
+| `BAR_SERVICE_FEE_RULE_MISMATCH` | 服务费金额不等于这张订单还没收的服务费（409，第十八批 GE 段第 1108 条） |
 | `BAR_BILL_ALREADY_ON_ACCOUNT` | 账单已挂账或已进入应收状态，不能再次挂账 |
 
 ## 8. 权限、幂等与审计
@@ -87,7 +88,7 @@
 | 权限点 | `bar.bill.adjust` |
 | 风险等级 | high |
 | 审批标记 | 权限种子 `requires_approval=true`；调整记录 `approvalRequired=true` |
-| 准入闸 | 服务费、挂账经账单调整准入闸 `bar.bill_waiver`（首次 409 `ADMISSION_BLOCKED`）；低消补差不经该闸、提交即生效（第十八批 AY 段第 346 条） |
+| 准入闸 | 服务费、挂账经账单调整准入闸 `bar.bill_waiver`（首次 409 `ADMISSION_BLOCKED`），批准后按批准的账单和内容办一次，复核单的原因栏写明要办什么、多少钱、为什么，最高权限本人直接办（第十八批 GE 段第 1137 条）；低消补差不经该闸、提交即生效（第十八批 AY 段第 346 条） |
 | 成功审计事件 | `bar.bill.adjust` |
 | 失败审计事件 | `bar.bill.adjust_failed` |
 | 业务类型 | `bar_bill_adjustment` |

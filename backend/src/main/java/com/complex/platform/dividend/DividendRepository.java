@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -145,6 +145,14 @@ public interface DividendRepository {
      * 保留原结果」）。
      */
     default long sumForfeitedBarDepositCent(String merchantId, Instant from, Instant to) {
+        return 0L;
+    }
+
+    /**
+     * 第 1104 条（BSM:1715「管理费部分归该酒吧商户收入并计入其净利润基数」；BSM:1139「归属月份按服务完成时点所在营业日确定」）：该酒吧完成时点落在 [from, to)
+     * 的服务点单管理费合计。
+     */
+    default long sumCompletedServiceMgmtFeeCent(String merchantId, Instant from, Instant to) {
         return 0L;
     }
 

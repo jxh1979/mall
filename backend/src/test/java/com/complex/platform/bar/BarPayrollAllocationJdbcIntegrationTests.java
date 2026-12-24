@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -339,16 +339,17 @@ class BarPayrollAllocationJdbcIntegrationTests {
             SELECT ?,?,order_id,bar_id,merchant_id,table_id,40000,0,0,40000,40000,'CNY','paid','settled',0,created_at,updated_at
             FROM bar_bills WHERE id=?
             """,split,split,bill);
+        BarBillRecord whole=bars.findBillById(bill).orElseThrow();
         jdbc.update("UPDATE bar_bills SET subtotal_amount_cent=60000,payable_amount_cent=60000,paid_amount_cent=80000 WHERE id=?",bill);
         jdbc.update("UPDATE bar_bill_settlements SET settlement_amount_cent=80000 WHERE bill_id=?",bill);
         jdbc.update("INSERT INTO bar_bill_settlements(id,bill_id,settle_channel,settlement_amount_cent,merchant_id,settled_at) VALUES(?,?,'pos',40000,?,?)",id(),split,merchant,Timestamp.from(end));
-        sources.recordSplit(bill,split);
+        sources.recordSplit(whole,split,40000,Map.of(bill,100000L));
         var two=revenue.completedCollections(merchant,start,end.plusSeconds(1));
         assertThat(two).hasSize(2);assertThat(two.stream().mapToLong(r->r.goodsRevenueCent()).sum()).isEqualTo(100000);
         assertThat(two.stream().mapToLong(BarRevenueSourceService.CollectionRevenue::tipCent).sum()).isEqualTo(20000);
         assertThatThrownBy(()->refunds.validate(bars.findBillById(split).orElseThrow(),
             List.of(new BarBillAdjustmentRequest.RefundLine(bill,"tip",1)),1)).isInstanceOf(ApiException.class);
-        sources.recordMerge(bill,split);
+        sources.recordMerge(bars.findBillById(bill).orElseThrow(),bars.findBillById(split).orElseThrow());
         jdbc.update("UPDATE bar_bills SET subtotal_amount_cent=100000,payable_amount_cent=100000,paid_amount_cent=120000 WHERE id=?",bill);
         jdbc.update("UPDATE bar_bill_settlements SET settlement_amount_cent=120000 WHERE bill_id=?",bill);
         jdbc.update("UPDATE bar_bill_settlements SET reversed=true WHERE bill_id=?",split);

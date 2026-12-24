@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -14,6 +14,7 @@ import com.complex.platform.settlement.InternalPayDayService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -161,25 +162,24 @@ public class BarBillAnomalyService {
         // 本单抵用过的台组留款不再算已用、回到台组余额（同退品驳回把留款置 reversed）。已合入本单的副单（可隔几层）的钱收在本单里，同样置回。
         // 低消补足的钱也已退回，不再算低消进度。
         jdbc.update("""
-                WITH RECURSIVE merged(id) AS (
-                    SELECT CAST(? AS varchar)
-                    UNION
-                    SELECT o.secondary_bill_id FROM bar_bill_operations o JOIN merged m ON m.id = o.primary_bill_id
-                     WHERE o.operation_type = 'merge')
                 UPDATE bar_bill_adjustments SET status = 'reversed'
-                 WHERE bill_id IN (SELECT id FROM merged) AND status = 'applied'
+                 WHERE id IN (SELECT id FROM bar_collection_adjustments(?)) AND status = 'applied'
                    AND adjustment_type IN ('min_spend_retained', 'min_spend_retained_applied', 'min_spend_top_up')""",
                 bill.id());
+        // 第 1106 条：合过单的有几桌就有几行，各冲各的。
+        List<Map<String, Object>> commissions = jdbc.queryForList("SELECT id, sales_staff_id FROM bar_commission_calculations"
+                + " WHERE bill_id = ? AND status NOT IN ('void', 'cancelled') ORDER BY sales_staff_id, id", bill.id());
         jdbc.update("UPDATE bar_commission_calculations SET status = 'void' WHERE bill_id = ?", bill.id());
         // 第十八批 CR 段第 395 条（第十八批裁决 82「自动补记调整、多退少补」）：该单提成已执行的卡座提成追溯调整一并冲回——提成台账补记反向追溯调整行，
         // 派驻期内挂过的拨付同样追加一笔反向内部应收应付。
         if (retroCommissions != null) {
             retroCommissions.reverseVoided(bill.id());
             // 第 822 条。退款、反结后补过的追溯差额一并冲到 0。
-            retroResettlement.settle(bill.id(), 0L, 0L, "void");
+            commissions.forEach(c -> retroResettlement.settle((String) c.get("id"), 0L, 0L, "void"));
         }
-        if (bill.salesStaffId() != null && payrollRecovery != null) {
-            payrollRecovery.getObject().bookReceivables(bill.salesStaffId(), false);
+        if (payrollRecovery != null) {
+            commissions.stream().map(c -> (String) c.get("sales_staff_id")).distinct()
+                    .forEach(sales -> payrollRecovery.getObject().bookReceivables(sales, false));
         }
         // 工资单不再挂待定：此前工资单记下的该单提成待定当即结清（原单不再显示，之后的工资单也不再按历史待定展开）。
         jdbc.update("""
@@ -192,20 +192,21 @@ public class BarBillAnomalyService {
     /**
      * BSM L1142/L1143（营销、派驻人员促成订单的提成「由该酒吧按月拨付给…所属主体」）：本单提成作废前已随提成月结
      * （StaffService 提成月结，bar_commission_settlements）拨付所属主体的，按作废提成额向所属主体追加一笔应收冲回
-     * （同酒吧报酬月结负额单列应收，不轧差、不改原月结）；月结之后才计提的不在原月结内，不冲。提成所属月结按本单开台或下单时点所属
+     * （同酒吧报酬月结负额单列应收，不轧差、不改原月结）；月结之后才计提的不在原月结内，不冲。提成所属月结按原账单开台或下单时点所属
      * 营业日的月份（ENUM:187，同工资单与提成月结）。第十八批 AQ 段第 242 条 242-R1（第十八批裁决 46「凡判断是否在派驻期内都按酒吧营业日：
      * 结束日当天的夜班过零点后、到营业日结束前仍算派驻期内。……派驻提成归集也改按计提时所属营业日。」）：派驻起止按计提时点所属该酒吧营业日判，
      * 与提成月结归集（JdbcStaffRepository#aggregateDispatchedCommissions）同口径。
      */
     private void reverseDispatchedCommissionTransfers(String billId) {
         Instant now = Instant.now();
-        java.time.YearMonth month = java.time.YearMonth.from(businessDays.barBillBusinessDate(billId));
         for (Object[] accrual : jdbc.query("""
-                SELECT c.id, c.created_at, COALESCE(b.merchant_id, b.bar_id) AS merchant_id
+                SELECT c.id, c.created_at, c.source_bill_id, COALESCE(b.merchant_id, b.bar_id) AS merchant_id
                   FROM bar_commission_current c JOIN bar_bills b ON b.id = c.bill_id
                  WHERE c.bill_id = ? AND c.status NOT IN ('void', 'cancelled') AND c.commission_amount_cent > 0
                    AND b.settlement_status = 'settled'""", (rs, n) -> new Object[] {rs.getString("id"), java.sql.Date.valueOf(
-                businessDays.merchantBusinessDate(null, rs.getString("merchant_id"), rs.getTimestamp("created_at").toInstant()))}, billId)) {
+                businessDays.merchantBusinessDate(null, rs.getString("merchant_id"), rs.getTimestamp("created_at").toInstant())),
+                rs.getString("source_bill_id")}, billId)) {
+            java.time.YearMonth month = java.time.YearMonth.from(businessDays.barBillBusinessDate((String) accrual[2]));
             for (Map<String, Object> row : jdbc.queryForList("""
                     SELECT c.id, c.commission_amount_cent, s.merchant_id, s.company_id, s.project_id
                       FROM bar_commission_current c

@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -199,11 +199,11 @@ class JdbcServiceOrderRepository {
         jdbcTemplate.update("""
                 INSERT INTO service_orders (id, catalog_item_id, item_name, price_cent, bar_id, table_id,
                         performer_user_id, ordered_by, customer_note, status, cancel_reason,
-                        paid_at, paid_by, pay_method, refund_note, mgmt_fee_cent, dancer_share_cent,
+                        paid_at, paid_by, pay_method, mgmt_fee_cent, dancer_share_cent,
                         created_at, updated_at, completed_at, snap_mgmt_fee_mode, snap_mgmt_fee_value, snap_fee_version, project_id)
                 VALUES (:id, :catalog_item_id, :item_name, :price, :bar_id, :table_id,
                         :performer, :ordered_by, :note, :status, :cancel_reason,
-                        :paid_at, :paid_by, :pay_method, :refund_note, :mgmt_fee, :dancer_share,
+                        :paid_at, :paid_by, :pay_method, :mgmt_fee, :dancer_share,
                         :created_at, :updated_at, :completed_at, :snap_fee_mode, :snap_fee_value, :snap_fee_version,
                         COALESCE(CAST(:dispatch_project_id AS VARCHAR), (SELECT p.project_id FROM staff_profiles p WHERE p.user_id = :performer
                           ORDER BY p.created_at DESC LIMIT 1)))
@@ -213,7 +213,6 @@ class JdbcServiceOrderRepository {
                     paid_at = EXCLUDED.paid_at,
                     paid_by = EXCLUDED.paid_by,
                     pay_method = EXCLUDED.pay_method,
-                    refund_note = EXCLUDED.refund_note,
                     mgmt_fee_cent = EXCLUDED.mgmt_fee_cent,
                     dancer_share_cent = EXCLUDED.dancer_share_cent,
                     updated_at = EXCLUDED.updated_at,
@@ -227,7 +226,6 @@ class JdbcServiceOrderRepository {
                 .addValue("cancel_reason", order.cancelReason())
                 .addValue("paid_at", order.paidAt() == null ? null : java.sql.Timestamp.from(order.paidAt()))
                 .addValue("paid_by", order.paidBy()).addValue("pay_method", order.payMethod())
-                .addValue("refund_note", order.refundNote())
                 .addValue("mgmt_fee", order.mgmtFeeCent()).addValue("dancer_share", order.dancerShareCent())
                 .addValue("created_at", java.sql.Timestamp.from(order.createdAt()))
                 .addValue("updated_at", java.sql.Timestamp.from(order.updatedAt()))
@@ -241,6 +239,12 @@ class JdbcServiceOrderRepository {
 
     public Optional<ServiceOrderRecord> findOrder(String id) {
         return jdbcTemplate.query(SELECT_ORDER + " WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", id), this::mapOrder).stream().findFirst();
+    }
+
+    /** 同 findOrder，另锁住这一行：收款、完成、取消三个动作排队，后到的按最新状态判（PGM:303「一律以“先处理成功”的那个为准」）。 */
+    public Optional<ServiceOrderRecord> findOrderForUpdate(String id) {
+        return jdbcTemplate.query(SELECT_ORDER + " WHERE id = :id FOR UPDATE",
                 new MapSqlParameterSource().addValue("id", id), this::mapOrder).stream().findFirst();
     }
 
@@ -288,10 +292,32 @@ class JdbcServiceOrderRepository {
         return rows == 1;
     }
 
+    /** 第 1105 条：收款后取消，给原应收追加一条冲正行（V344 写法：回指原行、三个金额取反、原行不改），记取消那天的营业日和它所在的月（BSM:1761「跨月退款和调整在当期生成冲正」）。 */
+    public void reverseReceivableForOrder(String orderId, LocalDate businessDate, Instant now) {
+        jdbcTemplate.update("""
+                INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id,
+                        amount_cent, paid_amount_cent, unpaid_amount_cent, currency, due_date,
+                        accounting_period, status, created_at, updated_at, merchant_id, project_id, origin_item_id)
+                SELECT :id, :item_no, direction, counterparty_id, source_type, source_id,
+                       -amount_cent, -paid_amount_cent, -unpaid_amount_cent, currency, CAST(:due_date AS DATE),
+                       :period, 'reversed', CAST(:now AS TIMESTAMPTZ), CAST(:now AS TIMESTAMPTZ), merchant_id, project_id, id
+                  FROM ar_ap_items
+                 WHERE id = :origin
+                """, new MapSqlParameterSource()
+                .addValue("id", "arap_svorev_" + orderId)
+                .addValue("item_no", "SVOREV-" + orderId)
+                .addValue("origin", "arap_svo_" + orderId)
+                .addValue("due_date", java.sql.Date.valueOf(businessDate))
+                .addValue("period", java.time.YearMonth.from(businessDate).toString())
+                .addValue("now", java.sql.Timestamp.from(now)));
+    }
+
     private static final String SELECT_ORDER = """
             SELECT id, catalog_item_id, item_name, price_cent, bar_id, table_id, performer_user_id,
                    ordered_by, customer_note, status, cancel_reason, paid_at, paid_by, pay_method,
-                   refund_note, mgmt_fee_cent, dancer_share_cent, created_at, updated_at, completed_at,
+                   (SELECT r.status FROM finance_refunds r
+                     WHERE r.source_type = 'service_order' AND r.target_id = service_orders.id) AS refund_status,
+                   mgmt_fee_cent, dancer_share_cent, created_at, updated_at, completed_at,
                    snap_mgmt_fee_mode, snap_mgmt_fee_value, snap_fee_version
               FROM service_orders""";
 
@@ -391,7 +417,7 @@ class JdbcServiceOrderRepository {
                 rs.getString("table_id"), rs.getString("performer_user_id"), rs.getString("ordered_by"),
                 rs.getString("customer_note"), rs.getString("status"), rs.getString("cancel_reason"),
                 paid == null ? null : paid.toInstant(), rs.getString("paid_by"), rs.getString("pay_method"),
-                rs.getString("refund_note"), rs.getLong("mgmt_fee_cent"), rs.getLong("dancer_share_cent"),
+                rs.getString("refund_status"), rs.getLong("mgmt_fee_cent"), rs.getLong("dancer_share_cent"),
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 completed == null ? null : completed.toInstant(),
                 rs.getString("snap_mgmt_fee_mode"), (Long) rs.getObject("snap_mgmt_fee_value"),

@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.staff.PayrollCrossFixture;
+import com.complex.platform.access.staff.StaffPayrollModels.CalculationDraft;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.support.EntityTaxFixture;
 import com.complex.platform.support.WebLoginFixture;
@@ -18,12 +20,16 @@ import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketingRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.assertj.core.api.SoftAssertions;
@@ -34,6 +40,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -51,6 +58,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>prod 档：酒吧店员、财务与平台管理员走真实网页登录（浏览器设备编号 Cookie，WebLoginFixture），店员按爽约取消订台与核销赠饮、平台管理员冲正核销与出抽成账单、
  * 财务出正式分红单、查分红单详情与查主体收入成本利润都经真实接口与真实授权链（蛇形键）。已付定金的订台、赠饮权益、分红方案、税费登记、各月已确认的分账单与五类最终标记为夹具直插。
  * 落月按系统实际落账时点换算（没收时点所属酒吧营业日、送酒应付与对冲应收的台账所属月），不随运行时刻变红。夹具随测试事务回滚。</p>
+ *
+ * <p>第 1104 条（BSM:1715「管理费部分归该酒吧商户收入并计入其净利润基数，其余份额记到服务提供人名下、月结进其薪资提成」；BSM:1139「归属月份按服务完成时点
+ * 所在营业日确定」）：服务点单只有管理费进分红收入与主体收入，服务人员份额照进工资单、不当任何一家的人工。下单、确认收款、完成、发工资、费用归集都走真实接口，
+ * 随后把收款与完成时点写死；每张 500 元，管理费 20%＝100 元、份额 400 元，通路费 0.60%＝3 元。</p>
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -71,6 +82,12 @@ class DividendBarExtraRevenueProdHttpTests {
 
     private static final long DEPOSIT = 20_000L;
     private static final long DRINK = 4_200L;
+    /** 一张 500 元点舞的管理费、服务人员份额与 0.60% 手续费；另设的基本工资。 */
+    private static final long FEE = 10_000L;
+    private static final long SHARE = 40_000L;
+    private static final long ROUTE_FEE = 300L;
+    private static final long BASE = 600_000L;
+    private static final YearMonth OCT = YearMonth.of(2026, 10);
 
     @DynamicPropertySource
     static void masterPublicKey(DynamicPropertyRegistry registry) {
@@ -94,6 +111,7 @@ class DividendBarExtraRevenueProdHttpTests {
     private RequestPostProcessor barStaff;
     private RequestPostProcessor finance;
     private RequestPostProcessor platformAdmin;
+    private int seq;
 
     @BeforeEach
     void seed() throws Exception {
@@ -133,7 +151,12 @@ class DividendBarExtraRevenueProdHttpTests {
         barStaff = web.staff("usr_dbx_bar_" + s, "staff", project, bar, "bar.reservation.cancel", "bar.reservation.manage",
                 "bar.reservation.view", "verification.execute");
         finance = web.staff("usr_dbx_fin_" + s, "staff", project, null, "finance.dividend.manage", "finance.dividend.view",
-                "finance.entity_tax.view");
+                "finance.entity_tax.view", "finance.merchant_expense.manage", "service.order.create");
+        // 通路费只认本综合体这一版（聚合支付 0.60%），别的用例留下的全局费率本用例里停用。
+        jdbc.update("UPDATE channel_fee_configs SET status = 'inactive', updated_at = TIMESTAMPTZ '2020-01-01 00:00:00+08'"
+                + " WHERE fee_layer = 'route' AND project_id IS NULL AND status = 'active'");
+        jdbc.update("INSERT INTO channel_fee_configs (id, project_id, fee_layer, channel, fee_bps, status, is_draft, updated_at)"
+                + " VALUES (?, ?, 'route', 'aggregate_pay', 60, 'active', FALSE, TIMESTAMPTZ '2026-01-01 00:00:00+08')", "dbx_agg_" + s, project);
         // 平台管理员：出抽成账单（同 BarForfeitedDepositTurnoverRentJdbcTests）、冲正核销（同 BarGiftPourStandardLossJdbcIntegrationTests）。
         platformAdmin = web.staff("usr_dbx_adm_" + s, "platform_admin", project, null, "finance.turnover_rent.bill", "ticket.verify.reverse");
     }
@@ -210,7 +233,246 @@ class DividendBarExtraRevenueProdHttpTests {
         });
     }
 
+    // ---------- 第 1104 条 服务点单 ----------
+
+    /** 本店员工完成一张：改前收入 0、人工 400、手续费 3，净利润 −403 元；改后收入 100、人工 0，净利润 97 元。 */
+    @Test
+    void serviceOrderAddsOnlyTheManagementFeeToTheBar() throws Exception {
+        String performer = performer("own", bar, entity);
+        serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
+        monthReady(OCT);
+        assertThat(pay(performer, bar, entity, 0)).as("份额照发给服务人员").isEqualTo(SHARE);
+        attachExpenses(OCT);
+
+        JsonNode statement = statement(OCT);
+        JsonNode profit = profit(OCT);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(lines(statement, "revenue_bar")).as("分红酒吧域另起一行服务点单管理费").anyMatch(l -> l.startsWith(FEE + "|服务点单管理费"));
+            soft.assertThat(statement.path("statement").path("revenue_cent").asLong()).as("经营收入").isEqualTo(FEE);
+            soft.assertThat(sum(statement, "expense_labor")).as("份额不是酒吧的人工").isZero();
+            soft.assertThat(sum(statement, "expense_other")).as("收款手续费").isEqualTo(-ROUTE_FEE);
+            soft.assertThat(statement.path("statement").path("net_profit_cent").asLong()).as("分红净利润").isEqualTo(FEE - ROUTE_FEE);
+            soft.assertThat(revenue(profit, "nonstd_service")).as("主体收入里的服务点单管理费").isEqualTo(FEE);
+            soft.assertThat(profit.path("profit_cent").asLong()).as("主体利润").isEqualTo(FEE - ROUTE_FEE);
+        });
+    }
+
+    /** 10 月 31 日营业日收款两张：一张 11 月 1 日早上 6 点完成仍算 10 月，一张 11 月 1 日晚上完成算 11 月；手续费都在收款的 10 月。 */
+    @Test
+    void managementFeeBelongsToTheBusinessMonthTheServiceWasCompleted() throws Exception {
+        String performer = performer("mon", bar, entity);
+        serviceOrder(bar, performer, "2026-10-31T22:00", "2026-11-01T06:00");
+        serviceOrder(bar, performer, "2026-10-31T23:00", "2026-11-01T22:00");
+        monthReady(OCT);
+        monthReady(OCT.plusMonths(1));
+        attachExpenses(OCT);
+        attachExpenses(OCT.plusMonths(1));
+
+        JsonNode october = statement(OCT);
+        JsonNode november = statement(OCT.plusMonths(1));
+        long octoberIncome = revenue(profit(OCT), "nonstd_service");
+        long novemberIncome = revenue(profit(OCT.plusMonths(1)), "nonstd_service");
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(october.path("statement").path("revenue_cent").asLong()).as("10 月只有早上 6 点完成的那张").isEqualTo(FEE);
+            soft.assertThat(november.path("statement").path("revenue_cent").asLong()).as("11 月只有晚上完成的那张").isEqualTo(FEE);
+            soft.assertThat(sum(october, "expense_other")).as("两笔手续费都在收款的 10 月").isEqualTo(-2 * ROUTE_FEE);
+            soft.assertThat(sum(november, "expense_other")).as("11 月没有手续费").isZero();
+            soft.assertThat(octoberIncome).as("10 月主体收入").isEqualTo(FEE);
+            soft.assertThat(novemberIncome).as("11 月主体收入").isEqualTo(FEE);
+        });
+    }
+
+    /** 收了款还没做完的、没收款就取消的都不算；同日另有 300 元酒水账单，经营收入＝300＋100，不重复。 */
+    @Test
+    void onlyCompletedServiceOrdersCountNextToTheDrinkBills() throws Exception {
+        String performer = performer("mix", bar, entity);
+        serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
+        serviceOrder(bar, performer, "2026-10-10T22:10", null);
+        send(finance, "/api/v1/services/orders/" + order(bar, performer) + "/cancel", Map.of("reason", "客人不要了"));
+        drinks(30_000L, "2026-10-10T21:00");
+        monthReady(OCT);
+        attachExpenses(OCT);
+
+        JsonNode statement = statement(OCT);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(lines(statement, "revenue_bar")).as("只算完成的那张").anyMatch(l -> l.startsWith(FEE + "|服务点单管理费"));
+            soft.assertThat(statement.path("statement").path("revenue_cent").asLong()).as("酒水 300 元加管理费 100 元").isEqualTo(30_000L + FEE);
+        });
+    }
+
+    /** 平台公司的人派驻来做：使用方改前 −3 元、改后 97 元；平台公司的工资成本不含份额，只剩基本工资 6000 元，本人到手 6400 元不变。 */
+    @Test
+    void performerFromThePlatformCompanyCostsNeitherSide() throws Exception {
+        String platform = company("plt", "娱乐平台公司");
+        String performer = performer("plt", null, platform);
+        dispatch(performer, platform);
+        serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
+        monthReady(OCT);
+        assertThat(pay(performer, null, platform, BASE)).isEqualTo(BASE + SHARE);
+        attachExpenses(OCT);
+
+        long net = statement(OCT).path("statement").path("net_profit_cent").asLong();
+        JsonNode lender = profit(platform, OCT);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(net).as("使用方酒吧净利润").isEqualTo(FEE - ROUTE_FEE);
+            soft.assertThat(cost(lender, "payroll")).as("平台公司工资成本不含服务点单份额").isEqualTo(BASE);
+        });
+    }
+
+    /** 乙酒吧的人派驻来做：甲改前 −3 元、改后 97 元；乙的人工改前多背 400 元，改后只有基本工资 6000 元。 */
+    @Test
+    void performerFromAnotherBarCostsNeitherSide() throws Exception {
+        String lenderCompany = company("yi", "乙酒吧公司");
+        String lender = "dbx_yi_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, project_id, business_entity_id, created_at, updated_at)"
+                + " VALUES (?, '乙酒吧', 'bar', 'active', ?, ?, now(), now())", lender, project, lenderCompany);
+        String performer = performer("yi", lender, lenderCompany);
+        dispatch(performer, lenderCompany);
+        serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
+        monthReady(OCT);
+        assertThat(pay(performer, lender, lenderCompany, BASE)).isEqualTo(BASE + SHARE);
+        attachExpenses(OCT);
+
+        long net = statement(OCT).path("statement").path("net_profit_cent").asLong();
+        JsonNode lenderProfit = profit(lenderCompany, OCT);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(net).as("使用方酒吧净利润").isEqualTo(FEE - ROUTE_FEE);
+            soft.assertThat(cost(lenderProfit, "expense_labor")).as("出借方人工不含服务点单份额").isEqualTo(BASE);
+        });
+    }
+
+    /** 自营店：平台主体利润改前 −403 元、改后 97 元。 */
+    @Test
+    void selfOperatedBarBooksOnlyTheManagementFeeForThePlatform() throws Exception {
+        String platform = company("own", "娱乐平台公司");
+        jdbc.update("UPDATE merchants SET business_entity_id = ?, cooperation_form = 'self_operated' WHERE id = ?", platform, bar);
+        String performer = performer("self", bar, platform);
+        serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
+        monthReady(OCT);
+        assertThat(pay(performer, bar, platform, 0)).isEqualTo(SHARE);
+        attachExpenses(OCT);
+
+        JsonNode profit = profit(platform, OCT);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(revenue(profit, "nonstd_service")).as("自营店的管理费并进平台收入").isEqualTo(FEE);
+            soft.assertThat(cost(profit, "payroll")).as("份额不是平台的工资成本").isZero();
+            soft.assertThat(profit.path("profit_cent").asLong()).as("平台主体利润").isEqualTo(FEE - ROUTE_FEE);
+        });
+    }
+
+    /** 同一员工另有基本工资 6000 元、手录提成 200 元：税前合计仍是 6600 元，酒吧人工仍是 6200 元，只拿掉服务点单那 400 元。 */
+    @Test
+    void otherPayOfTheSameStaffStaysInLabor() throws Exception {
+        String performer = performer("oth", bar, entity);
+        serviceOrder(bar, performer, "2026-10-10T22:00", "2026-10-10T23:00");
+        send(hr(), "/api/v1/staff/payroll/commissions", Map.of("user_id", performer, "month", OCT.toString(), "amount_cent", 20_000, "note", "现场推荐提成"));
+        monthReady(OCT);
+        assertThat(pay(performer, bar, entity, BASE)).as("工资单税前合计不变").isEqualTo(BASE + 20_000 + SHARE);
+        attachExpenses(OCT);
+
+        assertThat(sum(statement(OCT), "expense_labor")).as("人工只少了服务点单份额").isEqualTo(-(BASE + 20_000));
+    }
+
     // ---------- 夹具 ----------
+
+    private String company(String tag, String name) {
+        String id = "dbx_co_" + tag + "_" + s;
+        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'management_company', 'active', now(), now())", id, name + s);
+        return id;
+    }
+
+    /** 在职服务人员：所属店可空（平台公司的人），所属主体就是发薪主体。 */
+    private String performer(String tag, String merchant, String company) {
+        String user = "usr_dbx_pf_" + tag + "_" + s;
+        jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)"
+                + " VALUES (?, ?, 'staff', ?, ?, 'active', now())", user, user, project, merchant);
+        jdbc.update("INSERT INTO staff_profiles (id, project_id, user_id, name, company_id, merchant_id, registration_status, status, employment_status,"
+                + " created_at, updated_at) VALUES (?, ?, ?, '服务人员', ?, ?, 'approved', 'active', 'employed', now(), now())",
+                "prof_" + user, project, user, company, merchant);
+        return user;
+    }
+
+    private void dispatch(String user, String company) {
+        jdbc.update("INSERT INTO staff_dispatch_records (id, user_id, company_id, merchant_id, project_id, start_date, status, created_at)"
+                + " VALUES (?, ?, ?, ?, ?, DATE '2026-10-01', 'active', now())", "dsp_" + user, user, company, bar, project);
+    }
+
+    /** 财务代客下一张 500 元的点舞（管理费 20%），返回服务单编号。 */
+    private String order(String merchant, String performer) throws Exception {
+        String item = "dbx_svc_" + s;
+        jdbc.update("INSERT INTO service_catalog_items (id, name, price_cent, duration_minutes, active, mgmt_fee_mode, mgmt_fee_value)"
+                + " VALUES (?, '点舞', 50000, 15, TRUE, 'percent', 2000) ON CONFLICT (id) DO NOTHING", item);
+        return send(finance, "/api/v1/services/orders", Map.of("catalog_item_id", item, "performer_user_id", performer, "bar_id", merchant)).path("id").asText();
+    }
+
+    /** 下单、确认收款，completedAt 不为空再完成；随后把收款、完成时点与份额所属月写死。 */
+    private void serviceOrder(String merchant, String performer, String paidAt, String completedAt) throws Exception {
+        String order = order(merchant, performer);
+        send(finance, "/api/v1/services/orders/" + order + "/mark-paid", Map.of());
+        jdbc.update("UPDATE service_orders SET created_at = ?, paid_at = ?, updated_at = ? WHERE id = ?", at(paidAt), at(paidAt), at(paidAt), order);
+        if (completedAt != null) {
+            JsonNode done = send(finance, "/api/v1/services/orders/" + order + "/complete", Map.of());
+            assertThat(done.path("mgmt_fee_cent").asLong()).as("前置：管理费 100 元").isEqualTo(FEE);
+            jdbc.update("UPDATE service_orders SET completed_at = ?, updated_at = ? WHERE id = ?", at(completedAt), at(completedAt), order);
+            jdbc.update("UPDATE staff_commission_ledger SET month = ? WHERE source_type = 'service_order' AND source_id = ?",
+                    YearMonth.from(days.businessDate(null, bar, at(completedAt).toInstant())).toString(), order);
+        }
+    }
+
+    /** 现金结清的一张酒水账单。 */
+    private void drinks(long cent, String settledAt) {
+        jdbc.update("INSERT INTO spaces (id, project_id, space_name, space_type, status, created_at, updated_at)"
+                + " VALUES (?, ?, '卡座区', 'unit', 'active', now(), now())", "dbx_space_" + s, project);
+        jdbc.update("UPDATE bar_tables SET space_id = ? WHERE id = ?", "dbx_space_" + s, table);
+        String order = "dbx_o_" + s;
+        jdbc.update("INSERT INTO bar_orders (id, bar_id, merchant_id, table_id, order_source, status, total_amount_cent, currency, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, 'staff', 'submitted', ?, 'CNY', now(), now())", order, bar, bar, table, cent);
+        jdbc.update("INSERT INTO bar_bills (id, bill_no, order_id, bar_id, merchant_id, table_id, subtotal_amount_cent, discount_amount_cent,"
+                + " deposit_deduct_amount_cent, payable_amount_cent, paid_amount_cent, currency, payment_status, settlement_status, tip_amount_cent,"
+                + " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 'CNY', 'paid', 'settled', 0, now(), now())",
+                "dbx_b_" + s, "DBXB" + s, order, bar, bar, table, cent, cent, cent);
+        jdbc.update("INSERT INTO bar_bill_settlements (id, bill_id, settle_channel, cashier_staff_id, settlement_amount_cent, merchant_id, settled_at)"
+                + " VALUES (?, ?, 'cash', 'usr_dbx_cashier', ?, ?, ?)", "dbx_bs_" + s, "dbx_b_" + s, cent, bar, at(settledAt));
+    }
+
+    private RequestPostProcessor hr() throws Exception {
+        return new WebLoginFixture(mockMvc, jdbc).staff("usr_dbx_hr_" + ++seq + "_" + s, "platform_admin", project, null, "staff.payroll.manage");
+    }
+
+    /** 人事按真实接口算 10 月工资并定格（计薪依据与 0 分税额直插已批原件），返回税前合计。 */
+    private long pay(String user, String merchant, String payer, long base) throws Exception {
+        RequestPostProcessor hr = hr();
+        String actor = "usr_dbx_hr_" + seq + "_" + s;
+        String facts = PayrollCrossFixture.facts(jdbc, json, user, project, merchant, payer, actor, OCT.toString(), base);
+        Map<String, Object> request = Map.of("user_id", user, "month", OCT.toString(), "facts_id", facts, "statement_kind", "monthly");
+        CalculationDraft calc = json.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .convertValue(send(hr, "/api/v1/staff/payroll/calculations", request), CalculationDraft.class);
+        Map<String, Object> settle = new HashMap<>(request);
+        settle.put("calculation_id", calc.id());
+        settle.put("tax_assessment_id", PayrollCrossFixture.approvedZeroTax(jdbc, json, calc, actor, project));
+        send(hr, "/api/v1/staff/payroll/settlements", settle);
+        return calc.beforeTaxCent();
+    }
+
+    /** 财务点「自动挂接」：工资单人工与收款手续费进费用台账。 */
+    private void attachExpenses(YearMonth month) throws Exception {
+        send(finance, "/api/v1/finance/merchant-expenses/sync-auto", Map.of("period", month.toString()));
+    }
+
+    private JsonNode send(RequestPostProcessor who, String url, Map<String, Object> body) throws Exception {
+        Map<String, Object> keyed = new HashMap<>(body);
+        keyed.put("idempotency_key", "dbx-" + ++seq + "-" + s);
+        MockHttpServletResponse response = mockMvc.perform(post(url).with(who).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(keyed)))
+                .andReturn().getResponse();
+        String text = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(url + "：" + text).isEqualTo(200);
+        return json.readTree(text).path("data");
+    }
+
+    private static Timestamp at(String beijing) {
+        return Timestamp.from(LocalDateTime.parse(beijing).atZone(ZoneId.of("Asia/Shanghai")).toInstant());
+    }
 
     /** 客人订台已付 200 元现金定金、尚未到店（前置态直插）。 */
     private String paidReservation() {
@@ -296,15 +558,32 @@ class DividendBarExtraRevenueProdHttpTests {
 
     /** 财务查本吧经营主体该月「主体收入成本利润」（真实请求，蛇形键），返回 data。 */
     private JsonNode profit(YearMonth month) throws Exception {
-        return json.readTree(mockMvc.perform(get("/api/v1/finance/entity-taxes/profits").param("business_entity_id", entity)
+        return profit(entity, month);
+    }
+
+    private JsonNode profit(String company, YearMonth month) throws Exception {
+        return json.readTree(mockMvc.perform(get("/api/v1/finance/entity-taxes/profits").param("business_entity_id", company)
                         .param("start_month", month.toString()).param("end_month", month.toString()).with(finance))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
     }
 
+    /** 分红单某类明细行的合计。 */
+    private static long sum(JsonNode statement, String type) {
+        return lines(statement, type).stream().mapToLong(l -> Long.parseLong(l.substring(0, l.indexOf('|')))).sum();
+    }
+
     /** 收入分项里某收入类型的金额（没有这一项为 0）。 */
     private static long revenue(JsonNode profit, String incomeType) {
-        for (JsonNode item : profit.path("revenue_items")) {
-            if (incomeType.equals(item.path("income_type").asText())) {
+        return amount(profit.path("revenue_items"), "income_type", incomeType);
+    }
+
+    private static long cost(JsonNode profit, String costType) {
+        return amount(profit.path("cost_items"), "cost_type", costType);
+    }
+
+    private static long amount(JsonNode items, String key, String type) {
+        for (JsonNode item : items) {
+            if (type.equals(item.path(key).asText())) {
                 return item.path("amount_cent").asLong();
             }
         }

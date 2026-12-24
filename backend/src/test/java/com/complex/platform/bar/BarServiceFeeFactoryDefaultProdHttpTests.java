@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -76,9 +76,5 @@ class BarServiceFeeFactoryDefaultProdHttpTests extends BarDepositProdHttpSupport
         JsonNode order = ok(send(clerk, "/api/v1/bar/orders", Map.of("idempotency_key", key("order"), "bar_id", bar, "table_id", table,
                 "items", java.util.Arrays.stream(bottles).mapToObj(n -> Map.of("product_id", wine, "quantity", n)).toList())));
         return order.path("id").asText();
-    }
-
-    private long payable(String bill) {
-        return jdbc.queryForObject("SELECT payable_amount_cent FROM bar_bills WHERE id = ?", Long.class, bill);
     }
 }

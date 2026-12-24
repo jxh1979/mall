@@ -1,12 +1,17 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
@@ -101,6 +106,606 @@ class BarMergedBillReissueProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(jdbc.queryForObject("SELECT payment_status FROM bar_bills WHERE id = ?", String.class, again)).isEqualTo("paid");
     }
 
+    // ── 第 1107 条（BSM:1065「该笔金额留在本台位账上」「因退品形成的留款在原台位账单中分别记录留款金额」）：合单收款后退酒，留款与低消进度归退酒那桌。 ──
+
+    /** A、B 两桌低消各 1000 元、各点 10 瓶合着付 2000 元，退 B 桌 1 瓶：钱留在 B 桌，B 桌再点 1 瓶不用付，A 桌照付。 */
+    @Test
+    void theRetainedMoneyOfAMergedBillStaysOnTheTableThatReturnedTheBottle() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 9, 1);
+        String primary = merged(a, b);
+        settle(primary, 200_000L);
+        voidLine(b.order(), primary, 1);
+
+        assertThat(payable(primary)).as("主单应付").isEqualTo(200_000L);
+        assertThat(refundDue()).as("退款应付").isZero();
+        assertThat(nextBottle(a)).as("A 桌再点 1 瓶").isEqualTo(10_000L);
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isZero();
+    }
+
+    /** 退 A 桌自己的 1 瓶：钱留在 A 桌。 */
+    @Test
+    void theRetainedMoneyOfThePrimaryTableStaysThere() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 9, 1);
+        Seat b = seat(FLOOR, 10);
+        String primary = merged(a, b);
+        settle(primary, 200_000L);
+        voidLine(a.order(), primary, 1);
+
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isEqualTo(10_000L);
+        assertThat(nextBottle(a)).as("A 桌再点 1 瓶").isZero();
+    }
+
+    /** B 桌先并给中间一张、中间那张再并给 A 桌：钱仍留在 B 桌。 */
+    @Test
+    void theRetainedMoneyFindsItsTableThroughAMiddleBill() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 9, 1);
+        String middle = bill(seat(0, 1).order());
+        String primary = bill(a.order());
+        mergeBills(middle, bill(b.order()));
+        mergeBills(primary, middle);
+        settle(primary, 210_000L);
+        voidLine(b.order(), primary, 1);
+
+        assertThat(nextBottle(a)).as("A 桌再点 1 瓶").isEqualTo(10_000L);
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isZero();
+    }
+
+    /** 退品被驳回：B 桌的留款一起取消，下一瓶照付。 */
+    @Test
+    void rejectingTheReturnTakesBackTheRetainedMoneyOnTheOtherTable() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 9, 1);
+        String primary = merged(a, b);
+        settle(primary, 200_000L);
+        String request = voidLine(b.order(), primary, 1);
+        assertThat(retained()).as("前置：100 元记在 B 桌账单上").containsExactlyEntriesOf(Map.of(billOf(b), 10_000L));
+        rejectVoid(request);
+
+        assertThat(retained()).isEmpty();
+        assertThat(payable(primary)).isEqualTo(200_000L);
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isEqualTo(10_000L);
+    }
+
+    /** 主单作废并冲正，钱都退了：B 桌的留款一起撤，下一瓶照付。 */
+    @Test
+    void voidingThePrimaryTakesBackTheRetainedMoneyOnTheOtherTable() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 9, 1);
+        String primary = merged(a, b);
+        settle(primary, 200_000L);
+        voidLine(b.order(), primary, 1);
+        assertThat(retained()).as("前置：100 元记在 B 桌账单上").containsExactlyEntriesOf(Map.of(billOf(b), 10_000L));
+        voidAndReverse(primary);
+
+        assertThat(retained()).isEmpty();
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isEqualTo(10_000L);
+    }
+
+    /** 合单后还没付钱就退 B 桌 1 瓶：主单仍收 2000 元，B 桌再点 1 瓶不用付。 */
+    @Test
+    void theRetainedMoneyStaysOnItsTableWhenTheBottleIsReturnedBeforePaying() throws Exception {
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 9, 1);
+        String primary = merged(a, b);
+        voidLine(b.order(), primary, 1);
+        assertThat(payable(primary)).isEqualTo(200_000L);
+        settle(primary, 200_000L);
+
+        assertThat(nextBottle(a)).as("A 桌再点 1 瓶").isEqualTo(10_000L);
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isZero();
+    }
+
+    /**
+     * A 桌 1000 元、B 桌 1500 元合着付，退 B 桌 600 元商品：B 桌退 500、留 100，A 桌不受影响、能直接结账；
+     * 剩余可退 1900 元，多了不行；B 桌再退 500 元已到低消，全留。
+     */
+    @Test
+    void aRefundOfOneTableOnlyLooksAtThatTablesMinimum() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 15);
+        String primary = merged(a, b);
+        settle(primary, 250_000L);
+        refund(primary, Map.of(billOf(b), 60_000L));
+
+        assertThat(payable(primary)).as("主单应付").isEqualTo(200_000L);
+        assertThat(refundDue()).as("实退").isEqualTo(50_000L);
+        assertThat(retained()).as("留款").containsExactlyEntriesOf(Map.of(billOf(b), 10_000L));
+
+        rejected(requestRefund(primary, Map.of(billOf(a), 95_000L, billOf(b), 100_000L)), 400, "BAR_PAYROLL_INVALID");
+        refund(primary, Map.of(billOf(b), 50_000L));
+        assertThat(refundDue()).as("B 桌正好到低消，不再退").isEqualTo(50_000L);
+        assertThat(retained()).containsExactlyEntriesOf(Map.of(billOf(b), 60_000L));
+    }
+
+    /** 接上例：B 桌再点 1 瓶抵掉留的 100 元；A 桌再点 1 瓶照付 100 元，没有低消差额、能直接结。 */
+    @Test
+    void theOtherTableKeepsItsOwnProgressAfterThatRefund() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 15);
+        String primary = merged(a, b);
+        settle(primary, 250_000L);
+        refund(primary, Map.of(billOf(b), 60_000L));
+
+        String nextA = bill(order(a.table(), 1));
+        assertThat(payable(nextA)).as("A 桌再点 1 瓶").isEqualTo(10_000L);
+        settle(nextA, 10_000L);
+        assertThat(nextBottle(b)).as("B 桌再点 1 瓶").isZero();
+    }
+
+    /** 一次退 A 桌 100 元、B 桌 600 元：两桌各看各的低消，A 桌全留、B 桌退 500 留 100。 */
+    @Test
+    void aRefundOfBothTablesIsJudgedTableByTable() throws Exception {
+        allowRefunds();
+        Seat a = seat(FLOOR, 10);
+        Seat b = seat(FLOOR, 15);
+        String primary = merged(a, b);
+        settle(primary, 250_000L);
+        refund(primary, Map.of(billOf(a), 10_000L, billOf(b), 60_000L));
+
+        assertThat(refundDue()).as("实退").isEqualTo(50_000L);
+        assertThat(retained()).containsExactlyInAnyOrderEntriesOf(Map.of(billOf(a), 10_000L, billOf(b), 10_000L));
+    }
+
+    /** 同一桌两张账单各 600 元合着付，低消 1000 元，两张各退 200 元：这一桌合计只能退 200 元。 */
+    @Test
+    void twoBillsOfOneTableShareOneMinimum() throws Exception {
+        allowRefunds();
+        Seat seat = seat(0, 6);
+        String primary = bill(seat.order());
+        String target = table(FLOOR);
+        transfer(seat.session(), target);
+        String other = bill(order(target, 6));
+        mergeBills(primary, other);
+        settle(primary, 120_000L);
+        refund(primary, Map.of(primary, 20_000L, other, 20_000L));
+
+        assertThat(refundDue()).as("实退").isEqualTo(20_000L);
+        assertThat(retained().values().stream().mapToLong(Long::longValue).sum()).as("留款").isEqualTo(20_000L);
+    }
+
+    /** 1000 元拆出 400 元还没付，原单作废重开 600 元，再把那 400 元并回来一起付：同一张订单的两份各退 200 元，都到低消，400 元全留下。 */
+    @Test
+    void bothPartsOfOneOrderKeepTheirRetainedMoney() throws Exception {
+        allowRefunds();
+        String order = seat(FLOOR, 10).order();
+        String original = bill(order);
+        String part = split(original, 40_000L);
+        settle(original, 60_000L);
+        voidAndReverse(original);
+        String again = bill(order);
+        mergeBills(again, part);
+        settle(again, 100_000L);
+        long reversed = refundDue();
+        refund(again, Map.of(original, 20_000L, again, 20_000L));
+
+        assertThat(refundDue()).as("除了原单作废该退的，没有再退钱").isEqualTo(reversed);
+        assertThat(retained()).as("留款").containsExactlyEntriesOf(Map.of(again, 40_000L));
+    }
+
+    // ── 第 1108 条（PGM:303「不会因为重试就重复扣款」）：拆合过的账单作废后，只重开还没有账单在收的那部分。每瓶 100 元，不收服务费。 ──
+
+    /** 1000 元拆出 400 元付清，原单收了 600 元又作废：重开 600 元；再点一次还是这一张。 */
+    @Test
+    void onlyWhatTheSplitBillDoesNotCollectIsBilledAgain() throws Exception {
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        String part = split(original, 40_000L);
+        settle(part, 40_000L);
+        settle(original, 60_000L);
+        voidAndReverse(original);
+
+        String again = reissue(order).path("id").asText();
+        assertThat(again).as("不是那张已付清的子单").isNotEqualTo(part);
+        assertThat(payable(again)).as("重开的金额").isEqualTo(60_000L);
+        assertThat(reissue(order).path("id").asText()).as("再点一次").isEqualTo(again);
+        assertThat(collected()).as("子单加重开").isEqualTo(100_000L);
+    }
+
+    /** A 桌 1000 元并 B 桌 600 元，拆 700 元付清，主单剩的 900 元作废：A 桌补 300 元、B 桌重开 600 元。 */
+    @Test
+    void eachTableOfAMergedAndSplitBillIsBilledForItsOwnRest() throws Exception {
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        settle(split(primary, 70_000L), 70_000L);
+        settle(primary, 90_000L);
+        voidAndReverse(primary);
+
+        assertThat(payable(bill(a.order()))).as("A 桌").isEqualTo(30_000L);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(60_000L);
+        assertThat(collected()).isEqualTo(160_000L);
+    }
+
+    /** 同上拆 1200 元：A 桌已收齐，再点回那张子单；B 桌只剩 400 元。 */
+    @Test
+    void aTableFullyPaidByTheSplitBillIsNotBilledAgain() throws Exception {
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        String part = split(primary, 120_000L);
+        settle(part, 120_000L);
+        settle(primary, 40_000L);
+        voidAndReverse(primary);
+
+        assertThat(bill(a.order())).as("A 桌").isEqualTo(part);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(40_000L);
+        assertThat(collected()).isEqualTo(160_000L);
+    }
+
+    /** 子单还没付也还能收：重开 600 元，子单照旧付 400 元。 */
+    @Test
+    void anUnpaidSplitBillStillCollectsItsPart() throws Exception {
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        String part = split(original, 40_000L);
+        settle(original, 60_000L);
+        voidAndReverse(original);
+
+        assertThat(payable(bill(order))).isEqualTo(60_000L);
+        settle(part, 40_000L);
+        assertThat(collected()).isEqualTo(100_000L);
+    }
+
+    /** 作废的是子单、原单还在：只重开子单那 400 元。 */
+    @Test
+    void theVoidedSplitBillIsBilledAgainOnItsOwn() throws Exception {
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        String part = split(original, 40_000L);
+        settle(original, 60_000L);
+        settle(part, 40_000L);
+        voidAndReverse(part);
+
+        assertThat(payable(bill(order))).isEqualTo(40_000L);
+        assertThat(collected()).isEqualTo(100_000L);
+    }
+
+    /** 作废前在原单上退过 1 瓶：10 瓶剩 9 瓶，子单收 400 元，重开 500 元。 */
+    @Test
+    void aBottleReturnedOnTheVoidedBillIsNotBilledAgain() throws Exception {
+        String order = seat(0, 9, 1).order();
+        String original = bill(order);
+        split(original, 40_000L);
+        voidLine(order, original, 1);
+        settle(original, 50_000L);
+        voidAndReverse(original);
+
+        assertThat(payable(bill(order))).isEqualTo(50_000L);
+        assertThat(collected()).isEqualTo(90_000L);
+    }
+
+    /** 那 1 瓶是在子单上退的：子单只收 300 元，重开 600 元。 */
+    @Test
+    void aBottleReturnedOnTheSplitBillLeavesMoreToBillAgain() throws Exception {
+        String order = seat(0, 9, 1).order();
+        String original = bill(order);
+        String part = split(original, 40_000L);
+        voidLine(order, part, 1);
+        assertThat(payable(part)).as("前置：子单剩 300 元").isEqualTo(30_000L);
+        settle(original, 60_000L);
+        voidAndReverse(original);
+
+        assertThat(payable(bill(order))).isEqualTo(60_000L);
+        assertThat(collected()).isEqualTo(90_000L);
+    }
+
+    /** 免掉的 200 元是定下来不收的：再点生成账单还是原单，不另开。 */
+    @Test
+    void theWaivedAmountIsNotBilledAgain() throws Exception {
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        waive(original, 20_000L);
+        settle(original, 80_000L);
+
+        assertThat(bill(order)).isEqualTo(original);
+        assertThat(collected()).isEqualTo(80_000L);
+    }
+
+    /** 开单前撤 1 瓶、按 900 元付清，撤单后来被驳回、那 100 元已另挂应收：再点还是原单，不再开 100 元。 */
+    @Test
+    void theRestoredBottleChargedOnThePaidBillIsNotBilledAgain() throws Exception {
+        String order = seat(0, 9, 1).order();
+        String request = reviewed("/api/v1/bar/orders/" + order + "/void-item", "bar.order_item_void", Map.of("idempotency_key", key("void"),
+                "order_item_id", jdbc.queryForObject("SELECT id FROM bar_order_items WHERE order_id = ? AND quantity = 1", String.class, order),
+                "reason", "客人退掉未上的酒", "return_to_stock", false)).path("id").asText();
+        String original = bill(order);
+        settle(original, 90_000L);
+        rejectVoid(request);
+        assertThat(payable(original)).as("前置：驳回后账单应付 1000 元").isEqualTo(100_000L);
+
+        assertThat(bill(order)).isEqualTo(original);
+        assertThat(collected()).isEqualTo(100_000L);
+    }
+
+    /** 本台还有 100 元留款没用：重开 600 元先抵掉，只应付 500 元，而且只抵一次。 */
+    @Test
+    void theRestBilledAgainStillUsesTheRetainedMoneyOnce() throws Exception {
+        Seat seat = seat(10_000L, 1);
+        String first = bill(seat.order());
+        settle(first, 10_000L);
+        voidOnlyItem(seat.order(), first);
+        String order = order(seat.table(), 10);
+        String original = bill(order);
+        assertThat(payable(original)).as("前置：1000 元抵掉 100 元留款").isEqualTo(90_000L);
+        settle(split(original, 40_000L), 40_000L);
+        settle(original, 50_000L);
+        voidAndReverse(original);
+
+        assertThat(payable(bill(order))).as("重开").isEqualTo(50_000L);
+        assertThat(nextBottle(seat)).as("留款只抵一次").isEqualTo(10_000L);
+    }
+
+    /** 子单加过小费，主单照样还在收 A 桌剩下的 600 元：再点生成账单还是主单，不多开。 */
+    @Test
+    void aTipOnTheSplitBillDoesNotBillThePrimaryPartAgain() throws Exception {
+        grant("bar.bill.tip");
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        String part = split(primary, 40_000L);
+        ok(send(clerk, "/api/v1/bar/bills/" + part + "/tip", Map.of("idempotency_key", key("tip"), "tip_amount_cent", 2_000)));
+
+        assertThat(bill(a.order())).isEqualTo(primary);
+        assertThat(collected()).isEqualTo(160_000L);
+    }
+
+    /** 合单拆出 700 元付清后，在主单退 A 桌 500 元的酒，主单再作废：各桌还剩 500、600 元，子单已收 700 元，只重开 400 元。 */
+    @Test
+    void aReturnBiggerThanTheTablesPartOnThePrimaryIsNotBilledAgain() throws Exception {
+        allowRefunds();
+        reopenedAfterABigReturn(seat(0, 5, 3, 2), 40_000L);
+    }
+
+    /** 同上，但 A 桌低消 1000 元，退的 500 元全留在台上、没有退钱：主单作废时留款一并撤回，照样只重开 400 元。 */
+    @Test
+    void aFullyRetainedReturnIsNotBilledAgainEither() throws Exception {
+        allowRefunds();
+        reopenedAfterABigReturn(seat(FLOOR, 5, 3, 2), 90_000L);
+    }
+
+    private void reopenedAfterABigReturn(Seat a, long primaryPayable) throws Exception {
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        String part = split(primary, 70_000L);
+        settle(part, 70_000L);
+        settle(primary, 90_000L);
+        voidLine(a.order(), primary, 5);
+        assertThat(payable(primary)).as("前置：退酒后主单应付").isEqualTo(primaryPayable);
+        voidAndReverse(primary);
+
+        assertThat(bill(a.order())).as("A 桌已由子单收齐").isEqualTo(part);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(40_000L);
+        assertThat(collected()).isEqualTo(110_000L);
+    }
+
+    /** 合单拆出的 1000 元全是 A 桌的，这张子单作废了、还没重开就退 A 桌 500 元的酒：主单里 B 桌的 600 元不动，重开只收 500 元；退品被驳回再补回 500 元。 */
+    @Test
+    void aReturnBeforeTheVoidedSplitBillIsBilledAgainLeavesTheOtherTableAlone() throws Exception {
+        Seat a = seat(0, 5, 3, 2);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        String part = split(primary, 100_000L);
+        voidAndReverse(part);
+        String request = voidLine(a.order(), part, 5);
+
+        assertThat(payable(primary)).as("主单应付").isEqualTo(60_000L);
+        String again = bill(a.order());
+        assertThat(payable(again)).as("A 桌重开").isEqualTo(50_000L);
+        assertThat(collected()).isEqualTo(110_000L);
+        rejectVoid(request);
+        assertThat(payable(again)).as("驳回后 A 桌").isEqualTo(100_000L);
+        assertThat(collected()).isEqualTo(160_000L);
+    }
+
+    /** 一桌 1000 元拆出 700 元，原单收了 300 元；子单作废、还没重开就退 500 元的酒：没有要退的钱，重开只收 200 元。 */
+    @Test
+    void aReturnCoveredByTheVoidedSplitBillRefundsNothing() throws Exception {
+        allowRefunds();
+        String order = seat(0, 5, 3, 2).order();
+        String original = bill(order);
+        String part = split(original, 70_000L);
+        settle(original, 30_000L);
+        voidAndReverse(part);
+        voidLine(order, part, 5);
+
+        assertThat(refundDue()).as("退款应付").isZero();
+        assertThat(payable(bill(order))).as("重开").isEqualTo(20_000L);
+        assertThat(collected()).isEqualTo(50_000L);
+    }
+
+    /** 先审后退的酒在主单上报退 500 元，批准前收着 A 桌 700 元的子单作废了：批准后主单 900 元不动，A 桌重开只差 200 元。 */
+    @Test
+    void anApprovedReturnTakesThePartNoBillCollectsFirst() throws Exception {
+        grant("evidence.attachment.create");
+        Seat a = seat(0, 5, 3, 2);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        String part = split(primary, 70_000L);
+        String item = jdbc.queryForObject("SELECT id FROM bar_order_items WHERE order_id = ? AND quantity = 5", String.class, a.order());
+        jdbc.update("UPDATE bar_order_items SET delivery_status = 'delivered', delivered_at = now() WHERE id = ?", item);
+        JsonNode request = reviewed("/api/v1/bar/orders/" + a.order() + "/void-item", "bar.order_item_void", Map.of("idempotency_key", key("void"),
+                "order_item_id", item, "reason", "整瓶没开，客人不要了", "reason_code", "customer_change", "return_to_stock", false, "bill_id", primary,
+                "evidence_attachment_ids", List.of(upload("现场照片.jpg", "image/jpeg"), upload("现场视频.mp4", "video/mp4"))));
+        assertThat(request.path("approval_mode").asText()).as("前置：先审后退").isEqualTo("approval_first");
+        voidAndReverse(part);
+        decideVoid(request.path("id").asText(), "approved");
+
+        assertThat(payable(primary)).as("主单应付").isEqualTo(90_000L);
+        assertThat(payable(bill(a.order()))).as("A 桌重开").isEqualTo(20_000L);
+        assertThat(collected()).isEqualTo(110_000L);
+    }
+
+    private String upload(String name, String contentType) throws Exception {
+        return ok(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
+                .file(new MockMultipartFile("file", name, contentType, "现场证据".getBytes(StandardCharsets.UTF_8)))
+                .param("business_type", "bar_order_item_void").param("attachment_role", contentType.startsWith("video") ? "video" : "photo")
+                .with(clerk)).andReturn().getResponse()).path("id").asText();
+    }
+
+    /** 两个人同时点生成账单：只开出一张 600 元。 */
+    @Test
+    void twoRequestsAtOnceBillTheRestOnlyOnce() throws Exception {
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        settle(split(original, 40_000L), 40_000L);
+        settle(original, 60_000L);
+        voidAndReverse(original);
+
+        List<CompletableFuture<String>> clicks = List.of(1, 2).stream().map(n -> CompletableFuture.supplyAsync(() -> {
+            try {
+                return reissue(order).path("id").asText();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        })).toList();
+        assertThat(clicks.get(0).join()).as("两次点到同一张").isEqualTo(clicks.get(1).join());
+        assertThat(payable(clicks.get(0).join())).isEqualTo(60_000L);
+        assertThat(collected()).isEqualTo(100_000L);
+    }
+
+    /** 三桌层层合到一张（1000、600、500 元），拆 1200 元付清、又拆 300 元没付，主单作废：各桌重开加两张子单正好等于全部消费。 */
+    @Test
+    void theSplitBillsAndTheNewBillsAddUpToEverythingTheTablesOrdered() throws Exception {
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        Seat c = seat(0, 5);
+        String middle = merged(b, c);
+        String primary = bill(a.order());
+        mergeBills(primary, middle);
+        String paid = split(primary, 120_000L);
+        settle(paid, 120_000L);
+        split(primary, 30_000L);
+        settle(primary, 60_000L);
+        voidAndReverse(primary);
+
+        assertThat(bill(a.order())).as("A 桌已由子单收齐").isEqualTo(paid);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(10_000L);
+        assertThat(payable(bill(c.order()))).as("C 桌").isEqualTo(50_000L);
+        assertThat(collected()).isEqualTo(210_000L);
+    }
+
+    // ── 第 1108 条（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」）：重开时服务费正好补齐。包厢，出厂 10%。 ──
+
+    /** 1000 元加服务费 100 元，拆 400 元付清，原单作废：子单那 400 元的服务费随原单退了，重开一起收，600 + 100。 */
+    @Test
+    void theServiceFeeOfTheSplitPartIsChargedWithTheNewBill() throws Exception {
+        chargeTenPercent();
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        settle(split(original, 40_000L), 40_000L);
+        settle(original, 70_000L);
+        voidAndReverse(original);
+
+        String again = bill(order);
+        assertThat(payable(again)).isEqualTo(70_000L);
+        assertThat(jdbc.queryForMap("SELECT amount_cent, original_base_cent FROM bar_payroll_bill_components WHERE source_bill_id = ?", again))
+                .as("服务费与它的消费基数").containsEntry("amount_cent", 10_000L).containsEntry("original_base_cent", 100_000L);
+        assertThat(collected()).isEqualTo(110_000L);
+    }
+
+    /** 作废的是子单：服务费本来就全在原单上收着，重开 400 元不再加收。 */
+    @Test
+    void theServiceFeeAlreadyOnTheOriginalBillIsNotChargedAgain() throws Exception {
+        chargeTenPercent();
+        String order = seat(0, 10).order();
+        String original = bill(order);
+        String part = split(original, 40_000L);
+        settle(part, 40_000L);
+        settle(original, 70_000L);
+        voidAndReverse(part);
+
+        assertThat(payable(bill(order))).isEqualTo(40_000L);
+        assertThat(collected()).isEqualTo(110_000L);
+    }
+
+    /** A 桌 1000 元、B 桌 600 元合着付，拆 1200 元付清，主单作废：A 桌只差 100 元服务费，单开一张；B 桌 400 + 60。 */
+    @Test
+    void aTableWithOnlyTheServiceFeeLeftGetsABillForIt() throws Exception {
+        chargeTenPercent();
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        settle(split(primary, 120_000L), 120_000L);
+        settle(primary, 56_000L);
+        voidAndReverse(primary);
+
+        String fee = bill(a.order());
+        assertThat(payable(fee)).as("A 桌").isEqualTo(10_000L);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(46_000L);
+        settle(fee, 10_000L);
+        bill(a.order());
+        assertThat(collected()).as("A 桌再点一次也不多开").isEqualTo(176_000L);
+    }
+
+    /** 同上拆 700 元：A 桌 300 + 100，B 桌 600 + 60。 */
+    @Test
+    void theServiceFeeIsChargedTableByTable() throws Exception {
+        chargeTenPercent();
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        String primary = merged(a, b);
+        settle(split(primary, 70_000L), 70_000L);
+        settle(primary, 106_000L);
+        voidAndReverse(primary);
+
+        assertThat(payable(bill(a.order()))).as("A 桌").isEqualTo(40_000L);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(66_000L);
+        assertThat(collected()).isEqualTo(176_000L);
+    }
+
+    /** 散台不收服务费：A 桌已由子单收齐，再点回那张子单，不多开。 */
+    @Test
+    void aLooseTableHasNoServiceFeeLeftToBill() throws Exception {
+        chargeTenPercent();
+        Seat a = seat(0, 10);
+        Seat b = seat(0, 6);
+        jdbc.update("UPDATE bar_tables SET table_type = 'loose_table' WHERE id IN (?, ?)", a.table(), b.table());
+        String primary = merged(a, b);
+        String part = split(primary, 120_000L);
+        settle(part, 120_000L);
+        settle(primary, 40_000L);
+        voidAndReverse(primary);
+
+        assertThat(bill(a.order())).as("A 桌").isEqualTo(part);
+        assertThat(payable(bill(b.order()))).as("B 桌").isEqualTo(40_000L);
+        assertThat(collected()).isEqualTo(160_000L);
+    }
+
+    /** 服务费已随原单收全：不能在拆出来的子单上、也不能在合并后的主单上再加一次。 */
+    @Test
+    void theServiceFeeCannotBeAddedTwiceOnSplitOrMergedBills() throws Exception {
+        chargeTenPercent();
+        String original = bill(seat(0, 10).order());
+        rejected(addServiceFee(split(original, 40_000L), 4_000L), 409, "BAR_SERVICE_FEE_RULE_MISMATCH");
+        String primary = merged(seat(0, 10), seat(0, 6));
+        rejected(addServiceFee(primary, 6_000L), 409, "BAR_SERVICE_FEE_RULE_MISMATCH");
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse addServiceFee(String bill, long amountCent) throws Exception {
+        return resent("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", Map.of("idempotency_key", key("fee"),
+                "adjustment_type", "service_fee", "amount_cent", amountCent, "reason", "补收服务费", "evidence_attachment_ids", List.of("att_" + s)));
+    }
+
+    /** 这个综合体不配收费规则，包厢按出厂 10% 收服务费。 */
+    private void chargeTenPercent() {
+        jdbc.update("DELETE FROM bar_payroll_rules WHERE project_id = ?", project);
+    }
+
+    /** 本店还在收的各张账单应付合计。 */
+    private long collected() {
+        return jdbc.queryForObject("SELECT sum(payable_amount_cent) FROM bar_bills WHERE bar_id = ? AND settlement_status NOT IN ('void', 'merged')",
+                Long.class, bar);
+    }
+
     private void topUp(String bill, long amountCent) throws Exception {
         ok(send(clerk, "/api/v1/bar/bills/" + bill + "/adjustments", Map.of("idempotency_key", key("top-up"), "adjustment_type", "min_spend_top_up",
                 "amount_cent", amountCent, "reason", "结账补足低消差额")));
@@ -118,19 +723,42 @@ class BarMergedBillReissueProdHttpTests extends BarDepositProdHttpSupport {
                 "target_table_id", target, "target_service_staff_id", clerkId, "reason", "客人换大台", "session_version", version(session))));
     }
 
-    private void voidAndReverse(String bill) throws Exception {
-        RequestPostProcessor supervisor = web.staff("usr_dep_sup_" + s, "staff", project, bar, "bar.bill.adjust", "bar.bill.anomaly.resolve");
-        String path = "/api/v1/bar/bills/" + bill + "/anomaly";
-        ok(send(supervisor, path, Map.of("idempotency_key", key("raise"), "reason", "两桌记错了")));
-        ok(send(supervisor, path + "/resolve", Map.of("idempotency_key", key("resolve"), "resolution", "voided_reversed", "reason", "核实记错，作废并冲正")));
-    }
-
     private JsonNode reissue(String order) throws Exception {
         return ok(send(clerk, "/api/v1/bar/orders/" + order + "/bill", Map.of("idempotency_key", key("bill"))));
     }
 
-    private long payable(String bill) {
-        return jdbc.queryForObject("SELECT payable_amount_cent FROM bar_bills WHERE id = ?", Long.class, bill);
+    /** 低消 1000 元。 */
+    private static final long FLOOR = 100_000L;
+
+    /** 两桌的账单并成一张，返回收款的那张（A 桌的）。 */
+    private String merged(Seat a, Seat b) throws Exception {
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        return primary;
+    }
+
+    /** 这一桌再点 1 瓶，这张单要收多少。 */
+    private long nextBottle(Seat seat) throws Exception {
+        return payable(bill(order(seat.table(), 1)));
+    }
+
+    private String billOf(Seat seat) {
+        return jdbc.queryForObject("SELECT id FROM bar_bills WHERE order_id = ?", String.class, seat.order());
+    }
+
+    /** 本店挂出的退款应付合计（不含订台定金）。 */
+    private long refundDue() {
+        return jdbc.queryForObject("SELECT COALESCE(sum(amount_cent), 0) FROM ar_ap_items WHERE merchant_id = ? AND direction = 'payable'"
+                + " AND source_type = 'refund'", Long.class, bar);
+    }
+
+    /** 每张原账单名下的留款。 */
+    private Map<String, Long> retained() {
+        Map<String, Long> kept = new java.util.TreeMap<>();
+        jdbc.query("SELECT a.bill_id, sum(a.amount_cent) AS amount FROM bar_bill_adjustments a JOIN bar_bills b ON b.id = a.bill_id"
+                + " WHERE b.bar_id = ? AND a.adjustment_type = 'min_spend_retained' AND a.status = 'applied' GROUP BY a.bill_id",
+                rs -> { kept.put(rs.getString("bill_id"), rs.getLong("amount")); }, bar);
+        return kept;
     }
 
     /** 退掉这张订单唯一的一条明细，钱算在 bill 上。 */

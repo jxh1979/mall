@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -503,7 +503,6 @@ class BarGiftConsumerTests {
         @Override public Optional<BarBillRecord> findBillById(String id) { return Optional.empty(); }
         @Override public List<BarBillRecord> listBillsByOrderIds(List<String> orderIds) { return List.of(); }
         @Override public Optional<BarBillRecord> findBillByIdForUpdate(String id) { return Optional.empty(); }
-        @Override public Optional<BarCommissionCalculationRecord> findCommissionByBillId(String billId) { return Optional.empty(); }
         @Override public List<BarCommissionCalculationRecord> listCommissionsByBillIds(List<String> billIds) { return List.of(); }
         @Override public int markBillSettlementsReversed(String billId) { return 0; }
         @Override public BarBillAdjustmentRecord saveBillAdjustment(BarBillAdjustmentRecord adjustment) { return adjustment; }

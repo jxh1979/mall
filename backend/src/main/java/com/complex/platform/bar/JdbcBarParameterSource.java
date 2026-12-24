@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -362,7 +362,8 @@ final class JdbcBarParameterSource {
                 .addValue("commission_rate_bp", calculation.commissionRateBp())
                 .addValue("commission_amount_cent", calculation.commissionAmountCent())
                 .addValue("status", calculation.status())
-                .addValue("created_at", timestampWithTimeZone(calculation.createdAt()));
+                .addValue("created_at", timestampWithTimeZone(calculation.createdAt()))
+                .addValue("source_bill_id", calculation.sourceBillId());
     }
 
     MapSqlParameterSource tableSessionParameters(BarTableSessionRecord session) {

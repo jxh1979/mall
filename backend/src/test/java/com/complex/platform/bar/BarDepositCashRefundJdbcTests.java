@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,6 +21,7 @@ import com.complex.platform.support.CustomerTicketPaymentFixture;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +37,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,6 +61,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @AutoConfigureMockMvc
 @Transactional
 class BarDepositCashRefundJdbcTests {
+
+    private static final byte[] PNG = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
 
     private static final String[] CASHIER = {"bar.reservation.create", "bar.reservation.manage", "bar.reservation.view", "bar.shift.manage",
             "bar.shift.close", "bar.table_session.create", "bar.order.create"};
@@ -118,7 +124,7 @@ class BarDepositCashRefundJdbcTests {
         manager = staffs.staff(managerId, "staff", project, bar, "bar.reservation.cancel", "bar.shift.manage");
         payer = staffs.staff("usr_dcr_p_" + s, "staff", project, bar, "bar.order.create", "finance.payment.register");
         finance = staffs.staff("usr_dcr_f_" + s, "staff", project, null, "finance.refund.create", "finance.payment.register",
-                "finance.ar_ap.view");
+                "finance.ar_ap.view", "evidence.attachment.create");
         jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,registration_status,status,created_at,updated_at)"
                 + " VALUES(?,?,?,?,'收银甲','approved','active',now(),now())", "prof_dcr_" + s, project, bar, cashierId);
         mockMvc.perform(post("/api/v1/terminals/devices/bind").with(admin).contentType(MediaType.APPLICATION_JSON)
@@ -253,7 +259,7 @@ class BarDepositCashRefundJdbcTests {
         assertThat(refundLines()).containsExactlyInAnyOrder(first + ":20000:settled", second + ":30000:pending_payment");
     }
 
-    /** 财务原路的闸一道不减：取消退款没有额度仍 REFUND_REVIEW_REQUIRED，达标应付没有付款确认仍 PAYMENT_CONFIRMATION_REQUIRED。 */
+    /** 财务原路的付款确认不减（第 1137 条 1137-R2 起不再看退款额度）：取消退款、达标应付没有付款确认都是 PAYMENT_CONFIRMATION_REQUIRED。 */
     @Test
     void financeRouteKeepsItsOwnGates() throws Exception {
         openShift(cashier, cashierId, 0);
@@ -263,9 +269,13 @@ class BarDepositCashRefundJdbcTests {
         String reached = reached("finp", cashier);
         register(cashier, reached, "finp").andExpect(status().isOk());
 
+        String receipt = JsonPath.read(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
+                        .file(new MockMultipartFile("file", "现金退款签收单.png", "image/png", PNG))
+                        .param("business_type", "finance_refund").param("business_id", refund).with(finance))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.id");
         body(finance, "/api/v1/finance/refunds/" + refund + "/execution", Map.of("idempotency_key", "dcr-exec-" + s, "operator_note", "现金退回",
-                "evidence_attachment_ids", List.of("att_dcr"), "payment_reference", "RF1", "device_id", device))
-                .andExpect(jsonPath("$.detail_code").value("REFUND_REVIEW_REQUIRED"));
+                "evidence_attachment_ids", List.of(receipt), "payment_reference", "RF1", "device_id", device))
+                .andExpect(jsonPath("$.detail_code").value("PAYMENT_CONFIRMATION_REQUIRED"));
         conflict(financePays(reached, "gate"), "PAYMENT_CONFIRMATION_REQUIRED");
         assertThat(payableStatus(reached)).isEqualTo("pending_payment");
     }

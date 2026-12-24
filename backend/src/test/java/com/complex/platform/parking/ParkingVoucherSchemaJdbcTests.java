@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -109,7 +109,7 @@ class ParkingVoucherSchemaJdbcTests {
         }
     }
 
-    /** R1⑦：退款来源、支付类型各加一项，原有的一个不少，数据库取值与付款确认名单逐个相同。 */
+    /** R1⑦：退款来源、支付类型各加一项，原有的一个不少，数据库取值与付款确认名单逐个相同；服务点单取消的退款不走付款确认（第 1105 条），只在来源里。 */
     @Test
     void parkingRefundSourceMatchesThePaymentConfirmationList() {
         accepted("停车费退款", () -> jdbc.update("""
@@ -117,9 +117,10 @@ class ParkingVoucherSchemaJdbcTests {
                 VALUES(?,?,500,'停车回归','wechat','requested',now(),'parking_refund',?)""", "rf_" + f.suffix, "ppay_" + f.suffix, f.project));
         Set<String> sources = closedList("finance_refunds", "chk_finance_refund_source");
         assertThat(sources).contains("ar_ap_payment", "stored_value_account", "ticket_payment_rejection", "channel_ticket_rejection",
-                "dealer_order_refund", "bar_deposit_rejection", "bar_scan_order_rejection", "parking_refund").hasSize(8);
+                "dealer_order_refund", "bar_deposit_rejection", "bar_scan_order_rejection", "parking_refund", "service_order").hasSize(9);
         Set<String> types = new TreeSet<>(PaymentConfirmationService.PAYMENT_TYPES.keySet());
         assertThat(types).contains("finance_refund_parking_refund");
+        sources.remove("service_order");
         assertThat(types.stream().filter(t -> t.startsWith("finance_refund_")).map(t -> t.substring(15)).collect(Collectors.toSet()))
                 .isEqualTo(sources);
         assertThat(closedList("payment_confirmations", "chk_payment_confirmations_payment_type")).isEqualTo(types);

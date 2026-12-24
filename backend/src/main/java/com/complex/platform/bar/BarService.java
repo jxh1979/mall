@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -64,6 +64,11 @@ public class BarService {
     }
 
 
+    /** 提成行的收款账单与原账单是同一张订单的（没合到别桌去收）。 */
+    private static boolean ownTable(Map<String, String> orderByBill, BarCommissionCalculationRecord commission) {
+        return orderByBill.get(commission.sourceBillId()).equals(orderByBill.get(commission.billId()));
+    }
+
     public PageResponse<BarOrderView> listOrders() {
         return operations.readPage(
                 BarReadOperation.LIST_ORDERS,
@@ -86,21 +91,25 @@ public class BarService {
                     // G/V349：再一次批量取回这些账单的提成台账，把【真实落库费率/提成额】随摘要带出——
                     // 后台提成页/订单页此前把 15%/10% 写死在页面文案里，配置中心改成 20% 后页面仍显示 15%，
                     // 对账时页面与台账对不上。改为页面只显示台账里真有的那个数（没计提就显示未计提）。
-                    Map<String, BarCommissionCalculationRecord> commissionByBill = repository
-                            .listCommissionsByBillIds(bills.stream().map(BarBillRecord::id).toList())
+                    // 第 1106 条：收款账单只显示自己这桌的提成；合到别桌收款的，显示在自己那张原账单上，作废的不带。
+                    Map<String, String> orderByBill = bills.stream().collect(Collectors.toMap(BarBillRecord::id, BarBillRecord::orderId));
+                    Map<String, List<BarCommissionCalculationRecord>> commissionsByBill = repository.listCommissionsByBillIds(List.copyOf(orderByBill.keySet()))
                             .stream()
-                            .collect(Collectors.toMap(BarCommissionCalculationRecord::billId, c -> c, (first, dup) -> first));
+                            .filter(c -> orderByBill.containsKey(c.sourceBillId()))
+                            .filter(c -> ownTable(orderByBill, c) || !List.of("void", "cancelled").contains(c.status()))
+                            .collect(Collectors.groupingBy(c -> ownTable(orderByBill, c) ? c.billId() : c.sourceBillId()));
                     Map<String, List<BarBillSummary>> billsByOrder = bills.stream()
                             .collect(Collectors.groupingBy(
                                     BarBillRecord::orderId,
                                     Collectors.mapping(
                                             bill -> {
-                                                BarCommissionCalculationRecord commission = commissionByBill.get(bill.id());
+                                                List<BarCommissionCalculationRecord> commissions = commissionsByBill.getOrDefault(bill.id(), List.of());
                                                 return new BarBillSummary(
                                                         bill.id(), bill.billNo(), bill.paymentStatus(),
                                                         bill.salesRoleType(),
-                                                        commission == null ? null : commission.commissionRateBp(),
-                                                        commission == null ? null : commission.commissionAmountCent(),
+                                                        commissions.isEmpty() ? null : commissions.getFirst().commissionRateBp(),
+                                                        commissions.isEmpty() ? null : commissions.stream()
+                                                                .mapToLong(BarCommissionCalculationRecord::commissionAmountCent).sum(),
                                                         bill.payableAmountCent(), bill.paidAmountCent(), bill.tipAmountCent(),
                                                         // 第十八批 AY 段第 342 条 342-R1：已结账单在所在开台会话仍开台且有差额时也带差额（另开补足账单收取）。
                                                         // ponytail: 已结账单逐张查会话，订单量大时改批量取。
@@ -157,7 +166,7 @@ public class BarService {
     @Transactional
     public BarBillRecord createOrderBill(String orderId, BarOrderBillCreateRequest request) {
         String id = operations.requireText(orderId, "order_id");
-        // 第十八批 AK 段第 222 条 222-R1（PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成。」）：本单已开出未作废账单的，
+        // 第十八批 AK 段第 222 条 222-R1（PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成。」）：本单的消费都已有账单在收的（第 1108 条），
         // 按订单认出重复提交（后台成功后再点会换新请求编号），返回已开出的那张并提示已完成。放在幂等层之前：幂等层里执行过动作的请求
         // 不算重复提交（IdempotentReplayContext#markExecuted），在其内标记不生效。
         java.util.Optional<BarBillRecord> issued = billingService.issuedBill(id);
