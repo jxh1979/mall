@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -153,6 +153,8 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         authorizationService.requirePlatformScope();
         LeasingLeadRequest actual = requireRequest(request);
         String source = requireEnum(actual.source(), LEAD_SOURCES, "source");
+        // 第 1117 条 1117-R3（ENUM:195「每个商户必须归入一种业态」；PGM:502 签约转商户自动带入意向业态）：建线索时必选。
+        String businessType = requireEnum(actual.intendedBusinessType(), PlatformService.MERCHANT_BUSINESS_FORMATS, "intended_business_type");
         String brandId = trimToNull(actual.brandId());
         String spaceId = trimToNull(actual.intendedSpaceId());
         // 18E（第 19 条 19-R2），待开发清单第 79 条：线索落地项目＝请求 project_id，不带时有意向铺位的取铺位所在项目，否则取本人项目
@@ -171,7 +173,7 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         Instant now = Instant.now();
         LeasingLeadRecord saved = repository.saveLead(new LeasingLeadRecord(
                 leadId, requireText(actual.contactName(), "contact_name"),
-                trimToNull(actual.contactPhone()), source, trimToNull(actual.intendedBusinessType()),
+                trimToNull(actual.contactPhone()), source, businessType,
                 trimToNull(actual.intendedSpaceId()), actual.intendedAreaSqm(), brandId, null,
                 "pending_follow_up", null, null, projectId, now, now));
         auditEventService.recordSuccess("leasing.lead.created", "leasing.lead.manage", "leasing_lead", saved.id(),
@@ -507,7 +509,6 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         LeasingLeadRecord lead = repository.findLeadById(intent.leadId()).orElse(null);
         String contactName = lead != null ? trimToNull(lead.contactName()) : null;
         String contactPhone = lead != null ? trimToNull(lead.contactPhone()) : null;
-        String businessType = lead != null ? trimToNull(lead.intendedBusinessType()) : null;
         String spaceCode = intent.intendedSpaceId() != null ? intent.intendedSpaceId()
                 : (lead != null ? lead.intendedSpaceId() : null);
         java.math.BigDecimal area = intent.intendedAreaSqm() != null ? intent.intendedAreaSqm()
@@ -516,10 +517,9 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
                 "lease-sign-merchant-" + intent.id(),
                 "auto-created on leasing sign", List.of(),
                 contactName != null ? contactName : ("招商签约商户-" + intent.id()),
-                // V348 业态必填：线索意向业态直接带入（同五值词表）；线索阶段还没定业态的落「其他」，
-                // 由招商在商户档案里改正——不猜成「零售」，猜错＝通票分账把份额拆给错的业态。
-                // FS-024：落「其他」时档案里还没有主管公司可填，走不触发必填的签约建档入口；补填前由结算/分账写口 409 守住。
-                businessType != null ? businessType : "other",
+                // V348 业态必填：线索意向业态直接带入（建线索时必选，1117-R3）。
+                // FS-024：选「其他」时档案里还没有主管公司可填，走不触发必填的签约建档入口；补填前由结算/分账写口 409 守住。
+                lead != null ? lead.intendedBusinessType() : null,
                 null, null, null,
                 contactName, contactPhone, contactName,
                 spaceCode, area, area,

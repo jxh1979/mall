@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
@@ -669,7 +669,7 @@ class M006SecurityRegressionTests {
         org.springframework.test.util.ReflectionTestUtils.setField(staff, "platformRepository", platform);
         org.springframework.test.util.ReflectionTestUtils.setField(staff, "loginNames", mock(com.complex.platform.access.staff.StaffLoginNames.class));
         when(platform.findActiveBusinessEntityBindingByMerchantId(anyString())).thenReturn(Optional.empty());
-        when(platform.listBusinessEntities()).thenReturn(List.of(new com.complex.platform.governance.BusinessEntityRecord(
+        when(platform.findBusinessEntityById("org")).thenReturn(Optional.of(new com.complex.platform.governance.BusinessEntityRecord(
                 "org", "公司", "management_company", null, null, null, "active", now, now)));
         var registrations = new com.complex.platform.access.staff.StaffRegistrationService(staffRepository, platform, repository,
                 new AuditEventService(new InMemoryAuditEventRepository()), new InMemoryIdempotencyRepository(), new ObjectMapper(),

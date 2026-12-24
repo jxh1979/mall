@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -124,7 +124,7 @@ class SingleUseGrantRequestTransactionTests {
     @Autowired
     private IdempotencyService idempotencyService;
 
-    private final String suffix = UUID.randomUUID().toString().substring(0, 8);
+    private final String suffix = "%08d".formatted(java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000_000));
     private final String userId = "usr_xmj_" + suffix;
     private final String otherUserId = "usr_xmj2_" + suffix;
     private final String merchantId = "mch_xmj_" + suffix;
@@ -902,7 +902,7 @@ class SingleUseGrantRequestTransactionTests {
                 + "VALUES ('org', 'complex', 'org', 'active', now(), now()) ON CONFLICT (id) DO NOTHING") == 1;
         staffWithSingleUseGrant(null, "leasing.lead.manage");
         String body = """
-                {"idempotency_key": "xmj-lead-same-%s", "contact_name": "%s", "source": "referral"}
+                {"idempotency_key": "xmj-lead-same-%s", "contact_name": "%s", "source": "referral", "intended_business_type": "retail"}
                 """.formatted(suffix, roleName("线索"));
         List<MockHttpServletResponse> responses = raceTwoOnTheGrantRow(() -> mockMvc.perform(post("/api/v1/leasing/leads")
                         .with(session(null)).contentType(MediaType.APPLICATION_JSON).content(body))
@@ -2450,7 +2450,7 @@ class SingleUseGrantRequestTransactionTests {
     }
 
     private String roleName(String tail) {
-        return "单次授权回归-" + suffix + "-" + tail;
+        return "单次授权回归" + tail + suffix;
     }
 
     private String roleJson(String key, String name, String codes) {

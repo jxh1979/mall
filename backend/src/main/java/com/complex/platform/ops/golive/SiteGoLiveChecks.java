@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarEntryService;
@@ -371,9 +371,11 @@ class SiteGoLiveChecks implements GoLiveChecks {
             missing.add("物业费单价还没定上限和下限");
         }
         if (propertyFee.isPresent() && propertyFee.get().ratePerSquareMeterCent() > 0) {
-            // 面积空着的商户出账时会被跳过；填 0 是没有铺位、不收。
-            jdbc.query("SELECT m.merchant_name FROM merchants m WHERE " + SalesGoLiveChecks.IN_BUSINESS + " AND m.area_square_meter IS NULL ORDER BY m.merchant_name, m.id",
-                    rs -> { missing.add("「" + rs.getString("merchant_name") + "」的计租面积还没填，物业费出不了账"); }, projectId, projectId);
+            // 第 1116 条：物业费按合同登记的计租面积收，没登记的出不了账；登记为 0 是没有铺位、不收。
+            jdbc.query("SELECT DISTINCT m.merchant_name, m.id FROM contracts c JOIN merchants m ON m.id = c.merchant_id WHERE c.project_id = ?"
+                            + " AND c.lifecycle_status = 'effective' AND c.rent_terms->>'resolvedAreaSqm' IS NULL AND EXISTS (SELECT 1 FROM contract_spaces cs"
+                            + " JOIN spaces s ON s.id = cs.space_id WHERE cs.contract_id = c.id AND s.space_type IN ('shop', 'booth')) ORDER BY m.merchant_name, m.id",
+                    rs -> { missing.add("「" + rs.getString("merchant_name") + "」的合同没登记计租面积，物业费出不了账"); }, projectId);
         }
         List<Boolean> colours = jdbc.queryForList("SELECT min_threshold_days IS NOT NULL FROM space_expiry_color_rules WHERE active AND project_id = ?",
                 Boolean.class, projectId);

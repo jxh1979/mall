@@ -1,4 +1,4 @@
-// 文件版本：V1.23
+// 文件版本：V1.24
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2297,6 +2297,7 @@ export const FIELD_LABELS: Record<string, string> = {
   payment_pending: "实际缴纳登记待审批",
   adjustments: "差异调整单",
   declaration_id: "关联申报登记",
+  origin_period: "原账期",
   origin_period_start_month: "原所属期首月",
   origin_period_end_month: "原所属期末月",
   // 第十八批 AR 段第 233 条 233-R2：税率版本（V646 settlement_tax_configs；ENUM:201「有没有这笔费用 + 收多少」）。
@@ -3221,6 +3222,12 @@ export const FIELD_LABELS: Record<string, string> = {
   night_threshold: "一晚出入阈值",
   night_min: "一晚阈值下限",
   night_max: "一晚阈值上限",
+  reference_months: "没按约定回传时的参照期（月）",
+  reference_months_min: "参照期下限（月）",
+  reference_months_max: "参照期上限（月）",
+  reflow_missing_reason: "没按约定回传的理由",
+  reference_period: "取用的参照月份",
+  turnover_share_cent: "抽成额",
   two_day_threshold: "连续两日出入阈值",
   two_day_min: "连续两日阈值下限",
   two_day_max: "连续两日阈值上限",
@@ -3314,6 +3321,9 @@ export const FIELD_LABELS: Record<string, string> = {
   failed_attempt_id: "失败的付款尝试",
   base_rent_cent: "基础月租",
   resolved_area_sqm: "计租面积（平方米）",
+  prior_area_sqm: "更正前的计租面积（平方米）",
+  correction: "原来登记错了",
+  billable: "能否出账",
   deposit_months: "押金月数",
   frozen_at: "冻结时间",
   increase_from: "递增起算日",
@@ -3798,7 +3808,6 @@ export const VALUE_LABELS: Record<string, string> = {
   leasing_brand_blacklisted: "品牌已拉黑",
   leasing_blacklist_exception_requested: "黑名单例外放行已申请",
   merchant_operating_project_requested: "加经营项目申请已提交审批",
-  merchant_rent_area_saved: "计租面积已保存", // 1091-R14
   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）：游乐项目改正所属商户。
   amusement_project_merchant_change_requested: "改正所属商户申请已提交审批",
   amusement_project_merchant_changed: "所属商户已改正（最高权限本人提交即生效）",
@@ -3843,6 +3852,7 @@ export const VALUE_LABELS: Record<string, string> = {
   holiday_fetched: "节假日已获取",
   ops_blocker_verify: "上线阻断项已核验",
   merchant_profile_created: "商户档案已创建",
+  merchant_profile_saved: "商户档案已保存", // 1117-R1
   // 第十八批 DV 段第 722 条 722-R2、722-R3。
   counterparty_company_created: "对方公司已创建",
   business_entity_updated: "公司资料已保存",

@@ -16,7 +16,7 @@ import java.util.List;
  * 第十八批 DH 段第 395 条 E1P-R8（追-180）：追收（两类追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上原付款的，不减收回当月基数，
  * 按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原付款在本月的从那笔里减）；对不上的（原单还没付）照旧在收回当月相抵。
  * 第十八批 U 段第 155 条 155-R1：出账同一事务逐笔快照酒吧整单与餐饮、零售回流订单的原账期档位费率分段；所退账单在之前账期结清的商品退款不进本期基数，
- * 原月按保底收租的不冲回，否则按原档位费率原额逐笔挂营业额抽成冲正应付（turnover_rent_reversal）；退款或追收所属原账期抽成未出账 409 TURNOVER_RENT_ORIGIN_UNBILLED。
+ * 原月按保底收租的不冲回，否则按原档位费率逐笔挂营业额抽成冲正应付（turnover_rent_reversal），累计最多冲到该月保底为止（第 1187 条）；退款或追收所属原账期抽成未出账 409 TURNOVER_RENT_ORIGIN_UNBILLED。
  */
 public record TurnoverRentBillRequest(
         String idempotencyKey,

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -118,7 +118,8 @@ describe("上线流程（ADM-OPS-001）", () => {
     expect(cleared).toHaveBeenCalledWith("");
     const form = writes[0]!.body as FormData;
     expect([form.get("business_type"), form.get("business_id")]).toEqual(["go_live_entry", "p-1"]);
-    await waitFor(() => expect(screen.getByTestId("go-live-form-submit")).toBeEnabled());
+    // 按钮转圈时点击会被吞，等转圈停了再点。
+    await waitFor(() => expect(screen.getByTestId("go-live-form-submit").className).not.toContain("ant-btn-loading"), { timeout: 5000 });
     fireEvent.click(screen.getByTestId("go-live-form-submit"));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toMatchObject({ method: "PUT", url: expect.stringContaining("/api/v1/ops/go-live/items/shop_owners"),

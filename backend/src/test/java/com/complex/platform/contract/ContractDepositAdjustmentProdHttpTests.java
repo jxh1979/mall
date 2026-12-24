@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -79,7 +79,7 @@ class ContractDepositAdjustmentProdHttpTests {
 
     @Test
     void areaChangeThenRenewalOnChildRegistersBoth() throws Exception {
-        String area = approveChange(contract, "area_change", Map.of("base_rent_cent", 150000L,
+        String area = approveChange(contract, "area_change", Map.of("base_rent_cent", 150000L, "resolved_area_sqm", 150,
                 "deposit_deadline", start.plusMonths(1).toString()));
         String child = jdbc.queryForObject("SELECT id FROM contracts WHERE rent_terms->>'parentContractId' = ?", String.class, contract);
         String renewal = renew(child, 180000L, expiry.plusYears(1));

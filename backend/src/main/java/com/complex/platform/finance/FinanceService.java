@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.83
+// 文件版本：V0.84
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
@@ -212,6 +212,10 @@ public class FinanceService implements TerminationSettlementPort {
     private com.complex.platform.dealer.JdbcDealerRepository refundDealers;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.jdbc.core.JdbcTemplate ticketPointsJdbc;
+    @org.springframework.beans.factory.annotation.Autowired
+    private TurnoverReflowMissing reflowMissing;
+    @org.springframework.beans.factory.annotation.Autowired
+    private TurnoverRentReversalCap reversalCap;
 
     /** 积分中心月结桥：唯一数据源是已公布、异议期完成的月账单，不接受操作者提供金额和主体。 */
     @Transactional
@@ -1370,8 +1374,8 @@ public class FinanceService implements TerminationSettlementPort {
     // ── F-OPS-08 物业费固定计费（替代已废止 CAM）─────────────────────────────────
 
     /**
-     * 物业费按期计费：对 projectId 下运营提供的 merchantIds，按「每平米固定单价 × 商户面积」逐户生成应收，
-     * 不退不补、按 (项目,期,商户) 幂等。面积缺失/已计费的商户跳过。
+     * 物业费按期计费：对 projectId 下运营提供的 merchantIds，按「每平米固定单价 × 合同计租面积」按天、按段逐户生成应收，
+     * 不退不补、按 (项目,期,商户) 幂等。已计费的商户跳过；当月没过完、或有商户出不了的，整批 409 逐家写明原因。
      */
     @com.complex.platform.gate.GuardedAction(capability = "finance.property_fee.manage", admissionAction = "finance.property_fee_bill", objectType = "property_fee_bill")
     @Transactional
@@ -3525,6 +3529,9 @@ public class FinanceService implements TerminationSettlementPort {
                 prevUpper = upper;
             }
         }
+        if (reflowMissing != null) {
+            reflowMissing.requireReference(merchantId, actual);
+        }
         Instant now = Instant.now();
         // 第十八批 BH 段第 261 条 261-B14-R4（BSM:1673「影响结算的规则由各自责任主体在系统中配置、审批和版本化」）：商户号已 40 位，
         // 旧写法把「商户号＋请求编号」截到 40 位后只剩商户号，同一商户第二条规则撞号被拒；改用定长摘要，同一请求编号重放仍落同一条。
@@ -3541,7 +3548,7 @@ public class FinanceService implements TerminationSettlementPort {
                 effectiveFrom,
                 effectiveTo,
                 "active",
-                now), authorizationService.currentActor().id());
+                now, actual.referenceMonths(), actual.referenceMonthsMin(), actual.referenceMonthsMax()), authorizationService.currentActor().id());
         int seq = 1;
         for (TurnoverRentRuleRequest.TierInput t : tierInputs) {
             repository.saveTurnoverRentRuleTier(new TurnoverRentRuleTierRecord(
@@ -3567,45 +3574,61 @@ public class FinanceService implements TerminationSettlementPort {
         TurnoverRentRuleRecord rule = requirePeriodTurnoverRentRule(
                 contractId, merchantId, month.atDay(1), month.atEndOfMonth());
         TurnoverCalc calc = calculateTurnoverRent(rule, month.atDay(1), month.atEndOfMonth());
-        return new PeriodTurnoverRent(rule.id(), calc.rent(), calc);
+        return new PeriodTurnoverRent(rule.id(), calc.rent(), calc, null);
     }
 
     public long computePeriodTurnoverRent(String merchantId, String contractId, String period) {
         return computePeriodTurnoverRentSnapshot(merchantId, contractId, period).amountCent();
     }
 
-    /** 第十八批 U 段第 155 条 155-R1：calc＝本期抽成明细，出账时经 postTurnoverRentLedger 同事务落地；只组合月租的构造 calc 为空。 */
-    public record PeriodTurnoverRent(String ruleId, long amountCent, TurnoverCalc calc) {
+    /**
+     * 第十八批 U 段第 155 条 155-R1：calc＝本期抽成明细，出账时经 postTurnoverRentLedger 同事务落地；只组合月租的构造 calc 为空。
+     * 第 1120 条：missing＝没按约定回传的月份怎么算出来的，正常月份为空。
+     */
+    public record PeriodTurnoverRent(String ruleId, long amountCent, TurnoverCalc calc, TurnoverReflowMissing.Basis missing) {
         public PeriodTurnoverRent(String ruleId, long amountCent) {
-            this(ruleId, amountCent, null);
+            this(ruleId, amountCent, null, null);
         }
     }
 
     /**
-     * 155-R1：rent＝本期抽成（含规则保底）；ruleMinApplied＝规则保底生效（不含保底的抽成额严格小于保底）；snapshots＝本期逐笔销售快照；
+     * 155-R1：rent＝本期抽成（含规则保底）；shareCent＝保底之前的抽成额（第 1120 条）；ruleMinimumCent＝规则保底，没有为 0；snapshots＝本期逐笔销售快照；
      * reversals＝本期退成的跨期退款按原账期档位费率的冲回额。
      */
-    public record TurnoverCalc(long rent, boolean ruleMinApplied, List<FinanceRepository.TurnoverSaleSnapshot> snapshots,
+    public record TurnoverCalc(long rent, long shareCent, long ruleMinimumCent, List<FinanceRepository.TurnoverSaleSnapshot> snapshots,
             List<TurnoverReversal> reversals) {
     }
 
-    /** 155-R1：一笔跨期退款（退款单）按原账期档位费率的冲回额。 */
-    public record TurnoverReversal(String refundId, long amountCent) {
+    /** 155-R1：一笔跨期退款（退款单）按原账期档位费率的冲回额，封顶之前的数；origin＝所退那笔在原账期的快照。 */
+    public record TurnoverReversal(String refundId, long amountCent, FinanceRepository.BilledTurnoverSale origin) {
     }
 
     /**
      * 第十八批 U 段第 155 条 155-R1（ENUM:257「在退款发生的当期生成冲正，不回改历史月份……多笔退款逐笔分别冲正，不合并折算。」；DEC-R8-54；
-     * 第十八批裁决 36）：出账同一事务里写本期逐笔快照（带本期是否按保底收租），跨期退款冲回额逐笔挂应付（payable，对手方与 merchant_id＝商户，
+     * 第十八批裁决 36）：出账同一事务里写本期逐笔快照（带本期是否按保底收租与冲回上限），跨期退款冲回额逐笔挂应付（payable，对手方与 merchant_id＝商户，
      * source_type=turnover_rent_reversal，source_id＝退款单，归本期），一笔退款只一行、重出不重挂。调用方先授权（同 computePeriodTurnoverRentSnapshot）。
+     * 第 1187 条：原账期按保底收租的不冲，按抽成收租的累计冲到该月保底为止；没冲足的各留一条操作留痕。
      */
     public void postTurnoverRentLedger(String merchantId, String projectId, String period, TurnoverCalc calc,
-            boolean billedByMinimum) {
-        repository.insertTurnoverSaleSnapshots(merchantId, period, calc.snapshots(), billedByMinimum);
+            TurnoverRentReversalCap.Terms terms) {
+        repository.insertTurnoverSaleSnapshots(merchantId, period, calc.snapshots(), terms);
         for (TurnoverReversal reversal : calc.reversals()) {
-            if (reversal.amountCent() > 0
-                    && !repository.existsArApItemBySource("payable", "turnover_rent_reversal", reversal.refundId())) {
-                persistDerivedArApItem("payable", merchantId, "turnover_rent_reversal", reversal.refundId(), reversal.amountCent(),
+            if (reversal.amountCent() <= 0
+                    || repository.existsArApItemBySource("payable", "turnover_rent_reversal", reversal.refundId())) {
+                continue;
+            }
+            FinanceRepository.BilledTurnoverSale origin = reversal.origin();
+            long amountCent = reversalCap.allowed(merchantId, reversal);
+            if (amountCent > 0) {
+                ArApItemRecord item = persistDerivedArApItem("payable", merchantId, "turnover_rent_reversal", reversal.refundId(), amountCent,
                         derivedKeyDigest(reversal.refundId()), merchantId, period, null, projectId);
+                reversalCap.tagOrigin(item.id(), origin.period());
+            }
+            if (amountCent < reversal.amountCent()) {
+                auditEventService.recordSuccess(origin.terms().billedByMinimum() ? "finance.turnover_rent.reversal_skipped"
+                        : "finance.turnover_rent.reversal_capped", null, "turnover_rent_reversal", reversal.refundId(), null, null,
+                        Map.of("merchant_id", merchantId, "period", period, "origin_period", origin.period(),
+                                "refund_share_cent", reversal.amountCent(), "reversed_cent", amountCent));
             }
         }
     }
@@ -3742,31 +3765,28 @@ public class FinanceService implements TerminationSettlementPort {
         long rent = tiers.isEmpty()
                 ? clampRent(turnover, rule.rateBps(), rule.minAmountCent(), rule.maxAmountCent())
                 : TurnoverRentMath.tieredRent(turnover, tiers, rule.minAmountCent());
-        // 155-R1（第十八批裁决 36）：规则保底生效＝不含保底的抽成额严格小于保底，与 tieredRent、clampRent 的「rent < minAmountCent」同口径。
         long withoutMinimum = tiers.isEmpty()
                 ? clampRent(turnover, rule.rateBps(), null, rule.maxAmountCent())
                 : TurnoverRentMath.tieredRent(turnover, tiers, null);
-        boolean ruleMinApplied = rule.minAmountCent() != null && withoutMinimum < rule.minAmountCent();
         // ENUM:257「“保底与抽成取高”按自然月逐月比较、不跨月合并」：冲正不并入本期抽成与保底比较。
-        return new TurnoverCalc(rent, ruleMinApplied, List.copyOf(snapshots), reversals);
+        return new TurnoverCalc(rent, withoutMinimum, rule.minAmountCent() == null ? 0L : rule.minAmountCent(), List.copyOf(snapshots), reversals);
     }
 
     /**
-     * 155-R1 跨期退款逐笔处理（一笔退款单一条）。所退那笔有原账期快照的：原月按保底收租的不冲回（第十八批裁决 36「原月按保底收租的，该月销售跨月退款
-     * 不冲回」），否则按原档位费率原额冲回（「原月按抽成额收租的，照档位费率冲回」；ENUM:257「原账期已定格的账单与档位不因冲正而重算」，不以原月超出保底的
-     * 差额为限）。没有快照而原账期有抽成规则的，原账期抽成还没出，409 先出原账期（不拦则冲回静默丢失）；原账期没有抽成规则的，原月没按抽成计费，不冲回。
+     * 155-R1 跨期退款逐笔处理（一笔退款单一条，先退的在前）。所退那笔有原账期快照的，按原档位费率算出冲回额（ENUM:257「原账期已定格的账单与档位
+     * 不因冲正而重算」），能不能冲、冲到多少在挂账时定（第 1187 条）。没有快照而原账期有抽成规则的，原账期抽成还没出，409 先出原账期
+     * （不拦则冲回静默丢失）；原账期没有抽成规则的，原月没按抽成计费，不冲回。
      */
     private List<TurnoverReversal> reverseCrossPeriodRefunds(TurnoverRentRuleRecord rule,
             List<FinanceRepository.TurnoverSourceRow> refunds) {
         List<TurnoverReversal> reversals = new java.util.ArrayList<>();
-        for (FinanceRepository.TurnoverSourceRow refund : refunds) {
+        for (FinanceRepository.TurnoverSourceRow refund : refunds.stream().sorted(java.util.Comparator.comparing(FinanceRepository.TurnoverSourceRow::at)
+                .thenComparing(FinanceRepository.TurnoverSourceRow::id)).toList()) {
             Optional<FinanceRepository.BilledTurnoverSale> billed = repository.findTurnoverSaleSnapshot(saleKindOf(refund.kind()), refund.originId());
             if (billed.isPresent()) {
                 FinanceRepository.TurnoverSaleSnapshot sale = billed.get().sale();
-                if (!billed.get().billedByMinimum()) {
-                    reversals.add(new TurnoverReversal(refund.id(),
-                            TurnoverRentMath.reversalCent(-refund.amountCent(), sale.netAmountCent(), sale.segments())));
-                }
+                reversals.add(new TurnoverReversal(refund.id(),
+                        TurnoverRentMath.reversalCent(-refund.amountCent(), sale.netAmountCent(), sale.segments()), billed.get()));
                 continue;
             }
             LocalDate originDay = businessDayResolver.merchantBusinessDate(null, rule.merchantId(), refund.originAt());
@@ -4040,8 +4060,8 @@ public class FinanceService implements TerminationSettlementPort {
         }
         String period = java.time.YearMonth.from(periodStart).toString();
         String projectId = repository.findContractProjectId(rule.contractId());
-        // 第十八批 U 段第 155 条 155-R1：同一事务写本期逐笔快照、挂跨期退款冲正；本入口只出抽成应收、不读合同收租方式，原月是否按保底只看规则保底。
-        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, calc.ruleMinApplied());
+        // 第十八批 U 段第 155 条 155-R1：同一事务写本期逐笔快照、挂跨期退款冲正；本入口只出抽成应收，保底额照样按合同取（第 1187 条）。
+        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, reversalCap.ofContract(rule.contractId(), period, calc));
         // 营业额抽成应收：counterparty=商户。V299 起落 accounting_period=期间起始月——
         // 租金自动挂接（费用台账→分红基数）按 accounting_period 归期；历史行无期间标记不挂接（如实边界）。
         // 18F 第 80 条（PGM:413；裁决 M737-iter4 说明（三）「跨项目经营商户的金额按项目拆分」）：应收带合同所属项目。
@@ -4261,11 +4281,10 @@ public class FinanceService implements TerminationSettlementPort {
         PropertyFeeBillRequest actual = requireRequest(request);
         String projectId = requireText(actual.projectId(), "project_id");
         String period = requireText(actual.period(), "period");
-        // 期格式强校验（yyyy-MM）：错格式期会生成商户费用台账/AR 都对不上的孤儿账期，入口即拒。
-        try {
-            java.time.YearMonth.parse(period);
-        } catch (java.time.format.DateTimeParseException e) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "账期格式不正确，应为 yyyy-MM（如 2026-07）");
+        java.time.YearMonth month = PropertyFeeProration.month(period);
+        // 第 1115 条：末期天数与面积变更要到月底才定，账单出了就不能改。
+        if (!month.isBefore(java.time.YearMonth.now(com.complex.platform.common.LocalZone.ID))) {
+            throw ApiException.conflict("PROPERTY_FEE_PERIOD_NOT_ENDED", "当月还没过完，物业费下个月起才能出");
         }
         List<String> merchantIds = actual.merchantIds();
         if (merchantIds == null || merchantIds.isEmpty()) {
@@ -4283,27 +4302,30 @@ public class FinanceService implements TerminationSettlementPort {
                 .covers(projectId)) {
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "无权为其他项目出物业费账单");
         }
+        Map<String, PropertyFeeProration.Shop> shops = repository.propertyFeeLeases(projectId, month).stream()
+                .collect(java.util.stream.Collectors.toMap(PropertyFeeProration.Shop::merchantId, shop -> shop));
+        List<PropertyFeeProration.Shop> chosen = new java.util.ArrayList<>();
+        for (String merchantId : merchantIds.stream().map(id -> requireText(id, "merchant_id")).distinct().toList()) {
+            if (merchantAccount) checkMerchantOwnership(merchantId);
+            PropertyFeeProration.Shop shop = shops.getOrDefault(merchantId, new PropertyFeeProration.Shop(merchantId, merchantId, null, true, List.of()));
+            // 不退不补 + 幂等：该 (项目,期,商户) 已计过费则跳过（含跨请求重复计费，不二次挂账）。
+            if (shop.billedSegments() == null) chosen.add(shop);
+        }
+        String problems = chosen.stream().filter(shop -> shop.problem() != null).map(shop -> shop.merchantName() + "（" + shop.problem() + "）")
+                .collect(java.util.stream.Collectors.joining("、"));
+        if (!problems.isEmpty()) {
+            throw ApiException.conflict("PROPERTY_FEE_MERCHANT_NOT_BILLABLE", "有商户出不了 " + period + " 的物业费，这一批都没出：" + problems);
+        }
         Instant now = Instant.now();
         List<PropertyFeeBillRecord> result = new java.util.ArrayList<>();
-        for (String rawMerchantId : merchantIds) {
-            String merchantId = requireText(rawMerchantId, "merchant_id");
-            if (merchantAccount) checkMerchantOwnership(merchantId);
-            // 不退不补 + 幂等：该 (项目,期,商户) 已计过费则跳过（含跨请求重复计费，不二次挂账）。
-            if (repository.propertyFeeBillExists(projectId, period, merchantId)) {
-                continue;
-            }
-            java.math.BigDecimal area = repository.findMerchantAreaSquareMeter(merchantId);
-            if (area == null || area.signum() <= 0) {
-                // 面积缺失/非正，无法按面积计费——跳过（运营补面积后重跑，已计费的不重复）。
-                continue;
-            }
-            long amountCent = java.math.BigDecimal.valueOf(rateCent)
-                    .multiply(area)
-                    .setScale(0, java.math.RoundingMode.HALF_UP)
-                    .longValueExact();
+        for (PropertyFeeProration.Shop shop : chosen) {
+            String merchantId = shop.merchantId();
+            List<PropertyFeeProration.FeeSegment> segments = PropertyFeeProration.segments(month, rateCent, shop.leases());
+            long amountCent = segments.stream().mapToLong(PropertyFeeProration.FeeSegment::amountCent).sum();
             if (amountCent <= 0) {
                 continue;   // rate=0 等导致 0 额，不挂 0 元应收。
             }
+            LocalDate last = segments.stream().map(PropertyFeeProration.FeeSegment::to).max(LocalDate::compareTo).orElseThrow();
             // ar_ap 幂等键按 (项目,期,商户) 稳定派生（与 bills 行同源），跨请求重复计费 upsert 同一台账行、不重复挂账。
             // 第十八批 AZ 段 349-R1（BSM:1758「生成的物业费账单在应收应付台账按「来源＝物业费」查询」）：应收挂所出账项目，供项目财务查看与收款。
             String naturalKey = projectId + "|" + period + "|" + merchantId;
@@ -4323,12 +4345,14 @@ public class FinanceService implements TerminationSettlementPort {
                     projectId,
                     period,
                     merchantId,
-                    area,
+                    segments.stream().filter(segment -> segment.to().equals(last)).map(PropertyFeeProration.FeeSegment::areaSquareMeter)
+                            .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add),
                     rateCent,
                     rate.id(),
                     amountCent,
                     item.id(),
-                    now));
+                    now,
+                    segments));
             result.add(bill);
         }
         return result;

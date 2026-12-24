@@ -22,10 +22,10 @@ const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grant
 describe("FinancePropertyFeePage 副资源降级（副资源加载健壮性批）", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("商户名单接口 403 → 项目/费率主内容照常渲染，商户勾选区块降级提示，整页不报错", async () => {
+  it("出账名单接口 403 → 项目/费率主内容照常渲染，商户勾选区块降级提示，整页不报错", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/platform/merchants")) return Promise.resolve(forbidden());
+      if (url.includes("/property-fee/areas")) return Promise.resolve(forbidden());
       if (url.includes("/platform/projects")) return Promise.resolve(listEnvelope(PROJECTS));
       if (url.includes("/property-fee/rates")) return Promise.resolve(listEnvelope([]));
       return Promise.resolve(listEnvelope([]));
@@ -39,7 +39,7 @@ describe("FinancePropertyFeePage 副资源降级（副资源加载健壮性批�
     expect(screen.getByTestId("property-fee-merchants-table")).toBeTruthy();
     expect(screen.queryByTestId("admin-error")).toBeNull();
     expect(setGlobalError).not.toHaveBeenCalledWith(expect.any(String));
-    // P2 双保险：商户名单加载失败时禁用出账按钮 + 提示，防止名单不全误出账。
+    // P2 双保险：出账名单加载失败时禁用出账按钮 + 提示，防止名单不全误出账。
     expect((screen.getByTestId("property-fee-bill-run") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("property-fee-bill-blocked")).toBeTruthy();
   });
@@ -54,7 +54,7 @@ describe("FinancePropertyFeePage 出账请求体", () => {
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (isBillPost(input, init)) return Promise.resolve(dataEnvelope([]));
-      if (url.includes("/platform/merchants")) return Promise.resolve(listEnvelope([{ id: "m-1", merchant_name: "商户甲", status: "active", leased_area_square_meter: 100 }]));
+      if (url.includes("/property-fee/areas")) return Promise.resolve(dataEnvelope([{ merchant_id: "m-1", merchant_name: "商户甲", billed: false, billable: true, segments: [] }]));
       if (url.includes("/platform/projects")) return Promise.resolve(listEnvelope(PROJECTS));
       return Promise.resolve(listEnvelope([]));
     });
@@ -65,6 +65,7 @@ describe("FinancePropertyFeePage 出账请求体", () => {
     await waitFor(() => expect((screen.getByTestId("property-fee-project") as HTMLSelectElement).value).toBe("p-1"));
 
     fireEvent.change(screen.getByTestId("property-fee-bill-period"), { target: { value: "2026-07" } });
+    await waitFor(() => expect((screen.queryByTestId("property-fee-merchant-select-m-1") as HTMLInputElement | null)?.disabled).toBe(false));
     fireEvent.click(screen.getByTestId("property-fee-merchant-select-m-1"));
     fireEvent.click(screen.getByTestId("property-fee-bill-run"));
 

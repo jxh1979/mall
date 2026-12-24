@@ -1,4 +1,4 @@
-// 文件版本：V0.31
+// 文件版本：V0.32
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
@@ -16,6 +16,7 @@ import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { auditTraceField } from "../components/AuditTrailHint";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
+import { PeriodBillsModal } from "../components/PeriodBillsModal";
 import { RENTAL_LABEL, SpaceFloorPlanBoard, type SpaceRental } from "../components/SpaceFloorPlanBoard";
 import { NO_RENT_FREE_INCREASE, RentFreeAndIncreaseFields, increaseText, rentFreeIncreaseForm, rentFreeIncreaseTerms, rentFreeText,
   type RentFreeIncreaseForm, type RentFreeIncreaseTerms } from "../components/RentFreeAndIncreaseFields";
@@ -30,7 +31,7 @@ function shortId(id: string | null | undefined): string {
 type ContractRow = {
   id: string; merchantId: string; lifecycleStatus: string;
   effectiveDate?: string; expiryDate?: string; commissionMode?: string | null; projectId?: string | null;
-  rentTerms?: ({ businessScope?: string; allowedCategories?: string[]; rentMode?: string; rentBillingMode?: string; baseRentCent?: number; perSqmRentCent?: number; parkingMonthlyCent?: number; fitoutDeadline?: string | null; depositAdjustment?: DepositAdjustment | null } & RentFreeIncreaseTerms) | null;   // 485-R1：免租起止日与租金递增
+  rentTerms?: ({ businessScope?: string; allowedCategories?: string[]; rentMode?: string; rentBillingMode?: string; baseRentCent?: number; perSqmRentCent?: number; parkingMonthlyCent?: number; fitoutDeadline?: string | null; resolvedAreaSqm?: number | string | null; depositAdjustment?: DepositAdjustment | null } & RentFreeIncreaseTerms) | null;   // 485-R1：免租起止日与租金递增
   reviewId?: string | null;   // HP-C01：提交审批开的统一审批复核单（空=未提交）
   spaceIds?: string[] | null;   // 第十八批 DV 段 583-R3：合同已绑空间（合同列表带出），草稿编辑回填所租铺位
   depositCent?: number | null;   // HP-C03：押金由后端按「收取月数×月租」计算，前端只读
@@ -56,7 +57,7 @@ type DepositMonths = { value: number; minValue?: number | null; maxValue?: numbe
 type RefundWait = { projectId?: string | null; value: number; minValue?: number | null; maxValue?: number | null };
 // HP-C02-R6：退租/提前终止变更载荷带退租日 moveOutDate。
 type ChangeRow = {
-  id: string; contractId: string; changeType: string; approvalStatus: string; reviewId?: string | null; payload?: { moveOutDate?: string } | null;
+  id: string; contractId: string; changeType: string; approvalStatus: string; reviewId?: string | null; payload?: { moveOutDate?: string; correction?: boolean; resolvedAreaSqm?: number | string; priorAreaSqm?: number | string | null } | null;
   newSnapshot?: { rentTerms?: { depositAdjustment?: DepositAdjustment | null } | null } | null;   // 已批变更的新快照（HP-C03-3 押金补退）
 };
 const TERMINATION_CHANGES = ["move_out", "early_termination"];
@@ -102,10 +103,11 @@ const RENT_BILLING_MODES = [
   { v: "fixed_only", l: "纯月租（只收月租）" }, { v: "turnover_only", l: "纯提成（只按营业额提成）" },
   { v: "higher_of", l: "取高（月租与提成谁高收谁）" }, { v: "sum", l: "叠加（月租 + 提成都收）" },
 ];
-type RentTermsForm = { rentMode: string; rentBillingMode: string; baseRentYuan: string; perSqmYuan: string; parkingMonthlyYuan?: string; fitoutDeadline?: string | null; rentFreeIncrease: RentFreeIncreaseForm };
+type RentTermsForm = { rentMode: string; rentBillingMode: string; baseRentYuan: string; perSqmYuan: string; parkingMonthlyYuan?: string; fitoutDeadline?: string | null; areaSqm: string; rentFreeIncrease: RentFreeIncreaseForm };
+const AREA_HINT = "不填，生效时按所租商铺、摊位登记的面积算；没有铺位、不收物业费的填 0。";
 // 起草与草稿编辑共用：租金口径＋收租方式＋月租或每平米单价（元→分，空/0 不带）；
 // HP-P01（BSM L1437「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：约定的车位月租（元/月→分，空/0 不带）。
-function rentTermsOf(f: RentTermsForm, had?: RentFreeIncreaseTerms | null): Record<string, unknown> {
+function rentTermsOf(f: RentTermsForm, had?: ContractRow["rentTerms"]): Record<string, unknown> {
   const rentTerms: Record<string, unknown> = { rentMode: f.rentMode, rentBillingMode: f.rentBillingMode };
   const cent = Math.round(Number(f.rentMode === "per_sqm" ? f.perSqmYuan : f.baseRentYuan) * 100);
   if (Number.isFinite(cent) && cent > 0) rentTerms[f.rentMode === "per_sqm" ? "perSqmRentCent" : "baseRentCent"] = cent;
@@ -117,6 +119,9 @@ function rentTermsOf(f: RentTermsForm, had?: RentFreeIncreaseTerms | null): Reco
   // 第十八批 DV 段 485-R1（BSM:1348；规矩 67）：免租起止日与租金递增选填，没填不带键；草稿编辑（had＝原条款）原来约定过、现在清空或改为不递增的发 null，
   // 后端删键。
   Object.assign(rentTerms, rentFreeIncreaseTerms(f.rentFreeIncrease, had));
+  // 第 1116 条 1116-R1（BSM:1689）：计租面积选填，草稿编辑清空发 null；每平米计租的生效时按铺位算，不带。
+  if (f.rentMode !== "per_sqm" && f.areaSqm.trim()) rentTerms.resolvedAreaSqm = Number(f.areaSqm);
+  else if (f.rentMode !== "per_sqm" && had?.resolvedAreaSqm != null) rentTerms.resolvedAreaSqm = null;
   return rentTerms;
 }
 // 第三轮控制席约定：齐单核对与「终审自动落账」只作用于落账前的「待结算」；押金抵扣中/欠费追缴中已落账。
@@ -164,6 +169,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     projectId: "",   // 第十八批 G 段 82b-R3：所属项目（不选＝后端按意向铺位所在项目或本人所在项目落）
     spaceIds: [] as string[],   // 第十八批 DV 段 583-R1：所租铺位（必选，起草即绑定）
     fitoutDeadline: "",   // 第十八批 DB 段 440-R2：装修截止日（选填）
+    areaSqm: "",   // 1116-R1：计租面积（选填）
     rentFreeIncrease: NO_RENT_FREE_INCREASE,   // 第十八批 DV 段 485-R1：免租期与租金递增（选填）
   });
   // 第十八批 G 段 82b-R3（治理地图第 659 行「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」）：
@@ -174,13 +180,26 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   // 386-R2/R3：projectId＝着色分类所属综合体（空＝本人所在综合体）；id＝正在改的那一条（空＝新增）。
   const [colorForm, setColorForm] = React.useState({ id: "", projectId: "", categoryName: "", color: "#F59E0B", thresholdDays: "30", minDays: "", maxDays: "" });
   // 批2b: 提成规则(阶梯超额累进)配置——填合同条款时建，挂 contract_id。
-  const [turnoverForm, setTurnoverForm] = React.useState({ contractId: "", merchantId: "", ruleName: "", minYuan: "", effectiveFrom: "", effectiveTo: "" });
+  const [turnoverForm, setTurnoverForm] = React.useState({ contractId: "", merchantId: "", ruleName: "", minYuan: "", effectiveFrom: "", effectiveTo: "",
+    months: "12", monthsMin: "", monthsMax: "" });   // 第 1120 条：没按约定回传时的参照期及上下限
   const [turnoverTiers, setTurnoverTiers] = React.useState<Array<{ upperWan: string; ratePct: string }>>([{ upperWan: "", ratePct: "" }]);
+  // 第 1120 条：餐饮、零售店的收银数据靠回传。名单里找不到的商户业态未知（undefined），照样让填、由后端核。
+  const reflows = (merchantId: string) => {
+    const merchantType = merchants.find((m) => m.id === merchantId)?.merchantType;
+    return merchantType ? ["catering", "retail"].includes(merchantType) : undefined;
+  };
   const submitTurnoverRule = async () => {
     if (!turnoverForm.contractId.trim() || !turnoverForm.merchantId.trim() || !turnoverForm.ruleName.trim() || !turnoverForm.effectiveFrom) {
       setGlobalError("建提成规则需填：合同编号、商户编号、规则名、生效日期");
       return;
     }
+    const { months, monthsMin, monthsMax } = turnoverForm;
+    const reflow = reflows(turnoverForm.merchantId.trim());
+    if (reflow && !inWholeBounds(months, monthsMin, monthsMax, 1)) {
+      setGlobalError("没按约定回传时的参照期（月）、下限、上限须同时填写整数，满足 1 ≤ 下限 ≤ 取值 ≤ 上限");
+      return;
+    }
+    const [referenceMonths, referenceMonthsMin, referenceMonthsMax] = [months, monthsMin, monthsMax].map((v) => (v.trim() ? Number(v) : null));
     const tiers = turnoverTiers.map((t, i) => ({
       upperBoundCent: i === turnoverTiers.length - 1 ? null : Math.round(Number(t.upperWan) * 1_000_000),
       rateBps: Math.round(Number(t.ratePct) * 100),
@@ -194,6 +213,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         effectiveFrom: turnoverForm.effectiveFrom,
         effectiveTo: turnoverForm.effectiveTo || null,
         tiers,
+        ...(reflow === false ? {} : { referenceMonths, referenceMonthsMin, referenceMonthsMax }),
       });
       // P0-E：本提交只落草案，须由另一位同事在「结算配置中心」复核转正后才对结算生效。
       setActionResult({ action: "turnover_rule_draft_saved", contractId: turnoverForm.contractId.trim() });
@@ -209,7 +229,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [spaceRental, setSpaceRental] = React.useState<SpaceRental[]>([]);
   // HP-C03-1：面积/位置变更录变更后月租（每平米计租不填）与押金补退办理期限；押金由后端按原合同押金月数×变更后月租计算。
   // HP-C03-4（裁决第 4 条）：续租录续租后月租（每平米计租录单价）、新到期日与押金办理期限（depositDeadline 与面积/位置变更共用）。
-  const [changeForm, setChangeForm] = React.useState({ changeType: "rent_change", note: "", allowedCategories: [] as string[], clearScope: false, newRentYuan: "", depositDeadline: "", spaceIds: "", moveOutDate: "", newExpiryDate: "", fitoutDeadline: "" });
+  const [changeForm, setChangeForm] = React.useState({ changeType: "rent_change", note: "", allowedCategories: [] as string[], clearScope: false, newRentYuan: "", depositDeadline: "", spaceIds: "", moveOutDate: "", newExpiryDate: "", fitoutDeadline: "", areaSqm: "", correction: false });
   const [depositMonths, setDepositMonths] = React.useState<DepositMonths | null>(null);
   const [depositForm, setDepositForm] = React.useState({ value: "", min: "", max: "" });
   const [refundWait, setRefundWait] = React.useState<RefundWait | null>(null);
@@ -224,7 +244,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [settleTrigger, setSettleTrigger] = React.useState("move_out");
   // 商户显名字典（页面级拉取，失败降级回 ID）。
   const [merchantNames, setMerchantNames] = React.useState<Record<string, string>>({});
-  const [merchants, setMerchants] = React.useState<Array<{ id: string; displayName?: string; companyName?: string }>>([]);
+  const [merchants, setMerchants] = React.useState<Array<{ id: string; displayName?: string; companyName?: string; merchantType?: string }>>([]);
+  const [periodBillsFor, setPeriodBillsFor] = React.useState<ContractRow | null>(null);
   const [entities, setEntities] = React.useState<BusinessEntityRow[]>([]);
   // 行明细抽屉：整行可点 → 该行完整字段（枚举中文·日期中文·引用 TraceLink）。合同/变更/退租结算三张业务表接入。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
@@ -260,7 +281,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       setConfigNotice(stepsRes.notice ?? rulesRes.notice ?? spacesRes.notice ?? depositRes.notice);
       // 显名字典拉取失败不阻断主流程，表格降级显示 ID。
       try {
-        const merchants = await api.get<Array<{ id: string; displayName?: string; companyName?: string }>>("/api/v1/platform/merchants");
+        const merchants = await api.get<Array<{ id: string; displayName?: string; companyName?: string; merchantType?: string }>>("/api/v1/platform/merchants");
         setMerchantNames(Object.fromEntries((merchants ?? []).filter((m) => m.displayName || m.companyName).map((m) => [m.id, (m.displayName ?? m.companyName) as string])));
         setMerchants(merchants ?? []);
         const ents = await api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities");
@@ -329,7 +350,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       const unreported = await draftReport.current?.(saved.id);
       draftReport.current = null;
       setActionResult({ action: "contract_drafted", merchantId: draft.merchantId.trim(), ...(unreported ? { notice: unreported } : {}) });
-      setDraft({ ...draft, merchantId: "", baseRentYuan: "", perSqmYuan: "", parkingMonthlyYuan: "", businessScope: "", allowedCategories: [], depositYuan: "", fitoutDeadline: "", spaceIds: [],
+      setDraft({ ...draft, merchantId: "", baseRentYuan: "", perSqmYuan: "", parkingMonthlyYuan: "", businessScope: "", allowedCategories: [], depositYuan: "", fitoutDeadline: "", areaSqm: "", spaceIds: [],
         rentFreeIncrease: NO_RENT_FREE_INCREASE });
       setCreateOpen(false);
       reload();
@@ -389,6 +410,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       baseRentYuan: rt.baseRentCent ? String(rt.baseRentCent / 100) : "", perSqmYuan: rt.perSqmRentCent ? String(rt.perSqmRentCent / 100) : "",
       parkingMonthlyYuan: rt.parkingMonthlyCent ? String(rt.parkingMonthlyCent / 100) : "",
       fitoutDeadline: rt.fitoutDeadline ?? "",
+      areaSqm: String(rt.resolvedAreaSqm ?? ""),
       rentFreeIncrease: rentFreeIncreaseForm(rt),   // 485-R1：回填已约定的免租期与租金递增
       depositYuan: rt.rentBillingMode === "turnover_only" && row.depositCent ? String(row.depositCent / 100) : "",
       spaceIds: row.spaceIds ?? [], projectId: row.projectId ?? "",
@@ -426,16 +448,25 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     }
   }
 
+  async function postPeriodBills(row: ContractRow, reflowMissingReason?: string) {
+    const bills = await api.post<unknown[]>(`/api/v1/contracts/${row.id}/period-bills`, { period: billPeriod, reflowMissingReason });
+    setActionResult({ action: "contract_period_bills_generated", contractId: row.id, period: billPeriod, count: (bills ?? []).length });
+    setPeriodBillsFor(null);
+    reload();
+  }
+
   // P1-B 收入闭环：手工补排某账期租金/物业/能源 AR（生效已自动排整租期，此处用于补排/重排，幂等已挂账则跳过）。
   async function generatePeriodBills(row: ContractRow) {
     if (!billPeriod) {
       setGlobalError("排租金应收需先选账期（年-月）");
       return;
     }
+    if ((row.rentTerms?.rentBillingMode ?? "fixed_only") !== "fixed_only" && reflows(row.merchantId) !== false) {
+      setPeriodBillsFor(row);   // 第 1120 条：先说明本月收银数据有没有按约定回传
+      return;
+    }
     try {
-      const bills = await api.post<unknown[]>(`/api/v1/contracts/${row.id}/period-bills`, { period: billPeriod });
-      setActionResult({ action: "contract_period_bills_generated", contractId: row.id, period: billPeriod, count: (bills ?? []).length });
-      reload();
+      await postPeriodBills(row);
     } catch (e) {
       // 第十八批 V 段第 159 条 159-R4：账期内营业日数据未标记为最终（409 TURNOVER_DATA_NOT_FINAL）等拒绝原样提示。
       setGlobalError(e instanceof Error ? e.message : String(e));
@@ -473,6 +504,10 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   // 第三轮裁决第 1 条「这类合同变更/续租时押金不按公式重算」：纯提成合同没有月租，不录变更/续租后月租与押金补退办理期限。
   const selectedTurnoverOnly = contracts.find((c) => c.id === selectedId)?.rentTerms?.rentBillingMode === "turnover_only";
 
+  const amending = changeForm.changeType === "area_change" || changeForm.changeType === "location_change";
+  // 1116-R3：面积没变、原来登记错了的，只改合同上登记的计租面积。
+  const correcting = changeForm.changeType === "area_change" && changeForm.correction;
+
   async function raiseChange() {
     if (!selectedId) {
       setGlobalError("先点合同行『明细』选一份合同");
@@ -486,7 +521,13 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       if (changeForm.clearScope) payload.allowedCategories = [];
       else if (changeForm.allowedCategories.length) payload.allowedCategories = changeForm.allowedCategories;
     }
-    if (changeForm.changeType === "area_change" || changeForm.changeType === "location_change") {
+    if (correcting && !approval.reason.trim()) {
+      setGlobalError("更正计租面积须在「申请说明」写明理由");
+      return;
+    }
+    if (correcting) payload.correction = true;
+    if (amending && !selectedPerSqm && changeForm.areaSqm.trim()) payload.resolvedAreaSqm = Number(changeForm.areaSqm);
+    if (amending && !correcting) {
       // #31 变更子合同：变更后月租（元→分；每平米计租不填）、押金补退办理期限 + 经营位置变更的新铺位（逗号分隔）。
       // HP-C03-1：目标押金＝原合同押金月数×变更后月租由后端计算，缺办理期限/月租由后端 VALIDATION_FAILED 拒绝。
       if (!selectedTurnoverOnly && changeForm.newRentYuan.trim()) payload.baseRentCent = Math.round(Number(changeForm.newRentYuan.trim()) * 100);
@@ -508,7 +549,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       payload[selectedPerSqm ? "perSqmRentCent" : "baseRentCent"] = Math.round(Number(changeForm.newRentYuan.trim()) * 100);
     }
     // 第十八批 DB 段 440-R3（推出项 J440-06、J440-11）：面积／位置变更与续租可带新装修截止日，空值不发键（不填沿用原合同）。
-    if (["area_change", "location_change", "renewal"].includes(changeForm.changeType) && changeForm.fitoutDeadline) payload.fitoutDeadline = changeForm.fitoutDeadline;
+    if ((amending && !correcting || changeForm.changeType === "renewal") && changeForm.fitoutDeadline) payload.fitoutDeadline = changeForm.fitoutDeadline;
     const approvalFor = approvalBody("change");
     if (!approvalFor) return;
     await api.post(`/api/v1/contracts/${selectedId}/changes`, {
@@ -688,6 +729,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         { label: "生效日期", value: cnDate(row.effectiveDate) },
         { label: "到期日期", value: cnDate(row.expiryDate) },
         { label: "装修截止日", value: cnDate(row.rentTerms?.fitoutDeadline) },
+        { label: "计租面积", value: row.rentTerms?.resolvedAreaSqm != null ? `${row.rentTerms.resolvedAreaSqm} 平方米` : "没登记" },   // 1116-R1
         { label: "免租期", value: rentFreeText(row.rentTerms) },   // 485-R1
         { label: "租金递增", value: increaseText(row.rentTerms) },
         { label: "抽成模式", value: formatBusinessStatus(row.commissionMode) },
@@ -720,6 +762,9 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         { label: "审批状态", value: formatBusinessStatus(ch.approvalStatus) },
         { label: "审批复核单", value: ch.reviewId ? <TraceLink navigateTo={navigateTo} pageId="ADM-GOV-009" objectId={ch.reviewId}>{ch.reviewId}</TraceLink> : "-" },
         ...(TERMINATION_CHANGES.includes(ch.changeType) ? [{ label: "退租日", value: cnDate(ch.payload?.moveOutDate) }] : []),
+        ...(ch.payload?.resolvedAreaSqm != null ? [ch.payload.correction
+          ? { label: "更正计租面积", value: `${ch.payload.priorAreaSqm ?? "没登记"} → ${ch.payload.resolvedAreaSqm} 平方米` }
+          : { label: "变更后的计租面积", value: `${ch.payload.resolvedAreaSqm} 平方米` }] : []),
         ...depositAdjustmentFields(ch.newSnapshot?.rentTerms?.depositAdjustment),
       ],
     });
@@ -865,7 +910,11 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
             {termsEdit.rentMode === "per_sqm" ? (
               <label>每平米单价（元/㎡）<input aria-label="编辑-每平米单价（元/㎡）" type="number" min="0" value={termsEdit.perSqmYuan} onChange={(e) => setTermsEdit({ ...termsEdit, perSqmYuan: e.target.value })} /></label>
             ) : (
-              <label>月租金（元）<input aria-label="编辑-月租金（元）" type="number" min="0" value={termsEdit.baseRentYuan} onChange={(e) => setTermsEdit({ ...termsEdit, baseRentYuan: e.target.value })} /></label>
+              <>
+                <label>月租金（元）<input aria-label="编辑-月租金（元）" type="number" min="0" value={termsEdit.baseRentYuan} onChange={(e) => setTermsEdit({ ...termsEdit, baseRentYuan: e.target.value })} /></label>
+                <label>计租面积（平方米）<input aria-label="编辑-计租面积（平方米）" type="number" min="0" step="0.01" value={termsEdit.areaSqm} onChange={(e) => setTermsEdit({ ...termsEdit, areaSqm: e.target.value })} /></label>
+                <small style={{ color: "var(--adm-text-3)" }}>{AREA_HINT}</small>
+              </>
             )}
             <label>收租方式<select aria-label="编辑-收租方式" value={termsEdit.rentBillingMode} onChange={(e) => setTermsEdit({ ...termsEdit, rentBillingMode: e.target.value })}>
               {RENT_BILLING_MODES.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
@@ -956,7 +1005,11 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                     </select>
                   </label>
                   {draft.rentMode === "monthly_fixed" ? (
-                    <label>月租金（元）<input aria-label="月租金（元）" type="number" min="0" placeholder="月租金（元）" value={draft.baseRentYuan} onChange={(e) => setDraft({ ...draft, baseRentYuan: e.target.value })} /></label>
+                    <>
+                      <label>月租金（元）<input aria-label="月租金（元）" type="number" min="0" placeholder="月租金（元）" value={draft.baseRentYuan} onChange={(e) => setDraft({ ...draft, baseRentYuan: e.target.value })} /></label>
+                      <label>计租面积（平方米）<input aria-label="计租面积（平方米）" type="number" min="0" step="0.01" value={draft.areaSqm} onChange={(e) => setDraft({ ...draft, areaSqm: e.target.value })} /></label>
+                      <small style={{ color: "var(--adm-text-3)" }}>{AREA_HINT}</small>
+                    </>
                   ) : (
                     <label>每平米单价（元/㎡）<input aria-label="每平米单价（元/㎡）" type="number" min="0" placeholder="每平米单价（元/㎡）" value={draft.perSqmYuan} onChange={(e) => setDraft({ ...draft, perSqmYuan: e.target.value })} /></label>
                   )}
@@ -1033,6 +1086,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
             { label: "免租期", value: rentFreeText(rentFreeIncreaseTerms(draft.rentFreeIncrease)) },
             { label: "租金递增", value: increaseText(rentFreeIncreaseTerms(draft.rentFreeIncrease)) },
             { label: "月租金（元）", value: draft.baseRentYuan.trim() || "未填写" },
+            { label: "计租面积（平方米）", value: draft.rentMode !== "per_sqm" && draft.areaSqm.trim() || "生效时按铺位登记面积算" },
             { label: "抽成模式", value: formatBusinessStatus(draft.commissionMode) },
             { label: "经营范围", value: draft.allowedCategories.length ? draft.allowedCategories.map(scopeLabel).join("、") : "未勾选（不拦截）" },
           ]}
@@ -1092,6 +1146,11 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           <input aria-label="提成-保底额（元，可空）" type="number" min="0" placeholder="保底额（元，可空）" value={turnoverForm.minYuan} onChange={(e) => setTurnoverForm({ ...turnoverForm, minYuan: e.target.value })} />
           <label>生效起<CnDatePicker aria-label="提成生效起" value={turnoverForm.effectiveFrom} onChange={(v) => setTurnoverForm({ ...turnoverForm, effectiveFrom: v })} /></label>
           <label>生效止（可空）<CnDatePicker aria-label="提成生效止" value={turnoverForm.effectiveTo} onChange={(v) => setTurnoverForm({ ...turnoverForm, effectiveTo: v })} /></label>
+          {reflows(turnoverForm.merchantId.trim()) !== false ? (<>
+            <label>没按约定回传时的参照期（月）<input aria-label="没按约定回传时的参照期（月）" type="number" min="1" value={turnoverForm.months} onChange={(e) => setTurnoverForm({ ...turnoverForm, months: e.target.value })} /></label>
+            <BoundsInputs name="参照期" unit="月" testId="turnover-rule-reference" min={turnoverForm.monthsMin} max={turnoverForm.monthsMax}
+              onChange={(monthsMin, monthsMax) => setTurnoverForm({ ...turnoverForm, monthsMin, monthsMax })} />
+          </>) : null}
         </div>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="turnover-tier-table">
@@ -1243,10 +1302,26 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
               </label>
             </div>
           ) : null}
-          {(changeForm.changeType === "area_change" || changeForm.changeType === "location_change") ? (
+          {amending ? (
             <div data-testid="contract-amendment-fields" style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", width: "100%", alignItems: "center" }}>
-              <span style={{ fontWeight: 600 }}>变更子合同：基于原合同派生（继承主体/收费口径，原合同置已变更）</span>
-              {selectedTurnoverOnly ? <span className="admin-muted">{TURNOVER_DEPOSIT_HINT}</span> : (
+              {changeForm.changeType === "area_change" ? (
+                <select aria-label="面积变更原因" value={changeForm.correction ? "correction" : "changed"}
+                  onChange={(e) => setChangeForm({ ...changeForm, correction: e.target.value === "correction" })}>
+                  <option value="changed">面积真的变了</option>
+                  <option value="correction">原来登记错了</option>
+                </select>
+              ) : null}
+              <span style={{ fontWeight: 600 }}>{correcting ? "只改这份合同登记的计租面积：没出过账的月份按新面积算，已出的账、租金和押金都不动"
+                : "变更子合同：基于原合同派生（继承主体/收费口径，原合同置已变更）"}</span>
+              {selectedPerSqm ? <span className="admin-muted">{correcting ? "每平米计租的合同，先改铺位登记面积，再用原单价办租金调整" : "计租面积按新铺位登记面积算"}</span> : (
+                <>
+                  <label>{correcting ? "正确的计租面积（平方米）" : "变更后的计租面积（平方米）"}<input type="number" min="0" step="0.01" required
+                    aria-label={correcting ? "正确的计租面积（平方米）" : "变更后的计租面积（平方米）"} value={changeForm.areaSqm}
+                    onChange={(e) => setChangeForm({ ...changeForm, areaSqm: e.target.value })} /></label>
+                  {correcting ? null : <span className="admin-muted">填这份合同变更后的总面积；没变就填原数</span>}
+                </>
+              )}
+              {correcting ? null : selectedTurnoverOnly ? <span className="admin-muted">{TURNOVER_DEPOSIT_HINT}</span> : (
                 <>
                   <input aria-label="变更后月租（元）" data-testid="contract-change-new-rent" inputMode="decimal"
                     placeholder="变更后月租（元；按每平米计租的合同不填，按新铺位面积重算）"
@@ -1256,12 +1331,14 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                   <span className="admin-muted">目标押金＝原押金月数×变更后月租，差额自动登记应收/应退</span>
                 </>
               )}
-              {changeForm.changeType === "location_change" ? (
-                <input aria-label="新经营位置铺位" placeholder="新铺位编号（逗号分隔；不填=沿用原铺位）"
-                  value={changeForm.spaceIds} onChange={(e) => setChangeForm({ ...changeForm, spaceIds: e.target.value })} />
-              ) : null}
-              <label>新装修截止日（选填，不填沿用原合同）<input type="date" aria-label="新装修截止日" data-testid="contract-change-fitout-deadline"
-                value={changeForm.fitoutDeadline} onChange={(e) => setChangeForm({ ...changeForm, fitoutDeadline: e.target.value })} /></label>
+              {correcting ? null : (
+                <>
+                  <input aria-label="新经营位置铺位" placeholder="新铺位编号（逗号分隔；不填=沿用原铺位）"
+                    value={changeForm.spaceIds} onChange={(e) => setChangeForm({ ...changeForm, spaceIds: e.target.value })} />
+                  <label>新装修截止日（选填，不填沿用原合同）<input type="date" aria-label="新装修截止日" data-testid="contract-change-fitout-deadline"
+                    value={changeForm.fitoutDeadline} onChange={(e) => setChangeForm({ ...changeForm, fitoutDeadline: e.target.value })} /></label>
+                </>
+              )}
             </div>
           ) : null}
           {changeForm.changeType === "rent_change" && !selectedTurnoverOnly ? (
@@ -1303,7 +1380,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           ) : null}
           {approvalFields("change", "contract-change")}
           <PermissionButton permissionsState={effectivePermissions} permissions={CHANGE_MANAGE}
-            data-testid="contract-change-raise" onClick={() => void raiseChange()}>发起变更</PermissionButton>
+            data-testid="contract-change-raise" onClick={() => void raiseChange().catch((e) => setGlobalError(e instanceof Error ? e.message : String(e)))}>发起变更</PermissionButton>
         </div>
 
         <h3>超范围下单经营申请（#30：下单被经营范围拦下后可申请，按「变更」类模板走统一审批，通过则放行）</h3>
@@ -1378,6 +1455,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       />
       </AdminDataState>
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
+      {periodBillsFor ? <PeriodBillsModal period={billPeriod} onClose={() => setPeriodBillsFor(null)} onSubmit={(reason) => postPeriodBills(periodBillsFor, reason)} /> : null}
     </section>
   );
 }

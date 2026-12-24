@@ -1,6 +1,6 @@
 package com.complex.platform.leasing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -341,7 +341,7 @@ class LeasingIntentGateJdbcIntegrationTests {
     }
 
     private ResultActions createLead(RequestPostProcessor who, String brand, String exceptionId, String key) throws Exception {
-        return send(who, "/api/v1/leasing/leads", "{\"contact_name\":\"王经理\",\"source\":\"outbound\",\"brand_id\":\"" + brand + "\","
+        return send(who, "/api/v1/leasing/leads", "{\"contact_name\":\"王经理\",\"source\":\"outbound\",\"intended_business_type\":\"retail\",\"brand_id\":\"" + brand + "\","
                 + (exceptionId == null ? "" : "\"blacklist_exception_id\":\"" + exceptionId + "\",")
                 + "\"idempotency_key\":\"" + key + "\"}");
     }

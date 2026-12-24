@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -73,6 +73,9 @@ public class PlatformService {
     // 第十八批 BG 段第 261 条 261-B21-R2：空间种类删除审批接幂等层（字段注入免改构造点；单测未注入即直接办理）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.common.idempotency.IdempotencyService idempotencyService;
+    // 第 1117 条 1117-R2：改业态、换主管公司的闸（字段注入免改构造点；单测未注入即不核）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    MerchantFormatGate merchantFormatGate;
 
     public PlatformService(
             PlatformRepository repository,
@@ -193,7 +196,7 @@ public class PlatformService {
     }
 
     /**
-     * 招商签约自动建档入口（LeasingService.autoCreateMerchantForSign）：线索阶段未定业态的落「其他」，此时档案里还没有主管公司可填，
+     * 招商签约自动建档入口（LeasingService.autoCreateMerchantForSign）：意向业态选「其他」的，此时档案里还没有主管公司可填，
      * 故不触发 FS-024 的必填（MERCHANT_SUPERVISING_COMPANY_REQUIRED）；填了则照常校验主体有效性，其他业态不得填写也照常。
      * ENUM L195 规定的后果只是「未指定的不得开通任何结算与分账」，由结算/分账写口 409 与到期作业逐商户记错守住；
      * 招商随后在档案里补填时经 {@link #updateMerchant} 仍按必填。
@@ -1350,6 +1353,9 @@ public class PlatformService {
                     } else if (supervisingCompanyId != null || supervisingCompanyReason != null) {
                         throw ApiException.badRequest("MERCHANT_SUPERVISING_COMPANY_NOT_ALLOWED",
                                 "只有业态为「其他」的商户才在档案里指定主管公司与理由");
+                    }
+                    if (existing != null && merchantFormatGate != null) {
+                        merchantFormatGate.require(existing, merchantType, supervisingCompanyId, isMasterAuthority());
                     }
                     if (existing == null) {
                         if (trimToNull(request.businessEntityId()) != null) requireBusinessEntity(request.businessEntityId(), "business_entity_id", projectId);

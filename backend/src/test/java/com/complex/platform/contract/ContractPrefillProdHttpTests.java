@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -171,6 +171,19 @@ class ContractPrefillProdHttpTests {
                 "effective_date", "2036-01-01", "expiry_date", "2038-12-31"));
     }
 
+    /** 第 1134 条 1134-R2（规矩 35 不许漏）：后面又登记了 500 家店和公司，早建的照样认得到、选得到。 */
+    @Test
+    void contractFindsPartiesBehindFiveHundredNewerOnes() throws Exception {
+        newerParties();
+        contractReplies();
+        JsonNode batch = suggested(drafter("dr"), CONTRACT, contractText(""));
+        assertThat(row(batch, "商户").path("reason").asText()).doesNotContain("档案里没有");
+        assertThat(picked(row(batch, "商户"), "merchant_id")).isEqualTo(shop);
+        assertThat(picked(row(batch, "合同主体"), "contract_subject_id")).isEqualTo(company);
+        assertThat(options(batch, "merchant_id")).contains(shop).hasSize(501);
+        assertThat(options(batch, "contract_subject_id")).contains(company).hasSize(501);
+    }
+
     /** 档案里没有的、已停用的公司，够不着的商户，都没有建议，理由写明是哪种；人也选不到停用的公司。 */
     @Test
     void namesThatCannotBeUsedGetNoSuggestion() throws Exception {
@@ -321,6 +334,17 @@ class ContractPrefillProdHttpTests {
         report(clerk, id, byHand, row(batch, "第 2 张")).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("done"));
         assertThat(jdbc.queryForList("SELECT source_type || '/' || human_confirmed FROM compliance_expiry_items WHERE merchant_id = ? ORDER BY source_type",
                 String.class, shop)).containsExactly("ai_suggestion/true", "manual/true");
+    }
+
+    /** 第 1134 条 1134-R2（规矩 35 不许漏）：执照写的是早建的公司，照样对到它早建的店。 */
+    @Test
+    void licenseFindsShopBehindFiveHundredNewerOnes() throws Exception {
+        newerParties();
+        reply("酒类", license("酒类经营许可证", "酒类商品经营许可证", null, "2036-06-30", "有效期至2036年6月30日"));
+        JsonNode batch = suggested(clerk("ck"), EXPIRY, "酒类商品经营许可证\n经营者名称：" + companyName + "\n有效期至2036年6月30日");
+        assertThat(row(batch, "第 1 张").path("reason").asText()).doesNotContain("档案里没有");
+        assertThat(picked(row(batch, "第 1 张"), "merchant_id")).isEqualTo(shop);
+        assertThat(options(batch, "merchant_id")).contains(shop).hasSize(501);
     }
 
     /** PGM:531：换证默认续期，不会留着旧的那张继续拦准入；新日期不晚于旧日期由原接口说明，改了再交；续期后那句「现到××」不变。 */
@@ -490,6 +514,17 @@ class ContractPrefillProdHttpTests {
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, cooperation_form, business_entity_id, project_id, status, created_at, updated_at)"
                 + " VALUES (?, ?, 'catering', 'lease', ?, ?, 'active', now(), now())", id, name, company, project);
         return id;
+    }
+
+    /** 同一综合体里更晚登记的 500 家公司和 500 家店。 */
+    private void newerParties() {
+        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at) SELECT ?::text || no, '后登记的公司' || no,"
+                + " 'management_company', 'active', now() + interval '1 minute', now() FROM generate_series(1, 500) no", "be_cdp_n" + s + "_");
+        jdbc.update("INSERT INTO business_entity_projects (business_entity_id, project_id) SELECT id, ? FROM business_entities WHERE id LIKE ?",
+                project, "be_cdp_n" + s + "_%");
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, cooperation_form, project_id, status, created_at, updated_at)"
+                + " SELECT ?::text || no, '后登记的店' || no, 'catering', 'lease', ?, 'active', now() + interval '1 minute', now()"
+                + " FROM generate_series(1, 500) no", "mch_cdp_n" + s + "_", project);
     }
 
     private String space() {

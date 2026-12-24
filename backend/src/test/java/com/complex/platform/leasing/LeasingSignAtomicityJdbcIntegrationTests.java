@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -134,14 +134,14 @@ class LeasingSignAtomicityJdbcIntegrationTests {
     }
 
     /**
-     * FS-024 复核（ENUM L195 的后果只是「未指定的不得开通任何结算与分账」）：线索阶段未定业态的签约自动建档落「其他」，
+     * FS-024 复核（ENUM L195 的后果只是「未指定的不得开通任何结算与分账」）：意向业态为「其他」的签约自动建档落「其他」，
      * 此时档案里没有主管公司可填，签约不得因主管公司必填而 400；商户以 other 建档、主管公司与理由为空，后果由结算/分账写口守住。
      */
     @Test
-    void signIntentWithUndecidedBusinessTypeCreatesOtherMerchantWithoutSupervisingCompany() {
+    void signIntentWithOtherBusinessTypeCreatesOtherMerchantWithoutSupervisingCompany() {
         String spaceId = "sp_other_" + newSuffix();
         seedSpace(spaceId);
-        seed(spaceId, null);
+        seed(spaceId, "other");
         ContractRecord contract = leasingService.signIntent(intentId, new LeasingSignRequest(
                 null, subject, null, null, LocalDate.parse("2026-08-01"), LocalDate.parse("2027-07-31"), "sign_" + suffix));
         assertThat(jdbcTemplate.queryForMap(

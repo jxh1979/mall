@@ -1,4 +1,4 @@
-// 文件版本：V0.63
+// 文件版本：V0.64
 export type AdminUser = {
   id: string;
   username: string;
@@ -1122,6 +1122,10 @@ export type PropertyFeeRateRow = {
 };
 
 // F-OPS-08 物业费逐户计费留痕（不退不补；本次生成返回值）。
+// 第 1115、1116 条：物业费按天、按段算；名单上的分段没有金额，已出过的取自账单。
+export type PropertyFeeSegmentRow = { contractId?: string; from?: string; to?: string; days?: number; areaSquareMeter?: number | string; amountCent?: number };
+export type PropertyFeeAreaRow = { merchantId: string; merchantName?: string; billed?: boolean; billable?: boolean; reason?: string | null; segments?: PropertyFeeSegmentRow[] };
+
 export type PropertyFeeBillRow = {
   id: string;
   projectId?: string;
@@ -1130,6 +1134,7 @@ export type PropertyFeeBillRow = {
   areaSquareMeter?: number | string;
   ratePerSquareMeterCent?: number;
   amountCent?: number;
+  segments?: PropertyFeeSegmentRow[];
   arApItemId?: string;
   createdAt?: string;
 };

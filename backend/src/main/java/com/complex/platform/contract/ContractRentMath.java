@@ -1,12 +1,14 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -21,6 +23,7 @@ import java.util.Map;
  *   increase: { mode: "ratio"|"amount", value: number, everyMonths: number=12 }（按年递增，可选）
  *   increaseFrom: "yyyy-MM-dd"（递增起算日，可选；缺省＝合同生效日）。第三轮裁决第 3 条「续租/变更录入的月租就是新的基数；原递增条款的周期与比例沿用，
  *     但从续租/变更生效日起重新计期」：续租终审、面积/位置变更子合同写入该日，递增期数自该日起算（免租期按所录起止日，不随之移动）。
+ *   resolvedAreaSqm: number（计租面积，平方米；第 1116 条，BSM:1689：物业费按它收。每平米计租的生效时按铺位算，其他合同可以起草时登记，不填也按铺位算）
  *   fitoutDeadline: "yyyy-MM-dd"（装修截止日，可选；第十八批 DB 段 440-R1，BSM:1347「装修截止日……均须录入系统」：只录入留存、
  *     随租金规则快照固化，不参与本类计算）
  */
@@ -99,6 +102,57 @@ public final class ContractRentMath {
         if (endBeforeStart) {
             throw ApiException.badRequest("VALIDATION_FAILED", "免租期止日不能早于起日");
         }
+    }
+
+    /** 第 1116 条（BSM:1689）：条款里登记的计租面积，没登记返回 null；须为不小于 0、最多两位小数的数。 */
+    public static BigDecimal validArea(Map<String, Object> rentTerms) {
+        Object value = rentTerms == null ? null : rentTerms.get("resolvedAreaSqm");
+        if (value == null) {
+            return null;
+        }
+        try {
+            BigDecimal area = new BigDecimal(value.toString());
+            if (area.signum() >= 0 && area.stripTrailingZeros().scale() <= 2) {
+                return area;
+            }
+        } catch (NumberFormatException notANumber) {
+            // 落到下面一并拒绝
+        }
+        throw ApiException.badRequest("VALIDATION_FAILED", "计租面积须为不小于 0 的数字，最多两位小数");
+    }
+
+    /** 1116-R2（BSM:1354、BSM:1689）：面积、位置变更须给变更后的计租面积；每平米计租的按新铺位算，不收。原合同没登记的先更正，不然变更前那几天永远没有面积。 */
+    static void requireChangedArea(Map<String, Object> rentTerms, Map<String, Object> payload, boolean perSqm) {
+        if (perSqm) {
+            if (payload.get("resolvedAreaSqm") != null) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "每平米计租的合同按新铺位登记面积算计租面积，不用填写");
+            }
+            return;
+        }
+        if (validArea(payload) == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "面积或位置变更须填写变更后的计租面积");
+        }
+        if (validArea(rentTerms) == null) {
+            throw ApiException.conflict("CONTRACT_AREA_REQUIRED", "原合同还没登记计租面积，先更正原来的计租面积，再办面积或位置变更");
+        }
+    }
+
+    /** 1116-R3（规矩 14、32、53）：计租面积登记错了的更正载荷，只留更正后面积、原面积和备注。 */
+    static Map<String, Object> areaCorrection(Map<String, Object> rentTerms, Map<String, Object> payload, String reason, boolean perSqm) {
+        if (perSqm) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "每平米计租的合同，先改铺位登记面积，再用原单价办租金调整");
+        }
+        BigDecimal area = validArea(payload);
+        if (area == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "更正须填写正确的计租面积");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "更正计租面积须写明理由");
+        }
+        Map<String, Object> correction = new HashMap<>(Map.of("correction", true, "resolvedAreaSqm", area));
+        correction.computeIfAbsent("priorAreaSqm", key -> validArea(rentTerms));
+        correction.computeIfAbsent("note", payload::get);
+        return correction;
     }
 
     /** period("YYYY-MM") 与生效月相差的整月数（period − effective）。 */

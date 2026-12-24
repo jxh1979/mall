@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.01
+# P0 OpenAPI Operation 验收矩阵 V2.02
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1567 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1568 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -785,7 +785,8 @@
 | ticketing | `POST` | `/api/v1/ticketing/orders/{order_id}/cancel` | `cancelTicketOrder` | 取消未支付票务订单（回补库存） | `StatusChangeRequest` | `ticket.order.create` | `staff-token` | `platform` | web, kiosk | 是 | `ticket_order.cancelled` | `ticket_order.cancel_failed` |
 | finance | `GET` | `/api/v1/finance/property-fee/rates` | `listPropertyFeeRates` | 列出某综合体的物业费单价各版 | `-` | `finance.property_fee.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | finance | `POST` | `/api/v1/finance/property-fee/rates` | `createPropertyFeeRate` | 提交物业费单价（按综合体，按生效起始日期起用） | `PropertyFeeRateRequest` | `finance.property_fee.manage` | `staff-token` | `project` | web | 是 | `finance_property_fee.rate_set` | `finance_property_fee.rate_set_failed` |
-| finance | `POST` | `/api/v1/finance/property-fee/bills` | `billPropertyFee` | 物业费按期计费（每平米固定单价 × 面积，不退不补） | `PropertyFeeBillRequest` | `finance.property_fee.manage` | `staff-token` | `project-merchant` | web | 是 | `finance_property_fee.billed` | `finance_property_fee.bill_failed` |
+| finance | `GET` | `/api/v1/finance/property-fee/areas` | `listPropertyFeeAreas` | 物业费出账名单（某综合体某月各店的在租分段、能不能出、为什么） | `-` | `finance.property_fee.manage` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
+| finance | `POST` | `/api/v1/finance/property-fee/bills` | `billPropertyFee` | 物业费按期计费（每平米固定单价 × 合同计租面积，按天按段，不退不补） | `PropertyFeeBillRequest` | `finance.property_fee.manage` | `staff-token` | `project-merchant` | web | 是 | `finance_property_fee.billed` | `finance_property_fee.bill_failed` |
 | finance | `GET` | `/api/v1/finance/entity-taxes` | `listEntityTaxDeclarations` | 税费申报登记分页查询（按经营主体、所属月、税种、状态筛选） | `-` | `finance.entity_tax.view` | `staff-token` | `platform` | web | 否 | `entity_tax.listed` | `entity_tax.list_failed` |
 | finance | `POST` | `/api/v1/finance/entity-taxes` | `declareEntityTax` | 登记税费实际申报金额并提交财务、税务、法务审核与最高确认 | `EntityTaxDeclarationRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.declared` | `entity_tax.declare_failed` |
 | finance | `GET` | `/api/v1/finance/entity-taxes/rates` | `listEntityTaxRates` | 税率版本列表（按经营主体 × 收入类型 × 税种，含待审批与已驳回） | `-` | `finance.entity_tax.view` | `staff-token` | `platform` | web | 否 | `entity_tax.rates_listed` | `entity_tax.rates_list_failed` |

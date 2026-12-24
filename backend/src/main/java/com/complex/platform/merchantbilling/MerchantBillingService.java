@@ -1,6 +1,6 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -515,9 +515,7 @@ public class MerchantBillingService {
             return null;
         }
         try {
-            return platformRepository.listMerchants().stream()
-                    .filter(merchant -> normalizedMerchantId.equals(merchant.id()))
-                    .findFirst()
+            return platformRepository.findMerchantById(normalizedMerchantId)
                     .map(MerchantRecord::contactPhone)
                     .map(Strings::trimToNull)
                     .orElse(null);

@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.06
+# 地基系统数据库设计第一版 V0.07
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -1922,6 +1922,8 @@ V105 给 V008 建表的 `finance_reconciliation_differences` 增列并纯化 CHE
 
 **新表 `turnover_rent_rules`（营业额抽成规则）**：`id` PK、`merchant_id` NOT NULL、`rule_name` NOT NULL、`rate_bps` INTEGER NOT NULL（基点，10000=100%）、`min_amount_cent`/`max_amount_cent` BIGINT（保底/封顶 clamp，可空）、`effective_from` DATE NOT NULL、`effective_to`、`status` DEFAULT `active`、时间戳。CHECK：`rate_bps` 0..10000、min/max ≥0 且 max≥min、status IN (active/inactive)。
 
+**没按约定回传计租与冲回封顶的列（第十八批 GH 段第 1120、1187 条，2026-12-25）**：`turnover_rent_rules` 加 `reference_months`、`reference_months_min`、`reference_months_max`（参照期月数和下限、上限，餐饮、零售商户的规则必填，其他商户为空）。`contract_rent_bills` 加 `turnover_share_cent`（当月抽成额，保底之前的数）、`reflow_missing_reason`（标没按约定回传的理由）、`reference_months`、`reference_period`（所用参照期和取用的月份），租金金额可以为 0。`turnover_rent_sale_snapshots` 加 `reversal_cap_cent`（这个月累计最多冲多少，空为不封顶），`ar_ap_items` 加 `origin_period`（冲正应付冲的是哪个账期）。
+
 **新表 `deposit_ledger`（押金台账四动作）**：`id` PK、`merchant_id` NOT NULL、`action` VARCHAR(32) NOT NULL、`amount_cent` BIGINT NOT NULL（恒正）、`balance_after_cent` BIGINT NOT NULL（≥0）、`ar_ap_item_id` FK → `ar_ap_items(id)`、`reason`、`created_at`。CHECK：`action` IN (collect/refund/deduct/forfeit)；`amount_cent>0`；`balance_after_cent>=0`。
 
 **新表 `cam_allocations`（CAM 权重分摊）**：`id` PK、`allocation_batch_id` NOT NULL、`merchant_id` NOT NULL、`period` VARCHAR(32) NOT NULL、`total_amount_cent` BIGINT NOT NULL、`weight_bps` INTEGER NOT NULL（基点，批次内合计应 10000）、`allocated_amount_cent` BIGINT NOT NULL、`ar_ap_item_id` FK → `ar_ap_items(id)`、`created_at`。CHECK：`total_amount_cent>0`、`weight_bps` 0..10000、`allocated_amount_cent>=0`；唯一约束 `uq_cam_allocations_batch_merchant`(allocation_batch_id,merchant_id)。
@@ -2101,9 +2103,9 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 > 本小节标注 `文档goalP1(2026-06-22)`，落地 F-OPS-08（用户 2026-06 裁决）：公共区域维护费（CAM）由「按权重分摊 + 年度 true-up 多退少补」改为**物业费「每平米固定单价 × 商户面积」按期计费、不退不补**。三层口径矛盾（预收/实际/分摊）随 true-up 废止而消解。
 
 - **新表 `property_fee_rates`（项目级费率，按版本留存）**：`id`、`project_id`、`rate_per_square_meter_cent`（每平米单价，分/㎡/期，不小于 0）、下限与上限两列、`status`（在用、待生效、已替换或撤回）、created/updated。第十八批 GD 段第 1136 条（2026-12-24）起去掉原来按账期认一条的 `effective_period`，加生效起始日期 `effective_from`、草案标志 `is_draft`、起草人或批准人 `updated_by`、启用时刻 `activated_at`。同一综合体同时只有一版在用、一份在审草案，旧版不删。
-- **新表 `property_fee_bills`（逐户计费留痕，不退不补，幂等）**：`id`、`project_id`、`period`、`merchant_id`、`area_square_meter NUMERIC(18,2)`（计费时商户面积快照）、`rate_per_square_meter_cent`、`rate_id`（所用的单价版本，第十八批 GD 段第 1136 条起）、`amount_cent`（=round(单价×面积)）、`ar_ap_item_id`（联动应收）、created。同一（项目、期、商户）只记一笔、幂等：一经计费即固定，费率事后调整不影响已计费行。纳入 **append-only `delete_only`**：触发器 `trg_append_only_d` 拦删除，应用账号没有删除权。
+- **新表 `property_fee_bills`（逐户计费留痕，不退不补，幂等）**：`id`、`project_id`、`period`、`merchant_id`、`area_square_meter NUMERIC(18,2)`（当月最后一段那天各合同计租面积之和，第十八批 GH 段第 1116 条起；原为商户面积快照）、`rate_per_square_meter_cent`、`rate_id`（所用的单价版本，第十八批 GD 段第 1136 条起）、`amount_cent`（各段金额之和）、`segments`（分段明细：合同、起止日、天数、面积、金额，第十八批 GH 段第 1115 条起）、`ar_ap_item_id`（联动应收）、created。同一（项目、期、商户）只记一笔、幂等：一经计费即固定，费率事后调整不影响已计费行。纳入 **append-only `delete_only`**：触发器 `trg_append_only_d` 拦删除，应用账号没有删除权。
 - **应收联动**：逐户生成 `ar_ap_items`，`source_type='property_fee'`（服务层 SOURCE_TYPES 已扩；`ar_ap_items.source_type` DB 层无 CHECK），`direction=receivable`，`counterparty_id=merchant_id`；按 (项目,期,商户) 稳定派生 ar_ap id（确定性、跨请求幂等，重复计费不重复挂账）。
-- **取数（只读跨域）**：商户面积来自 `merchants.area_square_meter`（NUMERIC(18,2)，V005/V042）；**`merchants` 无 `project_id`**，故计费由运营提供 `merchant_ids` 列表（类比旧 CAM 提供 shares），费率按请求 `project_id` 和账期解析。面积缺失/非正的商户跳过、不计费。
+- **取数（只读跨域）**：计租面积来自当月在租各份合同的 `contracts.rent_terms.resolvedAreaSqm`（第十八批 GH 段第 1116 条，2026-12-25；原来取商户档案面积）；**`merchants` 无 `project_id`**，故计费由运营提供 `merchant_ids` 列表（类比旧 CAM 提供 shares），费率按请求 `project_id` 和账期解析。有商户出不了账的整批不出、逐家点名，不再跳过。
 - **seed 权限**：`finance.property_fee.manage`（high，requires_approval）入 `permissions`+`role_permissions(role_platform_admin)`。
 - **旧 CAM 处置**：`cam_allocations`（V110）/`cam_trueup_runs`/`cam_trueup_lines`（V121）表与历史数据**保留只读**，本迁移不删除；应用层 `FinanceService.allocateCam`/`runCamTrueUp` 改抛 `CAM_ALLOCATION_ABOLISHED`/`CAM_TRUEUP_ABOLISHED`（端点保留仅对旧客户端返回明确弃用码）。
 - **端点**：`POST /finance/property-fee/rates`（维护费率）、`GET /finance/property-fee/rates?project_id=`（列出）、`POST /finance/property-fee/bills`（按期计费）；`POST /finance/cam/allocations`、`POST /finance/cam/trueups` 标记 deprecated。
@@ -2254,6 +2256,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | 2026-06-23 `文档goalP1` | 增/改 | §11.33 / 变更日志 | 新增 §11.33（V155）订卡邀请函：`bar_reservations` 增 invitation_token（唯一）/signature(HMAC)/capacity（卡座快照）/status/issued_at + 新子表 `bar_reservation_invitation_members`（持函人+确认朋友，UNIQUE(reservation,identifier)，confirmed→entered）+ seed `bar.reservation.invitation.manage`(high)；权威建模在 bar-operations §6.3a；两步=客人端确认占名额→门口扫码入场，总人数≤卡座 capacity，持函免通票 | 订卡邀请函（业主 2026-06-22 口述 + 2026-06-23 拍板两步+全链）；逐脚本核对 V155 迁移回填 |
 | 2026-12-22 | 改 | §3.2.1.1 审批档位表、差异明细表 | 第十八批 FG 段：人事三级档补不足三级、域公司审批与最高权限本人直接办理；盘点差异加清点时刻、去掉批次号，同一张盘点单同一物料未驳回的只留一条（V953、V954） | 规矩 74、75；待开发清单第 830、835、859 条 |
 | 2026-12-24 | 改 | §11.30 | V0.06：第十八批 GD 段第 1136 条——物业费单价按版本留存，去掉按账期认一条的列，账单记所用版本 | BSM:521；BSM:1759；待开发清单第 1136 条 |
+| 2026-12-25 | 改 | §11.12、§11.30 | V0.07：第十八批 GH 段第 1115、1116、1120、1187 条——物业费账单加分段，面积改取合同计租面积；抽成规则加参照期，租金账单加抽成额与没回传的理由，逐笔快照加冲回上限，应收应付加原账期 | BSM:1689；ENUM:257；待开发清单第 1115、1116、1120、1187 条 |
 
 
 ## 附录 Z 已废止表设计（历史留存）

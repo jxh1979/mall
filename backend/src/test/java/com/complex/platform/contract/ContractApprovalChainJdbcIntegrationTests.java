@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -581,7 +581,7 @@ class ContractApprovalChainJdbcIntegrationTests {
                 "{\"depositMonths\": 3}", contract.id());
         rentBill(contract, now.toString());
         ContractChangeRecord area = contractService.raiseChange(contract.id(), new ContractChangeRequest(key("ac_c15"), "area_change",
-                Map.of("base_rent_cent", 100000, "deposit_deadline", now.plusMonths(1).atDay(1).toString()), gm,
+                Map.of("base_rent_cent", 100000, "resolved_area_sqm", 100, "deposit_deadline", now.plusMonths(1).atDay(1).toString()), gm,
                 LINE_CODES.stream().map(this::line).toList(), "面积变更"));
         ContractChangeRecord rent = contractService.raiseChange(contract.id(), new ContractChangeRequest(key("rc_c15"), "rent_change",
                 Map.of("base_rent_cent", 150000), gm, LINE_CODES.stream().map(this::line).toList(), "租金调整"));
@@ -666,7 +666,7 @@ class ContractApprovalChainJdbcIntegrationTests {
                 + " VALUES(?,'审批链酒吧','bar',?,'active',now(),now())", merchant, projectId);
         ContractRecord contract = draft("c138");
         jdbc.update("UPDATE contracts SET lifecycle_status = 'effective', snapshot = CAST(? AS jsonb), rent_terms = CAST(? AS jsonb) WHERE id = ?",
-                "{\"depositMonths\": 3}", "{\"rentBillingMode\":\"higher_of\",\"baseRentCent\":100000}", contract.id());
+                "{\"depositMonths\": 3}", "{\"rentBillingMode\":\"higher_of\",\"baseRentCent\":100000,\"resolvedAreaSqm\":80}", contract.id());
         jdbc.update("""
                 INSERT INTO turnover_rent_rules
                     (id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, effective_from, effective_to, status, is_draft)
@@ -675,7 +675,7 @@ class ContractApprovalChainJdbcIntegrationTests {
         serviceFeeAwaitingMonthClose(merchant, now.atDay(1));
 
         ContractChangeRecord area = contractService.raiseChange(contract.id(), new ContractChangeRequest(key("ac_c138"), "area_change",
-                Map.of("base_rent_cent", 150000, "deposit_deadline", now.plusMonths(1).atDay(1).toString()), gm,
+                Map.of("base_rent_cent", 150000, "resolved_area_sqm", 120, "deposit_deadline", now.plusMonths(1).atDay(1).toString()), gm,
                 LINE_CODES.stream().map(this::line).toList(), "面积变更"));
         assertThatCode(() -> approveAll(area.reviewId())).doesNotThrowAnyException();
 
@@ -701,7 +701,7 @@ class ContractApprovalChainJdbcIntegrationTests {
         mockMvc.perform(post("/api/v1/contracts/" + contract.id() + "/changes").with(webSession(drafter))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idempotency_key\":\"" + key("lc_c170") + "\",\"change_type\":\"location_change\","
-                                + "\"payload\":{\"base_rent_cent\":120000,\"deposit_deadline\":\"" + now.plusMonths(1).atDay(1) + "\"},"
+                                + "\"payload\":{\"base_rent_cent\":120000,\"resolved_area_sqm\":100,\"deposit_deadline\":\"" + now.plusMonths(1).atDay(1) + "\"},"
                                 + "\"final_approver_id\":\"" + gm + "\",\"parallel_lines\":[" + lines + "],\"reason\":\"经营位置变更\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.change_type").value("location_change"));
@@ -742,7 +742,7 @@ class ContractApprovalChainJdbcIntegrationTests {
         jdbc.update("UPDATE contracts SET lifecycle_status = 'effective', deposit_cent = 300000, snapshot = CAST(? AS jsonb) WHERE id = ?",
                 "{\"depositMonths\": 3}", contract.id());
         ContractChangeRecord area = contractService.raiseChange(contract.id(), new ContractChangeRequest(key("ac_c352b"), "area_change",
-                Map.of("base_rent_cent", 150000, "deposit_deadline", now.plusMonths(1).atDay(1).toString()), gm,
+                Map.of("base_rent_cent", 150000, "resolved_area_sqm", 120, "deposit_deadline", now.plusMonths(1).atDay(1).toString()), gm,
                 LINE_CODES.stream().map(this::line).toList(), "面积变更"));
         approveAll(area.reviewId());
         String supplement = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type = 'deposit_adjustment' AND counterparty_id = ?",
@@ -847,7 +847,7 @@ class ContractApprovalChainJdbcIntegrationTests {
         assertThat(fitoutFacts(parent.id())).containsExactly("active|2027-03-31|open");
 
         approveAll(raiseViaHttp(parent.id(), "location_change",
-                "\"base_rent_cent\":120000,\"deposit_deadline\":\"2027-01-31\",\"fitout_deadline\":\"2027-06-30\""));
+                "\"base_rent_cent\":120000,\"resolved_area_sqm\":100,\"deposit_deadline\":\"2027-01-31\",\"fitout_deadline\":\"2027-06-30\""));
         ContractRecord child = repository.listChildContracts(parent.id()).get(0);
         assertThat(jdbc.queryForObject("SELECT (rent_terms->>'fitoutDeadline') || '|' || jsonb_exists(rent_terms, 'fitout_deadline')"
                 + " FROM contracts WHERE id = ?", String.class, child.id())).isEqualTo("2027-06-30|false");
@@ -863,7 +863,7 @@ class ContractApprovalChainJdbcIntegrationTests {
     @Test
     void areaChangeWithoutDateKeepsKeyDateThenRenewalReplacesAcrossChain() throws Exception {
         ContractRecord parent = activatedViaHttp("c440c", "2027-03-31");
-        approveAll(raiseViaHttp(parent.id(), "area_change", "\"base_rent_cent\":150000,\"deposit_deadline\":\"2027-01-31\""));
+        approveAll(raiseViaHttp(parent.id(), "area_change", "\"base_rent_cent\":150000,\"resolved_area_sqm\":120,\"deposit_deadline\":\"2027-01-31\""));
         ContractRecord child = repository.listChildContracts(parent.id()).get(0);
         assertThat(jdbc.queryForObject("SELECT rent_terms->>'fitoutDeadline' FROM contracts WHERE id = ?", String.class, child.id()))
                 .isEqualTo("2027-03-31");
@@ -995,7 +995,7 @@ class ContractApprovalChainJdbcIntegrationTests {
 
     private ContractRecord draft(String tag) {
         return contractService.createDraft(new ContractDraftRequest(key(tag), "mch_hpc01_" + suffix, subject, null, subject,
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2027-07-31"), Map.of("baseRentCent", 100000),
+                LocalDate.parse("2026-08-01"), LocalDate.parse("2027-07-31"), Map.of("baseRentCent", 100000, "resolvedAreaSqm", 80),
                 "fixed_ratio", "none", null, Map.of(), List.of(), List.of(), projectId, "餐饮"));
     }
 

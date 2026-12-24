@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.42
+// 文件版本：V0.43
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -150,6 +150,8 @@ public class ContractService implements com.complex.platform.finance.Termination
     private com.complex.platform.dividend.DividendCloseoutService dividendCloseouts;
     @Autowired
     private ContractFeePlans feePlans;
+    @Autowired
+    private com.complex.platform.finance.TurnoverReflowMissing reflowMissing;
 
     @Autowired
     public ContractService(ContractRepository repository, AuditEventService auditEventService,
@@ -293,6 +295,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             throw ApiException.badRequest("VALIDATION_FAILED", "租金条款不得带变更链等系统维护项（parent_contract_id／amendment_type／deposit_adjustment）");
         }
         ContractRentMath.requireValidRentFree(inTerms);   // 第十八批 DV 段 485-R2（规矩 67）：免租起止日成对、止日不早于起日
+        ContractRentMath.validArea(inTerms);
         Long draftDeposit = draftDeposit(inTerms, actual.depositCent());
         String projectId = draftProject(actual, reachPermission);
         // 1.5 幂等：带 idempotencyKey 时合同 id 由其确定性派生；重复提交/招商重签命中既有草稿直接返回，不重复建。
@@ -429,6 +432,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             if (value == null) terms.remove(key);
         });
         ContractRentMath.requireValidRentFree(terms);
+        ContractRentMath.validArea(terms);
         Long deposit = draftDeposit(terms, actual.depositCent());
         ContractRecord saved = repository.saveContract(new ContractRecord(c.id(), c.merchantId(), c.contractSubjectId(),
                 c.operationSubjectId(), c.settlementSubjectId(), c.effectiveDate(), c.expiryDate(), terms, c.commissionMode(),
@@ -692,9 +696,10 @@ public class ContractService implements com.complex.platform.finance.Termination
             // 「只有生效中的合同才能变更」（raiseChange 既有规则）在终审应用时复核：同一合同可同时挂多张待审变更，先终审的面积/位置变更（原合同置已变更）
             // 或退租（已终止）之后，其余变更不得再改它（否则租金调整等把它写回生效中并重复出账，同一铺位两份生效合同——BSM L1350「绑定铺位（防止同一铺位重复出租）」）。
             // 先锁合同行（与各终审写合同同序），非生效中即 409 CONTRACT_NOT_EFFECTIVE、终审整笔回滚由审批人驳回（同 applyRenewal 409 范式）；
-            // 退租/提前终止沿用 settleTerminationIfNeeded 既有的非生效即跳过（I2 守卫）。
+            // 退租/提前终止沿用 settleTerminationIfNeeded 既有的非生效即跳过（I2 守卫）；1116-R3 更正计租面积的，已到期也放行（同 raiseChange）。
             ContractRecord contract = lockContract(change.contractId());
-            if (!TERMINATION_CHANGE_TYPES.contains(change.changeType()) && !"effective".equals(contract.lifecycleStatus())) {
+            if (!TERMINATION_CHANGE_TYPES.contains(change.changeType()) && !"effective".equals(contract.lifecycleStatus())
+                    && !("expired".equals(contract.lifecycleStatus()) && Boolean.TRUE.equals(change.payload().get("correction")))) {
                 throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能变更");
             }
             Map<String, Object> newSnapshot = applyChange(contract, change);
@@ -793,7 +798,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         boolean rent = withRent && isFixedRent(c.rentTerms());
         int count = 0;
         for (YearMonth ym = from; !ym.isAfter(end); ym = ym.plusMonths(1)) {
-            count += billPeriodFees(c, ym.toString(), idemPrefix + ":" + ym, rent, true).size();
+            count += billPeriodFees(c, ym.toString(), idemPrefix + ":" + ym, rent, true, null).size();
         }
         return count;
     }
@@ -814,18 +819,28 @@ public class ContractService implements com.complex.platform.finance.Termination
             throw ApiException.badRequest("VALIDATION_FAILED", "超范围经营申请请走 scope-requests 入口");
         }
         ContractRecord contract = requireContractInReach(contractId, "contract.change.manage");
-        if (!"effective".equals(contract.lifecycleStatus())) {
-            throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能变更");
-        }
-        Instant now = Instant.now();
         // 经营范围变更载荷规范化：web 客户端会把嵌套键蛇形化（allowed_categories），统一归一到
         // rent_terms 既有的 camel 键 allowedCategories 并做词表校验，approveChange→applyChange putAll 后即生效。
         Map<String, Object> payload = new HashMap<>(actual.payload() == null ? Map.of() : actual.payload());
+        Object corrects = payload.remove("correction");
+        boolean correction = "area_change".equals(type) && Boolean.TRUE.equals(corrects);
+        // 1116-R3：末月物业费要当月过完才能出，那时合同已到期，所以更正计租面积对已到期的也放行。
+        if (!"effective".equals(contract.lifecycleStatus()) && !(correction && "expired".equals(contract.lifecycleStatus()))) {
+            throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能变更");
+        }
+        Instant now = Instant.now();
         rejectFixedEnergyCharge(payload);
         // 租金调整/经营范围变更终审 putAll 载荷进 rent_terms：变更链等系统维护键（驼峰或蛇形）一律拒收，同草稿编辑口径。
         if (Set.of("rent_change", "business_scope_change").contains(type)
                 && !java.util.Collections.disjoint(camelKeys(payload).keySet(), CHAIN_RESERVED_KEYS)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "变更载荷不得带变更链与临时经营许可等系统维护项（parent_contract_id 等）");
+        }
+        // 1116-R1：计租面积只走面积、位置变更，登记错了走更正审批。
+        if (Set.of("rent_change", "business_scope_change").contains(type) && camelKeys(payload).containsKey("resolvedAreaSqm")) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "租金调整和经营范围变更不能改计租面积，请走面积变更");
+        }
+        if (correction) {
+            payload = ContractRentMath.areaCorrection(contract.rentTerms(), camelKeys(payload), actual.reason(), isPerSqm(contract.rentTerms()));
         }
         Object rawCategories = payload.remove("allowed_categories");
         if (rawCategories == null) {
@@ -872,12 +887,13 @@ public class ContractService implements com.complex.platform.finance.Termination
         // HP-C03-4（裁决第 4 条「续租变更载荷带续租后月租、新到期日、押金办理期限」；BSM L1353「面积或位置变更以及续租的目标押金＝原合同押金月数×变更或续租后
         // 的月租」）：续租同走上述押金口径；新到期日须晚于现到期日；每平米计租给续租后单价 perSqmRentCent（终审按合同铺位面积算月租），否则给续租后月租 baseRentCent。
         boolean renewal = "renewal".equals(type);
-        if (AMENDMENT_TYPES.contains(type) || renewal) {
+        if (!correction && (AMENDMENT_TYPES.contains(type) || renewal)) {
             if (payload.containsKey("newDepositCent") || payload.containsKey("new_deposit_cent")) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "变更或续租后押金＝原合同押金月数×变更或续租后月租，由系统计算，不接受手工押金");
             }
             for (String[] key : new String[][]{{"base_rent_cent", "baseRentCent"}, {"deposit_deadline", "depositDeadline"},
                     {"space_ids", "spaceIds"}, {"per_sqm_rent_cent", "perSqmRentCent"}, {"new_expiry_date", "newExpiryDate"},
+                    {"resolved_area_sqm", "resolvedAreaSqm"},
                     {"fitout_deadline", "fitoutDeadline"}}) {   // 第十八批 DB 段 440-R3：新装修截止日（推出项 J440-06、J440-11）
                 if (payload.containsKey(key[0])) {
                     payload.putIfAbsent(key[1], payload.remove(key[0]));
@@ -896,6 +912,9 @@ public class ContractService implements com.complex.platform.finance.Termination
                 payload.put("newExpiryDate", newExpiry.toString());
             } else {
                 validateSpaces(null, null, contract.id(), contract.projectId(), amendmentSpaces(contract, payload));
+                Map<String, Object> childTerms = new HashMap<>(contract.rentTerms() == null ? Map.of() : contract.rentTerms());
+                childTerms.putAll(payload);
+                ContractRentMath.requireChangedArea(contract.rentTerms(), payload, isPerSqm(childTerms));
             }
             // 第三轮裁决第 1 条「这类合同变更/续租时押金不按公式重算」：纯提成合同（没有月租）不要求变更/续租后月租、押金补退办理期限与快照押金月数。
             if (!isTurnoverOnly(contract.rentTerms())) {
@@ -1324,9 +1343,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             return null;
         }
         try {
-            return platformRepository.listMerchants().stream()
-                    .filter(merchant -> normalizedMerchantId.equals(merchant.id()))
-                    .findFirst()
+            return platformRepository.findMerchantById(normalizedMerchantId)
                     .map(MerchantRecord::contactPhone)
                     .map(Strings::trimToNull)
                     .orElse(null);
@@ -1564,6 +1581,9 @@ public class ContractService implements com.complex.platform.finance.Termination
     public ContractRentBillRecord generateRentBill(String contractId, ContractRentBillRequest request) {
         authorizationService.requirePermission("finance.ar_ap.manage");
         ContractRentBillRequest actual = requireRequest(request);
+        if (actual.reflowMissingReason() != null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "单期租金挂账不能标没按约定回传，请用按期出账");
+        }
         String period = requireText(actual.period(), "period");
         if (!period.matches("\\d{4}-\\d{2}")) {
             throw ApiException.badRequest("VALIDATION_FAILED", "账期格式不正确，应为 YYYY-MM");
@@ -1579,12 +1599,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         long baseRent = ContractRentMath.periodAmountCent(rentTermsFor(c.rentTerms(), period), c.effectiveDate(), period);
         com.complex.platform.finance.FinanceService.PeriodTurnoverRent rent =
-                resolveBillingRent(c, c.rentTerms() == null ? Map.of() : c.rentTerms(), period, baseRent);
-        if (rent.amountCent() <= 0) {
-            return null;   // 免租期 / 生效前 / 收租方式组合后仍为 0：无应收
-        }
-        return genFeeBill(c, period, "rent", rent.amountCent(), rent.ruleId(),
-                false, actual.idempotencyKey(), "contract.rent_billed");
+                resolveBillingRent(c, c.rentTerms() == null ? Map.of() : c.rentTerms(), period, baseRent, null);
+        return genFeeBill(c, period, "rent", rent, false, actual.idempotencyKey(), "contract.rent_billed");
     }
 
     /**
@@ -1610,8 +1626,15 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!billableForPeriod(c, period)) {
             throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能生成账单（已到期合同可出到期日所在月及以前的账期）");
         }
+        String missing = actual.reflowMissingReason() == null ? null : requireText(actual.reflowMissingReason(), "reflow_missing_reason");
+        if (missing != null && isFixedRent(c.rentTerms())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "固定租金合同不按营业额计租，不用标没按约定回传");
+        }
+        if (missing != null && rentBillExistsInChain(c, period, "rent")) {
+            throw ApiException.conflict("CONTRACT_RENT_ALREADY_BILLED", "该账期的租金已生成账单：" + period);
+        }
         List<ContractRentBillRecord> bills = new ArrayList<>(feePlans.issuePeriod(c.id(), period, false));
-        bills.addAll(billPeriodFees(c, period, actual.idempotencyKey(), true, false));
+        bills.addAll(billPeriodFees(c, period, actual.idempotencyKey(), true, false, missing));
         return bills;
     }
 
@@ -1619,25 +1642,27 @@ public class ContractService implements com.complex.platform.finance.Termination
      * 单期各费目幂等挂账核心（无权限校验，由调用方门控：generatePeriodBills 查 finance.ar_ap.manage，
      * activate 已查 contract.lifecycle.activate）。租金（withRent=false 时不排）+ 物业费 + 车位月租 + 能源费(基非 none)；免租/0/已挂账跳过。
      */
-    private List<ContractRentBillRecord> billPeriodFees(ContractRecord c, String period, String idemKey, boolean withRent, boolean onlyPlan) {
+    private List<ContractRentBillRecord> billPeriodFees(ContractRecord c, String period, String idemKey, boolean withRent, boolean onlyPlan,
+            String reflowMissingReason) {
         Map<String, Object> rt = c.rentTerms() == null ? Map.of() : c.rentTerms();
         List<ContractRentBillRecord> out = new ArrayList<>();
         if (withRent && !rentBillExistsInChain(c, period, "rent")) {
             long baseRent = ContractRentMath.periodAmountCent(rentTermsFor(rt, period), c.effectiveDate(), period);
             com.complex.platform.finance.FinanceService.PeriodTurnoverRent rent =
-                    resolveBillingRent(c, rt, period, baseRent);
-            ContractRentBillRecord rb = genFeeBill(c, period, "rent", rent.amountCent(), rent.ruleId(), onlyPlan, idemKey, "contract.fee_billed");
+                    resolveBillingRent(c, rt, period, baseRent, reflowMissingReason);
+            ContractRentBillRecord rb = genFeeBill(c, period, "rent", rent, onlyPlan, idemKey, "contract.fee_billed");
             if (rb != null) {
                 out.add(rb);
             }
         }
-        long property = numLong(rt.get("propertyFeeCent"));
-        ContractRentBillRecord pb = genFeeBill(c, period, "property_fee", property, null, onlyPlan, idemKey, "contract.fee_billed");
+        var property = new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, numLong(rt.get("propertyFeeCent")));
+        ContractRentBillRecord pb = genFeeBill(c, period, "property_fee", property, onlyPlan, idemKey, "contract.fee_billed");
         if (pb != null) {
             out.add(pb);
         }
         // HP-P01（BSM L1437「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：合同约定车位月租（分/月）逐期出账，0 不出。
-        ContractRentBillRecord parking = genFeeBill(c, period, "parking_monthly", numLong(rt.get("parkingMonthlyCent")), null,
+        ContractRentBillRecord parking = genFeeBill(c, period, "parking_monthly",
+                new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, numLong(rt.get("parkingMonthlyCent"))),
                 onlyPlan, idemKey, "contract.fee_billed");
         if (parking != null) {
             out.add(parking);
@@ -1647,17 +1672,21 @@ public class ContractService implements com.complex.platform.finance.Termination
         return out;
     }
 
-    /** 单费目挂账：金额≤0 或已挂账则跳过返 null；否则建 ar_ap_items 应收 + contract_rent_bills。 */
-    private ContractRentBillRecord genFeeBill(ContractRecord c, String period, String feeType, long amountCent,
-            String turnoverRuleId, boolean onlyPlan, String idemKey, String event) {
-        if (amountCent <= 0 || rentBillExistsInChain(c, period, feeType)) {
+    /** 单费目挂账：金额≤0 或已挂账则跳过返 null；否则建 ar_ap_items 应收 + contract_rent_bills。抽成算出 0 元的月份留一行不挂应收，不算漏出账（第 1120 条）。 */
+    private ContractRentBillRecord genFeeBill(ContractRecord c, String period, String feeType,
+            com.complex.platform.finance.FinanceService.PeriodTurnoverRent fee, boolean onlyPlan, String idemKey, String event) {
+        long amountCent = fee.amountCent();
+        if (amountCent <= 0 && fee.ruleId() == null || rentBillExistsInChain(c, period, feeType)) {
             return null;
         }
+        var missing = fee.missing();
         ContractRentBillRecord candidate = new ContractRentBillRecord(
                 "crb_" + UUID.randomUUID(), c.id(), c.merchantId(), c.projectId(), period, feeType, amountCent,
-                "arap_" + feeType + "_" + UUID.randomUUID(), Instant.now(), turnoverRuleId);
+                amountCent <= 0 ? null : "arap_" + feeType + "_" + UUID.randomUUID(), Instant.now(), fee.ruleId(),
+                missing != null ? missing.shareCent() : fee.calc() == null ? null : (Long) fee.calc().shareCent(),
+                missing == null ? null : missing.reason(), missing == null ? null : (Integer) missing.months(), missing == null ? null : missing.period());
         ContractRentBillRecord bill = feePlans.create(candidate, onlyPlan);
-        if (bill.arApItemId() == null) event = "contract.fee_planned";
+        if (bill.arApItemId() == null && fee.ruleId() == null) event = "contract.fee_planned";
         auditEventService.recordSuccess(event, "finance.ar_ap.manage", "contract_rent_bill",
                 bill.id(), null, idemKey, Map.of("period", period, "fee_type", feeType, "amount_cent", amountCent));
         return bill;
@@ -1665,7 +1694,7 @@ public class ContractService implements com.complex.platform.finance.Termination
 
     /** 按合同收租方式组合月租和提成；使用提成的账单同时锁定本期规则。 */
     private com.complex.platform.finance.FinanceService.PeriodTurnoverRent resolveBillingRent(
-            ContractRecord c, Map<String, Object> rt, String period, long baseRent) {
+            ContractRecord c, Map<String, Object> rt, String period, long baseRent, String reflowMissingReason) {
         if (isFixedRent(rt)) {
             return new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, baseRent);
         }
@@ -1680,15 +1709,17 @@ public class ContractService implements com.complex.platform.finance.Termination
             case "sum" -> baseRent + turnover.amountCent();
             default -> throw ApiException.badRequest("VALIDATION_FAILED", "合同收租方式不正确");
         };
-        // 第十八批 U 段第 155 条 155-R1（第十八批裁决 36「原月按保底收租的，该月销售跨月退款不冲回；原月按抽成额收租的，照档位费率冲回」）：本期按保底收租＝
-        // 规则保底生效，或取高合同抽成额严格小于月租（抽成额恰好等于月租、叠加合同照收抽成的都算按抽成额收租）；随本期逐笔快照写下，
+        // 第 1120 条：标了没按约定回传的月份不按当月营业额计租，那个月的销售以后退款也不冲回（同按保底收租）。
+        var missing = reflowMissingReason == null ? null : reflowMissing.basis(c.merchantId(), c.projectId(), repository.contractChainIds(c), period,
+                turnover.ruleId(), "turnover_only".equals(mode) ? 0L : baseRent, reflowMissingReason);
+        // 第十八批 U 段第 155 条 155-R1、第 1187 条：本期是否按保底收租、以后退款最多冲多少随本期逐笔快照写下，
         // 本期跨期退款冲正同一事务挂应付（本期没有销售、只有冲正时也落）。
         if (turnover.calc() != null) {
-            boolean billedByMinimum = turnover.calc().ruleMinApplied()
-                    || ("higher_of".equals(mode) && turnover.amountCent() < baseRent);
-            turnoverRentPort.postTurnoverRentLedger(c.merchantId(), c.projectId(), period, turnover.calc(), billedByMinimum);
+            turnoverRentPort.postTurnoverRentLedger(c.merchantId(), c.projectId(), period, turnover.calc(),
+                    com.complex.platform.finance.TurnoverRentReversalCap.Terms.of(mode, baseRent, turnover.calc(), missing != null));
         }
-        return new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(turnover.ruleId(), amount);
+        return new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(
+                turnover.ruleId(), missing == null ? amount : missing.amountCent(), turnover.calc(), missing);
     }
 
     /**
@@ -1711,26 +1742,35 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     /**
-     * 每平米生效固化:rentMode=per_sqm 时用绑定铺位登记面积×单价算 baseRentCent,写回 rentTerms 副本;否则原样返回。
+     * 每平米生效固化:rentMode=per_sqm 时用绑定铺位登记面积×单价算 baseRentCent,写回 rentTerms 副本。
+     * 第 1116 条 1116-R1（BSM:1689）：计租面积 resolvedAreaSqm 一并记下。其他合同登记过的照用，没登记的取所绑商铺、摊位登记面积合计（只有车位等的为 0，不收
+     * 物业费）；有一间没登记面积就留空，不按部分面积收，由出账与上线检查点名。
      * 第十八批 DV 段 583-R2（JDV-47；BSM:1438 车位按合同约定的车位月租出账；BSM:1348 押金只乘月租）：只计商铺、摊位面积，车位等其余空间面积不计；
      * 生效、续租、面积／位置变更与租金调整同口径。第 807 条（BSM:1348「不允许零押金或负押金」；第四轮裁决第 4 条）：算出的月租为 0 即拒绝，纯提成没有月租不核。
      */
     private Map<String, Object> resolvePerSqmBaseRent(Map<String, Object> rentTerms, List<String> spaceIds) {
-        if (rentTerms == null || !"per_sqm".equals(strVal(rentTerms.get("rentMode")))) {
-            return rentTerms;
-        }
-        long perSqm = numLong(rentTerms.get("perSqmRentCent"));
-        if (perSqm <= 0 || platformRepository == null) {
+        long perSqm = isPerSqm(rentTerms) ? numLong(rentTerms.get("perSqmRentCent")) : 0L;
+        if (platformRepository == null || perSqm <= 0 && rentTerms != null && rentTerms.get("resolvedAreaSqm") != null) {
             return rentTerms;
         }
         java.math.BigDecimal totalArea = java.math.BigDecimal.ZERO;
+        boolean unmeasured = false;
         for (String sid : spaceIds) {
-            java.math.BigDecimal a = platformRepository.findSpaceById(sid)
-                    .filter(sp -> sp.spaceType() != null && SHOP_BOOTH_TYPES.contains(sp.spaceType()))
-                    .map(SpaceRecord::areaSquareMeter).orElse(null);
-            if (a != null) {
-                totalArea = totalArea.add(a);
+            SpaceRecord space = platformRepository.findSpaceById(sid)
+                    .filter(sp -> sp.spaceType() != null && SHOP_BOOTH_TYPES.contains(sp.spaceType())).orElse(null);
+            if (space != null && space.areaSquareMeter() == null) {
+                unmeasured = true;
+            } else if (space != null) {
+                totalArea = totalArea.add(space.areaSquareMeter());
             }
+        }
+        if (perSqm <= 0) {
+            if (unmeasured) {
+                return rentTerms;
+            }
+            Map<String, Object> out = new HashMap<>(rentTerms == null ? Map.of() : rentTerms);
+            out.put("resolvedAreaSqm", totalArea.toPlainString());
+            return out;
         }
         long baseRent = totalArea.multiply(java.math.BigDecimal.valueOf(perSqm))
                 .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
@@ -1902,6 +1942,11 @@ public class ContractService implements com.complex.platform.finance.Termination
                 }
             }
             case "area_change", "location_change" -> {
+                if (Boolean.TRUE.equals(payload.get("correction"))) {   // 1116-R3：原来登记错了，只换计租面积
+                    Map<String, Object> newTerms = new HashMap<>(contract.rentTerms() == null ? Map.of() : contract.rentTerms());
+                    newTerms.put("resolvedAreaSqm", payload.get("resolvedAreaSqm"));
+                    return repository.saveContract(withRentTerms(contract, newTerms)).snapshot();
+                }
                 return applyAmendment(contract, change);   // #31：开变更子合同（继承+押金同步），原合同置 amended
             }
             case "scope_grant" -> {
@@ -2170,7 +2215,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     /** 该账期实际适用的月租条款：priorRentTerms 中第一段末月不早于该期的，否则为当前条款。 */
-    private static Map<String, Object> rentTermsFor(Map<String, Object> rentTerms, String period) {
+    public static Map<String, Object> rentTermsFor(Map<String, Object> rentTerms, String period) {
         for (Map<String, Object> seg : priorRentSegments(rentTerms)) {
             if (period.compareTo(String.valueOf(seg.get("throughPeriod"))) <= 0) {
                 return seg;

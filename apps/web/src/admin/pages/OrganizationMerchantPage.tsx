@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -17,8 +17,8 @@ import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MerchantLeasingFollowUps } from "../components/MerchantLeasingFollowUps";
 import { BusinessEntityProjects } from "../components/BusinessEntityProjects";
 import { CounterpartyCompanyCreateModal } from "../components/CounterpartyCompanyCreateModal";
-import { MerchantAreaModal } from "../components/MerchantAreaModal";
 import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBindingCreateModal";
+import { MerchantProfileModal } from "../components/MerchantProfileModal";
 import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
 import { BusinessEntityMaintenanceActions, type EntityStatusRequestRow } from "./BusinessEntityMaintenanceActions";
 import { promptArrivedHoldExtension } from "./merchantArrivedHoldExtension";
@@ -138,8 +138,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
   // 第十八批 DV 段第 722 条 722-R2、722-R3：新建对方公司弹窗；建主体绑定的商户（null＝弹窗关）。
   const [counterpartyOpen, setCounterpartyOpen] = React.useState(false);
   const [bindingMerchant, setBindingMerchant] = React.useState<MerchantAdmissionRow | null>(null);
-  // 第 1091 条 1091-R14：填计租面积的商户（null＝弹窗关）。
-  const [areaMerchant, setAreaMerchant] = React.useState<MerchantAdmissionRow | null>(null);
+  // 第 1117 条 1117-R1：改档案的商户（null＝弹窗关）。
+  const [profileMerchant, setProfileMerchant] = React.useState<MerchantAdmissionRow | null>(null);
   // 第十八批 DJ 段第 597 条 597-R2（控制席判定改动 1，规矩 3）：最高权限也能撤别人待审批的加经营项目申请。
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
@@ -563,7 +563,6 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
         { label: "联系人", value: display(row.contactName) },
         { label: "联系电话", value: display(row.contactPhone) },
         { label: "区块", value: display(row.mallBlockCode) },
-        { label: "面积", value: display(row.leasedAreaSquareMeter ?? row.areaSquareMeter) },
         { label: "合作形式", value: cooperationLabel(row.cooperationForm) },
         { label: "状态", value: formatOrganizationStatus(row.status) },
         // 第十八批 BW 段第 385 条 385-R2（PGM:502「……和跟进历史……」）：来源线索的招商跟进历史随商户档案详情带出。
@@ -670,10 +669,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
           // 第十八批 DV 段第 722 条 722-R3（PGM:497）：已有商户建四类主体绑定；读主体下拉还要主体查看权限。
           { key: "entity-binding", label: "建主体绑定", permissions: ["entity.binding.manage", "entity.binding.view"], onClick: () => setBindingMerchant(row), testId: `merchant-entity-binding-${row.id}`,
             disabled: bindingBlocked !== undefined, disabledHint: bindingBlocked },
-          // 1091-R14：只给面积空着的填；已有面积的变更要经批准，走合同变更（BSM:1689）。
-          ...(row.areaSquareMeter == null
-            ? [{ key: "area", label: "填计租面积", permissions: ["merchant.profile.manage"], onClick: () => setAreaMerchant(row), testId: `merchant-area-${row.id}` }]
-            : []),
+          { key: "profile", label: "改档案", permissions: ["merchant.profile.manage"], onClick: () => setProfileMerchant(row), testId: `merchant-profile-edit-${row.id}` },
           { key: "owner", label: "老板账号", permissions: ["merchant.profile.manage", "access.role.assign", "access.user.view"],
             onClick: () => void openOwner(row), testId: `merchant-owner-${row.id}`, disabled: ownerBusy },
           { key: "archive", label: "存档", permissions: ["merchant.profile.manage"], onClick: () => void archiveMerchant(row.id, true), testId: `merchant-archive-${row.id}` },
@@ -698,8 +694,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
       <div className="admin-table-scroll" data-testid="organization-merchants-section">
         <table className="admin-table" data-testid="organization-merchants-table">
           {/* 后端无“公司名/风险/留痕证据”字段（原按臆造字段读致整表“-”），列对齐真实字段：联系人/联系电话替换。 */}
-          <thead><tr><th>商户</th><th>所属项目</th><th>业态</th><th>主管公司</th><th>联系人</th><th>联系电话</th><th>区块</th><th>面积</th><th>合作形式</th><th>状态</th><th>存档状态</th><th>操作</th><th>详情</th></tr></thead>
-          <tbody>{visibleMerchants.map((row) => <tr key={row.id} data-testid={`organization-merchant-row-${row.id}`} className={`admin-row-clickable${row.id === focusObjectId ? " admin-row-selected" : ""}`} tabIndex={0} onClick={() => openMerchantDetail(row)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openMerchantDetail(row); } }}><td>{display(row.merchantName)}</td><td>{merchantProjectName(row)}</td><td>{row.merchantType ? formatBusinessStatus(row.merchantType) : "-"}</td><td>{row.merchantType === "other" ? supervisingCompanyName(row.supervisingCompanyId) : "-"}</td><td>{display(row.contactName)}</td><td>{display(row.contactPhone)}</td><td>{display(row.mallBlockCode)}</td><td>{display(row.leasedAreaSquareMeter ?? row.areaSquareMeter)}</td><td>{cooperationLabel(row.cooperationForm)}</td><td>{formatOrganizationStatus(row.status)}</td><td>{merchantArchiveLabel(row)}</td><td onClick={(event) => event.stopPropagation()}>{merchantActions(row)}<Can permissionsState={effectivePermissions} permissions={["merchant.profile.view"]}><button type="button" data-testid={`merchant-operating-projects-${row.id}`} onClick={() => void openOperatingProjects(row)}>经营项目</button></Can></td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看商户档案详情" onClick={(event) => { event.stopPropagation(); openMerchantDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+          <thead><tr><th>商户</th><th>所属项目</th><th>业态</th><th>主管公司</th><th>联系人</th><th>联系电话</th><th>区块</th><th>合作形式</th><th>状态</th><th>存档状态</th><th>操作</th><th>详情</th></tr></thead>
+          <tbody>{visibleMerchants.map((row) => <tr key={row.id} data-testid={`organization-merchant-row-${row.id}`} className={`admin-row-clickable${row.id === focusObjectId ? " admin-row-selected" : ""}`} tabIndex={0} onClick={() => openMerchantDetail(row)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openMerchantDetail(row); } }}><td>{display(row.merchantName)}</td><td>{merchantProjectName(row)}</td><td>{row.merchantType ? formatBusinessStatus(row.merchantType) : "-"}</td><td>{row.merchantType === "other" ? supervisingCompanyName(row.supervisingCompanyId) : "-"}</td><td>{display(row.contactName)}</td><td>{display(row.contactPhone)}</td><td>{display(row.mallBlockCode)}</td><td>{cooperationLabel(row.cooperationForm)}</td><td>{formatOrganizationStatus(row.status)}</td><td>{merchantArchiveLabel(row)}</td><td onClick={(event) => event.stopPropagation()}>{merchantActions(row)}<Can permissionsState={effectivePermissions} permissions={["merchant.profile.view"]}><button type="button" data-testid={`merchant-operating-projects-${row.id}`} onClick={() => void openOperatingProjects(row)}>经营项目</button></Can></td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看商户档案详情" onClick={(event) => { event.stopPropagation(); openMerchantDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="organization-merchants-pager" page={merchantRows.page} pageCount={merchantRows.pageCount} total={merchantRows.total} onPrev={merchantRows.prev} onNext={merchantRows.next} />
       </div>
@@ -891,8 +887,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
         onCreated={(result) => { setActionResult({ action: "counterparty_company_created", result }); setCounterpartyOpen(false); entityRows.reload(); }} />
       <MerchantEntityBindingCreateModal api={api} merchant={bindingMerchant} entities={entities} onClose={() => setBindingMerchant(null)}
         onCreated={(result) => { setActionResult({ action: "merchant_entity_binding_created", result }); setBindingMerchant(null); merchantRows.reload(); bindingRows.reload(); }} />
-      <MerchantAreaModal api={api} merchant={areaMerchant} companies={supervisingCandidates} onClose={() => setAreaMerchant(null)}
-        onSaved={(result) => { setActionResult({ action: "merchant_rent_area_saved", result }); setAreaMerchant(null); merchantRows.reload(); }} />
+      {profileMerchant ? <MerchantProfileModal api={api} merchant={profileMerchant} formats={MERCHANT_TYPES} companies={supervisingCandidates} onClose={() => setProfileMerchant(null)}
+        onSaved={(result) => { setActionResult({ action: "merchant_profile_saved", result }); setProfileMerchant(null); merchantRows.reload(); }} /> : null}
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );

@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -84,6 +84,7 @@ const TEXT = {
   noIntent: "请先选中一条意向。",
   noBrand: "请先选中一个品牌。",
   contactRequired: "创建线索必须填写联系人。",
+  businessTypeRequired: "请选择意向业态，签约转成商户时按它建档。",
   leadRequired: "创建意向必须先选中一条线索。",
   brandNameRequired: "录入品牌必须填写品牌名称。",
   focusClear: "清除筛选，返回全部",
@@ -183,7 +184,8 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
   const [contactName, setContactName] = React.useState("");
   const [contactPhone, setContactPhone] = React.useState("");
   const [source, setSource] = React.useState("exhibition");
-  const [intendedBusinessType, setIntendedBusinessType] = React.useState("retail");
+  // 第 1117 条 1117-R3（ENUM:195「每个商户必须归入一种业态」）：必选，不替人默认；建成一条后清空。
+  const [intendedBusinessType, setIntendedBusinessType] = React.useState("");
   const [intendedSpaceId, setIntendedSpaceId] = React.useState("");
   const [ownerUserId, setOwnerUserId] = React.useState("");
   const [leadStatus, setLeadStatus] = React.useState("following_up");
@@ -450,7 +452,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       ...(leadProjectId ? { projectId: leadProjectId } : {}),
     };
     const brandId = request.brandId;
-    await runAction("leasing_lead_created", request, () => api.post("/api/v1/leasing/leads", request).catch((error: unknown) => {
+    await runAction("leasing_lead_created", request, () => api.post("/api/v1/leasing/leads", request).then((created) => { setIntendedBusinessType(""); return created; }).catch((error: unknown) => {
       if (isBlacklisted(error) && brandId) setExceptionDraft({ targetType: "lead_create", brandId, label: `品牌 ${brand.selected?.brandName ?? brandId} 新建线索` });
       throw error;
     }));
@@ -890,10 +892,11 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
           {
             title: "来源与意向",
             description: "记录线索来源、意向业态与意向空间。",
+            validate: () => (intendedBusinessType ? null : TEXT.businessTypeRequired),
             content: (
               <>
                 <label>来源<select data-testid="leasing-lead-source" value={source} onChange={(e) => setSource(e.target.value)}><option value="outbound">外拓</option><option value="online_inquiry">线上咨询</option><option value="referral">转介绍</option><option value="exhibition">展会</option></select></label>
-                <label>意向业态<select data-testid="leasing-lead-business-type" value={intendedBusinessType} onChange={(e) => setIntendedBusinessType(e.target.value)}>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{BUSINESS_TYPE_LABELS[t]}</option>)}</select></label>
+                <label>意向业态（必选）<select data-testid="leasing-lead-business-type" value={intendedBusinessType} onChange={(e) => setIntendedBusinessType(e.target.value)}><option value="">请选择意向业态</option>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{BUSINESS_TYPE_LABELS[t]}</option>)}</select></label>
                 <label>意向空间<select data-testid="leasing-lead-space" value={intendedSpaceId} onChange={(e) => setIntendedSpaceId(e.target.value)}><option value="">请选择空间（可空）</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
                 {pickProject ? <label>所属项目<select data-testid="leasing-lead-project" value={leadProjectId} onChange={(e) => setLeadProjectId(e.target.value)}><option value="">{intendedSpaceId ? "按意向空间所在项目" : "本人所在项目"}</option>{projects.map((x) => <option key={x.id} value={x.id}>{x.name ?? x.id}</option>)}</select></label> : null}
               </>

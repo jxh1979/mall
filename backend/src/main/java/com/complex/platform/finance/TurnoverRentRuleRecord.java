@@ -18,6 +18,14 @@ public record TurnoverRentRuleRecord(
         LocalDate effectiveFrom,
         LocalDate effectiveTo,
         String status,
-        Instant createdAt
+        Instant createdAt,
+        Integer referenceMonths,
+        Integer referenceMonthsMin,
+        Integer referenceMonthsMax
 ) {
+    public TurnoverRentRuleRecord(String id, String contractId, String merchantId, String ruleName, int rateBps, Long minAmountCent,
+            Long maxAmountCent, LocalDate effectiveFrom, LocalDate effectiveTo, String status, Instant createdAt) {
+        this(id, contractId, merchantId, ruleName, rateBps, minAmountCent, maxAmountCent, effectiveFrom, effectiveTo, status, createdAt,
+                null, null, null);
+    }
 }

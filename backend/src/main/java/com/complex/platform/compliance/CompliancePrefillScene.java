@@ -1,6 +1,6 @@
 package com.complex.platform.compliance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.MerchantDataReadScope;
@@ -11,6 +11,7 @@ import com.complex.platform.aiprefill.PrefillRow.Suggestion;
 import com.complex.platform.aiprefill.PrefillScene;
 import com.complex.platform.aiprefill.PrefillTextRedactor;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.governance.BusinessEntityRecord;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.governance.PartyNameMatcher;
@@ -47,8 +48,7 @@ public class CompliancePrefillScene implements PrefillScene {
     private static final String NEW = "new";
     private static final int MAX_LICENSES = 100;
     private static final int MAX_LENGTH = 1000;
-    // shortcut: 商户、公司各只取最新 500 家，与页面上的商户下拉一致；超过时要换成按名称查库。
-    private static final int MAX_LISTED = 500;
+    private static final int PAGE_SIZE = 500;
     /** 九类中文名，与前端 complianceLabels.ts 同一份。 */
     private static final Map<String, String> TYPES = new LinkedHashMap<>();
 
@@ -177,8 +177,8 @@ public class CompliancePrefillScene implements PrefillScene {
         }
         MerchantDataReadScope.Read scope = scopes.forWrite(MANAGE);
         List<MerchantRecord> merchants = merchants(scope);
-        List<BusinessEntityRecord> companies = (scope.projectIds() == null ? platform.listBusinessEntitiesPaged(1, MAX_LISTED)
-                : platform.listBusinessEntitiesPaged(scope.projectIds(), 1, MAX_LISTED)).items();
+        List<BusinessEntityRecord> companies = PageResponse.all(page -> scope.projectIds() == null ? platform.listBusinessEntitiesPaged(page, PAGE_SIZE)
+                : platform.listBusinessEntitiesPaged(scope.projectIds(), page, PAGE_SIZE));
         Map<String, Suggestion> suggestions = new HashMap<>();
         for (JsonNode item : content.path("items")) {
             int no = item.path("no").asInt(0);
@@ -251,8 +251,8 @@ public class CompliancePrefillScene implements PrefillScene {
         if (scope.merchantId() != null) {
             return platform.findMerchantById(scope.merchantId()).stream().toList();
         }
-        return (scope.projectIds() == null ? platform.listMerchantsPaged(false, null, 1, MAX_LISTED)
-                : platform.listMerchantsPaged(scope.projectIds(), false, null, 1, MAX_LISTED)).items();
+        return PageResponse.all(page -> scope.projectIds() == null ? platform.listMerchantsPaged(false, null, page, PAGE_SIZE)
+                : platform.listMerchantsPaged(scope.projectIds(), false, null, page, PAGE_SIZE));
     }
 
     private static Field field(String key, String label, String type, boolean required) {

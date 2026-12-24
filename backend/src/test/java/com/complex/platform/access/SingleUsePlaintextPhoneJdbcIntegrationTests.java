@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -111,7 +111,7 @@ class SingleUsePlaintextPhoneJdbcIntegrationTests {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    private final String suffix = UUID.randomUUID().toString().substring(0, 8);
+    private final String suffix = "%08d".formatted(java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000_000));
     // 明文码只有单次来源
     private final String userId = "usr_m723ph_" + suffix;
     // 从未持有明文码
@@ -294,7 +294,8 @@ class SingleUsePlaintextPhoneJdbcIntegrationTests {
         singleUsePhoneGrant();
 
         assertThat(phone(write("/api/v1/leasing/leads", """
-                {"idempotency_key": "m724ph-create-%s", "contact_name": "%s", "contact_phone": "%s", "source": "referral"}
+                {"idempotency_key": "m724ph-create-%s", "contact_name": "%s", "contact_phone": "%s", "source": "referral",
+                 "intended_business_type": "retail"}
                 """.formatted(suffix, createdLeadName, PLAIN)), null, "contact_phone")).isEqualTo(MASKED);
         assertThat(phone(write("/api/v1/leasing/leads/" + leadId + "/assign", """
                 {"idempotency_key": "m724ph-assign-%s", "owner_user_id": "%s"}
@@ -738,7 +739,7 @@ class SingleUsePlaintextPhoneJdbcIntegrationTests {
         jdbcTemplate.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) "
                 + "VALUES (?, 'complex', 'M723 明文电话回归', 'active', now(), now())", merchantProjectId);
         project = merchantProjectId;
-        platformRepository.saveMerchant(new MerchantRecord(merchantId, "M723 商户 " + suffix, "other", null, null, null,
+        platformRepository.saveMerchant(new MerchantRecord(merchantId, "明文电话商户" + suffix, "other", null, null, null,
                 "联系人", PLAIN, null, null, null, null, null, null, null, null, "active", now, now)
                 .withProject(merchantProjectId));
     }
@@ -754,7 +755,7 @@ class SingleUsePlaintextPhoneJdbcIntegrationTests {
         Instant now = Instant.now();
         accessRepository.createUser(new AccessUser(user, user, "staff", project, merchant, "active", now));
         String roleId = "role_m723ph_" + user.substring("usr_m723ph_".length());
-        accessRepository.createRole(new RoleRecord(roleId, "M723 明文电话回归 " + roleId, "M723-F06 回归", "project", "active",
+        accessRepository.createRole(new RoleRecord(roleId, "明文电话角色" + System.nanoTime(), "M723-F06 回归", "project", "active",
                 now, List.of(longTermCodes), "org"));
         jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", user, roleId);
     }

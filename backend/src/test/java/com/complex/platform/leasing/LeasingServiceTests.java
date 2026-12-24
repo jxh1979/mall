@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -170,7 +170,7 @@ class LeasingServiceTests {
         assertThat(repo.findBrandById(brand.id()).orElseThrow().brandType()).isEqualTo("blacklist");
 
         assertThatThrownBy(() -> service.createLead(new LeasingLeadRequest(
-                "王五", null, "outbound", null, null, null, brand.id(), "k1")))
+                "王五", null, "outbound", "retail", null, null, brand.id(), "k1")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("LEASING_BRAND_BLACKLISTED"));
     }
@@ -227,7 +227,7 @@ class LeasingServiceTests {
         service.blacklistBrand(brand.id(), new LeasingBrandBlacklistRequest(true, "多次违约", "r2bl"));
 
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "王五", null, "outbound", null, null, null, brand.id(), "r2l", "lbe_1"));
+                "王五", null, "outbound", "retail", null, null, brand.id(), "r2l", "lbe_1"));
         verify(blacklistExceptions).consume(org.mockito.ArgumentMatchers.eq("lbe_1"), org.mockito.ArgumentMatchers.eq("lead_create"),
                 org.mockito.ArgumentMatchers.eq(brand.id()), org.mockito.ArgumentMatchers.eq(lead.id()),
                 org.mockito.ArgumentMatchers.isNull());
@@ -239,7 +239,7 @@ class LeasingServiceTests {
     /** 第十八批 EW 段第 773 条 773-R1（ENUM:259；JDV-17）：意向没有铺位、签约也没补选 → 拒签，不建商户、不起草。改前照样起草：断言红。 */
     @Test
     void signWithoutAnySpaceIsRejectedBeforeAnythingIsCreated() {
-        LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest("吴十", null, "outbound", null, null, null, null, "ns1"));
+        LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest("吴十", null, "outbound", "retail", null, null, null, "ns1"));
         LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), null, null, Map.of(), "ns2"));
         advanceTo(intent.id(), "pending_signing");
         assertThatThrownBy(() -> service.signIntent(intent.id(), new LeasingSignRequest(
@@ -260,7 +260,7 @@ class LeasingServiceTests {
                 Map.of(), null, "none", null, Map.of(), List.of(), null, null, List.of(), "drafting", null,
                 null, null, null, Instant.now(), Instant.now()));
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "钱七", null, "online_inquiry", null, null, null, null, "k1"));
+                "钱七", null, "online_inquiry", "retail", null, null, null, "k1"));
         LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null, Map.of(), "k2"));
 
         // 非 pending_signing → 拒签。
@@ -295,7 +295,7 @@ class LeasingServiceTests {
                 Map.of("rentBillingMode", "turnover_only"), null, "none", 500000L, Map.of(), List.of(), null, null, List.of(),
                 "drafting", null, null, null, null, Instant.now(), Instant.now()));
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "周九", null, "online_inquiry", null, null, null, null, "tov1"));
+                "周九", null, "online_inquiry", "retail", null, null, null, "tov1"));
         LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null,
                 Map.of("rentBillingMode", "turnover_only"), "tov2"));
         advanceTo(intent.id(), "pending_signing");
@@ -316,7 +316,7 @@ class LeasingServiceTests {
                 Map.of(), null, "none", null, Map.of(), List.of(), null, null, List.of(), "drafting", null,
                 null, null, null, Instant.now(), Instant.now()));
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "孙八", null, "referral", null, null, null, null, "e1"));
+                "孙八", null, "referral", "retail", null, null, null, "e1"));
         LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null, Map.of(), "e2"));
         advanceTo(intent.id(), "pending_signing");
         service.signIntent(intent.id(), new LeasingSignRequest(
@@ -406,12 +406,23 @@ class LeasingServiceTests {
         assertThat(binding.settlementEntityId()).isEqualTo("cs");
     }
 
+    /** 第 1117 条 1117-R3（ENUM:195「每个商户必须归入一种业态」；PGM:502 签约转商户自动带入意向业态）：意向业态空着或不认识的，建不了线索。 */
+    @Test
+    void leadWithoutAKnownBusinessTypeIsRejected() {
+        for (String businessType : java.util.Arrays.asList(null, " ", "restaurant")) {
+            assertThatThrownBy(() -> service.createLead(new LeasingLeadRequest(
+                    "孙八", null, "outbound", businessType, null, null, null, "k_no_type")))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
+        }
+        assertThat(service.listLeads().items()).isEmpty();
+    }
+
     /**
-     * FS-024 复核：线索未定业态（null）或意向业态就是「其他」的签约起草走不触发主管公司必填的签约建档入口
+     * FS-024 复核：意向业态就是「其他」的签约起草走不触发主管公司必填的签约建档入口
      * （PlatformService.createMerchantOnLeasingSign），商户业态落 other、主管公司与理由为空，签约不再 400。
      */
     @Test
-    void signIntentWithUndecidedOrOtherBusinessTypeAutoCreatesOtherMerchantWithoutSupervisingCompany() {
+    void signIntentWithOtherBusinessTypeAutoCreatesOtherMerchantWithoutSupervisingCompany() {
         when(contractService.createDraft(any(), any())).thenReturn(new ContractRecord(
                 "ctr_other", "mch_other", "cs", null, "cs", LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"),
                 Map.of(), null, "none", null, Map.of(), List.of(), null, null, List.of(), "drafting", null,
@@ -422,31 +433,25 @@ class LeasingServiceTests {
         when(platformService.createMerchantOnLeasingSign(any())).thenReturn(other);
         // 后台档案写口（createMerchant）对「其他」业态必填主管公司；签约建档不得走它（下面 never() 断言）。
         when(platformService.createMerchant(any())).thenReturn(other);
-        int n = 0;
-        for (String businessType : java.util.Arrays.asList(null, "other")) {
-            n++;
-            LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                    "孙八", "13800002222", "online_inquiry", businessType, "sp_1", null, null, "k_other_lead_" + n));
-            LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null, Map.of(), "k_other_intent_" + n));
-            advanceTo(intent.id(), "pending_signing");
-            ContractRecord contract = service.signIntent(intent.id(), new LeasingSignRequest(
-                    null, "cs", null, null, LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), "k_other_sign_" + n));
-            assertThat(contract.id()).isEqualTo("ctr_other");
-        }
+        LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
+                "孙八", "13800002222", "online_inquiry", "other", "sp_1", null, null, "k_other_lead"));
+        LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), "sp_1", null, Map.of(), "k_other_intent"));
+        advanceTo(intent.id(), "pending_signing");
+        ContractRecord contract = service.signIntent(intent.id(), new LeasingSignRequest(
+                null, "cs", null, null, LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), "k_other_sign"));
+        assertThat(contract.id()).isEqualTo("ctr_other");
         org.mockito.ArgumentCaptor<MerchantProfileRequest> captor = org.mockito.ArgumentCaptor.forClass(MerchantProfileRequest.class);
-        verify(platformService, org.mockito.Mockito.times(2)).createMerchantOnLeasingSign(captor.capture());
-        assertThat(captor.getAllValues()).allSatisfy(req -> {
-            assertThat(req.merchantType()).isEqualTo("other");
-            assertThat(req.supervisingCompanyId()).isNull();
-            assertThat(req.supervisingCompanyReason()).isNull();
-        });
+        verify(platformService).createMerchantOnLeasingSign(captor.capture());
+        assertThat(captor.getValue().merchantType()).isEqualTo("other");
+        assertThat(captor.getValue().supervisingCompanyId()).isNull();
+        assertThat(captor.getValue().supervisingCompanyReason()).isNull();
         verify(platformService, org.mockito.Mockito.never()).createMerchant(any());
     }
 
     @Test
     void followUpWritesBackLastFollowUpAndReminderFiltersDueLeads() {
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "孙八", null, "outbound", null, null, null, null, "k1"));
+                "孙八", null, "outbound", "retail", null, null, null, "k1"));
         service.createFollowUp(new LeasingFollowUpRequest("lead", lead.id(), "phone", "已电话沟通", null, "k2"));
         LeasingLeadRecord after = repo.findLeadById(lead.id()).orElseThrow();
         assertThat(after.lastFollowUpAt()).isNotNull();
@@ -467,7 +472,7 @@ class LeasingServiceTests {
     @Test
     void listFollowUpsWithoutRefReturnsAllScoped() {
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "赵九", null, "outbound", null, null, null, null, "kf1"));
+                "赵九", null, "outbound", "retail", null, null, null, "kf1"));
         service.createFollowUp(new LeasingFollowUpRequest("lead", lead.id(), "phone", "首访", null, "kf2"));
         service.createFollowUp(new LeasingFollowUpRequest("lead", lead.id(), "visit", "复访", null, "kf3"));
         assertThat(service.listFollowUps(null, null).items()).hasSize(2);
@@ -479,7 +484,7 @@ class LeasingServiceTests {
     @Test
     void manualStatusCannotDeclareUnsignedLeadSigned() {
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "客户", null, "outbound", null, null, null, null, "manual-signed"));
+                "客户", null, "outbound", "retail", null, null, null, "manual-signed"));
         assertThatThrownBy(() -> service.updateLeadStatus(lead.id(),
                 new LeasingLeadStatusRequest("signed", null, "manual-status")))
                 .isInstanceOfSatisfying(ApiException.class,
@@ -519,7 +524,7 @@ class LeasingServiceTests {
     @Test
     void intentStageCannotSkipForward() {
         LeasingLeadRecord lead = service.createLead(new LeasingLeadRequest(
-                "跳级客户", null, "outbound", null, null, null, null, "r3l"));
+                "跳级客户", null, "outbound", "retail", null, null, null, "r3l"));
         LeasingIntentRecord intent = service.createIntent(new LeasingIntentRequest(lead.id(), null, null, Map.of(), "r3i"));
 
         assertThatThrownBy(() -> service.advanceIntent(intent.id(), new LeasingIntentAdvanceRequest("pending_signing", null, "r3a")))

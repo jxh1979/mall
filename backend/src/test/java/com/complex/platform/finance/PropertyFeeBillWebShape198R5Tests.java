@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -40,6 +40,9 @@ class PropertyFeeBillWebShape198R5Tests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
 
+    /** 当月没过完不能出账（第 1115 条），取已经过完的月份。 */
+    private static final YearMonth PERIOD = YearMonth.of(2026, 6);
+
     private final String digits = String.valueOf(System.nanoTime());
 
     // 平台财务出账，每平米 800 分 × 12.50 平米：200，逐户出账 10000 分并挂一条待收应收。
@@ -47,11 +50,12 @@ class PropertyFeeBillWebShape198R5Tests {
     void billPropertyFee_webShapeWithoutOperatorNoteAndEvidence_billed() throws Exception {
         String project = "prj_b52ws_" + digits;
         String merchant = "mch_b52ws_" + digits;
-        String period = YearMonth.now().toString();
+        String period = PERIOD.toString();
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','物业费形状综合体','active',now(),now())",
                 project);
-        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,area_square_meter,status,created_at,updated_at)"
-                + " VALUES(?,'物业费形状商户','retail',?,12.50,'active',now(),now())", merchant, project);
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at)"
+                + " VALUES(?,'物业费形状商户','retail',?,'active',now(),now())", merchant, project);
+        lease(merchant, project);
         jdbc.update("INSERT INTO property_fee_rates(id,project_id,rate_per_square_meter_cent,status,created_at,updated_at)"
                 + " VALUES(?,?,800,'active',now(),now())", "pfr_b52ws_" + digits, project);
         // 平台侧财务出账（不挂商户的项目财务按项目范围放行，见第十八批 AZ 段 349-R1 用例）。
@@ -91,7 +95,7 @@ class PropertyFeeBillWebShape198R5Tests {
         String merchant = "mch_b72pf_" + digits;
         String neighbour = "mch_b72pfn_" + digits;
         String otherMerchant = "mch_b72pfo_" + digits;
-        String period = YearMonth.now().toString();
+        String period = PERIOD.toString();
         for (String p : List.of(project, other)) {
             jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','物业费范围综合体','active',now(),now())",
                     p);
@@ -99,8 +103,9 @@ class PropertyFeeBillWebShape198R5Tests {
                     + " VALUES(?,?,800,'active',now(),now())", "pfr_" + p, p);
         }
         for (String[] m : List.of(new String[] {merchant, project}, new String[] {neighbour, project}, new String[] {otherMerchant, other})) {
-            jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,area_square_meter,status,created_at,updated_at)"
-                    + " VALUES(?,'物业费范围商户','retail',?,12.50,'active',now(),now())", m[0], m[1]);
+            jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at)"
+                    + " VALUES(?,'物业费范围商户','retail',?,'active',now(),now())", m[0], m[1]);
+            lease(m[0], m[1]);
         }
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         RequestPostProcessor projectFinance = staffs.staff("usr_b72pf_fin_" + digits, "staff", project, null,
@@ -127,6 +132,13 @@ class PropertyFeeBillWebShape198R5Tests {
         bill(merchantAccount, "cross", project, period, neighbour)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
+    }
+
+    /** 整月在租、计租面积 12.50 平方米的生效合同。 */
+    private void lease(String merchant, String project) {
+        jdbc.update("INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,effective_date,expiry_date,rent_terms,"
+                + "lifecycle_status,project_id,created_at,updated_at) VALUES(?,?,'cs','ss','2026-01-01','2030-12-31','{\"resolvedAreaSqm\":12.5}'::jsonb,"
+                + "'effective',?,now(),now())", "ctr_" + merchant, merchant, project);
     }
 
     /** 物业费管理页出账的网页形状（蛇形键）。 */

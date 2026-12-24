@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.82
+// 文件版本：V0.83
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -130,6 +130,7 @@ public final class FieldLabels {
         p("brand_id", "品牌");
         p("brand_name", "品牌名称");
         p("brand_type", "品牌类型");
+        p("intended_business_type", "意向业态");
         // 第十八批第 30 条 招商黑名单例外放行与意向关键阶段主管确认。
         p("blacklist_exception_id", "黑名单例外放行单");
         p("pending_stage", "待确认阶段");
@@ -983,6 +984,7 @@ public final class FieldLabels {
         p("project_ids", "项目");
         p("request_id", "请求标识");
         p("reason", "原因");
+        p("reflow_missing_reason", "没按约定回传的理由");
         // 第十八批 E 段第 22 条 证照宽限期与预警提前量（PGM:531）。
         p("valid_to", "有效期止");
         p("grace_days", "宽限天数");

@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -117,7 +117,7 @@ class CateringReflowTurnoverRentReversalJdbcTests {
 
     /**
      * ④ 超额累进逐笔定位：0～10000 按 5%、以上 10%；7 月 A 8000 在前、B 6000 在后 → 7 月抽成 900；8 月先退 B 3000、再退 A 1000 →
-     * 两笔冲正 250、50 逐笔挂，8 月没有销售不出租金单。
+     * 两笔冲正 250、50 逐笔挂，8 月没有销售，租金单记 0 元。
      */
     @Test
     void twoAugustRefundsPostTwoReversalsAtTheirOwnSegments() throws Exception {
@@ -135,7 +135,7 @@ class CateringReflowTurnoverRentReversalJdbcTests {
         assertSnapshot(b, "[{\"rate_bps\":500,\"amount_cent\":2000},{\"rate_bps\":1000,\"amount_cent\":4000}]", false);
         periodBills("2026-08").andExpect(status().isOk());
         assertThat(reversals()).containsExactly(entry(refundB, 250L), entry(refundA, 50L));
-        assertThat(rentBill("2026-08")).isNull();
+        assertThat(rentBill("2026-08")).isZero();
     }
 
     /**

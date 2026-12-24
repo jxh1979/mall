@@ -1,8 +1,7 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -118,8 +117,8 @@ public interface FinanceRepository {
     record TurnoverSaleSnapshot(String kind, String id, long netAmountCent, List<TurnoverRentMath.Segment> segments) {
     }
 
-    /** 155-R1：已落库的快照及原月是否按保底收租（第十八批裁决 36）。 */
-    record BilledTurnoverSale(TurnoverSaleSnapshot sale, boolean billedByMinimum) {
+    /** 155-R1：已落库的快照、原账期，和原账期还能不能冲、最多冲多少（第 1187 条）。 */
+    record BilledTurnoverSale(TurnoverSaleSnapshot sale, String period, TurnoverRentReversalCap.Terms terms) {
     }
 
     /**
@@ -167,9 +166,9 @@ public interface FinanceRepository {
         return Optional.empty();
     }
 
-    /** 155-R1：写本期逐笔快照（同一笔已有快照的不覆盖），billedByMinimum＝本期按保底收租。default 空操作兼容既有测试双子。 */
+    /** 155-R1：写本期逐笔快照（同一笔已有快照的不覆盖），带本期是否按保底收租与冲回上限。default 空操作兼容既有测试双子。 */
     default void insertTurnoverSaleSnapshots(String merchantId, String period, List<TurnoverSaleSnapshot> snapshots,
-            boolean billedByMinimum) {
+            TurnoverRentReversalCap.Terms terms) {
     }
 
     /** 写一条保证金台账。default 空实现兼容既有测试双子。 */
@@ -212,14 +211,11 @@ public interface FinanceRepository {
         return List.of();
     }
 
-    /** 只读跨域取商户面积（merchants.area_square_meter，NUMERIC(18,2)）；无此商户/面积为空返回 null。default null 兼容测试双子。 */
-    default BigDecimal findMerchantAreaSquareMeter(String merchantId) {
-        return null;
-    }
-
-    /** 某 (项目,期,商户) 是否已计过物业费（不退不补、幂等跳过依据）。default false 兼容既有测试双子。 */
-    default boolean propertyFeeBillExists(String projectId, String period, String merchantId) {
-        return false;
+    /**
+     * 第 1115 条：某项目某月的物业费名单与当月租约（只读合同与商户），当月有租约的、已出过账的和本项目在营的商户都列。default 返回空兼容既有测试双子。
+     */
+    default List<PropertyFeeProration.Shop> propertyFeeLeases(String projectId, java.time.YearMonth month) {
+        return List.of();
     }
 
     /** 写一条物业费计费留痕（ON CONFLICT(project_id,period,merchant_id) DO NOTHING 幂等）。default 原样返回兼容测试双子。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -301,7 +301,7 @@ class ContractServiceTests {
 
     private ContractRecord newDraft() {
         return service.createDraft(new ContractDraftRequest("k_draft", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), Map.of("baseRentCent", 100000),
+                LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), Map.of("baseRentCent", 100000, "resolvedAreaSqm", 100),
                 "fixed_ratio", "none", null, Map.of("breach", "2x"),
                 List.of(Map.of("item", "deposit_offset"), Map.of("item", "unpaid_fee")), List.of(), null, "餐饮"));
     }
@@ -903,7 +903,7 @@ class ContractServiceTests {
     private ContractRecord effectiveContractRecord(String id, long depositCent, Map<String, Object> penaltyTerms) {
         Instant now = Instant.now();
         return repo.saveContract(new ContractRecord(id, "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), Map.of("baseRentCent", 100000),
+                LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), Map.of("baseRentCent", 100000, "resolvedAreaSqm", 100),
                 "fixed_ratio", "none", depositCent, penaltyTerms, List.of(), Map.of(), null, List.of(),
                 "effective", "proj_1", null, null, null, now, now));
     }
@@ -1577,7 +1577,7 @@ class ContractServiceTests {
     void areaChangeOpensChildSubContractInheritsAndCollectsDepositDiff() {
         ContractRecord parent = effectiveContract();   // HP-C03：押金 3×100000＝300000
         ContractChangeRecord ch = service.raiseChange(parent.id(), change(
-                "k_am1", "area_change", Map.of("areaSqm", 120, "baseRentCent", 150000, "depositDeadline", "2026-09-30")));
+                "k_am1", "area_change", Map.of("resolvedAreaSqm", 120, "baseRentCent", 150000, "depositDeadline", "2026-09-30")));
         approveFullChain(ch.id());
         assertThat(repo.findContractById(parent.id()).orElseThrow().lifecycleStatus()).isEqualTo("amended");
         List<ContractRecord> children = service.listChildContracts(parent.id());
@@ -1588,7 +1588,7 @@ class ContractServiceTests {
         assertThat(child.contractSubjectId()).isEqualTo(parent.contractSubjectId());
         assertThat(child.depositCent()).isEqualTo(450000L);   // 3 × 150000
         assertThat(child.rentTerms()).containsEntry("parentContractId", parent.id())
-                .containsEntry("amendmentType", "area_change").containsEntry("areaSqm", 120);
+                .containsEntry("amendmentType", "area_change").containsEntry("resolvedAreaSqm", 120);
         Map<String, Object> adj = castMap(child.rentTerms().get("depositAdjustment"));
         assertThat(adj).containsEntry("direction", "collect").containsEntry("targetDepositCent", 450000L)
                 .containsEntry("deltaCent", 150000L).containsEntry("deadline", "2026-09-30");
@@ -1599,7 +1599,7 @@ class ContractServiceTests {
     void locationChangeShiftsSpacesAndRecordsDepositRefundDiff() {
         ContractRecord parent = effectiveContract();
         ContractChangeRecord ch = service.raiseChange(parent.id(), change(
-                "k_am2", "location_change", Map.of("spaceIds", List.of("sp_2"), "baseRentCent", 80000, "depositDeadline", "2026-09-30")));
+                "k_am2", "location_change", Map.of("spaceIds", List.of("sp_2"), "baseRentCent", 80000, "resolvedAreaSqm", 80, "depositDeadline", "2026-09-30")));
         approveFullChain(ch.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         assertThat(repo.listContractSpaceIds(child.id())).containsExactly("sp_2");
@@ -1628,7 +1628,7 @@ class ContractServiceTests {
         // P2-1: 子合同退租结算把变更前挂在父合同的欠租纳入押金抵扣安全网。
         ContractRecord parent = effectiveContract();   // HP-C03：押金 3×100000＝300000
         ContractChangeRecord am = service.raiseChange(parent.id(), change(
-                "k_p21", "area_change", Map.of("baseRentCent", 200000, "depositDeadline", "2026-09-30")));
+                "k_p21", "area_change", Map.of("baseRentCent", 200000, "resolvedAreaSqm", 150, "depositDeadline", "2026-09-30")));
         approveFullChain(am.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         repo.unpaidArById.put(parent.id(), 300000L);   // 变更前父合同欠租
@@ -1648,7 +1648,7 @@ class ContractServiceTests {
     void terminationOffsetsMerchantRetroArOnceOutsideContractChain() {
         ContractRecord parent = effectiveContract();
         ContractChangeRecord am = service.raiseChange(parent.id(), change(
-                "k_rta", "area_change", Map.of("baseRentCent", 200000, "depositDeadline", "2026-09-30")));
+                "k_rta", "area_change", Map.of("baseRentCent", 200000, "resolvedAreaSqm", 150, "depositDeadline", "2026-09-30")));
         approveFullChain(am.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         repo.unpaidArById.put(parent.id(), 300000L);
@@ -1667,7 +1667,7 @@ class ContractServiceTests {
         // P2-1: 父合同已出账月份，子合同 period-bills 被链去重，不双开。
         ContractRecord parent = effectiveContract();   // 生效即排整租期租金账单(含 2026-08)
         ContractChangeRecord am = service.raiseChange(parent.id(), change(
-                "k_p21b", "area_change", Map.of("baseRentCent", 100000, "depositDeadline", "2026-09-30")));
+                "k_p21b", "area_change", Map.of("baseRentCent", 100000, "resolvedAreaSqm", 150, "depositDeadline", "2026-09-30")));
         approveFullChain(am.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         List<ContractRentBillRecord> bills = service.generatePeriodBills(child.id(),
@@ -1826,7 +1826,7 @@ class ContractServiceTests {
         assertThat(parent.depositCent()).isEqualTo(500000L);
         repo.depositMonths = new DepositMonthsSettingRecord(3, 3, 6);
         ContractChangeRecord ch = service.raiseChange(parent.id(), change("k_c3a", "area_change",
-                Map.of("areaSqm", 150, "baseRentCent", 150000, "depositDeadline", "2026-09-30")));
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", "2026-09-30")));
         approveFullChain(ch.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         assertThat(child.depositCent()).isEqualTo(750000L);
@@ -1880,12 +1880,12 @@ class ContractServiceTests {
     void amendmentRejectsManualDepositMissingDeadlineOrRentAndLegacySnapshotWithoutMonths() {
         ContractRecord parent = effectiveContract();
         List<Map<String, Object>> bad = List.of(
-                Map.of("baseRentCent", 150000, "depositDeadline", "2026-09-30", "newDepositCent", 700000),
-                Map.of("baseRentCent", 150000, "depositDeadline", "2026-09-30", "new_deposit_cent", 700000),
-                Map.of("baseRentCent", 150000),
-                Map.of("baseRentCent", 150000, "depositDeadline", "9月30日"),
-                Map.of("depositDeadline", "2026-09-30"),
-                Map.of("baseRentCent", 0, "depositDeadline", "2026-09-30"));
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", "2026-09-30", "newDepositCent", 700000),
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", "2026-09-30", "new_deposit_cent", 700000),
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000),
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", "9月30日"),
+                Map.of("resolvedAreaSqm", 150, "depositDeadline", "2026-09-30"),
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 0, "depositDeadline", "2026-09-30"));
         int n = 0;
         for (Map<String, Object> payload : bad) {
             String key = "k_c3c_" + (n++);
@@ -1896,7 +1896,7 @@ class ContractServiceTests {
         assertThat(repo.listChangesByContract(parent.id())).isEmpty();
         ContractRecord legacy = effectiveContractRecord("ctr_c3c_legacy", 500000L, Map.of());   // 快照无 depositMonths
         assertThatThrownBy(() -> service.raiseChange(legacy.id(), change("k_c3c_legacy", "location_change",
-                Map.of("baseRentCent", 150000, "depositDeadline", "2026-09-30"))))
+                Map.of("baseRentCent", 150000, "resolvedAreaSqm", 150, "depositDeadline", "2026-09-30"))))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.code()).isEqualTo("CONTRACT_DEPOSIT_MONTHS_MISSING");
                     assertThat(e.getMessage()).contains("押金月数");
@@ -1909,7 +1909,7 @@ class ContractServiceTests {
     void amendmentWithoutDeltaRegistersNothingAndReplayDoesNotDoubleRegister() {
         ContractRecord parent = effectiveContract();
         ContractChangeRecord same = service.raiseChange(parent.id(), change("k_c3d", "area_change",
-                Map.of("areaSqm", 100, "baseRentCent", 100000, "depositDeadline", "2026-09-30")));
+                Map.of("resolvedAreaSqm", 100, "baseRentCent", 100000, "depositDeadline", "2026-09-30")));
         approveFullChain(same.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         assertThat(child.depositCent()).isEqualTo(300000L);
@@ -1917,7 +1917,7 @@ class ContractServiceTests {
         assertThat(terminationPort.adjustments).isEmpty();
 
         ContractChangeRecord up = service.raiseChange(child.id(), change("k_c3d2", "area_change",
-                Map.of("baseRentCent", 120000, "depositDeadline", "2026-10-31")));
+                Map.of("baseRentCent", 120000, "resolvedAreaSqm", 120, "depositDeadline", "2026-10-31")));
         String reviewId = repo.findChangeById(up.id()).orElseThrow().reviewId();
         SupervisorReviewDecisionRecord approved = decision(reviewId, "approved", "contract.change", "contract_change", up.id());
         service.onReviewDecided(approved);
@@ -2070,7 +2070,7 @@ class ContractServiceTests {
         ContractRecord c = effectiveContract();   // 绑 sp_1
         repo.occupiedSpaces.add("sp_2");
         assertThatCode(() -> service.raiseChange(c.id(), change("k_lc_occ", "location_change",
-                Map.of("spaceIds", List.of("sp_1", "sp_2"), "baseRentCent", 150000, "depositDeadline", "2026-09-30")))).doesNotThrowAnyException();
+                Map.of("spaceIds", List.of("sp_1", "sp_2"), "baseRentCent", 150000, "resolvedAreaSqm", 150, "depositDeadline", "2026-09-30")))).doesNotThrowAnyException();
         ContractChangeRecord ch = repo.listChangesByContract(c.id()).getFirst();
         assertThat(ch.approvalStatus()).isEqualTo("pending");
         assertThatThrownBy(() -> decideChange(ch.id(), "approved"))
@@ -2130,7 +2130,7 @@ class ContractServiceTests {
         ContractRecord parent = activatedSixMonthsAgo(service, "k_am_inc", Map.of("baseRentCent", 100000, "increase", RATIO_10_PER_YEAR),
                 null, "sp_1");
         ContractChangeRecord ch = service.raiseChange(parent.id(), change("k_am_inc_ch", "area_change",
-                Map.of("areaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
         approveFullChain(ch.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         assertThat(bills(child.id(), "rent", false)).containsEntry(now.toString(), 150000L)
@@ -2155,7 +2155,7 @@ class ContractServiceTests {
         repo.rentBills.stream().filter(b -> b.contractId().equals(parent.id()) && b.period().equals(paidPeriod) && b.feeType().equals("rent"))
                 .forEach(b -> repo.paidArItems.add(b.arApItemId()));
         ContractChangeRecord ch = service.raiseChange(parent.id(), change("k_rb_ch", "area_change",
-                Map.of("areaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
         approveFullChain(ch.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
 
@@ -2189,7 +2189,7 @@ class ContractServiceTests {
         YearMonth now = YearMonth.now(LocalZone.ID);
         ContractRecord parent = activatedSixMonthsAgo(service, "k_rbl", Map.of("baseRentCent", 100000), null, "sp_1");
         ContractChangeRecord ch = service.raiseChange(parent.id(), change("k_rbl_ch", "location_change",
-                Map.of("space_ids", List.of("sp_2"), "base_rent_cent", 80000, "deposit_deadline", now.atEndOfMonth().toString())));
+                Map.of("space_ids", List.of("sp_2"), "base_rent_cent", 80000, "resolved_area_sqm", 80, "deposit_deadline", now.atEndOfMonth().toString())));
         approveFullChain(ch.id());
         ContractRecord child = service.listChildContracts(parent.id()).get(0);
         assertThat(repo.listContractSpaceIds(child.id())).containsExactly("sp_2");
@@ -2219,7 +2219,7 @@ class ContractServiceTests {
         assertThat(bills(parent.id(), "rent", false)).containsOnlyKeys(now.toString());
         org.mockito.Mockito.clearInvocations(turnover);
 
-        ContractChangeRecord area = svc.raiseChange(parent.id(), change("k_rbt_ch", "area_change", Map.of("areaSqm", 150)));
+        ContractChangeRecord area = svc.raiseChange(parent.id(), change("k_rbt_ch", "area_change", Map.of("resolvedAreaSqm", 150)));
         svc.onReviewDecided(decision(repo.findChangeById(area.id()).orElseThrow().reviewId(), "approved", "contract.change",
                 "contract_change", area.id()));
         ContractRecord child = repo.listChildContracts(parent.id()).get(0);
@@ -2254,7 +2254,7 @@ class ContractServiceTests {
         assertThat(bills(parent.id(), "rent", false)).isEmpty();
         assertThat(bills(parent.id(), "property_fee", false)).hasSize(37);
         ContractChangeRecord area = svc.raiseChange(parent.id(), change("k_rbh_ch", "area_change",
-                Map.of("areaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
         assertThatCode(() -> svc.onReviewDecided(decision(repo.findChangeById(area.id()).orElseThrow().reviewId(), "approved",
                 "contract.change", "contract_change", area.id()))).doesNotThrowAnyException();
 
@@ -2304,7 +2304,7 @@ class ContractServiceTests {
 
         ContractRecord parent = activatedSixMonthsAgo(svc, "k_hof_ac", terms, null, "sp_hof_ac");
         ContractChangeRecord ac = svc.raiseChange(parent.id(), change("k_hof_ac_ch", "area_change",
-                Map.of("areaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
+                Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
         svc.onReviewDecided(decision(repo.findChangeById(ac.id()).orElseThrow().reviewId(), "approved", "contract.change",
                 "contract_change", ac.id()));
         ContractRecord child = repo.listChildContracts(parent.id()).get(0);
@@ -2408,9 +2408,11 @@ class ContractServiceTests {
     }
 
     /** 起草→提交→审批通过→生效（绑 spaceId，生效即预排整租期）：生效于 6 个月前月初、到期于 30 个月后月末。 */
-    private ContractRecord activatedSixMonthsAgo(ContractService svc, String key, Map<String, Object> rentTerms, Long depositCent,
+    private ContractRecord activatedSixMonthsAgo(ContractService svc, String key, Map<String, Object> terms, Long depositCent,
             String spaceId) {
         YearMonth now = YearMonth.now(LocalZone.ID);
+        Map<String, Object> rentTerms = new LinkedHashMap<>(terms);
+        rentTerms.put("resolvedAreaSqm", 100);
         ContractRecord d = svc.createDraft(new ContractDraftRequest(key, "mch_1", "subj_1", null, "subj_1",
                 now.minusMonths(6).atDay(1), now.plusMonths(30).atEndOfMonth(), rentTerms, "fixed_ratio", "none", depositCent,
                 Map.of(), List.of(), List.of(), null, null));
@@ -2440,7 +2442,7 @@ class ContractServiceTests {
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, 0L));
         ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
-        Map<String, Object> terms = Map.of("rentBillingMode", "turnover_only");
+        Map<String, Object> terms = Map.of("rentBillingMode", "turnover_only", "resolvedAreaSqm", 100);
         for (Long bad : new Long[]{0L, -100L, null}) {
             assertThatThrownBy(() -> svc.createDraft(new ContractDraftRequest("k_tov_bad_" + bad, "mch_tov", "subj_1", null, "subj_1",
                     LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), terms, "fixed_ratio", "none", bad,
@@ -2460,7 +2462,7 @@ class ContractServiceTests {
         assertThat(eff.snapshot().get("depositMonths")).isNull();
 
         ContractChangeRecord[] area = new ContractChangeRecord[1];
-        assertThatCode(() -> area[0] = svc.raiseChange(eff.id(), change("k_tov_area", "area_change", Map.of("areaSqm", 150))))
+        assertThatCode(() -> area[0] = svc.raiseChange(eff.id(), change("k_tov_area", "area_change", Map.of("resolvedAreaSqm", 150))))
                 .doesNotThrowAnyException();
         svc.onReviewDecided(decision(repo.findChangeById(area[0].id()).orElseThrow().reviewId(), "approved", "contract.change",
                 "contract_change", area[0].id()));

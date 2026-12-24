@@ -61,9 +61,7 @@ public class MerchantFeeNotificationRecipientResolver {
             return null;
         }
         try {
-            return platformRepository.listMerchants().stream()
-                    .filter(merchant -> merchantId.equals(merchant.id()))
-                    .findFirst()
+            return platformRepository.findMerchantById(merchantId)
                     .map(MerchantRecord::contactPhone)
                     .map(Strings::trimToNull)
                     .orElse(null);

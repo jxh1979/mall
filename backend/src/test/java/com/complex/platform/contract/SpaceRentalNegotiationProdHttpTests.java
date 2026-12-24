@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -214,6 +214,7 @@ class SpaceRentalNegotiationProdHttpTests {
         body.put("idempotency_key", flow.key("lead"));
         body.put("contact_name", "洽谈口径联系人");
         body.put("source", "outbound");
+        body.put("intended_business_type", "retail");
         body.put("project_id", flow.project);
         body.put("intended_space_id", intendedSpace);
         return flow.post(flow.drafter, "/api/v1/leasing/leads", body).path("id").asText();
