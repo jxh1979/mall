@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T22:51:40.683Z",
+  "generated_at": "2026-12-24T03:27:31.352Z",
   "git": {
-    "head": "a984065ce3a156fbe615877b597bf15856316fbd",
-    "head_short": "a984065ce",
-    "branch": "feature/business-code-batch201-20261106",
+    "head": "b5d156c9afd1ed014ba34dad629079c16fe944df",
+    "head_short": "b5d156c9a",
+    "branch": "feature/business-code-batch203-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "f63d0863bc76537cafaf83c132b0bc06f9ddd630fe25d5b1a28f42f4fa416618",
-    "source_fingerprint_file_count": 4371,
+    "source_fingerprint": "da92f5577dc1e15e625bbeaff2e4dedf890278a2036758485b8afae111f947a6",
+    "source_fingerprint_file_count": 4389,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 941,
-    "tests": 9685,
+    "suites": 945,
+    "tests": 9741,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-23T22:51:40.026Z",
+    "latest_mtime": "2026-12-24T03:27:30.636Z",
     "passed": true
   },
   "web_unit_source": {
@@ -99,6 +99,7 @@
       "apps/web/src/admin/hooks/useAdminResource.test.ts",
       "apps/web/src/admin/hooks/useSelectedRow.test.ts",
       "apps/web/src/admin/pages/AccessGovernanceGrantRequest.guidedcreate.test.tsx",
+      "apps/web/src/admin/pages/AccessGovernancePage.aiprefill.test.tsx",
       "apps/web/src/admin/pages/AccessGovernancePage.degraded.test.tsx",
       "apps/web/src/admin/pages/AccessGovernancePage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/AccessGovernancePage.masterdirect.test.tsx",
@@ -174,6 +175,7 @@
       "apps/web/src/admin/pages/BarOrdersPage.void.test.tsx",
       "apps/web/src/admin/pages/BarOrdersPage.voucher.test.tsx",
       "apps/web/src/admin/pages/BarPayrollPage.test.tsx",
+      "apps/web/src/admin/pages/BarProductsPage.aiprefill.test.tsx",
       "apps/web/src/admin/pages/BarProductsPage.delete.test.tsx",
       "apps/web/src/admin/pages/BarProductsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/BarProductsPage.rowdetail.test.tsx",
@@ -210,8 +212,10 @@
       "apps/web/src/admin/pages/BusinessAnalyticsPage.test.tsx",
       "apps/web/src/admin/pages/BusinessEntityMaintenanceActions.test.tsx",
       "apps/web/src/admin/pages/ComplaintFollowupDialog.test.tsx",
+      "apps/web/src/admin/pages/ComplianceRemindersPage.aiprefill.test.tsx",
       "apps/web/src/admin/pages/ComplianceRemindersPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/ComplianceRemindersPage.test.tsx",
+      "apps/web/src/admin/pages/ContractWorkbenchPage.aiprefill.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.colorproject.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.fitout.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.guidedcreate.test.tsx",
@@ -299,6 +303,7 @@
       "apps/web/src/admin/pages/InventoryDamageReportPanel.test.tsx",
       "apps/web/src/admin/pages/InventoryDispatchIssuePanel.test.tsx",
       "apps/web/src/admin/pages/InventoryHighValueReviewPage.test.tsx",
+      "apps/web/src/admin/pages/InventoryLedgerPage.aiprefill.test.tsx",
       "apps/web/src/admin/pages/InventoryLedgerPage.damage.test.tsx",
       "apps/web/src/admin/pages/InventoryLedgerPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/InventoryLedgerPage.test.tsx",
@@ -362,6 +367,7 @@
       "apps/web/src/admin/pages/PayrollTaxBracketsPage.fullpayroll.test.tsx",
       "apps/web/src/admin/pages/PayrollTaxBracketsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/PayrollTaxBracketsPage.test.tsx",
+      "apps/web/src/admin/pages/PermissionTemplatesPage.aiprefill.test.tsx",
       "apps/web/src/admin/pages/PermissionTemplatesPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/PermissionTemplatesPage.test.tsx",
       "apps/web/src/admin/pages/PointsRecoveryWaiverPage.test.tsx",
@@ -505,8 +511,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 443,
-    "test_count_from_source": 2856
+    "file_count": 449,
+    "test_count_from_source": 2889
   },
   "web_build": {
     "dist_index_exists": true,
@@ -524,18 +530,18 @@
         "exists": true
       }
     ],
-    "asset_count": 197,
+    "asset_count": 198,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-B-WSciVd.js",
+        "path": "apps/web/dist/assets/main-CQIwUwcT.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-23T22:36:34.213Z"
+        "mtime": "2026-12-24T03:12:50.340Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T22:36:34.216Z"
+      "mtime": "2026-12-24T03:12:50.343Z"
     },
     "no_main_bundle_warning_expected": true
   },
