@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { Alert, Button, Card, Empty, List, Modal, Space, Spin, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
@@ -175,6 +175,7 @@ export function MyOrdersPage({ service }: { service: CustomerService }): React.R
                       <Tag color="blue">{formatBusinessStatus(order.salesChannel)}</Tag>
                       <Tag color={order.payStatus === "paid" ? "green" : "orange"}>{formatBusinessStatus(order.payStatus)}</Tag>
                       <Tag color={order.issueStatus === "issued" ? "green" : "default"}>{formatBusinessStatus(order.issueStatus)}</Tag>
+                      {order.status === "cancelled" ? <Tag>{formatBusinessStatus(order.closeReason ? "closed" : order.status)}</Tag> : null}
                     </Space>
                   }
                   description={

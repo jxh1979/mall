@@ -1,6 +1,6 @@
-# 客人购票 App/小程序开发设计 V0.17
+# 客人购票 App/小程序开发设计 V0.18
 
-> 版本：V0.17 ｜ 最后更新：2026-12-24 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.18 ｜ 最后更新：2026-12-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -179,13 +179,13 @@ flowchart TB
 
 | 页面 | API | 用途 | 优先级 |
 |---|---|---|---|
-| 票务列表 | `GET /api/v1/customer/ticket-products` | 查询可售票种/通票、平日/周末/节假日基础价及派生票价。第十三批 ROOT-03-R27：带客人会话时另返回 `my_price_cent`（今日按本人资格系统判定的最低价）与 `my_price_basis`（会员价／新人价／学生价；公开价最低时为空）。第十三批 C 段复核修复二：每个票种带 `project_id`（所属综合体，与下单同一口径，不唯一为空），购票请求带 `X-Project-Id` 取该值 | P0 |
+| 票务列表 | `GET /api/v1/customer/ticket-products` | 查询可售票种/通票、平日/周末/节假日基础价及派生票价。第十三批 ROOT-03-R27：带客人会话时另返回 `my_price_cent`（今日按本人资格系统判定的最低价）与 `my_price_basis`（会员价／新人价／学生价／多人票；公开价最低时为空），按买 1 张算。第十三批 C 段复核修复二：每个票种带 `project_id`（所属综合体，与下单同一口径，不唯一为空），购票请求带 `X-Project-Id` 取该值 | P0 |
 | 票务详情 | `GET /api/v1/customer/ticket-products` | 通过列表结果或查询参数返回票种详情、权益组成、使用限制 | P0 |
-| 下单确认 | `POST /api/v1/customer/ticket-orders` | 创建订单（含游客信息、新人/学生/多人资格校验，D9）。第十三批 ROOT-03-R27：不收 `price_rule_id`（带即 400），价格由服务端按本人资格自动取最低（会员价对全部会员、新人价仅首单且非注销后一年内重新注册、学生价须学生资格、团体与渠道价不对客人开放），订单另存全部命中资格价 | P0 |
+| 下单确认 | `POST /api/v1/customer/ticket-orders` | 创建订单（含游客信息、新人/学生/多人资格校验，D9）。第十三批 ROOT-03-R27：不收 `price_rule_id`（带即 400），价格由服务端按本人资格自动取最低（会员价对全部会员、新人价仅首单且非注销后一年内重新注册、学生价须学生资格、多人票价按票面人数乘张数达到「满几人可用」（第十八批 GI 段第 1138 条）、渠道价不对客人开放），订单另存全部命中资格价 | P0 |
 | 支付 | `POST /api/v1/customer/orders/{order_id}/payments`、`POST /api/v1/customer/orders/{order_id}/payments/{payment_intent_id}/confirm` | 第十三批 ROOT-03 clients-R4／R18：客人本人订单发起在线付款（金额＝服务端算的待付金额；小程序只能 wechat，App 可选 wechat、alipay），响应带渠道按付款端签发的 `launch` 拉起参数（`h5_url`／`app_wechat`／`app_alipay`／`miniapp_wechat`，参数原样交给 SDK）；回前台调确认接口，服务端向渠道查单成功才记已付并自动出票（R17）；渠道未启用 409 `PAYMENT_GATEWAY_UNAVAILABLE`、出票失败 409 `TICKET_ISSUE_FAILED_REFUNDING`（款项原路退回）。不回前台也由服务端结算作业查单入账出票 | P0 |
 | 储值付款 | `POST /api/v1/customer/orders/{order_id}/stored-value/pay` | 本人卡＋手机号短信验证码付款；第十三批 ROOT-03-R20：可带 `amount_cent` 只付一部分、其余在线补足，合计足额才完成并出票；付足同事务出票，出票失败整笔回滚不扣款 | P0 |
 | 出示退卡码 | `GET /api/v1/customer/stored-value/accounts/{account_id}/refund-code` | 本人未销户的储值卡取动态退卡码（`customer-core` 的 `getStoredValueRefundCode`，App 钱包页与小程序 `pages/wallet` 点开才取）；显示、到期换码与隐藏复用三端共用动态码控制（§4.4），只画二维码；按卡所属综合体判客人端开关（第十八批 EC 段第 637 条） | P0 |
-| 支付结果/我的订单 | `GET /api/v1/customer/orders` | 查询本人订单、出票、退款、第三方回流来源标识。第十三批：每单另带 `paid_amount_cent`、`remaining_cent`、`payments`（已收各笔）与 `price_hits`（命中资格价） | P0 |
+| 支付结果/我的订单 | `GET /api/v1/customer/orders` | 查询本人订单、出票、退款、第三方回流来源标识。第十三批：每单另带 `paid_amount_cent`、`remaining_cent`、`payments`（已收各笔）与 `price_hits`（命中资格价）。第十八批 GI 段第 1145 条：另带 `close_reason`，超过支付时限系统关闭的为 `timeout`、页面写「已关闭」，其余取消的为空、写「已取消」 | P0 |
 | 改期 | OpenAPI 后续扩展字段/流程 | 申请改期，P1 不进入 MVP 接口开发 | P1 |
 
 > 说明：第三方团购（美团/大众点评/抖音）票通过开放平台回流后，在"我的订单/我的票"以来源标识统一展示与查询，不在客人端提供第三方下单页（产品口径）。
@@ -220,7 +220,7 @@ flowchart TB
 | 验票二维码 | `GET /api/v1/customer/tickets/{ticket_id}/qr` | 拉取当前可展示的动态二维码（签名、票种有效期、随机串、哈希、刷新窗口） | P0 |
 | 验票二维码刷新 | `GET /api/v1/customer/tickets/{ticket_id}/qr` | 到期即重新拉取：显示时长取服务端到期信息（到期时刻减签发时刻），不吸附档位、不设缺省；P0 不另设 `/refresh` 路径 | P0 |
 | 退款 | — | 客人端不调用员工退款接口 `POST /api/v1/ticketing/refunds`（第十三批更正），也不设退票入口（2026-10-25 操作员更正「即使注销，门票是不可以退的，除非碰上特殊安全情况」）；安全例外与票种规则允许的退款由员工在后台办理，审批和资金流按票务/财务域处理 | P0 |
-| 我的票（持有） | `GET /api/v1/customer/my-tickets` | 第十三批 C 段 C2-app-tickets：本人当前持有的票（含转赠领取来的），按父票聚合、逐人份出码与看使用记录；`transfer_state=transferring` 只是「转赠待领取」标注，不冻结 | P0 |
+| 我的票（持有） | `GET /api/v1/customer/my-tickets` | 第十三批 C 段 C2-app-tickets：本人当前持有的票（含转赠领取来的），按父票聚合、逐人份出码与看使用记录；`transfer_state=transferring` 只是「转赠待领取」标注，不冻结。第十八批 GI 段第 1138 条 1138-R7：只能同场次入场而没来的，场次结束后 `status` 返回 `forfeited`，到期提醒也跳过它 | P0 |
 | 到期提醒 | `GET /api/v1/customer/ticket-expiry-reminders` | 第十三批 C 段 C2-app-tickets：登录（含恢复会话）与回前台拉取并弹出；点「知道了」后本次运行不再重复弹该票；小程序回前台与登录成功后各拉一次（复核修复） | P0 |
 | 门票转赠 | `POST /api/v1/customer/ticket-transfers`、`GET …/preview`、`POST …/{transfer_id}/claim`、`POST …/{transfer_id}/revoke`、`GET …/incoming`、`GET …/outgoing` | 第十三批 C 段 C2-app-tickets：发起不冻结、可改转他人；按 `session_restricted`、`session_label`、`session_ended` 向双方明示场次限制，场次已结束「确认领取」不可点；领取深链 `/c/ticket-claim?claim_code=` 打开只预览 | P0 |
 
@@ -400,6 +400,7 @@ flowchart TB
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | 版本、§4.2、§4.4 | V0.18：第十八批 GI 段——第 1138 条多人票价按人数判、我的价格按买 1 张算、没来的票场次结束后返回 `forfeited`；第 1145 条我的订单带 `close_reason` | BSM:733、807、2013；ENUM:40、41；规矩 115；待开发清单第 1138、1145 条 |
 | 2026-06-07 | 增 | 新建本文档 | 新建《客人购票 App/小程序开发设计》，覆盖购票/预定/订台+定金/我的票权益/防伪二维码刷新/会员积分摘要页面与 API 映射；积分兑换扣库存作为底层业务规则保留 | 前端开发设计缺客人端落点致需求悬空（finding webmobile-3）；订台+定金缺页（webmobile-6）；对齐基准 D1/D4/D5/D9 与 compliance §3 |
 | 2026-06-07 | 改 | §1.1、§4.5 | 就地标注会员积分账户/明细/等级/兑换的后端表已在地基规划新增（`points_*`），接口待 Java 后端 OpenAPI 落地；本节 P0 依赖后端先行建模 | 复核发现积分 P0 链路映射到尚未落地的后端表却隐含已就绪（finding newdocs-1/critic-4） |
 | 2026-06-07 | 改 | §4 引言、§4.3、§4.5 表 | 区分"复用既有票务接口"与"本文新增待后端实现（`/api/customer/*`、二维码刷新、`/api/bar/reservations*`、`/api/consent-records`）"，相关行就地标"(新增,待后端)" | 复核发现多个客人侧端点为净新增而非声称的"既有口径复用"（finding newdocs-5） |

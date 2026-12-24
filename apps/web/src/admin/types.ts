@@ -1,4 +1,4 @@
-// 文件版本：V0.62
+// 文件版本：V0.63
 export type AdminUser = {
   id: string;
   username: string;
@@ -207,6 +207,7 @@ export type TicketOrderRow = {
   payStatus?: string;
   issueStatus?: string;
   status?: string;
+  closeReason?: string | null;
   createdAt?: string;
   paidAt?: string;
 };

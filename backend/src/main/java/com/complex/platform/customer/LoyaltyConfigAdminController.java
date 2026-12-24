@@ -10,14 +10,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 会员忠诚度运营配置后台端点（会员忠诚度 PRD §3/§6）：等级档位/门槛/保级/倍率、连续签到阶梯、生日加倍规则。
  * 查看需 customer.loyalty.view，维护需 customer.loyalty.manage。POST 落待审草案，经另一人在结算配置中心转正后按生效起始日期起用（1136-R4）；GET 回全部版本。
  * 与既有 {@code /api/v1/loyalty/member-levels}（LoyaltyController 只读 GET）分路径，本处为带权限闸的配置读写通道。
- * 第十八批第 12 条：会员等级与生日加倍规则全平台一套，不带 project_id；签到阶梯仍按综合体。
+ * 第十八批第 12 条：会员等级、签到阶梯（1127-R1）与生日加倍规则全平台一套，不带 project_id。
  */
 @RestController
 @RequestMapping("/api/v1/loyalty/config")
@@ -41,9 +40,8 @@ public class LoyaltyConfigAdminController {
     }
 
     @GetMapping("/check-in-tiers")
-    public ApiResponse<PageResponse<ConfigVersionRow<CustomerCheckInTierRecord>>> listCheckInTiers(
-            @RequestParam(name = "project_id", required = false) String projectId) {
-        return ApiResponse.ok(service.listCheckInTiers(projectId));
+    public ApiResponse<PageResponse<ConfigVersionRow<CustomerCheckInTierRecord>>> listCheckInTiers() {
+        return ApiResponse.ok(service.listCheckInTiers());
     }
 
     @PostMapping("/check-in-tiers")

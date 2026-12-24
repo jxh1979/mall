@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,8 +32,20 @@ public record TicketOrderRecord(
         // AUD-076 单店票挂酒吧：下单时从票种快照的酒吧商户 id；null=通票/平台票。与 merchantId（受理商户）语义正交。
         String barId,
         // 售票时锁定的综合体；后续付款、退款和核销不得改取当前操作者或商户现归属。
-        String projectId
+        String projectId,
+        // 第 1145 条（ENUM:40）：超过支付时限系统自动关闭的为 timeout（显示「已关闭」），其余 cancelled 为空（显示「已取消」）。
+        String closeReason
 ) {
+    public TicketOrderRecord(String id, String orderNo, String customerId, String ticketTypeId, String priceRuleId,
+            int quantity, LocalDate visitDate, String salesChannel, String buyerPhone, long amountCent,
+            String dynamicPricingRuleId, long baseAmountCent, long dynamicAdjustmentCent, String currency,
+            String payStatus, String issueStatus, String status, Instant createdAt, Instant updatedAt,
+            String merchantId, Instant paidAt, String barId, String projectId) {
+        this(id, orderNo, customerId, ticketTypeId, priceRuleId, quantity, visitDate, salesChannel, buyerPhone,
+                amountCent, dynamicPricingRuleId, baseAmountCent, dynamicAdjustmentCent, currency,
+                payStatus, issueStatus, status, createdAt, updatedAt, merchantId, paidAt, barId, projectId, null);
+    }
+
     public TicketOrderRecord(String id, String orderNo, String customerId, String ticketTypeId, String priceRuleId,
             int quantity, LocalDate visitDate, String salesChannel, String buyerPhone, long amountCent,
             String dynamicPricingRuleId, long baseAmountCent, long dynamicAdjustmentCent, String currency,
@@ -51,6 +63,6 @@ public record TicketOrderRecord(
     public TicketOrderRecord withMaskedPhone() {
         return new TicketOrderRecord(id, orderNo, customerId, ticketTypeId, priceRuleId, quantity, visitDate, salesChannel,
                 com.complex.platform.common.PhoneMask.mask(buyerPhone), amountCent, dynamicPricingRuleId, baseAmountCent,
-                dynamicAdjustmentCent, currency, payStatus, issueStatus, status, createdAt, updatedAt, merchantId, paidAt, barId, projectId);
+                dynamicAdjustmentCent, currency, payStatus, issueStatus, status, createdAt, updatedAt, merchantId, paidAt, barId, projectId, closeReason);
     }
 }

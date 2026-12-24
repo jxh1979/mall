@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { Alert, Button, Card, Empty, Input, List, Segmented, Space, Spin, Tag, Typography, message } from "antd";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -17,11 +17,11 @@ type SessionLimit = { sessionRestricted?: boolean; sessionLabel?: string | null;
 
 const SESSION_ENDED = "该权益所在场次已结束、权益已终结";
 
-/** 多人票同票已有人入场：本人份只能在该场次内入场（BSM「转出时，系统须同时向转出人与受赠人明示这一场次限制」）。 */
+/** 多人票同票已有人入场，或同单凑够人数按多人票价买的同伴已入场：本人份只能在该场次内入场（BSM「转出时，系统须同时向转出人与受赠人明示这一场次限制」）。 */
 function sessionLimitText(limit: SessionLimit): string | null {
   if (limit.sessionEnded) return SESSION_ENDED;
   if (!limit.sessionRestricted) return null;
-  return `同票已有人入场：这一人份只能在 ${limit.sessionLabel ?? "该场次"} 场次内入场，该场次结束后权益即告终结`;
+  return `已有同伴入场：这一份只能在 ${limit.sessionLabel ?? "该场次"} 场次内入场，该场次结束后权益即告终结`;
 }
 
 // AUD-077 门票转赠（手机号 / 微信链接·二维码）。clients-R40（BSM「发起转赠后不冻结该权益：在接收人点击“确认领取”之前，原持有人仍然

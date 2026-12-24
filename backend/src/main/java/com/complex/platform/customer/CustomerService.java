@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarRepository;
@@ -411,7 +411,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                 viewer = null; // 公开票价接口：会话失效按匿名展示基础价。
             }
         }
-        java.util.Set<String> eligible = viewer == null ? null : ticketPriceEligibility(viewer);
+        java.util.Set<String> eligible = viewer == null ? null : ticketPriceEligibility(viewer.id());
         String terminal = viewer == null ? null : repository.findSessionByToken(trimToNull(customerToken))
                 .map(CustomerSessionRecord::scene).orElse(null);
         // 第十八批第 1 条：「我的价格」按各票种当前营业日的日期类型（ENUM:187），由票务服务按票种归属算。
@@ -480,7 +480,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                             java.util.Map.of(),
                             // AUD-076：把客人选中的酒吧透传给服务端校验+快照（单店票必填、通票必空）。
                             actual.barId()
-                    ), ticketPriceEligibility(customer));
+                    ), ticketPriceEligibility(customer.id()));
                 }
         );
     }
@@ -503,20 +503,21 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
      * 持本人有效会话的客人即会员；new_customer——同一手机号没买过（本账户无已付门票订单，BSM 第 781 行「同一手机号没买过才算新人」），
      * 注销后重新注册与注销间隔不足一年的不算（ENUM 第 39 行）；student——须票务运营岗人工审核证件＋学信网核验通过（BSM 第 777 行），
      * 即本人有已通过、资格有效期至（预计毕业日期，第十三批裁决第 1 条）不早于今天的学生认证（ROOT-03-R28）；
-     * 团体（需主管审批，BSM 第 1301 行）与渠道价不对客人自助开放。
+     * 多人票价按票面人数乘张数由取价时判（第 1138 条），不在这里；渠道价不对客人自助开放。
      */
-    java.util.Set<String> ticketPriceEligibility(CustomerRecord customer) {
+    @Override
+    public java.util.Set<String> ticketPriceEligibility(String customerId) {
         java.util.Set<String> eligible = new java.util.HashSet<>(java.util.Set.of("member"));
         // 「买过」含已按新人价下单、尚未取消的待付单：同时挂几笔待付单不能都按新人价成交（BSM 第 781 行「同一手机号没买过才算新人」）。
-        boolean bought = ticketingService.listTicketOrdersByCustomerId(customer.id()).stream()
+        boolean bought = ticketingService.listTicketOrdersByCustomerId(customerId).stream()
                 .anyMatch(order -> "paid".equals(order.payStatus()) || (!"cancelled".equals(order.status())
                         && order.priceRuleId() != null && ticketingService.listOrderPriceHits(order.id()).stream()
                                 .anyMatch(hit -> order.priceRuleId().equals(hit.get("rule_id"))
                                         && "new_customer".equals(hit.get("variant_type")))));
-        if (!bought && !repository.reRegisteredWithinOneYear(customer.id())) {
+        if (!bought && !repository.reRegisteredWithinOneYear(customerId)) {
             eligible.add("new_customer");
         }
-        if (studentCertifications != null && studentCertifications.qualifies(customer.id(),
+        if (studentCertifications != null && studentCertifications.qualifies(customerId,
                 LocalDate.now(clock.withZone(com.complex.platform.common.LocalZone.ID)))) {
             eligible.add("student");
         }
@@ -1673,7 +1674,8 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
                 myPrice == null || myPrice.selected() == null ? null : PRICE_BASIS.get(myPrice.selected().variantType()),
                 ticketType.refundable(),
                 ticketType.validityDays(),
-                ticketType.barId() == null ? "综合体通票" : ticketingService.resolveBarName(ticketType.barId()),
+                (ticketType.barId() == null ? "综合体通票" : ticketingService.resolveBarName(ticketType.barId()))
+                        + ticketingService.combinedGroupMinPeople(ticketType.id()).map(COMBINED_GROUP_PRICE_RULE::formatted).orElse(""),
                 ticketingService.ticketTypeEntitlementNames(ticketType.id()),
                 AGE_LIMIT_TEXT,
                 ticketingService.saleProjectIdOf(ticketType.id()),
@@ -1684,8 +1686,11 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
     /** ENUM 第 33 行「全场 18 岁以上方可入场」：门票守则的年龄限制（clients-R9）。 */
     private static final String AGE_LIMIT_TEXT = "全场 18 岁以上方可入场";
 
-    /** ROOT-03-R27「我的价格」命中的资格名称（客人自助只判这三类）。 */
-    private static final Map<String, String> PRICE_BASIS = Map.of("member", "会员价", "new_customer", "新人价", "student", "学生价");
+    /** 第 1138 条 1138-R6（BSM:858「凡与客人有关的规则一律在其消费之前告知：购票时在购票规则中写明」；操作员 2026-12-25「买票时写明」）。 */
+    private static final String COMBINED_GROUP_PRICE_RULE = "；几张票凑满 %d 人按多人票价买的，必须同一场次用完：第一张刷进场后，另外几张只能当场用，场次结束没来的作废、不退";
+
+    /** ROOT-03-R27「我的价格」命中的资格名称；多人票价按人数判（第 1138 条）。 */
+    private static final Map<String, String> PRICE_BASIS = Map.of("member", "会员价", "new_customer", "新人价", "student", "学生价", "group", "多人票");
 
     private <T> PageResponse<T> readPage(
             String successEvent,

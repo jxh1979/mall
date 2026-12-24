@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 票与订单（BSM「查看我的订单、我的票、我的权益和使用记录；「我的票」显示补偿标注及对应人份或次份的实际补偿有效期」；
 // BSM「第三方团购（美团/大众点评/抖音）购买的票按渠道来源在“我的订单/我的票”统一展示……渠道未接入前相关入口置灰、不展示伪造数据」）：
 // - 我的订单：来源、支付与出票状态；未付清的订单在此继续组合支付（components/order-payment）；渠道未接入的入口置灰并注明。
@@ -55,6 +55,7 @@ function orderView(order) {
     channelText: core.formatBusinessStatus(order.salesChannel),
     payText: core.formatBusinessStatus(order.payStatus),
     issueText: core.formatBusinessStatus(order.issueStatus),
+    statusText: order.status === 'cancelled' ? core.formatBusinessStatus(order.closeReason ? 'closed' : order.status) : '',
     summary: `${order.quantity} 张 · ${yuan(order.amountCent || 0)} · 游玩日 ${order.visitDate || '—'}`,
     payable: order.payStatus === 'unpaid' && order.status === 'created' && remainingOf(order) > 0,
   })

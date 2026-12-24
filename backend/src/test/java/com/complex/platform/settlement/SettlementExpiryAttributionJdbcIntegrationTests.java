@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -456,6 +456,62 @@ class SettlementExpiryAttributionJdbcIntegrationTests {
         assertThat(rows(drink)).as("本场未结束不处理").isEmpty();
         expiryJob.expireUnverified(close.plusSeconds(3600));
         assertThat(one(drink).get("unverified_category")).isEqualTo("session_ended");
+        assertThat(((Timestamp) one(drink).get("business_at")).toInstant()).isEqualTo(close);
+    }
+
+    /**
+     * 第 1138 条 1138-R5（操作员 2026-12-25「场次结束没来的作废、不退」；BSM:807「同票已开启的那个场次一经结束即永无法入场，于该场次结束时按本条处理，不等票面
+     * 有效期届满」）：同单按多人票价买的两张单人票，第 1 张入场后第 2 张只有首场次键、没有首次使用时刻——闭店前不处理，闭店后按「从未完成检票环节」结 80.00 元、
+     * 业务时刻＝闭店，再跑不重复；只写着自己用过一次又冲正的普通单人票（两列都有）不提前结。修前闭店后仍不处理，断言即红。
+     */
+    @Test
+    void groupPricedNoShowTicketsSettleWhenTheSharedSessionCloses() {
+        String p = project("gi1138");
+        String bar = merchant("bar", "bar");
+        LocalDate day = LocalDate.of(2012, 3, 1);
+        Instant close = day.plusDays(1).atTime(7, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant();
+        Tk came = ticket("came", p, "web", 1, close.plusSeconds(20 * 86_400));
+        Tk absent = ticket("absent", p, "web", 1, close.plusSeconds(20 * 86_400));
+        Tk reversed = ticket("reversed", p, "web", 1, close.plusSeconds(20 * 86_400));
+        ent(came, "in", 1, "entry", 1, 1, 8000, bar);
+        String noShow = ent(absent, "in", 1, "entry", 1, 0, 8000, bar);
+        String again = ent(reversed, "in", 1, "entry", 1, 0, 8000, bar);
+        jdbc.update("UPDATE issued_entitlements SET order_id = ? WHERE id = ?", came.order(), noShow);
+        jdbc.update("UPDATE ticket_instances SET order_id = ?, seq_in_order = 2 WHERE id = ?", came.order(), absent.parent());
+        jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE id IN (?, ?, ?)", day.toString(), came.parent(), absent.parent(), reversed.parent());
+        jdbc.update("UPDATE ticket_instances SET first_used_at = ? WHERE id IN (?, ?)", Timestamp.from(T), came.parent(), reversed.parent());
+
+        expiryJob.expireUnverified(close.minusSeconds(60));
+        assertThat(rows(noShow)).as("场次未结束不处理").isEmpty();
+        expiryJob.expireUnverified(close.plusSeconds(3600));
+        assertThat(one(noShow)).containsEntry("unverified_category", "never_checked_in").containsEntry("unverified_amount_cent", 8000L);
+        assertThat(((Timestamp) one(noShow).get("business_at")).toInstant()).isEqualTo(close);
+        assertThat(rows(again)).as("普通单人票等票面到期").isEmpty();
+        expiryJob.expireUnverified(close.plusSeconds(21 * 86_400));
+        assertThat(rows(noShow)).hasSize(1);
+    }
+
+    /**
+     * 1138-R5（ENUM:46「其全部权益的可用窗口收窄为该场次」；BSM:800「场次结束时仍未核销的权益即行终结」）：票面 23:30 到点、同伴已开场，朋友次日 01:00 才入场
+     * （1138-R4 放行），他没喝的赠饮 02:30 那次作业不动，闭店后记「场次终结未核销」、业务时刻＝闭店。修前 02:30 就按票面到期结走，断言即红。
+     */
+    @Test
+    void lateFriendUnusedDrinkWaitsForSessionClose() {
+        String p = project("gi1138l");
+        String bar = merchant("bar", "bar");
+        java.time.ZonedDateTime midnight = LocalDate.of(2012, 3, 2).atStartOfDay(com.complex.platform.common.LocalZone.ID);
+        Instant close = midnight.plusHours(7).toInstant();
+        Tk t = ticket("late", p, "web", 1, midnight.minusMinutes(30).toInstant());
+        String entry = ent(t, "in", 1, "entry", 1, 1, 6000, bar);
+        String drink = ent(t, "drink", 1, "drink", 1, 0, 2000, bar);
+        entered(entry, p, bar, midnight.plusHours(1).toInstant());
+        jdbc.update("UPDATE ticket_instances SET first_used_at = ?, first_session_key = '2012-03-01' WHERE id = ?",
+                Timestamp.from(midnight.plusHours(1).toInstant()), t.parent());
+
+        expiryJob.expireUnverified(midnight.plusMinutes(150).toInstant());
+        assertThat(rows(drink)).as("客人闭店前还能喝").isEmpty();
+        expiryJob.expireUnverified(close.plusSeconds(3600));
+        assertThat(one(drink)).containsEntry("unverified_category", "session_ended");
         assertThat(((Timestamp) one(drink).get("business_at")).toInstant()).isEqualTo(close);
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.BusinessDayResolver;
 import java.time.Instant;
@@ -19,6 +19,10 @@ public final class FirstSessionWindow {
 
     /** 父票首场次：label＝场次日期，end＝结束时刻（定不出为 null）。 */
     public record Session(String label, Instant end) {
+        /** 定不出结束时刻的算没结束。 */
+        boolean endedAt(Instant at) {
+            return end != null && !at.isBefore(end);
+        }
     }
 
     /** 转赠向双方明示的场次限制：restricted＝本人份只能在同票已开启的场次内入场，ended＝该场次已结束。 */

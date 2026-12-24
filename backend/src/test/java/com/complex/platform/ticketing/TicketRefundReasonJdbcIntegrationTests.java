@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -194,6 +194,26 @@ class TicketRefundReasonJdbcIntegrationTests {
         assertThatThrownBy(() -> refundService.requestRefund(request("r1-mov", "master_override", entityId, instB)))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code()).isEqualTo("TICKET_INSTANCE_VERIFIED_NO_REFUND");
+    }
+
+    /**
+     * 第 1138 条 1138-R5（操作员 2026-12-25「场次结束没来的作废、不退」；BSM:804「未到场、忘记使用或主动放弃均不构成退款理由」）：同单按多人票价买的两张，甲张只有
+     * 首场次键（同伴已开场、自己没来）且场次已结束——指定退它 409，不指定时只选另一张没用过的；场次还没结束时照旧可退。修前甲张也能申请，断言即红。
+     */
+    @Test
+    void noShowTicketOfEndedSharedSessionCannotBeRefunded() {
+        java.time.LocalDate today = java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID);
+        jdbcTemplate.update("UPDATE ticket_instances SET first_session_key = ? WHERE id = ?", today.minusDays(3).toString(), instA);
+        jdbcTemplate.update("UPDATE issued_entitlements SET used_times = 0 WHERE parent_ticket_id = ?", instB);
+        assertThatThrownBy(() -> refundService.requestRefund(request("gi1138-ended", "event_cancelled", entityId, instA)))
+                .isInstanceOf(ApiException.class).hasMessageContaining("所在场次已结束")
+                .extracting(e -> ((ApiException) e).code()).isEqualTo("TICKET_INSTANCE_VERIFIED_NO_REFUND");
+        assertThat(refundService.requestRefund(new TicketRefundRequest("gi1138-any-" + suffix, "refund", List.of(), orderId, null, "活动取消退票",
+                "original", null, List.of(), "event_cancelled", entityId)).refundAmountCent()).isEqualTo(9900L);
+        assertThat(jdbcTemplate.queryForList("SELECT id || '/' || status FROM ticket_instances WHERE order_id = ? ORDER BY seq_in_order", String.class, orderId))
+                .containsExactly(instA + "/active", instB + "/refund_pending");
+        jdbcTemplate.update("UPDATE ticket_instances SET first_session_key = ? WHERE id = ?", today.toString(), instA);
+        assertThat(refundService.requestRefund(request("gi1138-open", "event_cancelled", entityId, instA)).refundAmountCent()).isEqualTo(9900L);
     }
 
     /**

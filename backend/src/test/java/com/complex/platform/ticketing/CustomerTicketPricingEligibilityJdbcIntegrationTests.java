@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,14 +27,15 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * ROOT-03-R27（BSM 第 733 行「符合后台规则时系统自动判断可用，不符合规则时不能使用」；第 756 行与 ENUM 第 58 行「再计算会员、新人、学生、团体和渠道等
  * 全部符合条件的价格；多种资格价不叠加，选择最终价格最低的一项。订单保存基础价、动态价、全部命中资格价、最终选中价和规则版本」；第 781 行新人判定；
- * 第 821 行各等级均有「票务会员价购买资格」；第 1301 行团体需主管审批）：客人自助购票由系统判资格取最低，不得自选价格规则；团体、渠道价不对客人自助开放。
- * 票价 5000 分；会员价 8 折、新人价 7 折、学生价 5 折、团体 4 折、渠道 3 折。客人端请求按真实形状（蛇形键）。
+ * 第 821 行各等级均有「票务会员价购买资格」）：客人自助购票由系统判资格取最低，不得自选价格规则；多人票价按票面人数乘张数判满几人（第 1138 条），渠道价不对客人自助开放。
+ * 票价 5000 分；会员价 8 折、新人价 7 折、学生价 5 折、多人票价 4 折、渠道 3 折。客人端请求按真实形状（蛇形键）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -76,13 +77,79 @@ class CustomerTicketPricingEligibilityJdbcIntegrationTests {
     }
 
     @Test
-    void groupAndChannelRulesNeverApplyToCustomer() throws Exception {
+    void channelRuleNeverAppliesToCustomer() throws Exception {
         String member = rule("member", 80);
-        rule("group", 40);
         rule("channel", 30);
         rule("student", 50);
         String orderId = f.createOrderId(2);
         assertThat(order(orderId)).containsEntry("amount_cent", 8000L).containsEntry("price_rule_id", member);
+    }
+
+    /**
+     * 第 1138 条 1138-R1（BSM:733「符合后台规则时系统自动判断可用」、BSM:778「多人票双人票、团队票；记录可用人数」）：满 4 人 8 折——单人票 4 张命中、3 张不命中，
+     * 双人票 2 张（共 4 人）命中、1 张不命中；同时有会员价 7 折时取最低、两条都进命中明细。修前多人票价从不参与：4 张收 20000 分，金额断言即红。
+     */
+    @Test
+    void groupPriceAppliesWhenEnoughPeople() throws Exception {
+        String group = groupRule(80, 4);
+        assertThat(order(f.createOrderId(4))).containsEntry("amount_cent", 16000L).containsEntry("price_rule_id", group);
+        assertThat(order(f.createOrderId(3))).containsEntry("amount_cent", 15000L).containsEntry("price_rule_id", null);
+
+        jdbc.update("UPDATE ticket_type_entitlements SET num_people = 2 WHERE ticket_type_id = ?", f.ticketTypeId);
+        assertThat(order(f.createOrderId(2))).containsEntry("amount_cent", 8000L).containsEntry("price_rule_id", group);
+        assertThat(order(f.createOrderId(1))).containsEntry("amount_cent", 5000L).containsEntry("price_rule_id", null);
+
+        String member = rule("member", 70);
+        String both = f.createOrderId(2);
+        assertThat(order(both)).containsEntry("amount_cent", 7000L).containsEntry("price_rule_id", member);
+        assertThat(repository.findTicketOrderPriceHits(both)).extracting(h -> h.get("rule_id")).containsExactlyInAnyOrder(group, member);
+    }
+
+    /** 1138-R1：双人票满 2 人，买 1 张就命中，票种列表「我的价格」写明多人票。修前显示公开价、没有说明：断言即红。 */
+    @Test
+    void doubleTicketShowsGroupPriceAsMyPrice() throws Exception {
+        groupRule(80, 2);
+        jdbc.update("UPDATE ticket_type_entitlements SET num_people = 2 WHERE ticket_type_id = ?", f.ticketTypeId);
+        assertMyPrice(4000, "多人票");
+    }
+
+    /**
+     * 1138-R6（操作员 2026-12-25「买票时写明」；BSM:858「购票时在购票规则中写明」）：要几张票凑人数的多人票价在售时，门票守则的可使用范围写明同场次限制；没有
+     * 多人票价、多人票价已存档、双人票自己就够满 2 人的都不写。写明满几人，满 4 人、满 10 人两档都在售时写 4。修前从不写，第二处断言即红。
+     */
+    @Test
+    void usageScopeTellsTheSameSessionRuleOnlyWhenTicketsAreCombined() throws Exception {
+        assertUsageScope("综合体通票");
+        String group = groupRule(80, 4);
+        groupRule(60, 10);
+        assertUsageScope("综合体通票；几张票凑满 4 人按多人票价买的，必须同一场次用完：第一张刷进场后，另外几张只能当场用，场次结束没来的作废、不退");
+        jdbc.update("UPDATE ticket_price_rules SET archived_at = now() WHERE ticket_type_id = ?", f.ticketTypeId);
+        assertUsageScope("综合体通票");
+        jdbc.update("UPDATE ticket_price_rules SET archived_at = NULL, eligibility_rule = jsonb_set(eligibility_rule, '{min_people}', '2') WHERE id = ?", group);
+        jdbc.update("UPDATE ticket_type_entitlements SET num_people = 2 WHERE ticket_type_id = ?", f.ticketTypeId);
+        assertUsageScope("综合体通票");
+    }
+
+    private void assertUsageScope(String expected) throws Exception {
+        String body = mockMvc.perform(get("/api/v1/customer/ticket-products").header("X-Terminal-Type", "miniapp")
+                        .header("X-Customer-Token", f.token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<String> scopes = JsonPath.read(body, "$.data.items[?(@.ticket_type_id == '" + f.ticketTypeId + "')].usage_scope");
+        assertThat(scopes).containsExactly(expected);
+    }
+
+    /** 第 1138 条 1138-R3（PGM:744「后端接口必须独立校验」）：后台指定新人票价，带没买过票的客人放行，不带客人 409。修前不带客人也 200：状态断言即红。 */
+    @Test
+    void adminOrderNamingNewCustomerPriceChecksTheCustomer() throws Exception {
+        String fresh = rule("new_customer", 70);
+        RequestPostProcessor seller = new StaffRequestFixture(jdbc).staff("usr_b211_seller_" + f.suffix, "platform_admin", f.projectId, null,
+                "ticket.order.create");
+        adminOrder(seller, fresh, Map.of()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_PRICE_RULE_NOT_ELIGIBLE"));
+        adminOrder(seller, fresh, Map.of("customer_id", f.customerId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amount_cent").value(3500));
+        jdbc.update("UPDATE ticket_orders SET pay_status = 'paid', paid_at = now() WHERE customer_id = ?", f.customerId);
+        adminOrder(seller, fresh, Map.of("customer_id", f.customerId)).andExpect(status().isConflict());
     }
 
     @Test
@@ -143,13 +210,17 @@ class CustomerTicketPricingEligibilityJdbcIntegrationTests {
     void ticketProductsShowMyPriceWhenLoggedIn() throws Exception {
         rule("member", 80);
         rule("new_customer", 70);
+        assertMyPrice(3500, "新人价");
+    }
+
+    private void assertMyPrice(int priceCent, String priceBasis) throws Exception {
         String body = mockMvc.perform(get("/api/v1/customer/ticket-products").header("X-Terminal-Type", "miniapp")
                         .header("X-Customer-Token", f.token))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         List<Integer> prices = JsonPath.read(body, "$.data.items[?(@.ticket_type_id == '" + f.ticketTypeId + "')].my_price_cent");
         List<String> basis = JsonPath.read(body, "$.data.items[?(@.ticket_type_id == '" + f.ticketTypeId + "')].my_price_basis");
-        assertThat(prices).containsExactly(3500);
-        assertThat(basis).containsExactly("新人价");
+        assertThat(prices).containsExactly(priceCent);
+        assertThat(basis).containsExactly(priceBasis);
     }
 
     @Test
@@ -169,11 +240,27 @@ class CustomerTicketPricingEligibilityJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_price_rules WHERE id = ?", Integer.class, id)).isZero();
     }
 
+    private ResultActions adminOrder(RequestPostProcessor seller, String priceRule, Map<String, Object> extra) throws Exception {
+        Map<String, Object> body = new java.util.HashMap<>(Map.of("idempotency_key", "b211-order-" + java.util.UUID.randomUUID(),
+                "ticket_type_id", f.ticketTypeId, "quantity", 1, "sales_channel", "admin", "price_rule_id", priceRule));
+        body.putAll(extra);
+        return mockMvc.perform(post("/api/v1/ticketing/orders").with(seller).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body)));
+    }
+
+    private String groupRule(int discount, int minPeople) {
+        return rule("group", discount, Map.of("min_people", minPeople, "min_people_lower", 2, "min_people_upper", 20));
+    }
+
     private String rule(String variant, int discount) {
-        String id = "price_rule_b14_" + variant + "_" + f.suffix;
+        return rule(variant, discount, Map.of());
+    }
+
+    private String rule(String variant, int discount, Map<String, Object> eligibility) {
+        String id = "price_rule_b14_" + variant + eligibility.getOrDefault("min_people", "") + "_" + f.suffix;
         Instant now = Instant.now();
         repository.savePriceRule(new TicketPriceRuleRecord(id, f.ticketTypeId, variant, "derive_from_calendar_price",
-                null, null, null, BigDecimal.valueOf(discount), null, "CNY", "active", Map.of(), now, now));
+                null, null, null, BigDecimal.valueOf(discount), null, "CNY", "active", eligibility, now, now));
         return id;
     }
 

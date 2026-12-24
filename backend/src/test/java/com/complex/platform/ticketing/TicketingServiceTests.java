@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 // 文件版本：V0.04
 
@@ -25,7 +25,6 @@ import com.complex.platform.finance.dto.PaymentIntentRequest;
 import com.complex.platform.finance.RefundAuthorityLimitRecord;
 import com.complex.platform.finance.RefundAuthorizationRepository;
 import com.complex.platform.finance.RefundAuthorizationService;
-import com.complex.platform.finance.RefundAutoRuleRecord;
 import com.complex.platform.ticketing.dto.ConfirmTicketOrderPaymentRequest;
 import com.complex.platform.ticketing.dto.EntitlementTemplateRequest;
 import com.complex.platform.ticketing.dto.StatusChangeRequest;
@@ -2161,23 +2160,11 @@ class TicketingServiceTests {
                 return Optional.empty();
             }
             @Override
-            public boolean isAutoRuleEnabled(String dom, String type, String pid) {
-                return false;
-            }
-            @Override
             public RefundAuthorityLimitRecord saveLimit(RefundAuthorityLimitRecord l) {
                 return l;
             }
             @Override
             public List<RefundAuthorityLimitRecord> listLimits(String projectId) {
-                return List.of();
-            }
-            @Override
-            public RefundAutoRuleRecord saveRule(RefundAutoRuleRecord r) {
-                return r;
-            }
-            @Override
-            public List<RefundAutoRuleRecord> listRules(String projectId) {
                 return List.of();
             }
         };
@@ -4436,7 +4423,7 @@ class TicketingServiceTests {
         }
 
         @Override
-        public int atomicCancelUnpaidOrder(String orderId, java.time.Instant now) {
+        public int atomicCancelUnpaidOrder(String orderId, java.time.Instant now, String closeReason) {
             TicketOrderRecord order = ticketOrders.get(orderId);
             if (order == null || !"unpaid".equals(order.payStatus()) || !"created".equals(order.status())) {
                 return 0;
@@ -4446,7 +4433,7 @@ class TicketingServiceTests {
                     order.quantity(), order.visitDate(), order.salesChannel(), order.buyerPhone(), order.amountCent(),
                     order.dynamicPricingRuleId(), order.baseAmountCent(), order.dynamicAdjustmentCent(), order.currency(),
                     order.payStatus(), order.issueStatus(), "cancelled", order.createdAt(), now, order.merchantId(),
-                    order.paidAt(), order.barId()));
+                    order.paidAt(), order.barId(), order.projectId(), closeReason));
             return 1;
         }
 
@@ -4981,7 +4968,7 @@ class TicketingServiceTests {
         assertThat(pricingService.resolveUnitPrice(ticketType, minus, holidayWednesday)).isEqualTo(11900L);
         assertThat(pricingService.resolveUnitPrice(ticketType, amountDeltaRule(ticketType, "amount-delta-plus", "channel", 500L),
                 LocalDate.parse("2026-07-01"))).isEqualTo(10400L);
-        assertThat(pricingService.resolveUnitPrice(ticketType, amountDeltaRule(ticketType, "amount-delta-floor", "group", -20000L),
+        assertThat(pricingService.resolveUnitPrice(ticketType, amountDeltaRule(ticketType, "amount-delta-floor", "new_customer", -20000L),
                 LocalDate.parse("2026-07-01"))).isZero();
     }
 

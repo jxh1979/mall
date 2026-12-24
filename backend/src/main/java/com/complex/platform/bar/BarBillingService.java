@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -100,7 +100,7 @@ public class BarBillingService {
     }
 
     /**
-     * 分级授权闸（适用所有退款）：退款额按 {@link RefundAuthorizationService#classify} 判档——额度内/规则既定放行，
+     * 分级授权闸（适用所有退款）：退款额按 {@link RefundAuthorizationService#classify} 判档——额度内放行，
      * 超额（REVIEW_REQUIRED）因单步退款无独立复核状态机而直接拒（REFUND_REVIEW_REQUIRED），须由额度内的授权人办理。
      *
      * <p>AUD-007 fail-closed：不再受功能标志控制、不再对平台管理员隐式旁路——闸常在；引擎缺失
@@ -113,7 +113,7 @@ public class BarBillingService {
                     "退款分级授权引擎不可用，超限退款不能自助处理");
         }
         var actor = authorizationService.currentActor();
-        if (refundAuthorizationService.classify(domain, amountCent, actor.id(), null, projectId)
+        if (refundAuthorizationService.classify(domain, amountCent, actor.id(), projectId)
                 == RefundAuthorizationService.RefundTier.REVIEW_REQUIRED) {
             throw ApiException.forbidden("REFUND_REVIEW_REQUIRED",
                     "退款金额超过自助授权限额，须由有权限的审批人处理");

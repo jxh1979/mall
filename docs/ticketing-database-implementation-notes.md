@@ -1,4 +1,4 @@
-# 票务与权益数据库落地说明 V0.13
+# 票务与权益数据库落地说明 V0.14
 
 对应迁移文件（正式 Flyway，权威源）：
 
@@ -47,6 +47,8 @@
 > 当前 `ticket_verifications.status` 的 V067 约束仍为 `success/failed/rejected/reversed/manual_overridden`，缺少业务六态中的 `pending_review/exception`，并保留 HTML 禁止的人工放行技术态；Java 仍有核销 `preview`、`manual-override` 和终端 `offline_verification` 入口。上述均为待修实现缺口，不得反向定义“扫码即核销、无人工放行、必须在线核验”的业务规则。
 >
 > **门票下单支付时限（第十八批 GC 段第 1101 条，2026-12-24）**：时限和上下限存在 `ticket_qr_refresh_config` 的三列里（`payment_limit_minutes`、`payment_limit_min_minutes`、`payment_limit_max_minutes`），出厂 5、1、30 分钟。有全部项目范围 `ticket.product.manage` 的人和最高权限可以在票务策略页改，保存即生效并留痕（`TicketPaymentLimitService`）。`TicketOrderExpiryJob.closeOverdueUnpaidOrders` 每分钟关一轮，每轮读最新时限，已经下的单也按最新时限算，正好满时限的不关。
+>
+> **订单关闭原因（第十八批 GI 段第 1145 条，2026-12-25）**：`ticket_orders` 有可空列 `close_reason`，只有超过支付时限系统自动关闭时写 `timeout`，其余取消都为空。
 
 ## 3. 关键设计说明
 
@@ -190,6 +192,7 @@ settlement_items
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | §2/全文版本 | 版本升至 V0.14；第十八批 GI 段第 1145 条：补 `ticket_orders` 关闭原因列说明 | ENUM:40；待开发清单第 1145 条 |
 | 2026-12-24 | 改 | §2/全文版本 | 版本升至 V0.13；第十八批 GC 段第 1101 条：支付时限缺口已补，改写为现状（存放的三列、谁能改、一分钟关一轮） | ENUM:40；BSM:521；待开发清单第 1101 条 |
 | 2026-12-22 | 改 | §6/全文版本 | 版本升至 V0.12；第十八批 EN 段第 581 条 581-R1：补 `ticket_types` 所属综合体列说明 | PGM:413；待开发清单第 581 条 |
 | 2026-12-22 | 改 | §6/全文版本 | 版本升至 V0.11；第十八批 FK 段第 867 条：固定票号上限改为 64 位（V959），核销记录只存动态码散列 | 整仓审计（2026-12-22）；待开发清单第 867 条；操作员 2026-12-22 定票码 64 位 |

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 门票转赠（BSM「权益转赠允许通过微信、二维码、手机号等形式转赠，但必须按完整权益单位转赠……微信链接或二维码允许多人打开，由最先点击
 // “确认领取”的人取得权益……仅打开转赠页面不算领取」「发起转赠后不冻结该权益：在接收人点击“确认领取”之前，原持有人仍然可以自己使用这份权益，
 // 也可以再次转赠给其他人……以先处理成功的那个动作为准，其余动作自动失效并提示」「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：
@@ -12,12 +12,12 @@ const { qrImage } = require('../../lib/format')
 
 const SESSION_ENDED = '该权益所在场次已结束、权益已终结'
 
-/** 多人票同票已有人入场：本人份只能在该场次内入场。 */
+/** 多人票同票已有人入场，或同单凑够人数按多人票价买的同伴已入场：本人份只能在该场次内入场。 */
 function sessionLimitText(limit) {
   if (!limit) return ''
   if (limit.sessionEnded) return SESSION_ENDED
   if (!limit.sessionRestricted) return ''
-  return `同票已有人入场：这一人份只能在 ${limit.sessionLabel || '该场次'} 场次内入场，该场次结束后权益即告终结`
+  return `已有同伴入场：这一份只能在 ${limit.sessionLabel || '该场次'} 场次内入场，该场次结束后权益即告终结`
 }
 
 function slotsOf(tickets) {

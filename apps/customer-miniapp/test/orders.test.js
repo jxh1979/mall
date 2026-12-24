@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 票与订单：第三方渠道未接入置灰、不展示样例（BSM「渠道未接入前相关入口置灰、不展示伪造数据」）；我的票按父票聚合、补偿标注与使用记录
 // （BSM「查看我的订单、我的票、我的权益和使用记录；「我的票」显示补偿标注及对应人份或次份的实际补偿有效期」）；
 import { beforeEach, expect, test } from "vitest";
@@ -59,6 +59,18 @@ test("pendingOrderShowsFaultNoticesBeforePaying", async () => {
   await flush();
   expect(q(page, "#payment-o1", "#pay-online")).not.toBeNull();
   expect(text(q(page, "#payment-o1", "#pay-fault-notices"))).toBe(notice);
+});
+
+// 第 1145 条（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：待付、人撤、超时关、出票失败取消四单。
+test("cancelledOrdersSayClosedOrCancelled", async () => {
+  const order = (id, over) => ({ id, order_no: id, ticket_type_id: "t1", quantity: 1, sales_channel: "miniapp", amount_cent: 5000,
+    remaining_cent: 0, pay_status: "unpaid", issue_status: "not_issued", status: "cancelled", close_reason: null, ...over });
+  installWx({ ...ROUTES, "GET /api/v1/customer/orders": ok([order("o1", { status: "created" }), order("o2"),
+    order("o3", { close_reason: "timeout" }), order("o4", { pay_status: "paid" })]) }, TOKEN);
+  const page = mount("pages/orders/index");
+  await flush();
+  expect(["o1", "o2", "o3", "o4"].map((id) => text(q(page, `#order-${id}`)).match(/已关闭|已取消/g)))
+    .toEqual([null, ["已取消"], ["已关闭"], ["已取消"]]);
 });
 
 test("compensationTagAndUsageRecordsShown", async () => {

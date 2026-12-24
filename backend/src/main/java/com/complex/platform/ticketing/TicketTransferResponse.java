@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
 
@@ -20,7 +20,7 @@ public record TicketTransferResponse(
         String voidReason,
         Instant createdAt,
         Instant claimedAt,
-        // clients-R40（BSM 第 809 行「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：多人票同票已有人入场＝本人份只能在该场次内入场。
+        // clients-R40（BSM 第 809 行「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：多人票同票已有人入场（1138-R6：或同单按多人票价凑的同伴已入场）＝本人份只能在该场次内入场。
         boolean sessionRestricted,
         String sessionLabel,
         boolean sessionEnded

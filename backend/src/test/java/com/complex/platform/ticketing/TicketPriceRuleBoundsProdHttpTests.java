@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -84,6 +84,23 @@ class TicketPriceRuleBoundsProdHttpTests {
         rejected(type, "student", DELTA + bounds(-1000, 0), "加减金额（分）、下限、上限须同时填写，满足 下限 ≤ 取值 ≤ 上限");
     }
 
+    /** 第 1138 条 1138-R1（BSM:2013「多人票……须同时配置上下限」、BSM:778 双人票起）：多人票价不带、只带取值、取值 1、超过上限、小数、字符串都 400；带齐能存、列表读得回。修前一律 200：状态断言即红。 */
+    @Test
+    void groupPriceNeedsMinPeople() throws Exception {
+        String type = fx.type("多人票价人数票", 10000L, "");
+        String whole = "满几人可用（人）、下限、上限须同时填写整数";
+        String range = "满几人可用（人）、下限、上限须同时填写，满足 2 ≤ 下限 ≤ 取值 ≤ 上限";
+        rejected(type, "group", DISCOUNT + bounds(60, 90), whole);
+        rejected(type, "group", DISCOUNT + bounds(60, 90) + ", \"eligibility_rule\": {\"min_people\": 4}", whole);
+        rejected(type, "group", DISCOUNT + bounds(60, 90) + people("3.5", 2, 20), whole);
+        rejected(type, "group", DISCOUNT + bounds(60, 90) + people("\"4\"", 2, 20), whole);
+        rejected(type, "group", DISCOUNT + bounds(60, 90) + people("1", 1, 20), range);
+        rejected(type, "group", DISCOUNT + bounds(60, 90) + people("21", 2, 20), range);
+        JsonNode saved = listed(fx.data(rule(type, "group", DISCOUNT + bounds(60, 90) + people("4", 2, 20))).path("id").asText())
+                .path("eligibility_rule");
+        assertThat(saved).isEqualTo(json.readTree("{\"min_people\": 4, \"min_people_lower\": 2, \"min_people_upper\": 20}"));
+    }
+
     /** 减 20 元、下限减 30 元、上限减 10 元放行并原样返回、列表带出；会员价不送 200、两列为空；三档固定价都在界内放行。 */
     @Test
     void boundsAreSavedAndReturned() throws Exception {
@@ -119,13 +136,14 @@ class TicketPriceRuleBoundsProdHttpTests {
         JsonNode student = fx.data(rule(pass, "student", DELTA + bounds(-3000, -1000)));
         assertThat(student.path("status").asText()).isEqualTo("draft");
         assertBounds(student, -3000, -1000);
-        fx.data(rule(pass, "group", DISCOUNT + bounds(60, 90)));
+        String group = fx.data(rule(pass, "group", DISCOUNT + bounds(60, 90) + people("4", 2, 20))).path("id").asText();
         fx.data(fx.publish(pass));
         assertThat(jdbc.queryForObject("SELECT reason FROM supervisor_review_decisions WHERE review_id = (SELECT review_id FROM ticket_type_rule_versions"
                 + " WHERE ticket_type_id = ? AND status = 'pending_review')", String.class, pass))
-                .contains("派生价：学生票 · 按基础价减 20.00 元（下限 -30.00 元，上限 -10.00 元）", "派生价：多人票 · 按基础价 80%（下限 60%，上限 90%）");
+                .contains("派生价：学生票 · 按基础价减 20.00 元（下限 -30.00 元，上限 -10.00 元）", "派生价：多人票 · 按基础价 80%（下限 60%，上限 90%），满 4 人可用（下限 2 人，上限 20 人）");
         fx.approve(pass);
         assertThat(stored(student.path("id").asText())).isEqualTo("-3000.00～-1000.00");
+        assertThat(jdbc.queryForObject("SELECT eligibility_rule->>'min_people' FROM ticket_price_rules WHERE id = ?", String.class, group)).isEqualTo("4");
     }
 
     private void rejected(String type, String variant, String fields, String message) throws Exception {
@@ -155,6 +173,10 @@ class TicketPriceRuleBoundsProdHttpTests {
 
     private static String bounds(int min, int max) {
         return ", \"min_value\": " + min + ", \"max_value\": " + max;
+    }
+
+    private static String people(String value, int lower, int upper) {
+        return ", \"eligibility_rule\": {\"min_people\": " + value + ", \"min_people_lower\": " + lower + ", \"min_people_upper\": " + upper + "}";
     }
 
     private static void assertBounds(JsonNode rule, double min, double max) {

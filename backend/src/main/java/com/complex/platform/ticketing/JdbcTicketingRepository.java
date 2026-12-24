@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -481,20 +481,35 @@ class JdbcTicketingRepository implements TicketingRepository {
     @Override
     public int markTicketInstanceFirstUse(String id, String sessionKey, java.time.Instant now) {
         // AUD-066 + AUD 复核 P2-6：原子抢占首场次键。CAS 只在 first_session_key 为空或等于本次 key 时成功（1 行），
-        // 已被别的场次抢占 → 0 行，调用方据此回滚本次消费（并发首刷两 slot 不同场次只放行一个）。first_used_at 仍只写一次。
-        // AUD 复核回归修：num_people <= 1（单人票，含单人多次票）WHERE 恒真恒更新 1 行，场次互斥只对多人票生效，
-        // 单人多次票第二次跨场次/跨日核销不再被 CAS 误伤（first_session_key 顺带写入无害，enforceMultiPersonSameSession 对单人票不比对）。
-        return jdbcTemplate.update("""
+        // 已被别的场次抢占 → 0 行，调用方据此回滚本次消费（并发首刷两 slot 不同场次只放行一个）。first_used_at 与首场次键都只写一次。
+        // AUD 复核回归修：单人票（含单人多次票）自己入过场后恒更新 1 行，第二次跨场次/跨日核销不再被 CAS 误伤。
+        // 第 1138 条 1138-R4：按多人票价凑的几张，首张入场时把键写到同单其余各张、首次使用时刻留空；先按次序锁同单各张，两个朋友同时入场不互等。
+        TicketInstanceRecord ticket = findTicketInstanceById(id).orElse(null);
+        boolean first = ticket != null && ticket.firstSessionKey() == null && boughtTogether(ticket);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("id", id)
+                .addValue("order_id", ticket == null ? null : ticket.orderId())
+                .addValue("session_key", sessionKey, java.sql.Types.VARCHAR)
+                .addValue("now", now.atOffset(java.time.ZoneOffset.UTC));
+        if (first) {
+            jdbcTemplate.queryForList("SELECT id FROM ticket_instances WHERE order_id = :order_id ORDER BY seq_in_order, id FOR UPDATE",
+                    params, String.class);
+        }
+        int marked = jdbcTemplate.update("""
                 UPDATE ticket_instances
                    SET first_used_at = COALESCE(first_used_at, :now),
-                       first_session_key = :session_key,
+                       first_session_key = COALESCE(first_session_key, :session_key),
                        updated_at = :now
                  WHERE id = :id
-                   AND (num_people <= 1 OR first_session_key IS NULL OR first_session_key = :session_key)
-                """, new MapSqlParameterSource()
-                .addValue("id", id)
-                .addValue("session_key", sessionKey, java.sql.Types.VARCHAR)
-                .addValue("now", now.atOffset(java.time.ZoneOffset.UTC)));
+                   AND ((num_people <= 1 AND first_used_at IS NOT NULL) OR first_session_key IS NULL OR first_session_key = :session_key)
+                """, params);
+        if (first && marked == 1) {
+            jdbcTemplate.update("""
+                    UPDATE ticket_instances SET first_session_key = :session_key, updated_at = :now
+                     WHERE order_id = :order_id AND first_session_key IS NULL
+                    """, params);
+        }
+        return marked;
     }
 
     @Override
@@ -1186,17 +1201,19 @@ class JdbcTicketingRepository implements TicketingRepository {
     }
 
     @Override
-    public int atomicCancelUnpaidOrder(String orderId, java.time.Instant now) {
+    public int atomicCancelUnpaidOrder(String orderId, java.time.Instant now, String closeReason) {
         // 2a-5：原子取消未支付订单（仅 created+unpaid 可取消）。返回 1 时调用方才释放库存，防并发重复释放/释放已付订单库存。
         return jdbcTemplate.update("""
                 UPDATE ticket_orders
                    SET status = 'cancelled',
+                       close_reason = :close_reason,
                        updated_at = :now
                  WHERE id = :id
                    AND pay_status = 'unpaid'
                    AND status = 'created'
                 """, new MapSqlParameterSource()
                 .addValue("id", orderId)
+                .addValue("close_reason", closeReason)
                 .addValue("now", now.atOffset(java.time.ZoneOffset.UTC)));
     }
 
@@ -1274,7 +1291,7 @@ class JdbcTicketingRepository implements TicketingRepository {
 
     @Override
     public List<Map<String, Object>> findTicketOrderPriceHits(String orderId) {
-        // 员工、渠道与一体机订单不存命中资格价（列为空）：ROOT-03-R29 归集到客人「我的订单」后照常列出，空即无命中。
+        // 员工与渠道订单不存命中资格价（列为空）：ROOT-03-R29 归集到客人「我的订单」后照常列出，空即无命中。
         List<String> rows = jdbcTemplate.query("SELECT price_hits::text FROM ticket_orders WHERE id = :id", Map.of("id", orderId),
                 (rs, n) -> rs.getString(1));
         String raw = rows.isEmpty() ? null : rows.get(0);

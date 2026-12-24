@@ -1,8 +1,9 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.ticketing.dto.StatusChangeRequest;
 import com.complex.platform.ticketing.dto.TicketPriceRuleRequest;
@@ -14,6 +15,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -221,18 +223,17 @@ public class TicketPricingService {
     /**
      * ROOT-03-R27（BSM 第 756 行、ENUM 第 58 行「先按日期、时段、场次和容量算动态公开价，再计算会员、新人、学生、团体和渠道等全部符合条件的价格；
      * 多种资格价不叠加，选择最终价格最低的一项」；第 782 行「会员价、渠道价、动态价都在对应基础价上……派生」）：动态公开价与各资格价都从日历基础价派生，
-     * 只算客人符合的类型（eligibleVariants，由客人域判定）且在售（未存档、未待删）的规则，取最低。
+     * 只算这一单能用（{@link #usable}）且在售（未存档、未待删）的规则，取最低。
      */
     CustomerPrice resolveCustomerPrice(TicketTypeRecord ticketType, LocalDate visitDate, String salesChannel,
-            Set<String> eligibleVariants) {
+            Set<String> eligibleVariants, int quantity) {
         long base = resolveUnitPrice(ticketType, null, visitDate);
         DynamicPriceResult publicPrice = applyPublishedDynamicPricing(ticketType.id(), visitDate, salesChannel, base);
         long best = publicPrice.finalUnitPriceCent();
         TicketPriceRuleRecord selected = null;
         List<Map<String, Object>> hits = new java.util.ArrayList<>();
         for (TicketPriceRuleRecord rule : repository.listPriceRules()) {
-            if (!ticketType.id().equals(rule.ticketTypeId()) || !"active".equals(rule.status()) || rule.archivedAt() != null
-                    || !"none".equals(rule.deleteStatus()) || !eligibleVariants.contains(rule.variantType())) {
+            if (!onSale(rule, ticketType.id()) || !usable(rule, eligibleVariants, quantity)) {
                 continue;
             }
             long price = resolveUnitPrice(ticketType, rule, visitDate);
@@ -244,6 +245,50 @@ public class TicketPricingService {
             }
         }
         return new CustomerPrice(base, publicPrice, hits, selected, best);
+    }
+
+    /**
+     * 第 1138 条（BSM:733「不符合规则时不能使用」）：多人票价按票面人数（该票种权益绑定人数的最大值，同出票口径）乘张数判满几人，没填过满几人的不能用；
+     * 其余看客人资格（eligibleVariants，由客人域判定）。
+     */
+    boolean usable(TicketPriceRuleRecord rule, Set<String> eligibleVariants, int quantity) {
+        if (!"group".equals(rule.variantType())) {
+            return eligibleVariants.contains(rule.variantType());
+        }
+        return rule.eligibilityRule().get("min_people") instanceof Number min
+                && (long) ticketPeople(rule.ticketTypeId()) * quantity >= min.longValue();
+    }
+
+    /** 1138-R6：该票种在售的、要几张票才凑够人数的多人票价里，最少满几人；没有为空。 */
+    Optional<Integer> combinedGroupMinPeople(String ticketTypeId) {
+        return repository.listPriceRules().stream()
+                .filter(rule -> onSale(rule, ticketTypeId) && rule.needsCombining(ticketPeople(ticketTypeId)))
+                .map(rule -> ((Number) rule.eligibilityRule().get("min_people")).intValue()).min(Integer::compare);
+    }
+
+    private static boolean onSale(TicketPriceRuleRecord rule, String ticketTypeId) {
+        return ticketTypeId.equals(rule.ticketTypeId()) && "active".equals(rule.status()) && rule.archivedAt() == null
+                && "none".equals(rule.deleteStatus());
+    }
+
+    /** 单张票面人数，同出票口径。 */
+    private int ticketPeople(String ticketTypeId) {
+        return repository.listTicketTypeEntitlements(ticketTypeId).stream().mapToInt(TicketTypeEntitlementRecord::numPeople).reduce(1, Math::max);
+    }
+
+    /** 第 1138 条（BSM:2013「多人票……须同时配置上下限」）：多人票价须在 eligibility_rule 里填齐满几人可用及其下限、上限，整数、最少 2 人（双人票起，BSM:778）。 */
+    static void requireMinPeople(String variantType, Map<String, Object> eligibilityRule) {
+        if (!"group".equals(variantType)) {
+            return;
+        }
+        Map<String, Object> rule = eligibilityRule == null ? Map.of() : eligibilityRule;
+        for (String key : List.of("min_people", "min_people_lower", "min_people_upper")) {
+            if (!(rule.get(key) instanceof Integer || rule.get(key) instanceof Long)) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "满几人可用（人）、下限、上限须同时填写整数");
+            }
+        }
+        ParameterBounds.require("满几人可用（人）", 2, (Number) rule.get("min_people_lower"), (Number) rule.get("min_people"),
+                (Number) rule.get("min_people_upper"), null);
     }
 
     /**
@@ -260,8 +305,7 @@ public class TicketPricingService {
                 today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY)))) {
             bases.add(resolveUnitPrice(ticketType, null, day, false));
             for (TicketPriceRuleRecord rule : repository.listPriceRules()) {
-                if (ticketTypeId.equals(rule.ticketTypeId()) && "active".equals(rule.status()) && rule.archivedAt() == null
-                        && "none".equals(rule.deleteStatus())) {
+                if (onSale(rule, ticketTypeId)) {
                     bases.add(resolveUnitPrice(ticketType, rule, day, false));
                 }
             }

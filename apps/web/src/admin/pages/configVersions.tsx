@@ -1,11 +1,11 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps } from "../types";
 import { person } from "./retro/PoolOverflowApply";
 
-// 第 1136 条 1136-R8（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案」）：物业费单价、退款额度与规则、会员等级、签到、生日加倍
+// 第 1136 条 1136-R8（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案」）：物业费单价、退款额度、会员等级、签到、生日加倍
 // 在各自业务页提交、按版本列出，这里是三个页面共用的几列、提示和撤回。
 export type ConfigVersion = {
   id: string; status?: string; isDraft?: boolean; effectiveFrom?: string | null; updatedBy?: string | null; updatedByName?: string | null;

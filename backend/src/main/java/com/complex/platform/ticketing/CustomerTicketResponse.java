@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.time.Instant;
 
@@ -38,12 +38,12 @@ public record CustomerTicketResponse(
     }
 
     static CustomerTicketResponse of(IssuedEntitlementRecord record, String ticketName, String ticketNo) {
-        return ofWithTransfer(record, ticketName, ticketNo, null);
+        return ofWithTransfer(record, ticketName, ticketNo, null, record.status());
     }
 
     static CustomerTicketResponse ofWithTransfer(IssuedEntitlementRecord record, String ticketName, String ticketNo,
-            String transferState) {
-        return new CustomerTicketResponse(record.id(), ticketName, record.entitlementType(), record.status(),
+            String transferState, String status) {
+        return new CustomerTicketResponse(record.id(), ticketName, record.entitlementType(), status,
                 record.totalTimes(), record.usedTimes(), record.remainingTimes(), record.numPeople(),
                 record.validFrom(), record.validTo(),
                 record.parentTicketId(), record.slotIndex(), ticketNo, transferState,

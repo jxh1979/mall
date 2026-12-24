@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -121,6 +121,8 @@ class TicketAutoIssueOnPaymentJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("TICKET_ISSUE_FAILED_REFUNDING"));
 
         assertThat(f.order(orderId)).containsEntry("status", "cancelled");
+        // 1145-R1：不是超时关的，关闭原因为空，显示「已取消」。
+        f.listOrders().andExpect(jsonPath("$.data.items[0].close_reason").value(org.hamcrest.Matchers.nullValue()));
         assertThat(f.entitlements(orderId)).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM finance_payment_intents WHERE id = ?", String.class, intentId))
                 .isEqualTo("succeeded");

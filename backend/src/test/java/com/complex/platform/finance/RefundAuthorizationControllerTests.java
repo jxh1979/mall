@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.finance;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -17,7 +17,6 @@ import com.complex.platform.common.api.GlobalExceptionHandler;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.config.SecurityConfig;
 import com.complex.platform.finance.dto.RefundAuthorityLimitRequest;
-import com.complex.platform.finance.dto.RefundAutoRuleRequest;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -64,8 +63,8 @@ class RefundAuthorizationControllerTests {
     void listLimitsUsesViewPermissionAndPageShape() throws Exception {
         Instant now = Instant.parse("2026-06-14T00:00:00Z");
         when(service.listLimits(org.mockito.ArgumentMatchers.any())).thenReturn(new PageResponse<>(
-                List.of(new com.complex.platform.evidence.ConfigVersionRow<>(new RefundAuthorityLimitRecord(
-                        "refund_limit_staff_op1_ticket", "staff", "op1", "ticket", 50000L, null, "active", now, now), null)),
+                List.of(new RefundAuthorizationConfigService.LimitRow(new RefundAuthorityLimitRecord(
+                        "refund_limit_staff_op1_ticket", "staff", "op1", "ticket", 50000L, null, "active", now, now), null, null)),
                 1, 50, 1));
 
         mockMvc.perform(get("/api/v1/finance/refund-authority/limits")
@@ -116,61 +115,6 @@ class RefundAuthorizationControllerTests {
                                   "subject_id": "op1",
                                   "refund_domain": "ticket",
                                   "limit_amount_cent": 50000
-                                }
-                                """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.message").value("请勿重复提交，请刷新后再试"));
-    }
-
-    @Test
-    void listRulesUsesViewPermission() throws Exception {
-        when(service.listRules(org.mockito.ArgumentMatchers.any())).thenReturn(new PageResponse<>(List.of(), 1, 50, 0));
-
-        mockMvc.perform(get("/api/v1/finance/refund-authority/rules")
-                        .with(user("admin").roles("P0_SMOKE")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(0));
-
-        verify(authorizationService).requirePermission("refund.authority.view");
-    }
-
-    @Test
-    void upsertRuleUsesManagePermission() throws Exception {
-        Instant now = Instant.parse("2026-06-14T00:00:00Z");
-        when(service.upsertRule(any(RefundAutoRuleRequest.class), any())).thenReturn(new RefundAutoRuleRecord(
-                "refund_rule_ticket_expired_unused", "ticket", "expired_unused", true, null, "active", now, now));
-
-        mockMvc.perform(post("/api/v1/finance/refund-authority/rules")
-                        .with(user("admin").roles("P0_SMOKE"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "idempotency_key": "rule-1",
-                                  "refund_domain": "ticket",
-                                  "rule_type": "expired_unused",
-                                  "enabled": true,
-                                  "project_id": "venue-1",
-                                  "effective_from": "2026-06-15"
-                                }
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value("refund_rule_ticket_expired_unused"))
-                .andExpect(jsonPath("$.data.enabled").value(true));
-
-        verify(authorizationService).requireConfigScope(eq("refund.authority.manage"), any(), eq("venue-1"));
-    }
-
-    @Test
-    void upsertRuleMissingIdempotencyKeyReturnsValidationFailed() throws Exception {
-        mockMvc.perform(post("/api/v1/finance/refund-authority/rules")
-                        .with(user("admin").roles("P0_SMOKE"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "refund_domain": "ticket",
-                                  "rule_type": "expired_unused",
-                                  "enabled": true
                                 }
                                 """))
                 .andExpect(status().isBadRequest())

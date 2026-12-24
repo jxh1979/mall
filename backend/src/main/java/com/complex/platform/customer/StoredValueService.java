@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
@@ -400,7 +400,8 @@ public class StoredValueService {
             throw ApiException.forbidden("STORED_VALUE_CUSTOMER_MISMATCH", "仅可支付本人订单");
         }
         if ("cancelled".equals(order.status())) {
-            throw ApiException.conflict("ORDER_CANCELLED", "订单已取消");
+            throw ApiException.conflict("ORDER_CANCELLED",
+                    order.closeReason() == null ? "订单已取消" : "订单超过支付时限，已关闭，请重新下单");
         }
         // 第十八批 BN 段第 261 条 261-B05-R1（PGM:303「同一个操作被重复提交，系统只认一次，不会因为重试就重复扣款、重复入账或重复核销」、
         // 行末「同一次操作重复提交时，返回第一次的结果并提示已完成。」；PGM:528「⑤同一笔操作重复提交不重复生效（重复点击、网络重发、渠道重复回调都只算一次）」；

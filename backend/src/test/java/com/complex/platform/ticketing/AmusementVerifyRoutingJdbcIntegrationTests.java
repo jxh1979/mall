@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -56,9 +56,14 @@ class AmusementVerifyRoutingJdbcIntegrationTests {
     private final List<AmusementTicketJdbcFixture.Data> seeded=new ArrayList<>();
     private final List<String> entryCodes=new ArrayList<>();
     private final List<AmusementTicketJdbcFixture.Data> projects=new ArrayList<>();
+    private final List<String> priceRules=new ArrayList<>();
 
     @AfterEach void cleanup(){
         try {
+            for(String rule:priceRules){
+                jdbc.update("UPDATE ticket_orders SET price_rule_id=NULL WHERE price_rule_id=?",rule);
+                jdbc.update("DELETE FROM ticket_price_rules WHERE id=?",rule);
+            }
             for(String entry:entryCodes){
                 com.complex.platform.support.AppendOnlyTestBypass.update(jdbc,"DELETE FROM settlement_transactions WHERE entitlement_id=?",entry);
                 jdbc.update("DELETE FROM ticket_verifications WHERE entitlement_id=?",entry);
@@ -263,6 +268,29 @@ class AmusementVerifyRoutingJdbcIntegrationTests {
         var session=ticketing.findFirstSession(f.parent()).orElseThrow();
         assertThat(session.label()).isEqualTo(day);
         assertThat(session.end()).isNotNull();
+    }
+
+    // 第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778「必须在同一场次内核销」）：当天不限次的纯游乐票同单两张、按多人票价凑够人数
+    // （单人票满 2 人、双人票满 4 人各一遍），第 1 张入场后第 2 张键已写上；把首场次键挪到上一营业日（模拟次日）后第 2 张 409、不扣次。修前第 2 张照放，状态断言即红。
+    @Test void groupPricedDayTicketsShareOneBusinessDay() throws Exception {
+        seed(1,10,"unlimited_in_day");
+        for(int people:List.of(1,2)){
+            var first=AmusementTicketJdbcFixture.anotherTicket(jdbc,f,1,"unlimited_in_day");
+            var second=AmusementTicketJdbcFixture.anotherTicket(jdbc,f,1,"unlimited_in_day");
+            seeded.add(second);seeded.add(first);
+            String rule="ajf_rule_"+first.code();priceRules.add(rule);
+            ticketing.savePriceRule(new TicketPriceRuleRecord(rule,first.type(),"group","derive_from_calendar_price",null,null,null,
+                    java.math.BigDecimal.valueOf(80),null,"CNY","active",Map.of("min_people",people*2),java.time.Instant.now(),java.time.Instant.now()));
+            jdbc.update("UPDATE ticket_orders SET price_rule_id=?,quantity=2 WHERE id=?",rule,first.order());
+            jdbc.update("UPDATE ticket_instances SET num_people=? WHERE id IN (?,?)",people,first.parent(),second.parent());
+            jdbc.update("UPDATE ticket_instances SET order_id=?,seq_in_order=2 WHERE id=?",first.order(),second.parent());
+            jdbc.update("UPDATE issued_entitlements SET order_id=? WHERE id=?",first.order(),second.entitlement());
+            http(first.code(),"gi1138_p"+people+"a").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("success"));
+            jdbc.update("UPDATE ticket_instances SET first_session_key=(CAST(first_session_key AS DATE)-1)::text WHERE order_id=?",first.order());
+            http(second.code(),"gi1138_p"+people+"b").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.detail_code").value("MULTI_PERSON_CROSS_SESSION_FORBIDDEN"));
+            assertThat(used(second)).isZero();
+        }
     }
 
     // 第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」；ENUM:144「含一人多次票当天多次入场、当天不限次数一类表述」；

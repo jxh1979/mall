@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
@@ -247,6 +247,7 @@ public class TicketCatalogService {
                 ParameterBounds.require("折扣（百分数）", 0, actual.minValue(), actual.discountRate(), actual.maxValue(), 100);
             }
         }
+        TicketPricingService.requireMinPeople(variantType, actual.eligibilityRule());
         Instant now = Instant.now();
         // 第十八批 AS 段 297-R2（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」；裁决 61「改动另存一份
         //   草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架跨域组合通票新建派生价只存进草稿版、返回草稿态，不进现表，获批时写入。

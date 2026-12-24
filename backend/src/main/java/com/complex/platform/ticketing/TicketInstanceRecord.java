@@ -24,6 +24,14 @@ public record TicketInstanceRecord(
         // AUD-076 单店票挂酒吧：出票时从订单快照的酒吧商户 id；null=通票/平台票。
         String barId
 ) {
+    /**
+     * 第 1138 条 1138-R4：没入场的人只能在 firstSessionKey 那个场次入场——多人票有人入过场，或同单按多人票价凑人数的同伴已入场
+     * （同伴入场时写上本张的键，本张 firstUsedAt 仍为空）。
+     */
+    boolean sameSessionBound() {
+        return firstSessionKey != null && (numPeople > 1 || firstUsedAt == null);
+    }
+
     // ponytail: AUD-076 前的 14 参构造点（既有测试/直发）不带 barId，默认 null（通票）。
     public TicketInstanceRecord(
             String id, String ticketNo, String orderId, String ticketTypeId, int seqInOrder, int numPeople,

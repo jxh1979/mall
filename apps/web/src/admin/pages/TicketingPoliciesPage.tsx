@@ -1,8 +1,8 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
-import { BoundsInputs, inBounds } from "../components/BoundsInputs";
+import { BoundsInputs, inBounds, inWholeBounds } from "../components/BoundsInputs";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps } from "../types";
 import { PermissionButton } from "../security/Can";
@@ -16,7 +16,7 @@ import { RowActions, type RowAction } from "../components/RowActions";
 import { BarArrivalReminderSection, TicketExpiryReminderSection, TicketPaymentLimitSection } from "./CustomerFacingSettingsSections";
 import { dynamicAdjustment, dynamicConditions } from "./DynamicPricingPage";
 import { TicketRefundableRequest } from "./TicketRefundableRequest";
-import { priceBounds, priceModeLabel, priceModeValue } from "./ticketPriceModes";
+import { priceBounds, priceModeLabel, priceModeValue, type MinPeopleRule } from "./ticketPriceModes";
 import { TICKET_SALE_STATUS_LABELS, TicketTypeSaleSettings, saleTimeLabel } from "./TicketTypeSaleSettings";
 import { ConcessionApplicationSelect } from "./TicketConcessionApplicationSelect";
 import { TicketFinalApproverField } from "./TicketFinalApproverField";
@@ -81,6 +81,7 @@ type PriceRuleRow = {
   // 1100-R10：下限、上限，折扣是百分数，固定价与加减金额是分；空＝没填过。
   minValue?: number | null;
   maxValue?: number | null;
+  eligibilityRule?: MinPeopleRule | null;
   status: string;
   archivedAt?: string | null;
   deleteStatus?: string;
@@ -203,7 +204,7 @@ type RuleVersionRow = {
   // 第十八批 AS 段 297-R4（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」）：版本另记的两份清单。
   priceRules: Array<{ id: string; variantType: string; priceMode: string; weekdayPriceCent: number | null; weekendPriceCent: number | null;
     holidayPriceCent: number | null; discountRate: number | string | null; channelId: string | null; adjustmentAmountCent?: number | null;
-    minValue?: number | string | null; maxValue?: number | string | null }>;
+    minValue?: number | string | null; maxValue?: number | string | null; eligibilityRule?: MinPeopleRule | null }>;
   dynamicPricingRules: Array<{ id: string; ruleName: string; priority: number; effectiveFrom: string; effectiveTo: string; salesChannel: string | null;
     adjustmentType: string; adjustmentRate: number | string | null; adjustmentAmountCent: number | null;
     conditionRule?: { timeFrom?: string; timeTo?: string; daySoldMin?: number } | null }>;
@@ -287,7 +288,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   // 区3 通票组装（票种绑权益）
   const [bindForm, setBindForm] = React.useState({ ticketTypeId: "", templateId: "", quantity: "1", totalTimes: "1", numPeople: "1", componentPriceYuan: "", costBearer: "", applicationId: "" });
   // 区4 派生价规则
-  const [ruleForm, setRuleForm] = React.useState({ ticketTypeId: "", variantType: "new_customer", priceMode: "derive_from_calendar_price", discount: "80", fixedYuan: "", amountYuan: "", min: "", max: "" }); // 第十八批 AT 段 334-R1：折扣按百分数（80＝八折），同后端 0～100。
+  const [ruleForm, setRuleForm] = React.useState({ ticketTypeId: "", variantType: "new_customer", priceMode: "derive_from_calendar_price", discount: "80", fixedYuan: "", amountYuan: "", min: "", max: "", minPeople: "", minPeopleLower: "", minPeopleUpper: "" }); // 第十八批 AT 段 334-R1：折扣按百分数（80＝八折），同后端 0～100。
   // 批3 第三方券:把权益模板配成第三方券 + 对账文件核销回流导入。
   const [pvConfig, setPvConfig] = React.useState({ templateId: "", settlementMode: "free_marketing", partnerKind: "merchant", partnerId: "", internalYuan: "" });
   const [pvRedeem, setPvRedeem] = React.useState({ code: "", redeemedDate: "", externalRef: "" });
@@ -738,6 +739,12 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       setGlobalError(`派生价、下限、上限（${percent ? "%" : "元"}）须同时填写，且 ${amountDelta ? "" : "0 ≤ "}下限 ≤ 派生价 ≤ 上限${percent ? " ≤ 100" : ""}`);
       return;
     }
+    // 第 1138 条（BSM:2013；BSM:778 双人票起）：多人票价另填满几人可用及其下限、上限。
+    const group = ruleForm.variantType === "group";
+    if (group && !inWholeBounds(ruleForm.minPeople, ruleForm.minPeopleLower, ruleForm.minPeopleUpper, 2)) {
+      setGlobalError("满几人可用、下限、上限（人）须同时填写整数，且 2 ≤ 下限 ≤ 满几人可用 ≤ 上限");
+      return;
+    }
     const bound = (value: string) => (!bounded ? null : percent ? Number(value) : Math.round(Number(value) * 100));
     try {
       const saved = await api.post<{ status?: string }>("/api/v1/ticketing/price-rules", {
@@ -752,6 +759,8 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         holiday_price_cent: fixed ? Math.round(Number(ruleForm.fixedYuan) * 100) : null,
         min_value: bound(ruleForm.min),
         max_value: bound(ruleForm.max),
+        ...(group ? { eligibility_rule: { min_people: Number(ruleForm.minPeople), min_people_lower: Number(ruleForm.minPeopleLower),
+          min_people_upper: Number(ruleForm.minPeopleUpper) } } : {}),
       });
       // 第十八批 AS 段 297-R4（第十八批裁决 63、61）：已上架跨域组合通票的派生价只存进规则草稿版（后端回 draft），提交审批获批后生效。
       if (saved?.status === "draft") {
@@ -1948,6 +1957,13 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         )}
         <BoundsInputs name="派生价" unit={ruleForm.priceMode === "derive_from_calendar_price" ? "%" : "元"} min={ruleForm.min} max={ruleForm.max}
           testId="price-rule-bounds" onChange={(min, max) => setRuleForm({ ...ruleForm, min, max })} />
+        {ruleForm.variantType === "group" ? (
+          <>
+            <input aria-label="满几人可用（人）" type="number" min={2} step={1} value={ruleForm.minPeople} onChange={(event) => setRuleForm({ ...ruleForm, minPeople: event.target.value })} placeholder="满几人可用（人）" />
+            <BoundsInputs name="满几人可用" unit="人" min={ruleForm.minPeopleLower} max={ruleForm.minPeopleUpper} testId="price-rule-people"
+              onChange={(minPeopleLower, minPeopleUpper) => setRuleForm({ ...ruleForm, minPeopleLower, minPeopleUpper })} />
+          </>
+        ) : null}
         <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.price_variant.manage"]} data-testid="price-rule-create"
           {...pricingGate(pricingScope, tickets.find((t) => t.id === ruleForm.ticketTypeId)?.barId)} onClick={() => void createRule()}>
           新建派生价

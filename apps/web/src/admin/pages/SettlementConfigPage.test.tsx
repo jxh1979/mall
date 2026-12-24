@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1656,8 +1656,8 @@ describe("SettlementConfigPage 按范围办草案、日期两头与生效日期�
       { idempotencyKey: expect.any(String), projectId: "prj_1", earliestDays: 5, latestDays: 60, effectiveFrom: "2026-12-24" }));
   });
 
-  it("1136-R8、1139-R4：待复核队列里业务页的六类和生效日期范围写中文名，都不给下线", async () => {
-    const groups = { property_fee_rate: "物业费单价", refund_authority_limit: "退款额度", refund_auto_rule: "退款自动放行规则", member_level: "会员等级",
+  it("1136-R8、1139-R4：待复核队列里业务页的五类和生效日期范围写中文名，都不给下线", async () => {
+    const groups = { property_fee_rate: "物业费单价", refund_authority_limit: "退款额度", member_level: "会员等级",
       check_in_tier: "签到奖励", birthday_rule: "生日加倍规则", effective_date_range: "生效日期范围" };
     renderPage(makeApi(vi.fn().mockResolvedValue(overviewOf(Object.keys(groups).map((group) => draft(`d_${group}`, group, { projectId: null, canHandle: true }))))));
     await waitFor(() => expect(Object.keys(groups).map((group) => screen.queryByTestId(`settlement-config-draft-d_${group}`)?.firstElementChild?.textContent)).toEqual(Object.values(groups)));

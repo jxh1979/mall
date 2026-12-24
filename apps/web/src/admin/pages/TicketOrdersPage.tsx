@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -108,7 +108,7 @@ const VERIFICATION_RESULT_REASON_LABELS: Record<string, string> = {
   entitlement_used_up: "该权益剩余次数已用完",
   entitlement_used: "该权益剩余次数已用完且当前营业日没有有效激活",
   ticket_instance_refund_in_progress: "该票已被冻结（退款中、已退款或转赠中），不能核销",
-  multi_person_cross_session_forbidden: "多人票各人份额必须在同一场次内核销，不能跨场次/日期",
+  multi_person_cross_session_forbidden: "多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期",
   entitlement_provider_mismatch: "该权益只能在发放它的商户核销",
   entitlement_not_amusement: "该权益不是游乐类权益",
   entitlement_not_for_project: "该权益未绑定到此游乐项目",
@@ -431,7 +431,7 @@ export function TicketOrdersPage({ api, setActionResult, setGlobalError, effecti
         { label: TEXT.amount, value: formatAmount(order.amountCent) },
         { label: TEXT.payStatus, value: formatBusinessStatus(order.payStatus) },
         { label: TEXT.issueStatus, value: formatBusinessStatus(order.issueStatus) },
-        { label: TEXT.status, value: formatBusinessStatus(order.status) },
+        { label: TEXT.status, value: formatBusinessStatus(order.closeReason ? "closed" : order.status) },
         { label: TEXT.createdAt, value: cnDate(order.createdAt) },
         { label: TEXT.paidAt, value: cnDate(order.paidAt) },
         { label: "订单编号", value: order.id },
@@ -514,7 +514,7 @@ export function TicketOrdersPage({ api, setActionResult, setGlobalError, effecti
                   <td>{formatAmount(order.amountCent)}</td>
                   <td>{formatBusinessStatus(order.payStatus)}</td>
                   <td>{formatBusinessStatus(order.issueStatus)}</td>
-                  <td>{formatBusinessStatus(order.status)}</td>
+                  <td>{formatBusinessStatus(order.closeReason ? "closed" : order.status)}</td>
                   <td>{cnDate(order.createdAt)}</td>
                   <td data-testid={`ticket-order-paid-at-${order.id}`}>{cnDate(order.paidAt)}</td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看订单详情" onClick={(event) => { event.stopPropagation(); openOrderDetail(order); }}>查看详情</button></td></tr>

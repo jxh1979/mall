@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import java.util.List;
 import java.util.Map;
@@ -100,6 +100,12 @@ public interface TicketingRepository {
 
     default List<TicketInstanceRecord> listTicketInstancesByOrderId(String orderId) {
         return java.util.List.of();
+    }
+
+    /** 第 1138 条 1138-R4：这张票是和同单别的票一起凑够人数、按多人票价买的（单张自己就够人数的不算）。 */
+    default boolean boughtTogether(TicketInstanceRecord ticket) {
+        return Optional.ofNullable(ticket.orderId()).flatMap(this::findTicketOrderById).map(TicketOrderRecord::priceRuleId)
+                .flatMap(this::findPriceRuleById).filter(rule -> rule.needsCombining(ticket.numPeople())).isPresent();
     }
 
     /** AUD-066 + AUD 复核 P2-6：原子抢占父票首场次键（写一次）。命中 0 行=已被别的场次抢占→调用方回滚消费。
@@ -433,8 +439,8 @@ public interface TicketingRepository {
     // 退款冻结（2a-3）：退款审批通过 → 把 active 权益置 refunded（不可再核销）。返回受影响行数（幂等：已 refunded 返回 0）。
     int freezeEntitlementForRefund(String id, java.time.Instant updatedAt);
 
-    // 库存超时释放（2a-5）：原子取消未支付订单（仅 created+unpaid）。返回 1 时调用方才回补库存（防并发重复释放）。
-    int atomicCancelUnpaidOrder(String orderId, java.time.Instant now);
+    // 库存超时释放（2a-5）：原子取消未支付订单（仅 created+unpaid）。返回 1 时调用方才回补库存（防并发重复释放）。closeReason：超时关闭传 timeout，其余传空。
+    int atomicCancelUnpaidOrder(String orderId, java.time.Instant now, String closeReason);
 
     // 库存超时释放（2a-5）：列出超时未支付订单（created+unpaid 且 created_at < cutoff），供定时任务回补库存。
     List<TicketOrderRecord> listExpiredUnpaidOrders(java.time.Instant cutoff);

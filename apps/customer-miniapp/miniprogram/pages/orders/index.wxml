@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>查看订单与门票需要先登录</view>
@@ -22,7 +22,7 @@
       <view wx:if="{{loading}}" class="hint">加载中……</view>
       <view wx:elif="{{!shownOrders.length}}" class="hint">暂无订单</view>
       <view wx:for="{{shownOrders}}" wx:key="id" id="order-{{item.id}}" class="item">
-        <view>订单 {{item.orderNo}} <text class="tag">{{item.channelText}}</text><text class="tag">{{item.payText}}</text><text class="tag">{{item.issueText}}</text></view>
+        <view>订单 {{item.orderNo}} <text class="tag">{{item.channelText}}</text><text class="tag">{{item.payText}}</text><text class="tag">{{item.issueText}}</text><text wx:if="{{item.statusText}}" class="tag">{{item.statusText}}</text></view>
         <view class="hint">{{item.summary}}</view>
         <order-payment wx:if="{{item.payable}}" id="payment-{{item.id}}" order="{{item}}" bind:change="onOrderChange" />
       </view>

@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -183,7 +183,7 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("member_levels")).isEmpty();
     }
 
-    /** 1091-R5（BSM:830「按连续天数阶梯奖励积分」）：发奖固定取全平台的档位，只按综合体建的取不到。 */
+    /** 1091-R5（BSM:830「按连续天数阶梯奖励积分」）：发奖固定取全平台的档位，库里只有综合体的不算；只管本综合体的人存不了（1127-R1）。 */
     @Test
     void checkInRewardsNeedANationwideTier() throws Exception {
         String none = "没有在用的连续签到奖励档位，不送就建一档填 0 分";
@@ -191,12 +191,11 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("member_levels")).contains(none);
         checkInTier(project);
         assertThat(missing("member_levels")).contains(none);
-        // 全国会员运营负责人自己也有所属综合体；只到本人综合体的账号不填编号照旧写进本人综合体。
         WebLoginFixture web = new WebLoginFixture(mvc, jdbc);
         RequestPostProcessor local = web.staff("b200_local_" + s, "staff", project, null, "customer.loyalty.manage");
         MockHttpServletResponse own = saveTier(local, 9);
-        assertThat(own.getStatus()).isEqualTo(200);
-        assertThat(json.readTree(own.getContentAsByteArray()).path("data").path("project_id").asText()).isEqualTo(project);
+        assertThat(own.getStatus()).isEqualTo(403);
+        assertThat(json.readTree(own.getContentAsByteArray()).path("detail_code").asText()).isEqualTo("FORBIDDEN");
         assertThat(missing("member_levels")).contains(none);
         MockHttpServletResponse saved = saveTier(nationwide("nation", "customer.loyalty.manage"), 7);
         assertThat(saved.getStatus()).isEqualTo(200);
@@ -512,11 +511,10 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(response.getStatus()).as(response.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(200);
     }
 
-    /** 页面「连续签到阶梯奖励」保存：综合体编号留空，不送的填 0 分。 */
+    /** 页面「连续签到阶梯奖励」保存：不送的填 0 分。 */
     private MockHttpServletResponse saveTier(RequestPostProcessor who, int days) throws Exception {
         Map<String, Object> body = new HashMap<>();
         body.put("effective_from", businessDays.businessDate(null, null, Instant.now()).toString());
-        body.put("project_id", "");
         body.put("streak_days", days);
         body.put("award_points", 0);
         body.put("min_award_points", 0);

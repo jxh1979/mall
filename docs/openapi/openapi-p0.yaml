@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V2.00
+  version: V2.01
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -2426,7 +2426,7 @@ paths:
         整体占用该项目的实时在玩人数容量→留痕。多人票余量不足 N 时整单拒绝并回补权益。（原「占用场次/点位设备/项目安全三维容量」「任一受控维度余量不足」已废止（DEC-R5-2026-08-04-04 / R8 用户裁决
         D-02），待代码轮下线，不得新增调用。现行只按单个项目的实时在玩人数控制容量，排队人数不占用容量——BSM「容量控制」条。）失败码：TICKET_NOT_FOUND(权益不存在/凭证失效)、ENTITLEMENT_EXPIRED(不在有效期)、ENTITLEMENT_USED(非active或剩余次数为0)、ENTITLEMENT_NOT_AMUSEMENT(非游乐类权益)、ENTITLEMENT_NOT_FOR_PROJECT(权益未绑定本项目)、SESSION_CAPACITY_EXHAUSTED(项目容量（实时在玩人数）耗尽，已消费权益回补；原称「场次容量耗尽」，已废止（DEC-R5-2026-08-04-04
         / R8 用户裁决 D-02），待代码轮下线，不得新增调用。机读错误码不变)、PROJECT_NOT_OPEN/SESSION_NOT_OPEN/SAFETY_BLOCKED。项目无绑定配置时回退按游乐类放行。达硬上限（安全容量）阻断并由系统自动停运（项目 paused，记 auto_paused_reason=hard_capacity，停运与 over_capacity 异常在独立事务落库，不随被拒核销回滚）；出场释放使项目实时在玩人数回落到硬上限以下后，由系统自动恢复开放（paused→open，留痕 amusement.project.auto_reopened，triggered_by=system）；高危事故停运与人工状态不自动恢复——BSM「容量分两道」条。
-        第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落入场记录。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.verification_result 为 success、data.failure_reason 为 day_replay（对应票务核销记录 result_reason 为 day_replay），不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。
+        第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落入场记录。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.verification_result 为 success、data.failure_reason 为 day_replay（对应票务核销记录 result_reason 为 day_replay），不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。 第十八批 GI 段第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778）：同一订单按多人票价买、要几张才凑够人数的几张票，第一张入场后这几张都只能在这个场次使用，跨场次 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN「多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期」；单张票面人数自己就够的不受影响，多次票之后的次数、补偿补发不受限；同伴已入场的，本张票面到期后仍可在该场次内入场。
       x-permission: amusement.verification.execute
       x-failure-codes:
         - DYNAMIC_CODE_REQUIRED
@@ -5233,7 +5233,7 @@ paths:
         - customer
       operationId: listCustomerOrders
       summary: 我的订单
-      description: ROOT-03-R20／R27：每单另带 paid_amount_cent（已收各笔合计）、remaining_cent（待付金额；已付或已取消为 0）、payments（已收各笔：channel、amount_cent、status、paid_at，按收款先后）与 price_hits（客人自助下单命中的全部资格价：rule_id、variant_type、unit_price_cent、rule_updated_at 规则版本快照）。 第十八批 EF 段第 476 条：订单视图另带 fault_notices（所含游乐项目当前的故障提示，口径同 listCustomerTicketProducts，没有为空数组），只有待付且未取消的订单可能非空，供继续付款前提示，不拦付款。
+      description: ROOT-03-R20／R27：每单另带 paid_amount_cent（已收各笔合计）、remaining_cent（待付金额；已付或已取消为 0）、payments（已收各笔：channel、amount_cent、status、paid_at，按收款先后）与 price_hits（客人自助下单命中的全部资格价：rule_id、variant_type、unit_price_cent、rule_updated_at 规则版本快照）。 第十八批 EF 段第 476 条：订单视图另带 fault_notices（所含游乐项目当前的故障提示，口径同 listCustomerTicketProducts，没有为空数组），只有待付且未取消的订单可能非空，供继续付款前提示，不拦付款。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。
       x-permission: not_applicable
       x-data-scope: customer
       x-terminal-allowed:
@@ -5304,14 +5304,14 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: customer-token
-      description: 客人通过官方 App/小程序/Web 自助购票；售票型一体机不使用本客人端下单路径，而使用票务侧 staff-token 路径由授权服务人员辅助到店购票。 订单保存 project_id 项目快照，含游乐权益的票必须先确定唯一项目；储值付款仅允许平台通用卡或与原订单项目一致的项目通用卡。 ROOT-03-R27（BSM 第 733 行「符合后台规则时系统自动判断可用」、第 756 行「多种资格价不叠加，选择最终价格最低的一项」）：价格由系统按客人资格自动判定，请求不收 price_rule_id（带即 400 VALIDATION_FAILED）；会员价对全部会员、新人价仅本账户无已付门票订单且不是注销后一年内重新注册、学生价须学生资格、团体价与渠道价不对客人自助开放，与动态公开价一起取最低；订单 price_rule_id＝选中的资格价规则（公开价最低时为空），全部命中资格价见我的订单 price_hits。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以票种所属综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED，不建单。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只有售卖中的票种可下单，否则 409 TICKET_TYPE_NOT_SELLABLE，报文按情形为「该票种已下线（存档/待删除），不可下单」「该票种未发布，不可下单」「该票种暂停售卖，不可下单」「该票种尚未开售，不可下单」「该票种售卖已结束，不可下单」；已建的待付订单不受影响。
+      description: 客人通过官方 App/小程序/Web 自助购票；售票型一体机不使用本客人端下单路径，而使用票务侧 staff-token 路径由授权服务人员辅助到店购票。 订单保存 project_id 项目快照，含游乐权益的票必须先确定唯一项目；储值付款仅允许平台通用卡或与原订单项目一致的项目通用卡。 ROOT-03-R27（BSM 第 733 行「符合后台规则时系统自动判断可用」、第 756 行「多种资格价不叠加，选择最终价格最低的一项」）：价格由系统按客人资格自动判定，请求不收 price_rule_id（带即 400 VALIDATION_FAILED）；会员价对全部会员、新人价仅本账户无已付门票订单且不是注销后一年内重新注册、学生价须学生资格、多人票价按人数自动判断（票面人数乘张数不少于满几人可用，第十八批 GI 段第 1138 条 1138-R1）、渠道价不对客人自助开放，与动态公开价一起取最低；订单 price_rule_id＝选中的资格价规则（公开价最低时为空），全部命中资格价见我的订单 price_hits。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以票种所属综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED，不建单。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只有售卖中的票种可下单，否则 409 TICKET_TYPE_NOT_SELLABLE，报文按情形为「该票种已下线（存档/待删除），不可下单」「该票种未发布，不可下单」「该票种暂停售卖，不可下单」「该票种尚未开售，不可下单」「该票种售卖已结束，不可下单」；已建的待付订单不受影响。
   /api/v1/customer/ticket-products:
     get:
       tags:
         - customer
       operationId: listCustomerTicketProducts
       summary: 客人可购票种和票价
-      description: ROOT-03-R27：带有效客人会话（X-Customer-Token 或 Bearer）时每个票种另给 my_price_cent（今日按本人资格系统判定的最低价）与 my_price_basis（会员价／新人价／学生价；动态公开价最低时为空）；匿名或会话失效时两者为空。 ROOT-03 clients-R9（BSM 第 858 行「购票前须以门票守则的形式向客人告知该票的规则，包括能否退款、有效期、年龄限制与可使用范围」；第 879 行「展示……赠饮权益」）：每个票种带 refundable、validity_days、usage_scope（单店票＝所属酒吧名，通票＝综合体通票）、entitlements（所含权益名称）、age_limit_text（全场 18 岁以上方可入场）；带客人会话时另给 my_price_cent 与 my_price_basis。 PGM 第 736 行「可以按全局、综合体、商户、业务系统、模块、版本/设备、灰度开关」：每个票种带 project_id（所属综合体，与下单确定订单综合体同一口径；关联多个或无法确定时为空），客人端购票请求带 X-Project-Id 取该值，后端按综合体的终端开关拒绝。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：匿名可调、终端类型自报，带 bar_id 时按综合体的客人端终端开关以该酒吧所属综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED；不带 bar_id 的公共列表跨综合体，不判。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只列售卖中（已上架、未暂停、已到开售且未到停售）的票种。 第十八批 EF 段第 476 条（ENUM:148）：每个票种带 fault_notices（字符串数组，没有为空数组），为所含游乐项目当前的故障提示。整个项目因故障停止运行的出一句项目提示，否则有未放行故障的设备各一句；巡检超期、不合格不提示。只供付款前提示，不影响能否购买。
+      description: ROOT-03-R27：带有效客人会话（X-Customer-Token 或 Bearer）时每个票种另给 my_price_cent（今日买 1 张时按本人资格系统判定的最低价）与 my_price_basis（会员价／新人价／学生价／多人票；动态公开价最低时为空）；匿名或会话失效时两者为空。 ROOT-03 clients-R9（BSM 第 858 行「购票前须以门票守则的形式向客人告知该票的规则，包括能否退款、有效期、年龄限制与可使用范围」；第 879 行「展示……赠饮权益」）：每个票种带 refundable、validity_days、usage_scope（单店票＝所属酒吧名，通票＝综合体通票）、entitlements（所含权益名称）、age_limit_text（全场 18 岁以上方可入场）；带客人会话时另给 my_price_cent 与 my_price_basis。 PGM 第 736 行「可以按全局、综合体、商户、业务系统、模块、版本/设备、灰度开关」：每个票种带 project_id（所属综合体，与下单确定订单综合体同一口径；关联多个或无法确定时为空），客人端购票请求带 X-Project-Id 取该值，后端按综合体的终端开关拒绝。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：匿名可调、终端类型自报，带 bar_id 时按综合体的客人端终端开关以该酒吧所属综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED；不带 bar_id 的公共列表跨综合体，不判。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只列售卖中（已上架、未暂停、已到开售且未到停售）的票种。 第十八批 EF 段第 476 条（ENUM:148）：每个票种带 fault_notices（字符串数组，没有为空数组），为所含游乐项目当前的故障提示。整个项目因故障停止运行的出一句项目提示，否则有未放行故障的设备各一句；巡检超期、不合格不提示。只供付款前提示，不影响能否购买。 第十八批 GI 段第 1138 条 1138-R6（BSM:858「购票时在购票规则中写明」；操作员 2026-12-25「买票时写明」）：该票种有在售的、要几张票才凑够人数的多人票价时，usage_scope 后面接一句说明，写明凑满几人（几档都在售时写人数最少的那档）按多人票价买的几张票必须同一场次用完，第一张刷进场后另外几张只能当场用，场次结束没来的作废、不退。
       security: []
       x-permission: public
       x-data-scope: public-project
@@ -17933,7 +17933,7 @@ paths:
         - ticketing
       operationId: listTicketInstances
       summary: 查询父票实例
-      description: 用于查询父票实例（订单每买 1 张票 = 1 条父票实例，多人票内每人一个权益组 slot；方案2 整票退款/方案3 转赠锚点）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R7（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的票券实例。第十八批 FK 段第 878 条（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：按所属订单收窄——商户账号只列本商户受理或本酒吧的订单；不挂商户的账号只列按本入口权限码可触及综合体的订单，订单没有综合体的不列，没有项目归属的 403 PROJECT_SCOPE_REQUIRED；平台管理员与最高权限不限。
+      description: 用于查询父票实例（订单每买 1 张票 = 1 条父票实例，多人票内每人一个权益组 slot；方案2 整票退款/方案3 转赠锚点）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R7（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的票券实例。第十八批 FK 段第 878 条（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：按所属订单收窄——商户账号只列本商户受理或本酒吧的订单；不挂商户的账号只列按本入口权限码可触及综合体的订单，订单没有综合体的不列，没有项目归属的 403 PROJECT_SCOPE_REQUIRED；平台管理员与最高权限不限。 第十八批 GI 段第 1138 条 1138-R4：first_session_key 首场次键只写一次；有值而 first_used_at 为空，表示同单凑够人数按多人票价买的同伴已入场、本张还没人入场。
       x-permission: ticket.verify.view
       x-data-scope: project
       x-terminal-allowed:
@@ -17977,7 +17977,7 @@ paths:
         - ticketing
       operationId: listTicketOrders
       summary: 查询票务订单
-      description: 用于查询票务订单。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 响应订单含可空 project_id 项目快照；未知项目不能借操作人范围猜定。 第十八批 N 段 120-R2（DEC-R7-05「售票型触摸屏一体机能力补「订单查询」」；BSM:986「启用售票能力的一体机可由授权服务人员登录后辅助客人购票和查询订单……」）：可带 buyer_phone 只列该购票手机号的订单（去空格、横线后按盲索引精确匹配，数据范围口径不变），出参购票手机号照旧掩码；售票一体机上授权服务人员按客人手机号查订单用。第十八批 CM 段第 372 条第 2 段（PGM:682；第十八批裁决 77）：外部审计账号划定了数据时段的，只列时段内发生的记录，发生时间取下单时刻 created_at。 第十八批 DD 段第 456 条（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」；PGM:682）：不挂商户的账号（项目员工、内部稽核、外部审计等）只列按本入口权限码可触及综合体的记录——订单按订单所属综合体 project_id，已发放权益与核销记录按所属订单的综合体；订单没有综合体的不列；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；商户账号照旧只列本商户的，平台管理员与最高权限不限。
+      description: 用于查询票务订单。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 响应订单含可空 project_id 项目快照；未知项目不能借操作人范围猜定。 第十八批 N 段 120-R2（DEC-R7-05「售票型触摸屏一体机能力补「订单查询」」；BSM:986「启用售票能力的一体机可由授权服务人员登录后辅助客人购票和查询订单……」）：可带 buyer_phone 只列该购票手机号的订单（去空格、横线后按盲索引精确匹配，数据范围口径不变），出参购票手机号照旧掩码；售票一体机上授权服务人员按客人手机号查订单用。第十八批 CM 段第 372 条第 2 段（PGM:682；第十八批裁决 77）：外部审计账号划定了数据时段的，只列时段内发生的记录，发生时间取下单时刻 created_at。 第十八批 DD 段第 456 条（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」；PGM:682）：不挂商户的账号（项目员工、内部稽核、外部审计等）只列按本入口权限码可触及综合体的记录——订单按订单所属综合体 project_id，已发放权益与核销记录按所属订单的综合体；订单没有综合体的不列；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；商户账号照旧只列本商户的，平台管理员与最高权限不限。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。
       x-permission: ticket.order.read
       x-data-scope: project
       x-terminal-allowed:
@@ -18011,6 +18011,7 @@ paths:
         - PARK_WIDE_FAULT_SALES_SUSPENDED
         - KIOSK_TICKETING_DISABLED
         - TICKET_TYPE_NOT_SELLABLE
+        - TICKET_PRICE_RULE_NOT_ELIGIBLE
       summary: 创建票务订单（含一体机辅助售票）
       x-permission: ticket.order.create
       x-data-scope: project-channel
@@ -18040,7 +18041,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
-      description: "创建票务订单。已发布动态价按票种、到访日、销售渠道、下单时刻（所在地时间）所在每日时段与到访当天该票种已售张数（不含本单）命中，条件由服务端自算，不收客户端上下文（第十八批 BP 段第 359 条）；命中即调整订单金额并保存价格追溯字段，草稿规则只供试算。 当 sales_channel=kiosk 时，仅用于授权服务人员在售票一体机上辅助到店客人购票；服务端必须按设备绑定点位过滤可售票种，酒吧门口/前台只能售卖本酒吧单店门票，不得售卖综合体通票。 CG-08a（ENUM「全园故障与补偿通票」）：所属综合体全园故障状态生效中（含待第二岗位确认解除阶段）时，含任一游乐类权益（entitlement_type 以 amusement 开头）的票种——纯游乐门票与含游乐权益的通票——下单返回 409 PARK_WIDE_FAULT_SALES_SUSPENDED（置于库存扣减前，拒单零副作用）；酒吧票、演出票等不含游乐权益的票种不受影响；解除确认后恢复。 订单保存 project_id 项目快照，票种已定所属综合体的取该综合体、没定的按原票种商户和权益点位确定（第十八批 EN 段第 581 条 581-R1），冲突时不能用操作人项目覆盖；含游乐权益而项目不明时拒绝售票。普通订单更新不改变原项目。 ROOT-03-R29（BSM 第 986 行「客人用手机号短信验证绑定，在官方 App/小程序查看门票」）：sales_channel=kiosk 必填 buyer_phone 与 sms_code（先经 POST /api/v1/ticketing/kiosk-bind-codes 发码），缺失 400 VALIDATION_FAILED、验证码不对 401 CUSTOMER_OTP_INVALID，核验在扣库存之前；该手机号已注册会员的订单直接归本人，未注册的注册时按手机号归集。第三方渠道回流订单（sales_channel 为渠道码）的购票手机号已是会员的直接归本人。 第十八批 N 段 120-R2（BSM:980「……其中只有启用售票能力的一体机，才允许授权服务人员在到店服务场景下辅助客人购票。」；BSM:999；BSM:1947）：可信终端是一体机或 sales_channel=kiosk 时两者须同时成立，且本机是已启用售票的售票型一体机（设备台账 kiosk_mode=ticketing，后台为本机开了 terminal_type=kiosk、capability_code=ticketing、scope_id=设备号的开关行），否则 403 KIOSK_TICKETING_DISABLED；须填 operator_note（售票原因），缺失 400 VALIDATION_FAILED；本机所属商户是酒吧时只能售卖该酒吧单店门票，综合体通票或他店单店票 403 BAR_SCOPE_FORBIDDEN；以上判定在短信核验与扣库存之前。一体机售票的 ticket_order.created 留痕 metadata 记 sale_reason（售票原因）、terminal_type、device_id、point_id（设备绑定点位）。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只有售卖中的票种可下单，否则 409 TICKET_TYPE_NOT_SELLABLE，报文按情形为「该票种已下线（存档/待删除），不可下单」「该票种未发布，不可下单」「该票种暂停售卖，不可下单」「该票种尚未开售，不可下单」「该票种售卖已结束，不可下单」；已建的待付订单不受影响。"
+      description: "创建票务订单。已发布动态价按票种、到访日、销售渠道、下单时刻（所在地时间）所在每日时段与到访当天该票种已售张数（不含本单）命中，条件由服务端自算，不收客户端上下文（第十八批 BP 段第 359 条）；命中即调整订单金额并保存价格追溯字段，草稿规则只供试算。 当 sales_channel=kiosk 时，仅用于授权服务人员在售票一体机上辅助到店客人购票；服务端必须按设备绑定点位过滤可售票种，酒吧门口/前台只能售卖本酒吧单店门票，不得售卖综合体通票。 CG-08a（ENUM「全园故障与补偿通票」）：所属综合体全园故障状态生效中（含待第二岗位确认解除阶段）时，含任一游乐类权益（entitlement_type 以 amusement 开头）的票种——纯游乐门票与含游乐权益的通票——下单返回 409 PARK_WIDE_FAULT_SALES_SUSPENDED（置于库存扣减前，拒单零副作用）；酒吧票、演出票等不含游乐权益的票种不受影响；解除确认后恢复。 订单保存 project_id 项目快照，票种已定所属综合体的取该综合体、没定的按原票种商户和权益点位确定（第十八批 EN 段第 581 条 581-R1），冲突时不能用操作人项目覆盖；含游乐权益而项目不明时拒绝售票。普通订单更新不改变原项目。 ROOT-03-R29（BSM 第 986 行「客人用手机号短信验证绑定，在官方 App/小程序查看门票」）：sales_channel=kiosk 必填 buyer_phone 与 sms_code（先经 POST /api/v1/ticketing/kiosk-bind-codes 发码），缺失 400 VALIDATION_FAILED、验证码不对 401 CUSTOMER_OTP_INVALID，核验在扣库存之前；该手机号已注册会员的订单直接归本人，未注册的注册时按手机号归集。第三方渠道回流订单（sales_channel 为渠道码）的购票手机号已是会员的直接归本人。 第十八批 N 段 120-R2（BSM:980「……其中只有启用售票能力的一体机，才允许授权服务人员在到店服务场景下辅助客人购票。」；BSM:999；BSM:1947）：可信终端是一体机或 sales_channel=kiosk 时两者须同时成立，且本机是已启用售票的售票型一体机（设备台账 kiosk_mode=ticketing，后台为本机开了 terminal_type=kiosk、capability_code=ticketing、scope_id=设备号的开关行），否则 403 KIOSK_TICKETING_DISABLED；须填 operator_note（售票原因），缺失 400 VALIDATION_FAILED；本机所属商户是酒吧时只能售卖该酒吧单店门票，综合体通票或他店单店票 403 BAR_SCOPE_FORBIDDEN；以上判定在短信核验与扣库存之前。一体机售票的 ticket_order.created 留痕 metadata 记 sale_reason（售票原因）、terminal_type、device_id、point_id（设备绑定点位）。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只有售卖中的票种可下单，否则 409 TICKET_TYPE_NOT_SELLABLE，报文按情形为「该票种已下线（存档/待删除），不可下单」「该票种未发布，不可下单」「该票种暂停售卖，不可下单」「该票种尚未开售，不可下单」「该票种售卖已结束，不可下单」；已建的待付订单不受影响。 第十八批 GI 段第 1138 条 1138-R2（BSM:733；BSM:756「选择最终价格最低的一项」）：sales_channel=kiosk 时不看 price_rule_id，系统按短信验证过的客人符合的会员价、新人价、学生价与多人票价，和动态公开价一起取最低，并存下全部命中资格价；手机号没注册的只可能享受多人票价。1138-R3（BSM:2013；PGM:744「后端接口必须独立校验」）：官方渠道（admin、web、miniapp、app）带 price_rule_id 指定新人价、学生价、多人票价的，后端核条件，不够 409 TICKET_PRICE_RULE_NOT_ELIGIBLE「不符合这个价格的使用条件，不能按它下单」；第三方渠道、会员价、渠道价不核。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。"
   /api/v1/ticketing/orders/{order_id}/issue:
     post:
       tags:
@@ -18235,7 +18236,7 @@ paths:
         - ticketing
       operationId: listTicketPriceRules
       summary: 查询平日、周末、节假日及派生价规则
-      description: 第十八批 AW 段第 338 条 338-R1（BSM:782）：price_mode 另有 amount_delta（按基础价加减金额）；每条规则另带 adjustment_amount_cent（分，带符号：负数为减免、正数为加价），只在 price_mode=amount_delta 时有值，其余为空。第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：每行另带 archive_reason（string，可为空），为存档时所填理由，取消存档后为空；单条返回的同类记录也带该键（值以列表读出为准）。 第十八批 DL 段第 614 条 614-R1（改-4「商户账号只能读本店的票种与价格；别家单店票、草稿一律不显示」；BSM:707 红线④）：商户账号（含派驻期内人员，即有商户号的）只返回所属票种在可见集合内的派生价——可见集合为本店的单一酒吧门票（状态不限）与含本店提供权益（提供方取 merchant_id，为空取 exclusive_merchant_id）的非草稿通票；没有商户号的账号不收窄。 第十八批 GB 段第 1100 条 1100-R10：每条规则另带 min_value、max_value，单位随 price_mode（百分数或分），没填过为空。
+      description: 第十八批 AW 段第 338 条 338-R1（BSM:782）：price_mode 另有 amount_delta（按基础价加减金额）；每条规则另带 adjustment_amount_cent（分，带符号：负数为减免、正数为加价），只在 price_mode=amount_delta 时有值，其余为空。第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：每行另带 archive_reason（string，可为空），为存档时所填理由，取消存档后为空；单条返回的同类记录也带该键（值以列表读出为准）。 第十八批 DL 段第 614 条 614-R1（改-4「商户账号只能读本店的票种与价格；别家单店票、草稿一律不显示」；BSM:707 红线④）：商户账号（含派驻期内人员，即有商户号的）只返回所属票种在可见集合内的派生价——可见集合为本店的单一酒吧门票（状态不限）与含本店提供权益（提供方取 merchant_id，为空取 exclusive_merchant_id）的非草稿通票；没有商户号的账号不收窄。 第十八批 GB 段第 1100 条 1100-R10：每条规则另带 min_value、max_value，单位随 price_mode（百分数或分），没填过为空。 第十八批 GI 段第 1138 条 1138-R1：多人票价的满几人可用及其下限、上限在 eligibility_rule 的 min_people、min_people_lower、min_people_upper 里；没填过满几人的多人票价不能用。
       x-permission: ticket.price_variant.view
       x-data-scope: merchant
       x-terminal-allowed:
@@ -18256,7 +18257,7 @@ paths:
         - ticketing
       operationId: createTicketPriceRule
       summary: 创建平日、周末、节假日及派生价规则
-      description: "第十八批 AS 段第 297 条 297-R2（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」；裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架的未挂酒吧的票（跨域组合通票判定同 publishTicketType；第十八批 BP 段 300-R1、第十八批裁决 74 起含域内票，单一酒吧门票照现行）新建派生价不写入现表，只存进该票种唯一一份票种规则草稿版（没有就由现行规则起一份），返回该条派生价记录、status 为 draft，此时不参与售价；经 publishTicketType 提交审批（跨域组合通票由项目之上的平台权限审批，域内票由对应域主管公司审批），获批后在审批同一事务里写入现表、status 为 active；撤回草稿版或撤回提交（withdrawTicketTypeRuleVersion）后该条作废。最高权限本人新建同样先存进草稿版，经 publishTicketType 提交即生效。该票种规则已提交审批、尚无结论时（含首次发布待审）409 TICKET_RULE_VERSION_PENDING「这张票的规则已提交审批，须先撤回提交再改」。未上架的票与单一酒吧门票照旧直接写入现表、返回 status 为 active；未上架的未挂酒吧的票首次发布时，该票种全部派生价（含已存档）随版本一并审批。成功留痕 ticket_price_variant.changed 在这次存进草稿版时元数据另带 rule_version_id、rule_version_status（draft）。无 ticket.price_variant.manage 权限 403；票种不存在 404 TICKET_TYPE_NOT_FOUND（票种不存在或已被删除）。 第十八批 AW 段第 338 条 338-R1（BSM:782「按打折/减免/加价/固定额派生」）：price_mode=amount_delta 按基础价加减金额，adjustment_amount_cent 必填且不为 0（负数为减免、正数为加价），缺或为 0 返回 400 VALIDATION_FAILED「按金额加减须填加减金额（负数为减免）」；取价＝到访日对应的基础价（平日、周末或节假日）＋该金额，最低 0。返回的规则记录另带 adjustment_amount_cent（只在 amount_delta 时有值）。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价））：所属票种（ticket_type_id）为单一酒吧门票时，新建派生价只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员（规矩 58）。上文 354 对单一酒吧门票由谁办理的说法以此为准；通票照上文 354；平台管理员与最高权限不受限。 第十八批 GB 段第 1100 条 1100-R10（BSM:2013「新人优惠、学生票、多人票由后台配置规则（业务参数，按票种可配，须同时配置上下限）」；规矩 112）：variant_type 为 new_customer、student、group 的，min_value、max_value 必填；channel、member 可不填，填了照核。单位随 price_mode——derive_from_calendar_price 为百分数（0～100），fixed_price 为分（不小于 0），amount_delta 为分（带符号，与 adjustment_amount_cent 同口径）；fixed_price 的平日、周末、节假日价填了的每一档都要在上下限内。缺一个或越界返回 400 VALIDATION_FAILED。返回、送审摘要与票种规则版本都带上下限，存档、取消存档、申请删除与获批生效都保留。"
+      description: "第十八批 AS 段第 297 条 297-R2（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」；裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架的未挂酒吧的票（跨域组合通票判定同 publishTicketType；第十八批 BP 段 300-R1、第十八批裁决 74 起含域内票，单一酒吧门票照现行）新建派生价不写入现表，只存进该票种唯一一份票种规则草稿版（没有就由现行规则起一份），返回该条派生价记录、status 为 draft，此时不参与售价；经 publishTicketType 提交审批（跨域组合通票由项目之上的平台权限审批，域内票由对应域主管公司审批），获批后在审批同一事务里写入现表、status 为 active；撤回草稿版或撤回提交（withdrawTicketTypeRuleVersion）后该条作废。最高权限本人新建同样先存进草稿版，经 publishTicketType 提交即生效。该票种规则已提交审批、尚无结论时（含首次发布待审）409 TICKET_RULE_VERSION_PENDING「这张票的规则已提交审批，须先撤回提交再改」。未上架的票与单一酒吧门票照旧直接写入现表、返回 status 为 active；未上架的未挂酒吧的票首次发布时，该票种全部派生价（含已存档）随版本一并审批。成功留痕 ticket_price_variant.changed 在这次存进草稿版时元数据另带 rule_version_id、rule_version_status（draft）。无 ticket.price_variant.manage 权限 403；票种不存在 404 TICKET_TYPE_NOT_FOUND（票种不存在或已被删除）。 第十八批 AW 段第 338 条 338-R1（BSM:782「按打折/减免/加价/固定额派生」）：price_mode=amount_delta 按基础价加减金额，adjustment_amount_cent 必填且不为 0（负数为减免、正数为加价），缺或为 0 返回 400 VALIDATION_FAILED「按金额加减须填加减金额（负数为减免）」；取价＝到访日对应的基础价（平日、周末或节假日）＋该金额，最低 0。返回的规则记录另带 adjustment_amount_cent（只在 amount_delta 时有值）。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价））：所属票种（ticket_type_id）为单一酒吧门票时，新建派生价只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员（规矩 58）。上文 354 对单一酒吧门票由谁办理的说法以此为准；通票照上文 354；平台管理员与最高权限不受限。 第十八批 GB 段第 1100 条 1100-R10（BSM:2013「新人优惠、学生票、多人票由后台配置规则（业务参数，按票种可配，须同时配置上下限）」；规矩 112）：variant_type 为 new_customer、student、group 的，min_value、max_value 必填；channel、member 可不填，填了照核。单位随 price_mode——derive_from_calendar_price 为百分数（0～100），fixed_price 为分（不小于 0），amount_delta 为分（带符号，与 adjustment_amount_cent 同口径）；fixed_price 的平日、周末、节假日价填了的每一档都要在上下限内。缺一个或越界返回 400 VALIDATION_FAILED。返回、送审摘要与票种规则版本都带上下限，存档、取消存档、申请删除与获批生效都保留。 第十八批 GI 段第 1138 条 1138-R1（BSM:2013；BSM:733「不符合规则时不能使用」）：variant_type 为 group 的，eligibility_rule 里还须填 min_people（满几人可用）、min_people_lower、min_people_upper，都是整数且 2 ≤ 下限 ≤ 取值 ≤ 上限，缺一个、不是整数或越界返回 400 VALIDATION_FAILED。送审摘要写出满几人可用及其下限、上限。"
       x-permission: ticket.price_variant.manage
       x-data-scope: project-channel
       x-terminal-allowed:
@@ -18613,7 +18614,7 @@ paths:
         - ticketing
       operationId: requestTicketRefund
       summary: 退款或撤销申请
-      description: 第十八批 AV 段 316-R2（BSM:1673「所有数据默认按项目隔离」）：按原订单范围办理——最高权限不限；商户账号（含派驻）限原订单商户，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员与项目侧财务）须以 ticket.refund.request 可触及原订单所属项目，否则 403 CROSS_PROJECT_FORBIDDEN（平台管理员恒可触及；原订单没有项目按不可触及）。
+      description: 第十八批 AV 段 316-R2（BSM:1673「所有数据默认按项目隔离」）：按原订单范围办理——最高权限不限；商户账号（含派驻）限原订单商户，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员与项目侧财务）须以 ticket.refund.request 可触及原订单所属项目，否则 403 CROSS_PROJECT_FORBIDDEN（平台管理员恒可触及；原订单没有项目按不可触及）。 第十八批 GI 段第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单凑够人数按多人票价买的同伴已入场、自己没来的那张，所在场次结束后不能退，指定它返回 409 TICKET_INSTANCE_VERIFIED_NO_REFUND「这张票所在场次已结束、权益已终结，不能退」；不指定票时自动跳过它。场次没结束的照旧。
       x-permission: ticket.refund.request
       x-data-scope: project-order
       x-terminal-allowed:
@@ -19954,7 +19955,7 @@ paths:
         - ticketing
       operationId: createTicketVerification
       summary: 正式核销
-      description: "核销记录状态闭集（CG-05，ENUM「核销记录状态」）：success（成功）、rejected（拒绝：规则不允许）、failed（失败：设备或网络原因）、reversed（已冲正）、anomaly（异常：已成功扣次但现场未放行或实际交付有争议时提起的异常复核，见 POST /api/v1/ticketing/verifications/{id}/anomaly 与 POST /api/v1/ticketing/verification-anomalies/{id}/resolve）；不设预检通过态、不提供人工放行（manual_overridden 仅历史行保留）。 在线核销：过刷新窗口 / 签名失配以正常响应返回 status=failed（window_expired / signature_invalid）；规则不允许仍以错误响应返回（响应不变），业务事务结束后另起事务落一条 status=rejected 记录（result_reason 为错误码小写；不扣次、不落结算价）；设备或凭证技术原因抛错（设备封禁或未纳管、核销设备未绑定商户、凭证已用或已作废等）同样以错误响应返回，业务事务结束后另起事务落一条 status=failed 记录；设备未登记不落；参数校验、鉴权、越权、定位闸等未进入有效检票的错误不落核销记录（CG 裁决第46、48项）。第十八批 Q 段第 148 条 148-R1（ENUM:55「未先核入场即核酒水一律拒绝」）：酒水（赠饮）权益须本营业日内已核销同票同人份这家酒吧的入场权益，否则 409 BAR_ENTRY_NOT_VERIFIED（规则拒绝，落 rejected）。第十八批 S 段第 165 条 165-R1（BSM:800「后续场次的附带权益也不得提前到当前场次使用」）：多次票的酒水（赠饮）权益每场次（这家酒吧本营业日）只能核本场一份（赠饮总次数÷同票同人份这家酒吧入场次数，至少 1；补偿补发行按其全部次数），超出 409 GIFT_DRINK_SESSION_SHARE_USED_UP（规则拒绝，落 rejected）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 X 段第 196 条 196-R1（BSM:800「同一场次内的重复进出仍须按上述三道环节依次通过，但不再重复扣减票面入场次数」）：入园与酒吧入场资格（entry、admission；消耗窗口为 per_session、unlimited_in_day 的照旧）本场已有核销成功记录（已冲正的不算）时再次核销放行、不扣次——酒吧入场按这家酒吧本营业日、入园按订单综合体本营业日定本场；落 status=success、result_reason=session_reentry，不落结算价、不记成长值、不发结算事件、不留脸不比对。第十八批 X 段第 197 条 197-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内餐饮、零售券（专属直付，exclusive_merchant_id 非空）须同票同人份在本场（订单综合体本营业日）已有入场类核销成功（已冲正的不算），否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能核一份（该券总次数÷同票同人份入场次数，至少 1；入场次数不超过 1 的单次票与全园故障补偿补发行取全部次数），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 238-R1（BSM:800「跨夜场次以该场次的实际闭店时间为准，不按自然日切分」）：多人票同场次闸无营业场次时按订单综合体营业日判同一场次，跨营业日仍 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 AH 段 218-R1（BSM:800「一晚出入次数或连续两日出入合计次数达到后台配置的阈值即触发核查……由系统自动预警」；BSM:1657「预警只作提示与线索汇集，不自动阻断业务」）：入园（entry）检票成功后，同票同人份订单综合体本营业日（一晚）或本营业日连同上一营业日（连续两日）的检票成功次数（含同场次再入场；已冲正、酒吧入场、游乐不计）达到项目阈值（GET /api/v1/customer-frequent-entry-alert-settings/{project_id}，未配置取出厂一晚 4 次、连续两日 7 次），就写统一风控预警（source_domain ticketing、alert_type ticket.frequent_entry、source_ref 父票、risk_level suspicious、project_id 订单综合体，同人份同营业日同类一条）；不阻断，响应不变。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落成功的入场与核销记录（两码不属规则拒绝与技术失败闭集，不另落 rejected 或 failed 核销记录）。第十八批 CF 段第 409 条 409-R3（BSM:1267「运营容量（软上限）只是经营建议线，超过时仅告警提示、仍可放行」「「仅提示」（只在现场提示、不生成异常事件）」）：游乐入场放行后响应 data 另带 operating_capacity_reached——项目在玩人数已达运营容量（软上限）为 true，未达或未配置运营容量为 false，两种处置方式都带；非游乐核销为 null。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝，落 rejected、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.status 为 success、data.result_reason 为 day_replay，不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝，落 rejected、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。"
+      description: "核销记录状态闭集（CG-05，ENUM「核销记录状态」）：success（成功）、rejected（拒绝：规则不允许）、failed（失败：设备或网络原因）、reversed（已冲正）、anomaly（异常：已成功扣次但现场未放行或实际交付有争议时提起的异常复核，见 POST /api/v1/ticketing/verifications/{id}/anomaly 与 POST /api/v1/ticketing/verification-anomalies/{id}/resolve）；不设预检通过态、不提供人工放行（manual_overridden 仅历史行保留）。 在线核销：过刷新窗口 / 签名失配以正常响应返回 status=failed（window_expired / signature_invalid）；规则不允许仍以错误响应返回（响应不变），业务事务结束后另起事务落一条 status=rejected 记录（result_reason 为错误码小写；不扣次、不落结算价）；设备或凭证技术原因抛错（设备封禁或未纳管、核销设备未绑定商户、凭证已用或已作废等）同样以错误响应返回，业务事务结束后另起事务落一条 status=failed 记录；设备未登记不落；参数校验、鉴权、越权、定位闸等未进入有效检票的错误不落核销记录（CG 裁决第46、48项）。第十八批 Q 段第 148 条 148-R1（ENUM:55「未先核入场即核酒水一律拒绝」）：酒水（赠饮）权益须本营业日内已核销同票同人份这家酒吧的入场权益，否则 409 BAR_ENTRY_NOT_VERIFIED（规则拒绝，落 rejected）。第十八批 S 段第 165 条 165-R1（BSM:800「后续场次的附带权益也不得提前到当前场次使用」）：多次票的酒水（赠饮）权益每场次（这家酒吧本营业日）只能核本场一份（赠饮总次数÷同票同人份这家酒吧入场次数，至少 1；补偿补发行按其全部次数），超出 409 GIFT_DRINK_SESSION_SHARE_USED_UP（规则拒绝，落 rejected）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 X 段第 196 条 196-R1（BSM:800「同一场次内的重复进出仍须按上述三道环节依次通过，但不再重复扣减票面入场次数」）：入园与酒吧入场资格（entry、admission；消耗窗口为 per_session、unlimited_in_day 的照旧）本场已有核销成功记录（已冲正的不算）时再次核销放行、不扣次——酒吧入场按这家酒吧本营业日、入园按订单综合体本营业日定本场；落 status=success、result_reason=session_reentry，不落结算价、不记成长值、不发结算事件、不留脸不比对。第十八批 X 段第 197 条 197-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内餐饮、零售券（专属直付，exclusive_merchant_id 非空）须同票同人份在本场（订单综合体本营业日）已有入场类核销成功（已冲正的不算），否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能核一份（该券总次数÷同票同人份入场次数，至少 1；入场次数不超过 1 的单次票与全园故障补偿补发行取全部次数），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 238-R1（BSM:800「跨夜场次以该场次的实际闭店时间为准，不按自然日切分」）：多人票同场次闸无营业场次时按订单综合体营业日判同一场次，跨营业日仍 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 AH 段 218-R1（BSM:800「一晚出入次数或连续两日出入合计次数达到后台配置的阈值即触发核查……由系统自动预警」；BSM:1657「预警只作提示与线索汇集，不自动阻断业务」）：入园（entry）检票成功后，同票同人份订单综合体本营业日（一晚）或本营业日连同上一营业日（连续两日）的检票成功次数（含同场次再入场；已冲正、酒吧入场、游乐不计）达到项目阈值（GET /api/v1/customer-frequent-entry-alert-settings/{project_id}，未配置取出厂一晚 4 次、连续两日 7 次），就写统一风控预警（source_domain ticketing、alert_type ticket.frequent_entry、source_ref 父票、risk_level suspicious、project_id 订单综合体，同人份同营业日同类一条）；不阻断，响应不变。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落成功的入场与核销记录（两码不属规则拒绝与技术失败闭集，不另落 rejected 或 failed 核销记录）。第十八批 CF 段第 409 条 409-R3（BSM:1267「运营容量（软上限）只是经营建议线，超过时仅告警提示、仍可放行」「「仅提示」（只在现场提示、不生成异常事件）」）：游乐入场放行后响应 data 另带 operating_capacity_reached——项目在玩人数已达运营容量（软上限）为 true，未达或未配置运营容量为 false，两种处置方式都带；非游乐核销为 null。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝，落 rejected、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.status 为 success、data.result_reason 为 day_replay，不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝，落 rejected、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。 第十八批 GI 段第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778）：同一订单按多人票价买、要几张才凑够人数的几张票，第一张入场后这几张都只能在这个场次使用，跨场次 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN「多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期」；单张票面人数自己就够的不受影响，多次票之后的次数、补偿补发不受限；同伴已入场的，本张票面到期后仍可在该场次内入场。"
       x-permission: verification.execute
       x-data-scope: project-point
       x-terminal-allowed:
@@ -20157,7 +20158,7 @@ paths:
         - ticketing
       operationId: previewTicketVerification
       summary: 票务核销预览
-      description: 检票环节内部不设预检（DEC-R8-31 ③）：核销记录状态共六态、不设「预检通过」态；检票环节内部为一次动作——扫码即核销，不设先预检、后确认的两次操作（ENUM「核销记录状态」条）。第十八批 M 段 112-R2（BSM 第 1948 行「……需要扫码后在一体机上清楚看到能领什么、能领多少、是否已经领取，并把领取结果回写到权益记录。」）：一体机权益领取屏扫码后用本端点展示可领取内容（权益类型、总次数与已用次数、有效期、状态），确认后再调 createTicketVerification 领取。 TK-06：响应 data.face_binding 仅在一人多次票且人脸供应商可用时出现——capture=本次首次入场须客人同意并拍照留存，match=须拍照按留存人脸比对；单次票、多人票或供应商不可用时为空。 第十八批 X 段第 196 条 196-R1：入园与酒吧入场资格同一场次内再次入场（判定同正式核销）时 allowed=true（剩余次数为 0 也放行），face_binding 为空。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；预检对票内游乐同样返回这两个 409。第十八批 CC 段第 400 条 400-R1、400-R2（第十八批裁决 83）：游乐权益同一权益当天已入场的直接 allowed=true、不判检票；当天首次入场照判本场检票；同父票同一人份原票各游乐设施合计已入场的营业日数（不含当天）已达该权益总次数时 data.allowed 为 false（同一次补偿补发另算）。第十八批 FK 段第 867 条：预览仍可传固定票号查看权益；正式核销只认动态码。
+      description: 检票环节内部不设预检（DEC-R8-31 ③）：核销记录状态共六态、不设「预检通过」态；检票环节内部为一次动作——扫码即核销，不设先预检、后确认的两次操作（ENUM「核销记录状态」条）。第十八批 M 段 112-R2（BSM 第 1948 行「……需要扫码后在一体机上清楚看到能领什么、能领多少、是否已经领取，并把领取结果回写到权益记录。」）：一体机权益领取屏扫码后用本端点展示可领取内容（权益类型、总次数与已用次数、有效期、状态），确认后再调 createTicketVerification 领取。 TK-06：响应 data.face_binding 仅在一人多次票且人脸供应商可用时出现——capture=本次首次入场须客人同意并拍照留存，match=须拍照按留存人脸比对；单次票、多人票或供应商不可用时为空。 第十八批 X 段第 196 条 196-R1：入园与酒吧入场资格同一场次内再次入场（判定同正式核销）时 allowed=true（剩余次数为 0 也放行），face_binding 为空。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；预检对票内游乐同样返回这两个 409。第十八批 CC 段第 400 条 400-R1、400-R2（第十八批裁决 83）：游乐权益同一权益当天已入场的直接 allowed=true、不判检票；当天首次入场照判本场检票；同父票同一人份原票各游乐设施合计已入场的营业日数（不含当天）已达该权益总次数时 data.allowed 为 false（同一次补偿补发另算）。第十八批 FK 段第 867 条：预览仍可传固定票号查看权益；正式核销只认动态码。 第十八批 GI 段第 1138 条 1138-R4：同单凑够人数按多人票价买的同伴本场已入场的，本张票面到期后在该场次内预检照样 allowed=true。
       x-permission: verification.execute
       x-data-scope: project-point
       x-terminal-allowed:
@@ -23126,7 +23127,7 @@ paths:
         - customer
       operationId: saveLoyaltyConfigMemberLevel
       summary: 提交会员等级档位（草案，全平台，仅全国范围账号）
-      description: 第十八批第 12 条（BSM 第 820、821 行，同列表接口）：同一 level_code 再提交就是新的一版。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：level_code 或 level_name 为空、level_rank 小于 0、upgrade_threshold 小于 0、point_multiplier_basis_points 小于 1，400 VALIDATION_FAILED。成功时 data 为保存后的档位（字段同列表项，不带 updated_by_name），留痕 customer.member_level.saved（含 level_code）；权限码通过后的各项拒绝留痕 customer.member_level.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：升级门槛带 min_upgrade_threshold、max_upgrade_threshold（下限不小于 0），积分倍率带 min_point_multiplier_basis_points、max_point_multiplier_basis_points（下限至少 1），两对都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这四项；成功留痕另写门槛、倍率与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一等级编码只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=member_level）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。会员固定六个等级（BSM:820），再提第七个编码 400 VALIDATION_FAILED「会员固定六个等级，不能再加」。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：保存时把别的等级待复核的草案当作已批准一起比，在这一版会用到的日子里，倍率须高于前一级、低于后一级，相同或排序重复也不行，否则 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级；转正时只和已批准的比。成功留痕另写 effective_from。
+      description: 第十八批第 12 条（BSM 第 820、821 行，同列表接口）：同一 level_code 再提交就是新的一版。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：level_code 或 level_name 为空、level_rank 小于 0、upgrade_threshold 小于 0、point_multiplier_basis_points 小于 10000（不到 1 倍，第十八批 GI 段第 1159 条 1159-R1，BSM:822「等级加成积分」），400 VALIDATION_FAILED。成功时 data 为保存后的档位（字段同列表项，不带 updated_by_name），留痕 customer.member_level.saved（含 level_code）；权限码通过后的各项拒绝留痕 customer.member_level.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：升级门槛带 min_upgrade_threshold、max_upgrade_threshold（下限不小于 0），积分倍率带 min_point_multiplier_basis_points、max_point_multiplier_basis_points（下限至少 10000，即 1 倍），两对都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这四项；成功留痕另写门槛、倍率与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一等级编码只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=member_level）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。会员固定六个等级（BSM:820），再提第七个编码 400 VALIDATION_FAILED「会员固定六个等级，不能再加」。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：保存时把别的等级待复核的草案当作已批准一起比，在这一版会用到的日子里，倍率须高于前一级、低于后一级，相同或排序重复也不行，否则 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级；转正时只和已批准的比。成功留痕另写 effective_from。
       x-permission: customer.loyalty.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -23180,17 +23181,17 @@ paths:
                   description: 升级门槛的上限（成长值），与下限同时填写，下限不大于取值、取值不大于上限。必填。
                 point_multiplier_basis_points:
                   type: integer
-                  minimum: 1
+                  minimum: 10000
                   description: 该等级积分倍率（万分比，10000 即 1.0 倍）。
                 min_point_multiplier_basis_points:
                   type: integer
                   format: int32
-                  minimum: 1
+                  minimum: 10000
                   description: 积分倍率的下限（万分比），与上限同时填写，下限不大于取值、取值不大于上限。必填。
                 max_point_multiplier_basis_points:
                   type: integer
                   format: int32
-                  minimum: 1
+                  minimum: 10000
                   description: 积分倍率的上限（万分比），与下限同时填写，下限不大于取值、取值不大于上限。必填。
                 effective_from:
                   type: string
@@ -23219,22 +23220,15 @@ paths:
       tags:
         - customer
       operationId: listLoyaltyConfigCheckInTiers
-      summary: 连续签到阶梯配置列表（全平台与综合体）
-      description: 连续签到阶梯分全平台档位（project_id 为空，签到发奖只取这一类）和综合体档位。平台管理员按 project_id 参数查；其他账号带了 project_id 且该项目在 customer.loyalty.view 可触及范围内的按它查，否则按本人所属项目查（第十八批 E 段第 19 条）；本人项目也不在该码可触及范围内（该码只经逐个勾选别的项目的角色持有）的 403 PROJECT_SCOPE_MISMATCH，不回退本人项目；账号未归属项目 403 PROJECT_SCOPE_REQUIRED。返回该项目与全平台缺省（project_id 为空）的档位，按 streak_days 升序；平台管理员不带 project_id 时只出全平台缺省档位。data 为分页 items（id、project_id、streak_days、award_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_award_points、max_award_points，没填过为空。 第十八批 GD 段第 1136 条 1136-R4、1136-R8：列出全部版本（撤回的草案除外），每行另带 effective_from（改版前的旧行可能为空）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名），status 为 active 在用或待复核、scheduled 已批准待生效、inactive 已被替换。
+      summary: 连续签到阶梯配置列表（全平台）
+      description: 第十八批 GI 段第 1127 条 1127-R1（BSM:830；BSM:820）：连续签到阶梯只有全平台一套，不带 project_id，有 customer.loyalty.view 的都看得到，按 streak_days 升序。data 为分页 items（id、project_id 恒为空、streak_days、award_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_award_points、max_award_points，没填过为空。 第十八批 GD 段第 1136 条 1136-R4、1136-R8：列出全部版本（撤回的草案除外），每行另带 effective_from（改版前的旧行可能为空）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名），status 为 active 在用或待复核、scheduled 已批准待生效、inactive 已被替换。
       x-permission: customer.loyalty.view
-      x-data-scope: project
+      x-data-scope: platform
       x-terminal-allowed:
         - web
       x-idempotency-required: false
       x-audit-event-success: customer.check_in_tier.listed
       x-audit-event-failure: not_applicable
-      parameters:
-        - name: project_id
-          in: query
-          required: false
-          description: 综合体项目；平台管理员按它查；其他账号带了且在 customer.loyalty.view 可触及范围内的按它查，否则按本人所属项目。
-          schema:
-            type: string
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -23245,17 +23239,14 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
-      x-failure-codes:
-        - PROJECT_SCOPE_REQUIRED
-        - PROJECT_SCOPE_MISMATCH
     post:
       tags:
         - customer
       operationId: saveLoyaltyConfigCheckInTier
-      summary: 提交连续签到阶梯（草案）
-      description: 同一项目（或全平台）同一 streak_days 再提交就是新的一版。缺 customer.loyalty.manage 403 PERMISSION_DENIED。项目：不带 project_id 且账号有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色持有 customer.loyalty.manage）的写成全平台档位（第十八批 FY 段第 1091 条 1091-R5）；平台管理员带了的写到该项目；其他账号带了 project_id 且该项目在 customer.loyalty.manage 可触及范围内的写到该项目，否则写入本人所属项目（第十八批 E 段第 19 条）；本人项目也不在该码可触及范围内（该码只经逐个勾选别的项目的角色持有）的 403 PROJECT_SCOPE_MISMATCH，不回退本人项目；账号未归属项目 403 PROJECT_SCOPE_REQUIRED。streak_days 小于 1、award_points 小于 0，400 VALIDATION_FAILED。成功时 data 为保存后的档位（字段同列表项，不带 updated_by_name），留痕 customer.check_in_tier.saved（含 streak_days，综合体档位另含 project_id）；权限码通过后的各项拒绝留痕 customer.check_in_tier.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：奖励积分带 min_award_points、max_award_points（下限不小于 0），都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写奖励积分与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一项目（或全平台）同一天数只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=check_in_tier）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。某一档不想单独送，就填成和前一档一样，第一档填 0。成功留痕另写 effective_from。
+      summary: 提交连续签到阶梯（草案，全平台，仅全国范围账号）
+      description: 第十八批 GI 段第 1127 条 1127-R1（BSM:830；BSM:820）：全平台一套，同一 streak_days 再提交就是新的一版。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：streak_days 小于 1、award_points 小于 0，400 VALIDATION_FAILED。成功时 data 为保存后的档位（字段同列表项，不带 updated_by_name），留痕 customer.check_in_tier.saved（含 streak_days）；权限码通过后的各项拒绝留痕 customer.check_in_tier.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：奖励积分带 min_award_points、max_award_points（下限不小于 0），都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写奖励积分与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一天数只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=check_in_tier）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。某一档不想单独送，就填成和前一档一样，第一档填 0。成功留痕另写 effective_from。
       x-permission: customer.loyalty.manage
-      x-data-scope: project
+      x-data-scope: platform
       x-terminal-allowed:
         - web
       x-idempotency-required: false
@@ -23274,15 +23265,10 @@ paths:
                 - max_award_points
                 - effective_from
               properties:
-                project_id:
-                  type:
-                    - string
-                    - "null"
-                  description: 综合体项目；留空且账号有全国范围授权的即全平台档位；平台管理员带了的写到该项目；其他账号带了且在 customer.loyalty.manage 可触及范围内的写到该项目，否则写入本人所属项目。
                 streak_days:
                   type: integer
                   minimum: 1
-                  description: 连续签到天数；同一项目（或全平台）同一天数再提交就是新的一版。
+                  description: 连续签到天数；同一天数再提交就是新的一版。
                 award_points:
                   type: integer
                   minimum: 0
@@ -23316,8 +23302,7 @@ paths:
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
       x-failure-codes:
-        - PROJECT_SCOPE_REQUIRED
-        - PROJECT_SCOPE_MISMATCH
+        - FORBIDDEN
         - VALIDATION_FAILED
   /api/v1/loyalty/config/birthday-rules:
     get:
@@ -23348,7 +23333,7 @@ paths:
         - customer
       operationId: saveLoyaltyConfigBirthdayRule
       summary: 提交生日加倍规则（草案，全平台，仅全国范围账号）
-      description: 第十八批第 12 条同根（BSM 第 831 行与 ENUM 第 87 行，同列表接口）：全平台只有一份规则，再提交就是新的一版，改名也是。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：rule_name 为空、window_type 不在 birthday_day（仅生日当天）、birthday_month（生日当月）之内、multiplier_basis_points 小于 10001，400 VALIDATION_FAILED。成功时 data 为保存后的规则（字段同列表项，不带 updated_by_name），留痕 customer.birthday_rule.saved（含 window_type）；权限码通过后的各项拒绝留痕 customer.birthday_rule.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：生日倍率带 min_multiplier_basis_points、max_multiplier_basis_points（下限至少 10001，即高于 1 倍），都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写倍率与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=birthday_rule）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。成功留痕另写 effective_from。
+      description: 第十八批第 12 条同根（BSM 第 831 行与 ENUM 第 87 行，同列表接口）：全平台只有一份规则，再提交就是新的一版，改名也是。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：rule_name 为空、window_type 不是 birthday_day（仅生日当天，第十八批 GI 段第 1157 条 1157-R1，BSM:831「生日当天的消费积分适用生日倍率」）、multiplier_basis_points 小于 10001，400 VALIDATION_FAILED。成功时 data 为保存后的规则（字段同列表项，不带 updated_by_name），留痕 customer.birthday_rule.saved（含 window_type）；权限码通过后的各项拒绝留痕 customer.birthday_rule.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：生日倍率带 min_multiplier_basis_points、max_multiplier_basis_points（下限至少 10001，即高于 1 倍），都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写倍率与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=birthday_rule）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。成功留痕另写 effective_from。
       x-permission: customer.loyalty.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -23378,8 +23363,7 @@ paths:
                   type: string
                   enum:
                     - birthday_day
-                    - birthday_month
-                  description: 生日窗口：birthday_day 仅生日当天，birthday_month 生日当月。
+                  description: 生日窗口，只有 birthday_day（仅生日当天）。
                 multiplier_basis_points:
                   type: integer
                   minimum: 10001
@@ -23963,7 +23947,7 @@ paths:
         - customer
       operationId: listCustomerTicketExpiryReminders
       summary: 未核销票到期提醒（App/小程序启动与回前台拉取）
-      description: ROOT-03 clients-R10（BSM 第 1596 行「未核销的票在到期前通过官方 App 或小程序弹出的到期提醒（业务参数，按项目可配，出厂默认到期前二十四小时，须同时配置上下限）」）：本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（ticket_id、ticket_name、order_id、valid_to）；客户端弹出提醒、不提供关闭此类提醒的设置。应用关闭时的系统推送需推送凭证，未接入。
+      description: ROOT-03 clients-R10（BSM 第 1596 行「未核销的票在到期前通过官方 App 或小程序弹出的到期提醒（业务参数，按项目可配，出厂默认到期前二十四小时，须同时配置上下限）」）：本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（ticket_id、ticket_name、order_id、valid_to）；客户端弹出提醒、不提供关闭此类提醒的设置。应用关闭时的系统推送需推送凭证，未接入。 第十八批 GI 段第 1138 条 1138-R7：只能同场次入场而从没核销过的人份，该场次已结束的不再提醒；已入过场的人份照常提醒。
       x-permission: not_applicable
       x-data-scope: self
       x-terminal-allowed:
@@ -33669,7 +33653,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       description: 故障停售后才确认的未受理付款保留真实已收款事实，取消且不出票，每笔收款创建唯一原路待退款；故障前已受理成功单的重复通知保持原结果。已拒收订单的另一笔迟到款即使在故障解除后到达，也分别登记待退，不重复释放库存。
-        第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。
+        第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。
   /api/v1/ticketing/orders/{order_id}/cancel:
     post:
       tags:
@@ -33703,6 +33687,7 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+      description: 人工取消未支付订单，close_reason 为空，显示「已取消」。响应订单字段同 listTicketOrders。
   /api/v1/finance/property-fee/rates:
     post:
       tags:
@@ -34479,7 +34464,7 @@ paths:
         - finance
       operationId: listRefundAuthorityLimits
       summary: 查询退款自助额度配置
-      description: 第十八批 GB 段第 1100 条 1100-R6：每行另带 min_limit_amount_cent、max_limit_amount_cent（分），没填过为空。 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。
+      description: 第十八批 GB 段第 1100 条 1100-R6：每行另带 min_limit_amount_cent、max_limit_amount_cent（分），没填过为空。 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。 第十八批 GI 段第 1146 条 1146-R1：每行另带 subject_name，按员工配的额度给该账号的员工档案姓名，查不到或按职级配的为空。
       x-failure-codes:
         - CROSS_PROJECT_FORBIDDEN
       x-permission: refund.authority.view
@@ -34522,67 +34507,6 @@ paths:
       x-audit-event-failure: refund_authority.change_failed
       requestBody:
         $ref: "#/components/requestBodies/RefundAuthorityLimitRequest"
-      responses:
-        "200":
-          $ref: "#/components/responses/Success"
-        "400":
-          $ref: "#/components/responses/Error"
-        "403":
-          $ref: "#/components/responses/Error"
-        "409":
-          $ref: "#/components/responses/Error"
-        "500":
-          $ref: "#/components/responses/Error"
-      x-auth-context: staff-token
-  /api/v1/finance/refund-authority/rules:
-    get:
-      tags:
-        - finance
-      operationId: listRefundAutoRules
-      summary: 查询退款自动放行规则配置
-      description: 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。
-      x-failure-codes:
-        - CROSS_PROJECT_FORBIDDEN
-      x-permission: refund.authority.view
-      x-data-scope: project
-      x-terminal-allowed:
-        - web
-      x-idempotency-required: false
-      x-audit-event-success: not_applicable
-      x-audit-event-failure: not_applicable
-      parameters:
-        - name: project_id
-          in: query
-          required: false
-          schema:
-            type: string
-          description: 综合体编号；传了列该综合体与全国通用的，不传列全国通用的和本人够得着的各综合体的
-      responses:
-        "200":
-          $ref: "#/components/responses/Page"
-        "403":
-          $ref: "#/components/responses/Error"
-        "500":
-          $ref: "#/components/responses/Error"
-      x-auth-context: staff-token
-    post:
-      tags:
-        - finance
-      operationId: upsertRefundAutoRule
-      summary: 提交退款自动放行规则（草案）
-      description: 第十八批 GD 段第 1135 条 1135-R5（PGM:659）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。第 1136 条 1136-R3（BSM:521「各种费率（物业费、租金、分摊）、退款与授权的额度上限」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一退款域、规则类型、综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=refund_auto_rule）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。要停用规则就提交 enabled 为 false 的一版。请求不再有 status。成功留痕另写 effective_from。
-      x-failure-codes:
-        - PLATFORM_SCOPE_REQUIRED
-        - CROSS_PROJECT_FORBIDDEN
-      x-permission: refund.authority.manage
-      x-data-scope: project
-      x-terminal-allowed:
-        - web
-      x-idempotency-required: true
-      x-audit-event-success: refund_authority.changed
-      x-audit-event-failure: refund_authority.change_failed
-      requestBody:
-        $ref: "#/components/requestBodies/RefundAutoRuleRequest"
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -47723,7 +47647,7 @@ paths:
         - customer
       operationId: listMyTickets
       summary: 我的票(持有人视角:自购未转+受赠,含转赠中标记)
-      description: TK-13（ENUM L148「“我的票”按对应人份或次份显示补偿标注及其实际有效期，不额外增加专用通知渠道」；BSM L862）：每条票实例带 compensation_kind——full_reissue＝全园故障（或场次提前结束）完整补发的补偿行，挂原票原人份（parent_ticket_id、slot_index），其 valid_to 即该人份实际补偿有效期；null＝原票行。
+      description: TK-13（ENUM L148「“我的票”按对应人份或次份显示补偿标注及其实际有效期，不额外增加专用通知渠道」；BSM L862）：每条票实例带 compensation_kind——full_reissue＝全园故障（或场次提前结束）完整补发的补偿行，挂原票原人份（parent_ticket_id、slot_index），其 valid_to 即该人份实际补偿有效期；null＝原票行。 第十八批 GI 段第 1138 条 1138-R7：只能同场次入场（多人票，或同单凑够人数按多人票价买的）而从没核销过的人份，该场次结束后 status 返回 forfeited，只是给客人看的口径，库里状态不改。
       x-permission: not_applicable
       x-data-scope: customer
       x-terminal-allowed:
@@ -47940,7 +47864,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: customer-token
-      description: " ROOT-03 clients-R40（BSM 第 809 行「发起转赠后不冻结该权益……接收人确认领取、原持有人自行核销、原持有人再次转赠——以先处理成功的那个动作为准，其余动作自动失效并提示……转出时，系统须同时向转出人与受赠人明示这一场次限制。受赠人打开转赠页面时，若该人份权益所绑定的场次已经结束，页面须明确提示「该权益所在场次已结束、权益已终结」，此时不发生领取」）：在途不冻结——原持有人仍可核销或再次转赠（再次转赠作废前一笔在途，void_reason=holder_retransferred）；场次已结束不阻止发起。响应带 session_restricted（多人票同票已有人入场＝本人份只能在该场次内入场）、session_label（该场次日期）、session_ended（该场次已结束、权益已终结）。第十八批 AH 段 238-R2（BSM:800「一个场次＝一次开门到关门；跨夜场次以该场次的实际闭店时间为准」）：首场次键为营业日时，场次结束＝该营业日闭店时点。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以所转票所属订单的综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建转赠。"
+      description: " ROOT-03 clients-R40（BSM 第 809 行「发起转赠后不冻结该权益……接收人确认领取、原持有人自行核销、原持有人再次转赠——以先处理成功的那个动作为准，其余动作自动失效并提示……转出时，系统须同时向转出人与受赠人明示这一场次限制。受赠人打开转赠页面时，若该人份权益所绑定的场次已经结束，页面须明确提示「该权益所在场次已结束、权益已终结」，此时不发生领取」）：在途不冻结——原持有人仍可核销或再次转赠（再次转赠作废前一笔在途，void_reason=holder_retransferred）；场次已结束不阻止发起。响应带 session_restricted（多人票同票已有人入场，或同单凑够人数按多人票价买的同伴已入场＝本人份只能在该场次内入场；后一种第十八批 GI 段第 1138 条 1138-R6 起）、session_label（该场次日期）、session_ended（该场次已结束、权益已终结）。第十八批 AH 段 238-R2（BSM:800「一个场次＝一次开门到关门；跨夜场次以该场次的实际闭店时间为准」）：首场次键为营业日时，场次结束＝该营业日闭店时点。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以所转票所属订单的综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建转赠。"
   /api/v1/customer/ticket-transfers/{transfer_id}/claim:
     post:
       tags:
@@ -47987,7 +47911,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: customer-token
-      description: " ROOT-03 clients-R40（BSM 第 809 行「发起转赠后不冻结该权益……接收人确认领取、原持有人自行核销、原持有人再次转赠——以先处理成功的那个动作为准，其余动作自动失效并提示……转出时，系统须同时向转出人与受赠人明示这一场次限制。受赠人打开转赠页面时，若该人份权益所绑定的场次已经结束，页面须明确提示「该权益所在场次已结束、权益已终结」，此时不发生领取」）：与核销、改转争同一人份行锁，先成功者为准；原持有人已核销或已改转时 409 TICKET_TRANSFER_VOIDED（原持有人已使用或已改转他人，本次转赠已失效）；该人份权益所在场次已结束 409 TICKET_TRANSFER_SESSION_ENDED（不发生领取）。响应带 session_restricted（多人票同票已有人入场＝本人份只能在该场次内入场）、session_label（该场次日期）、session_ended（该场次已结束、权益已终结）。第十八批 AH 段 238-R2（BSM:800「一个场次＝一次开门到关门；跨夜场次以该场次的实际闭店时间为准」）：首场次键为营业日时，场次结束＝该营业日闭店时点。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以转赠票所属订单的综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不改归属。"
+      description: " ROOT-03 clients-R40（BSM 第 809 行「发起转赠后不冻结该权益……接收人确认领取、原持有人自行核销、原持有人再次转赠——以先处理成功的那个动作为准，其余动作自动失效并提示……转出时，系统须同时向转出人与受赠人明示这一场次限制。受赠人打开转赠页面时，若该人份权益所绑定的场次已经结束，页面须明确提示「该权益所在场次已结束、权益已终结」，此时不发生领取」）：与核销、改转争同一人份行锁，先成功者为准；原持有人已核销或已改转时 409 TICKET_TRANSFER_VOIDED（原持有人已使用或已改转他人，本次转赠已失效）；该人份权益所在场次已结束 409 TICKET_TRANSFER_SESSION_ENDED（不发生领取）。响应带 session_restricted（多人票同票已有人入场，或同单凑够人数按多人票价买的同伴已入场＝本人份只能在该场次内入场；后一种第十八批 GI 段第 1138 条 1138-R6 起）、session_label（该场次日期）、session_ended（该场次已结束、权益已终结）。第十八批 AH 段 238-R2（BSM:800「一个场次＝一次开门到关门；跨夜场次以该场次的实际闭店时间为准」）：首场次键为营业日时，场次结束＝该营业日闭店时点。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以转赠票所属订单的综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不改归属。"
       x-failure-codes:
         - TICKET_TRANSFER_VOIDED
         - TICKET_TRANSFER_SESSION_ENDED
@@ -48059,7 +47983,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: customer-token
-      description: " ROOT-03 clients-R40（BSM 第 809 行「发起转赠后不冻结该权益……接收人确认领取、原持有人自行核销、原持有人再次转赠——以先处理成功的那个动作为准，其余动作自动失效并提示……转出时，系统须同时向转出人与受赠人明示这一场次限制。受赠人打开转赠页面时，若该人份权益所绑定的场次已经结束，页面须明确提示「该权益所在场次已结束、权益已终结」，此时不发生领取」）：领取预览不算领取。响应带 session_restricted（多人票同票已有人入场＝本人份只能在该场次内入场）、session_label（该场次日期）、session_ended（该场次已结束、权益已终结）。第十八批 AH 段 238-R2（BSM:800「一个场次＝一次开门到关门；跨夜场次以该场次的实际闭店时间为准」）：首场次键为营业日时，场次结束＝该营业日闭店时点。session_ended=true 时客户端提示「该权益所在场次已结束、权益已终结」并禁用确认领取。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以领取码对应转赠票所属订单的综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。"
+      description: " ROOT-03 clients-R40（BSM 第 809 行「发起转赠后不冻结该权益……接收人确认领取、原持有人自行核销、原持有人再次转赠——以先处理成功的那个动作为准，其余动作自动失效并提示……转出时，系统须同时向转出人与受赠人明示这一场次限制。受赠人打开转赠页面时，若该人份权益所绑定的场次已经结束，页面须明确提示「该权益所在场次已结束、权益已终结」，此时不发生领取」）：领取预览不算领取。响应带 session_restricted（多人票同票已有人入场，或同单凑够人数按多人票价买的同伴已入场＝本人份只能在该场次内入场；后一种第十八批 GI 段第 1138 条 1138-R6 起）、session_label（该场次日期）、session_ended（该场次已结束、权益已终结）。第十八批 AH 段 238-R2（BSM:800「一个场次＝一次开门到关门；跨夜场次以该场次的实际闭店时间为准」）：首场次键为营业日时，场次结束＝该营业日闭店时点。session_ended=true 时客户端提示「该权益所在场次已结束、权益已终结」并禁用确认领取。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以领取码对应转赠票所属订单的综合体在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。"
   /api/v1/customer/ticket-transfers/incoming:
     get:
       tags:
@@ -55975,7 +55899,7 @@ paths:
         - settlement
       operationId: settlementConfigOverview
       summary: 结算配置中心总览
-      description: "平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。 第十八批 DZ 段第 727 条。commission_notice_periods 列出正常营业酒吧的 merchant_id、merchant_name、notice_days、min_days、max_days，未配置时天数及上下限为空。待复核通告期草案的 config_group 为 commission_notice_period。 第十八批 FY 段第 1091 条 1091-R8：platform_defaults 里 key 为 commission_rate_sales、commission_rate_non_sales 的两项，value 写成「提成率（下限 a，上限 b）」，没填过的写「提成率（上下限未配置）」，数都是万分比；草案队列 config_group 为 commission_rate 的 summary 同样带「（下限 a，上限 b）」。 第十八批 GB 段第 1100 条 1100-R4、1100-R5：platform_defaults 里 key 为 comprehensive_service_fee 的一项，value 带单位和上下限，如「700 万分比（下限 a 万分比～上限 b 万分比）」「固定额 N 分（下限 a 分～上限 b 分）」，没填过的写「（上下限未配置）」；草案队列 config_group 为 comprehensive_service_fee、channel_fee 的 summary 带「（下限 a，上限 b）」。 第十八批 GD 段第 1139 条 1139-R1：新增 effective_date_ranges，列出在用的各综合体生效日期范围，每条 project_id、project_name、earliest_days、latest_days、effective_from。第 1135 条 1135-R8（PGM:659）：effective_date_ranges、commission_notice_periods 与 pending_drafts 都只列 settlement.config.view 够得着的综合体，全国通用的草案有查看权限就列出；pending_drafts 每条另带 project_id（空为全国通用）与 can_handle（本人能否转正，与转正接口同一判断，内部结算价按域主管公司判、能办的就列出），pending_draft_count 为过滤后的条数。第 1136 条 1136-R1：草案队列的 config_group 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、refund_auto_rule（退款自动放行规则）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），都给生效时机四键。"
+      description: "平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。 第十八批 DZ 段第 727 条。commission_notice_periods 列出正常营业酒吧的 merchant_id、merchant_name、notice_days、min_days、max_days，未配置时天数及上下限为空。待复核通告期草案的 config_group 为 commission_notice_period。 第十八批 FY 段第 1091 条 1091-R8：platform_defaults 里 key 为 commission_rate_sales、commission_rate_non_sales 的两项，value 写成「提成率（下限 a，上限 b）」，没填过的写「提成率（上下限未配置）」，数都是万分比；草案队列 config_group 为 commission_rate 的 summary 同样带「（下限 a，上限 b）」。 第十八批 GB 段第 1100 条 1100-R4、1100-R5：platform_defaults 里 key 为 comprehensive_service_fee 的一项，value 带单位和上下限，如「700 万分比（下限 a 万分比～上限 b 万分比）」「固定额 N 分（下限 a 分～上限 b 分）」，没填过的写「（上下限未配置）」；草案队列 config_group 为 comprehensive_service_fee、channel_fee 的 summary 带「（下限 a，上限 b）」。 第十八批 GD 段第 1139 条 1139-R1：新增 effective_date_ranges，列出在用的各综合体生效日期范围，每条 project_id、project_name、earliest_days、latest_days、effective_from。第 1135 条 1135-R8（PGM:659）：effective_date_ranges、commission_notice_periods 与 pending_drafts 都只列 settlement.config.view 够得着的综合体，全国通用的草案有查看权限就列出；pending_drafts 每条另带 project_id（空为全国通用）与 can_handle（本人能否转正，与转正接口同一判断，内部结算价按域主管公司判、能办的就列出），pending_draft_count 为过滤后的条数。第 1136 条 1136-R1：草案队列的 config_group 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），都给生效时机四键。"
       x-auth-context: staff-token
       x-permission: settlement.config.view
       x-data-scope: platform
@@ -58195,7 +58119,7 @@ paths:
         - settlement
       operationId: settlementConfigActivateDraft
       summary: 复核转正:单行/归属/归因规则草案转正
-      description: "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，原规则起日更晚、还没起用的，从原规则起日起（第十八批 FF 段第 824 条），当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司的，收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，业态为其他而商户档案没有主管公司 409 MERCHANT_SUPERVISING_COMPANY_MISSING（第十八批 EN 段第 762 条）。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准时生效起始日期等于提供方当前营业日的在批准事务内当场转正（旧生效行软替换 inactive、本行生效、同步四处业务快照，留痕 settlement.config.internal_price_catalog.effective），晚于的批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于提供方当前营业日（已过）409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准时生效起始日期等于该范围当前营业日的当场生效（本操作在批准事务内转正），晚于的批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（生效日晚于当天的由系统作业留痕、无对应接口操作，等于当天的由本操作在批准事务内留痕；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：等于当天的批准即生效，晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已过 409 时一并回滚）。 第十八批 DR 段第 622 条 622-R1、622-R2、622-R8（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席自定「当天批准前已发生的单不回算」）：上列带生效起始日期的各类，生效起始日期等于该范围当前营业日的批准后状态即为生效（active），不再待生效，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（卡座提成费率实际有变化的按各店通告日期生效）；早于当天（已过）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 或 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，message 为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。是否已过与 settlementConfigOverview 草案队列、settlementConfigListInternalPriceItems 的 effective_timing=passed 同一判断，页面据此先把复核转正置灰。 第十八批 DU 段第 728 条（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187）：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。 第十八批 FF 段第 818 条。同一范围后批准的提成费率取代先批准的。先批准的那版申请日期不晚于新版、在某家店还没到期、到期日又不早于新版申请日期的，这家店的变更取消，并给商户专区和相关员工发取消通知。先批准的一家店都没换过的当场停用，已有店换过的留到新版生效时停用。费率比较计入还在等待生效的版本。通告里的原费率按这家店实际换版那天的取。那天已归店级特例或申请日更晚的同范围版本管，或费率本来就一样的店，只记生效日、不发通告。店级特例与上层版本同一天起用的，上层那份通告一并取消。没发过通告或通告已取消的版本，到期时因为管着这家店的版本后来取消、真会换费率的，先发通告，重新计通告期。后面还会轮到的版本因此才有变化的，一并按通告期补发通告。 commission_notice_period 按酒吧维护，批准当日已到生效日起点的即时生效，未来日期到日转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。内部结算价仍按域主管公司判。第 1136 条 1136-R1、第 1139 条 1139-R1（BSM:521）：configType 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、refund_auto_rule（退款自动放行规则）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），转正同样要 settlement.config.manage，生效起始日期等于当天的当场生效，晚于当天的批准后待生效、到日由系统转正，旧版留库；批准时已过的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：member_level 转正时只和已批准的各级比，倍率没有高于前一级、低于后一级，或两级排序相同的 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级，草案仍待复核。 第十八批 GF 段第 1114 条 1114-R2（看-6）：configType=revenue_stream_attribution 的草案把 table_dining、bar_service_fee 以外的收入流归给「各商户自己」的，复核转正也拦，400 VALIDATION_FAILED「这类收入只能归某一家公司」。"
+      description: "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，原规则起日更晚、还没起用的，从原规则起日起（第十八批 FF 段第 824 条），当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司的，收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，业态为其他而商户档案没有主管公司 409 MERCHANT_SUPERVISING_COMPANY_MISSING（第十八批 EN 段第 762 条）。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准时生效起始日期等于提供方当前营业日的在批准事务内当场转正（旧生效行软替换 inactive、本行生效、同步四处业务快照，留痕 settlement.config.internal_price_catalog.effective），晚于的批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于提供方当前营业日（已过）409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准时生效起始日期等于该范围当前营业日的当场生效（本操作在批准事务内转正），晚于的批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（生效日晚于当天的由系统作业留痕、无对应接口操作，等于当天的由本操作在批准事务内留痕；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：等于当天的批准即生效，晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已过 409 时一并回滚）。 第十八批 DR 段第 622 条 622-R1、622-R2、622-R8（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席自定「当天批准前已发生的单不回算」）：上列带生效起始日期的各类，生效起始日期等于该范围当前营业日的批准后状态即为生效（active），不再待生效，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（卡座提成费率实际有变化的按各店通告日期生效）；早于当天（已过）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 或 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，message 为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。是否已过与 settlementConfigOverview 草案队列、settlementConfigListInternalPriceItems 的 effective_timing=passed 同一判断，页面据此先把复核转正置灰。 第十八批 DU 段第 728 条（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187）：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。 第十八批 FF 段第 818 条。同一范围后批准的提成费率取代先批准的。先批准的那版申请日期不晚于新版、在某家店还没到期、到期日又不早于新版申请日期的，这家店的变更取消，并给商户专区和相关员工发取消通知。先批准的一家店都没换过的当场停用，已有店换过的留到新版生效时停用。费率比较计入还在等待生效的版本。通告里的原费率按这家店实际换版那天的取。那天已归店级特例或申请日更晚的同范围版本管，或费率本来就一样的店，只记生效日、不发通告。店级特例与上层版本同一天起用的，上层那份通告一并取消。没发过通告或通告已取消的版本，到期时因为管着这家店的版本后来取消、真会换费率的，先发通告，重新计通告期。后面还会轮到的版本因此才有变化的，一并按通告期补发通告。 commission_notice_period 按酒吧维护，批准当日已到生效日起点的即时生效，未来日期到日转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。内部结算价仍按域主管公司判。第 1136 条 1136-R1、第 1139 条 1139-R1（BSM:521）：configType 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），转正同样要 settlement.config.manage，生效起始日期等于当天的当场生效，晚于当天的批准后待生效、到日由系统转正，旧版留库；批准时已过的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：member_level 转正时只和已批准的各级比，倍率没有高于前一级、低于后一级，或两级排序相同的 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级，草案仍待复核。 第十八批 GF 段第 1114 条 1114-R2（看-6）：configType=revenue_stream_attribution 的草案把 table_dining、bar_service_fee 以外的收入流归给「各商户自己」的，复核转正也拦，400 VALIDATION_FAILED「这类收入只能归某一家公司」。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -58246,7 +58170,7 @@ paths:
         - settlement
       operationId: settlementConfigArchive
       summary: 软删结算配置(status→inactive)
-      description: "configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。 酒吧提成特例下线导致实际费率回落时，先逐店通告，期限届满才切换。未配通告期返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED。 第十八批 FF 段第 818 条。下线后还会轮到的待生效版本，与回落后的费率不同而没发过通告的，一并按通告期补发通告。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份配置所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的配置，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。internal_price_item 只能由对应域主管公司的人下线（ENUM:54），否则 403 INTERNAL_PRICE_APPROVER_SCOPE。生效日期范围、物业费单价、退款额度与规则、会员三类不能下线，400 UNSUPPORTED_ARCHIVE，要改就再提一版。 第十八批 GF 段第 1114 条 1114-R1（看-6；规矩 112）：revenue_stream_attribution 的生效行，全平台默认的一律不能下线，综合体自己的只有全平台默认兜着时才能下线，否则 409 REVENUE_ATTRIBUTION_REQUIRED「下线后这类收入没有归属公司，要换公司请直接改归属」；草案照旧可下线。"
+      description: "configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。 酒吧提成特例下线导致实际费率回落时，先逐店通告，期限届满才切换。未配通告期返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED。 第十八批 FF 段第 818 条。下线后还会轮到的待生效版本，与回落后的费率不同而没发过通告的，一并按通告期补发通告。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份配置所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的配置，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。internal_price_item 只能由对应域主管公司的人下线（ENUM:54），否则 403 INTERNAL_PRICE_APPROVER_SCOPE。生效日期范围、物业费单价、退款额度、会员三类不能下线，400 UNSUPPORTED_ARCHIVE，要改就再提一版。 第十八批 GF 段第 1114 条 1114-R1（看-6；规矩 112）：revenue_stream_attribution 的生效行，全平台默认的一律不能下线，综合体自己的只有全平台默认兜着时才能下线，否则 409 REVENUE_ATTRIBUTION_REQUIRED「下线后这类收入没有归属公司，要换公司请直接改归属」；草案照旧可下线。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -58309,7 +58233,7 @@ paths:
         - settlement
       operationId: settlementConfigWithdrawDraft
       summary: 撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉）
-      description: "第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、commission_notice_period、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers、effective_date_range、property_fee_rate、refund_authority_limit、refund_auto_rule、member_level、check_in_tier、birthday_rule，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；property_fee_rate 须 finance.property_fee.manage，refund_authority_limit、refund_auto_rule 须 refund.authority.manage，member_level、check_in_tier、birthday_rule 须 customer.loyalty.manage，其余须 settlement.config.manage，都须平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。 第 727 条所设的 commission_notice_period 草案可由起草人或最高权限在批准前撤回。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。"
+      description: "第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、commission_notice_period、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers、effective_date_range、property_fee_rate、refund_authority_limit、member_level、check_in_tier、birthday_rule，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；property_fee_rate 须 finance.property_fee.manage，refund_authority_limit 须 refund.authority.manage，member_level、check_in_tier、birthday_rule 须 customer.loyalty.manage，其余须 settlement.config.manage，都须平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。 第 727 条所设的 commission_notice_period 草案可由起草人或最高权限在批准前撤回。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -72959,7 +72883,7 @@ paths:
         - customer
       operationId: startCustomerTicketPayment
       summary: 客人本人订单发起在线付款
-      description: ROOT-03 clients-R4（BSM 第 859 行「通过官方 App/小程序购票、预定、确认订单、查看支付结果」）：只许本人待付订单；金额由服务端定＝此刻待付金额（ROOT-03-R20：订单金额减已成功各笔，储值可先付一部分），不收客户端金额；重新发起前先向渠道查同一订单尚未付款的旧在线付款单（ROOT-03-R18）：渠道已收款的按同一确认内核到账出票、不再拉起新的一笔，直接返回那笔已成功的付款（gateway_status=SUCCEEDED，无 launch），客户端按已付处理；渠道确认未付或渠道未启用的照常拉起新的一笔，旧付款单留在待付，之后又付成的由服务端结算作业查到并登记原路待退（退款来源 ticket_payment_rejection，第十八批 FK 段第 868 条）；已取消 409 ORDER_CANCELLED、已付 409 ORDER_NOT_PAYABLE。响应 launch＝渠道按付款端（取本会话锁定的登录端 app／miniapp）签发的拉起参数 {kind, params}：kind 闭集 h5_url（H5 跳转）、app_wechat（App 微信）、app_alipay（App 支付宝）、miniapp_wechat（小程序微信），params 原样透传给客户端 SDK；支付渠道未启用或未配置时 launch 与 payment_url 为空、gateway_status 为 RESERVED/NOT_CONFIGURED，客户端显示「支付暂不可用，未扣款」。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以本人订单所属综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不发起付款。
+      description: ROOT-03 clients-R4（BSM 第 859 行「通过官方 App/小程序购票、预定、确认订单、查看支付结果」）：只许本人待付订单；金额由服务端定＝此刻待付金额（ROOT-03-R20：订单金额减已成功各笔，储值可先付一部分），不收客户端金额；重新发起前先向渠道查同一订单尚未付款的旧在线付款单（ROOT-03-R18）：渠道已收款的按同一确认内核到账出票、不再拉起新的一笔，直接返回那笔已成功的付款（gateway_status=SUCCEEDED，无 launch），客户端按已付处理；渠道确认未付或渠道未启用的照常拉起新的一笔，旧付款单留在待付，之后又付成的由服务端结算作业查到并登记原路待退（退款来源 ticket_payment_rejection，第十八批 FK 段第 868 条）；已取消 409 ORDER_CANCELLED（close_reason=timeout 的提示写「已关闭」）、已付 409 ORDER_NOT_PAYABLE。响应 launch＝渠道按付款端（取本会话锁定的登录端 app／miniapp）签发的拉起参数 {kind, params}：kind 闭集 h5_url（H5 跳转）、app_wechat（App 微信）、app_alipay（App 支付宝）、miniapp_wechat（小程序微信），params 原样透传给客户端 SDK；支付渠道未启用或未配置时 launch 与 payment_url 为空、gateway_status 为 RESERVED/NOT_CONFIGURED，客户端显示「支付暂不可用，未扣款」。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以本人订单所属综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不发起付款。
       x-permission: not_applicable
       x-data-scope: self
       x-terminal-allowed:
@@ -75294,12 +75218,6 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/RefundAuthorityLimitRequest"
-    RefundAutoRuleRequest:
-      required: true
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/RefundAutoRuleRequest"
     BarScanOrderRequest:
       required: true
       content:
@@ -78485,7 +78403,7 @@ components:
           maxLength: 64
         eligibility_rule:
           type: object
-          description: TicketPriceRuleRequest.eligibility_rule 字段；必须按本 schema 的类型、必填项、枚举、长度、单位和对应 PRD 规则校验。
+          description: 资格规则。variant_type=group（多人票价）时必填 min_people（满几人可用）、min_people_lower（下限）、min_people_upper（上限），都是整数且 2 ≤ 下限 ≤ 取值 ≤ 上限，否则 400 VALIDATION_FAILED；下单时按票面人数乘张数判够不够（第十八批 GI 段第 1138 条 1138-R1）。
         adjustment_amount_cent:
           type: integer
           description: 第十八批 AW 段第 338 条 338-R1：按基础价加减的金额（分，带符号：负数为减免、正数为加价）；price_mode=amount_delta 时必填且不为 0，缺或为 0 返回 400 VALIDATION_FAILED「按金额加减须填加减金额（负数为减免）」；取价＝到访日对应的基础价＋本金额，最低 0；其余定价方式不保存本字段。
@@ -78631,7 +78549,7 @@ components:
         ticket_instance_ids:
           type: array
           description: 方案2 整票退款：要退该订单下哪几张父票实例（ticket_instances
-            ID）；不传/空=退该订单全部“完全未核销”的票实例。金额按各实例出票定格的实付分摊额算定；父票任一权益已核销则整张不可退（TICKET_INSTANCE_VERIFIED_NO_REFUND）。
+            ID）；不传/空=退该订单全部“完全未核销”的票实例。金额按各实例出票定格的实付分摊额算定；父票任一权益已核销则整张不可退（TICKET_INSTANCE_VERIFIED_NO_REFUND）；同单按多人票价凑的同伴已入场、自己没来而场次已结束的同样不可退。
           items:
             type: string
             maxLength: 64
@@ -88357,42 +88275,6 @@ components:
           minimum: 0
           maximum: 999999999999
           description: 单笔自助退款额度的上限（分），与下限同时填写，下限不大于取值、取值不大于上限。必填。
-        project_id:
-          type: string
-          description: 综合体级；留空为全局。
-          maxLength: 64
-        effective_from:
-          type: string
-          format: date
-          description: 生效起始日期，不早于该范围当前营业日。
-    RefundAutoRuleRequest:
-      type: object
-      description: 请求载荷 RefundAutoRuleRequest；退款自动放行规则配置，保存为草案，另一人转正后按 effective_from 起用。
-      additionalProperties: false
-      required:
-        - refund_domain
-        - rule_type
-        - effective_from
-      properties:
-        idempotency_key:
-          type: string
-          description: 操作幂等键。
-          maxLength: 128
-        refund_domain:
-          type: string
-          description: 退款域。
-          enum:
-            - ticket
-            - bar
-            - finance
-            - all
-        rule_type:
-          type: string
-          description: 规则类型，如 expired_unused（到期未用）。
-          maxLength: 40
-        enabled:
-          type: boolean
-          description: 是否启用，缺省 false（最安全）。
         project_id:
           type: string
           description: 综合体级；留空为全局。

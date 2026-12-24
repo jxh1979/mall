@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -59,6 +59,20 @@ describe("MyOrdersPage 我的票、使用记录与渠道置灰", () => {
     renderPage(service);
     await waitFor(() => expect(screen.queryByTestId("order-pay-online")).not.toBeNull());
     expect(screen.queryByTestId("order-fault-notices")?.textContent ?? "").toBe("「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩");
+  });
+
+  // 第 1145 条（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）。
+  it("cancelledOrdersSayClosedOrCancelled：超时关的写「已关闭」，人撤与出票失败取消的写「已取消」，待付的不写", async () => {
+    const unpaid = { ...ORDERS[0], payStatus: "unpaid", issueStatus: "not_issued", closeReason: null };
+    const service = makeService({ listOrders: vi.fn().mockResolvedValue([
+      { ...unpaid, id: "o-1", orderNo: "T1", status: "created", remainingCent: 8800 },
+      { ...unpaid, id: "o-2", orderNo: "T2", status: "cancelled" },
+      { ...unpaid, id: "o-3", orderNo: "T3", status: "cancelled", closeReason: "timeout" },
+      { ...unpaid, id: "o-4", orderNo: "T4", status: "cancelled", payStatus: "paid" },
+    ]) });
+    renderPage(service);
+    await waitFor(() => expect(screen.queryAllByTestId("order-item").map((item) => item.textContent?.match(/已关闭|已取消/g)))
+      .toEqual([null, ["已取消"], ["已关闭"], ["已取消"]]));
   });
 
   it("channelOrdersEntryGreyedWhenNotConnected：第三方渠道未接入时入口置灰、不展示样例", async () => {

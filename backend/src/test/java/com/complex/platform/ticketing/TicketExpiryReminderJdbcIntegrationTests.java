@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -84,6 +84,24 @@ class TicketExpiryReminderJdbcIntegrationTests {
         savePolicy(operator, projectId, 48, 12, 72).andExpect(status().isOk());
         reminders().andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(soon, later)));
+    }
+
+    /** 第 1138 条 1138-R7（操作员 2026-12-25「场次结束没来的作废」）：同伴已开场、场次已结束而自己没来的票不再提醒，还没人入场的票照常提醒。修前照提醒，断言即红。 */
+    @Test
+    void noShowTicketOfEndedSharedSessionIsNotReminded() throws Exception {
+        String usable = ticket(me, 10, 0);
+        String missed = ticket(me, 10, 0);
+        jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?)",
+                java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString(), missed);
+        reminders().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(usable)));
+        // 双人票已入过场的那一人份不算没来：剩下没用的（如补偿补发的，BSM:800「不受本条场次终结的限制」）照常提醒。
+        String left = ticket(me, 10, 0);
+        String entered = ticket(me, 10, 1);
+        jdbc.update("UPDATE ticket_instances SET num_people = 2, first_used_at = now(), first_session_key = ? WHERE id = (SELECT parent_ticket_id"
+                + " FROM issued_entitlements WHERE id = ?)", java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString(), left);
+        jdbc.update("UPDATE issued_entitlements SET parent_ticket_id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?) WHERE id = ?", left, entered);
+        reminders().andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(usable, left)));
     }
 
     @Test

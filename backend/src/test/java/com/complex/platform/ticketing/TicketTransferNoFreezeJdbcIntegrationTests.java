@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -139,6 +139,29 @@ class TicketTransferNoFreezeJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.session_restricted").value(true))
                 .andExpect(jsonPath("$.data.session_label").value(past))
                 .andExpect(jsonPath("$.data.session_ended").value(true));
+    }
+
+    // 第 1138 条 1138-R6（操作员 2026-12-25「第一张刷进场后，另外几张只能当场用」；BSM:809「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：同单按多人票价
+    // 买的单人票，同伴已开场、自己没入场（只有首场次键）——双方看到只能在该场次入场，场次结束后不能领取；自己用过又冲正的普通单人票仍无限制。
+    // 修前单人票从不提示，第一处断言即红。
+    @Test
+    void groupPricedTicketShowsTheSharedSession() throws Exception {
+        Fixture f = seed(1);
+        String today = LocalDate.now(com.complex.platform.common.LocalZone.ID).toString();
+        jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE id = ?", today, f.parent);
+        TicketTransferResponse r = transferService.initiate(f.buyer, f.buyerPhone, link(f.parent, null));
+        preview(f, r.claimCode()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.session_restricted").value(true))
+                .andExpect(jsonPath("$.data.session_label").value(today))
+                .andExpect(jsonPath("$.data.session_ended").value(false));
+        String past = LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString();
+        jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE id = ?", past, f.parent);
+        preview(f, r.claimCode()).andExpect(jsonPath("$.data.session_ended").value(true));
+        customerPost(f.receiverToken, "/api/v1/customer/ticket-transfers/" + r.id() + "/claim", Map.of("claim_code", r.claimCode()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_TRANSFER_SESSION_ENDED"));
+        jdbc.update("UPDATE ticket_instances SET first_used_at = now() WHERE id = ?", f.parent);
+        preview(f, r.claimCode()).andExpect(jsonPath("$.data.session_restricted").value(false));
     }
 
     // ---------- helpers ----------

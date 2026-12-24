@@ -245,4 +245,64 @@ describe("TicketingPoliciesPage 派生价按基础价加减金额（338-R3）", 
     fireEvent.click(screen.getByTestId("price-rule-create"));
     await waitFor(() => expect(rulePosts()[1]).toMatchObject({ variant_type: "member", weekday_price_cent: 8800, min_value: null, max_value: null }));
   });
+
+  // 第 1138 条 1138-R1（BSM:2013「多人票由后台配置规则（业务参数，按票种可配，须同时配置上下限）」；BSM:778 双人票起）。
+  it("多人票要填满几人可用和它的下限、上限：不填、填 1、填小数不发请求，填齐按整数提交；学生票没有这个框、不带；列表、明细与规则版本写出满几人", async () => {
+    const postSpy = vi.fn(async (..._args: unknown[]) => ({ status: "active" }) as unknown);
+    const setGlobalError = vi.fn();
+    const people = { minPeople: 4, minPeopleLower: 2, minPeopleUpper: 20 };
+    const group = { id: "pr-g", variantType: "group", priceMode: "derive_from_calendar_price", discountRate: 80, weekdayPriceCent: null,
+      weekendPriceCent: null, holidayPriceCent: null, channelId: null, minValue: 60, maxValue: 90, eligibilityRule: people };
+    const api = {
+      get: vi.fn(async (path: string) => {
+        if (path.includes("/price-check")) return PRICE_CHECK as unknown;
+        if (path.includes("/rule-versions")) {
+          return { items: [{ id: "rv-1", versionNo: 1, status: "effective", weekdayPriceCent: 17800, weekendPriceCent: 17800, holidayPriceCent: 17800,
+            comboDiscountRate: 85, entitlements: [], domainAllocations: [], priceRules: [group], dynamicPricingRules: [] }] } as unknown;
+        }
+        if (path.includes("/price-rules")) return { items: [{ ...group, ticketTypeId: "tt-1", status: "active" }] } as unknown;
+        if (path.includes("/ticketing/ticket-types")) return { items: TICKETS } as unknown;
+        return { items: [] } as unknown;
+      }),
+      post: postSpy,
+      put: vi.fn(async () => ({}) as unknown),
+    } as unknown as AdminApiClient;
+    render(<TicketingPoliciesPage {...({ api, user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(),
+      setGlobalError, effectivePermissions: ADMIN_PERMS } as unknown as AdminPageProps)} />);
+    const text = "80%（下限 60%，上限 90%），满 4 人可用（下限 2 人，上限 20 人）";
+    await waitFor(() => expect(screen.queryByTestId("price-rule-pr-g")?.textContent ?? "").toContain(text));
+    fireEvent.click(screen.getByTestId("price-rule-pr-g"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain(text);
+    fireEvent.change(screen.getByTestId("combo-ticket-select"), { target: { value: "tt-1" } });
+    await waitFor(() => expect(document.body.textContent).toContain(`多人票 · 按基础价 ${text}`));
+
+    const rulePosts = () => postSpy.mock.calls.filter((c) => c[0] === "/api/v1/ticketing/price-rules").map((c) => c[1] as Record<string, unknown>);
+    fireEvent.change(screen.getByLabelText("派生票种"), { target: { value: "tt-1" } });
+    fireEvent.change(screen.getByTestId("price-rule-bounds-min"), { target: { value: "60" } });
+    fireEvent.change(screen.getByTestId("price-rule-bounds-max"), { target: { value: "90" } });
+    fireEvent.change(screen.getByLabelText("人群/渠道"), { target: { value: "student" } });
+    expect(screen.queryByLabelText("满几人可用（人）")).toBeNull();
+    fireEvent.click(screen.getByTestId("price-rule-create"));
+    await waitFor(() => expect(rulePosts()).toHaveLength(1));
+    expect(rulePosts()[0]).not.toHaveProperty("eligibility_rule");
+
+    fireEvent.change(screen.getByLabelText("人群/渠道"), { target: { value: "group" } });
+    await waitFor(() => expect(screen.queryByLabelText("满几人可用（人）")).not.toBeNull());
+    const fill = (value: string, min: string, max: string) => {
+      fireEvent.change(screen.getByLabelText("满几人可用（人）"), { target: { value } });
+      fireEvent.change(screen.getByTestId("price-rule-people-min"), { target: { value: min } });
+      fireEvent.change(screen.getByTestId("price-rule-people-max"), { target: { value: max } });
+    };
+    for (const [value, min, max] of [["", "", ""], ["1", "1", "20"], ["3.5", "2", "20"], ["21", "2", "20"]] as const) {
+      setGlobalError.mockClear();
+      fill(value, min, max);
+      fireEvent.click(screen.getByTestId("price-rule-create"));
+      await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("满几人可用、下限、上限（人）须同时填写整数，且 2 ≤ 下限 ≤ 满几人可用 ≤ 上限"));
+    }
+    expect(rulePosts()).toHaveLength(1);
+    fill("4", "2", "20");
+    fireEvent.click(screen.getByTestId("price-rule-create"));
+    await waitFor(() => expect(rulePosts()[1]).toMatchObject({ variant_type: "group", discount_rate: 80,
+      eligibility_rule: { min_people: 4, min_people_lower: 2, min_people_upper: 20 } }));
+  });
 });

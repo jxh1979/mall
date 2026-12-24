@@ -1,6 +1,6 @@
 package com.complex.platform.common;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -82,6 +82,11 @@ class RuleBoundsProdHttpTests {
         JsonNode saved = bounded(HttpMethod.POST, LOYALTY + "member-levels", level, "customer.member_level.saved",
                 "upgrade_threshold", "point_multiplier_basis_points");
         listed(LOYALTY + "member-levels", saved, "min_upgrade_threshold", "max_point_multiplier_basis_points");
+        // 1159-R1（BSM:822「等级加成积分」）：低于 1 倍等于倒扣，数值和下限都不行。
+        refused(HttpMethod.POST, LOYALTY + "member-levels", with(with(level, "point_multiplier_basis_points", 9000),
+                "min_point_multiplier_basis_points", 5000), "倍率低于 1 倍");
+        refused(HttpMethod.POST, LOYALTY + "member-levels", with(with(level, "point_multiplier_basis_points", 10000),
+                "min_point_multiplier_basis_points", 9000), "倍率下限低于 1 倍");
 
         Map<String, Object> starter = with(with(with(level, "upgrade_threshold", 0), "min_upgrade_threshold", 0), "max_upgrade_threshold", 0);
         assertThat(send(HttpMethod.POST, LOYALTY + "member-levels", with(with(with(starter, "level_code", "S" + s), "level_rank", 0),
@@ -94,6 +99,8 @@ class RuleBoundsProdHttpTests {
         Map<String, Object> rule = Map.of("rule_name", "生日双倍" + s, "window_type", "birthday_day", "effective_from", tomorrow,
                 "multiplier_basis_points", 20000, "min_multiplier_basis_points", 15000, "max_multiplier_basis_points", 30000);
         refused(HttpMethod.POST, LOYALTY + "birthday-rules", with(rule, "min_multiplier_basis_points", 10000), "下限等于 1 倍");
+        // 1157-R1（BSM:831「生日当天的消费积分适用生日倍率」）
+        refused(HttpMethod.POST, LOYALTY + "birthday-rules", with(rule, "window_type", "birthday_month"), "生日加倍只有当天");
         JsonNode saved = bounded(HttpMethod.POST, LOYALTY + "birthday-rules", rule, "customer.birthday_rule.saved", "multiplier_basis_points");
         listed(LOYALTY + "birthday-rules", saved, "min_multiplier_basis_points", "max_multiplier_basis_points");
     }
@@ -101,10 +108,10 @@ class RuleBoundsProdHttpTests {
     /** 1100-R7（BSM:830「按连续天数阶梯奖励积分」）。 */
     @Test
     void checkInAwardNeedsItsBounds() throws Exception {
-        Map<String, Object> tier = Map.of("project_id", project, "streak_days", 7, "effective_from", tomorrow,
+        Map<String, Object> tier = Map.of("streak_days", 7, "effective_from", tomorrow,
                 "award_points", 100, "min_award_points", 0, "max_award_points", 500);
         JsonNode saved = bounded(HttpMethod.POST, LOYALTY + "check-in-tiers", tier, "customer.check_in_tier.saved", "award_points");
-        listed(LOYALTY + "check-in-tiers?project_id=" + project, saved, "min_award_points", "max_award_points");
+        listed(LOYALTY + "check-in-tiers", saved, "min_award_points", "max_award_points");
     }
 
     /** 1100-R8（BSM:1355「分类、颜色和提前天数按综合体后台可配（业务参数，按综合体可配……）」）：移除不要求上下限，原来的两个值留着。 */

@@ -45,6 +45,11 @@ public record TicketPriceRuleRecord(
                 null, null, "none", null, null, null, null, null, null, null);
     }
 
+    /** 第 1138 条 1138-R4：多人票价要几张票才凑得够满几人（单张票面 people 人不够）。 */
+    boolean needsCombining(int people) {
+        return "group".equals(variantType) && eligibilityRule.get("min_people") instanceof Number min && people < min.longValue();
+    }
+
     public TicketPriceRuleRecord withArchive(Instant archivedAt, String archivedBy, Instant updatedAt) {
         return new TicketPriceRuleRecord(id, ticketTypeId, variantType, priceMode, weekdayPriceCent,
                 weekendPriceCent, holidayPriceCent, discountRate, channelId, currency, status, eligibilityRule,

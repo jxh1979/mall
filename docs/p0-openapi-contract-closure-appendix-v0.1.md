@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.00
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.01
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1569 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1567 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3138 | 人工事件矩阵正文未覆盖 3089 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1569 | 人工任务映射正文未逐项覆盖 1563 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 966 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3134 | 人工事件矩阵正文未覆盖 3085 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1567 | 人工任务映射正文未逐项覆盖 1561 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 965 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -187,7 +187,7 @@
 | `customer.home_content.manage` | staff-token | project | 3 | getCustomerHomeContent, publishCustomerHomeContent, withdrawCustomerHomeContentDraft | OpenAPI 补充，以本附录为准 |
 | `customer.loyalty.evaluate` | staff-token | project | 1 | evaluateMemberLevel | OpenAPI 补充，以本附录为准 |
 | `customer.loyalty.manage` | staff-token | platform, project | 4 | saveLoyaltyConfigMemberLevel, saveLoyaltyConfigCheckInTier, saveLoyaltyConfigBirthdayRule, fulfillPointsRedemption | OpenAPI 补充，以本附录为准 |
-| `customer.loyalty.view` | staff-token | platform, project | 4 | listMemberLevels, listLoyaltyConfigMemberLevels, listLoyaltyConfigCheckInTiers, listLoyaltyConfigBirthdayRules | OpenAPI 补充，以本附录为准 |
+| `customer.loyalty.view` | staff-token | platform | 4 | listMemberLevels, listLoyaltyConfigMemberLevels, listLoyaltyConfigCheckInTiers, listLoyaltyConfigBirthdayRules | OpenAPI 补充，以本附录为准 |
 | `customer.points.freeze` | staff-token | project | 2 | freezePointsAccount, unfreezePointsAccount | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.consume` | customer-token | self | 1 | payCustomerTicketOrderWithStoredValue | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.freeze` | staff-token | project | 3 | freezeStoredValueAccount, unfreezeStoredValueAccount, withdrawStoredValueFreezeRequest | OpenAPI 补充，以本附录为准 |
@@ -394,8 +394,8 @@
 | `platform.notification_window.manage` | staff-token | platform | 1 | upsertNotificationWindow | OpenAPI 补充，以本附录为准 |
 | `platform.sensitive_operation_range.manage` | staff-token | project | 2 | getProjectSensitiveOperationRange, saveProjectSensitiveOperationRange | OpenAPI 补充，以本附录为准 |
 | `public` | public | customer, none, public-project, self | 23 | login, issueMasterAuthChallenge, masterAuthLogin, startMasterKeyRecovery, verifyMasterKeyRecovery, activateMasterKeyRecovery, customerPhoneLogin, requestCustomerLoginSmsCode, registerCustomerMember, getCustomerTerms, listCustomerEffectiveTerminalSwitches, customerLogout ... | 已在权限矩阵正文出现 |
-| `refund.authority.manage` | staff-token | project | 2 | upsertRefundAuthorityLimit, upsertRefundAutoRule | OpenAPI 补充，以本附录为准 |
-| `refund.authority.view` | staff-token | project | 2 | listRefundAuthorityLimits, listRefundAutoRules | OpenAPI 补充，以本附录为准 |
+| `refund.authority.manage` | staff-token | project | 1 | upsertRefundAuthorityLimit | OpenAPI 补充，以本附录为准 |
+| `refund.authority.view` | staff-token | project | 1 | listRefundAuthorityLimits | OpenAPI 补充，以本附录为准 |
 | `risk_alert.claim` | staff-token | project | 1 | claimRiskAlert | OpenAPI 补充，以本附录为准 |
 | `risk_alert.dismiss` | staff-token | project | 1 | dismissRiskAlert | OpenAPI 补充，以本附录为准 |
 | `risk_alert.escalate` | staff-token | project | 1 | escalateRiskAlert | OpenAPI 补充，以本附录为准 |
@@ -2779,8 +2779,6 @@
 | `not_applicable` | failure | `listPropertyFeeRates` | `GET` | `/api/v1/finance/property-fee/rates` | FIN-财务台账 | `finance.property_fee.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listRefundAuthorityLimits` | `GET` | `/api/v1/finance/refund-authority/limits` | FIN-财务台账 | `refund.authority.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listRefundAuthorityLimits` | `GET` | `/api/v1/finance/refund-authority/limits` | FIN-财务台账 | `refund.authority.view` | 接口级事件，以本附录为准 |
-| `not_applicable` | success | `listRefundAutoRules` | `GET` | `/api/v1/finance/refund-authority/rules` | FIN-财务台账 | `refund.authority.view` | 接口级事件，以本附录为准 |
-| `not_applicable` | failure | `listRefundAutoRules` | `GET` | `/api/v1/finance/refund-authority/rules` | FIN-财务台账 | `refund.authority.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listRevenueAttributionRules` | `GET` | `/api/v1/analytics/revenue-attribution-rules` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listRevenueAttributionRules` | `GET` | `/api/v1/analytics/revenue-attribution-rules` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listRoleProjectOptions` | `GET` | `/api/v1/access/role-project-options` | AUTH-账号权限 | `access.role.manage` | 接口级事件，以本附录为准 |
@@ -3005,9 +3003,7 @@
 | `provider_adapter.view_failed` | failure | `listProviderAdapters` | `GET` | `/api/v1/integration/provider-adapters` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
 | `provider_adapter.viewed` | success | `listProviderAdapters` | `GET` | `/api/v1/integration/provider-adapters` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
 | `refund_authority.change_failed` | failure | `upsertRefundAuthorityLimit` | `POST` | `/api/v1/finance/refund-authority/limits` | FIN-财务台账 | `refund.authority.manage` | 接口级事件，以本附录为准 |
-| `refund_authority.change_failed` | failure | `upsertRefundAutoRule` | `POST` | `/api/v1/finance/refund-authority/rules` | FIN-财务台账 | `refund.authority.manage` | 接口级事件，以本附录为准 |
 | `refund_authority.changed` | success | `upsertRefundAuthorityLimit` | `POST` | `/api/v1/finance/refund-authority/limits` | FIN-财务台账 | `refund.authority.manage` | 接口级事件，以本附录为准 |
-| `refund_authority.changed` | success | `upsertRefundAutoRule` | `POST` | `/api/v1/finance/refund-authority/rules` | FIN-财务台账 | `refund.authority.manage` | 接口级事件，以本附录为准 |
 | `risk_alert.create_failed` | failure | `createRiskAlert` | `POST` | `/api/v1/analytics/risk-alerts` | ANA-风控分析 | `analytics.risk_alert.manage` | 接口级事件，以本附录为准 |
 | `risk_alert.created` | success | `createRiskAlert` | `POST` | `/api/v1/analytics/risk-alerts` | ANA-风控分析 | `analytics.risk_alert.manage` | 接口级事件，以本附录为准 |
 | `risk_alert.view_failed` | failure | `listRiskAlerts` | `GET` | `/api/v1/analytics/risk-alerts` | ANA-风控分析 | `analytics.risk_alert.view` | 接口级事件，以本附录为准 |
@@ -4053,7 +4049,7 @@
 | CUS-客人端 | `listCustomerStoredValueTransactions` | `GET` | `/api/v1/customer/stored-value/accounts/{account_id}/transactions` | 我的余额逐笔记录 | `not_applicable` | `not_applicable` / `not_applicable` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `listIncomingCustomerVoucherTransfers` | `GET` | `/api/v1/customer/voucher-transfers/incoming` | 待我领取的转赠(手机号渠道) | `not_applicable` | `not_applicable` / `not_applicable` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `listLoyaltyConfigBirthdayRules` | `GET` | `/api/v1/loyalty/config/birthday-rules` | 生日加倍规则配置列表（全平台） | `customer.loyalty.view` | `customer.birthday_rule.listed` / `not_applicable` | web | operation 级补充 |
-| CUS-客人端 | `listLoyaltyConfigCheckInTiers` | `GET` | `/api/v1/loyalty/config/check-in-tiers` | 连续签到阶梯配置列表（全平台与综合体） | `customer.loyalty.view` | `customer.check_in_tier.listed` / `not_applicable` | web | operation 级补充 |
+| CUS-客人端 | `listLoyaltyConfigCheckInTiers` | `GET` | `/api/v1/loyalty/config/check-in-tiers` | 连续签到阶梯配置列表（全平台） | `customer.loyalty.view` | `customer.check_in_tier.listed` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listLoyaltyConfigMemberLevels` | `GET` | `/api/v1/loyalty/config/member-levels` | 会员等级档位配置列表（全平台） | `customer.loyalty.view` | `customer.member_level.listed` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listMemberLevels` | `GET` | `/api/v1/loyalty/member-levels` | 在用的会员等级列表 | `customer.loyalty.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listMyCustomerComplaints` | `GET` | `/api/v1/customer/complaints` | 我的投诉 | `not_applicable` | `customer.complaints_viewed` / `customer.complaints_view_failed` | app, miniapp | operation 级补充 |
@@ -4095,7 +4091,7 @@
 | CUS-客人端 | `revokeCustomerVoucherTransfer` | `POST` | `/api/v1/customer/voucher-transfers/{transfer_id}/revoke` | 撤回转赠(领取前发起人可撤回) | `not_applicable` | `voucher_transfer.revoked` / `voucher_transfer.revoke_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `revokeVoucher` | `POST` | `/api/v1/vouchers/instances/{id}/revoke` | 作废券（仅未核销可作废；理由必填，存进券实例） | `customer.voucher.manage` | `voucher.revoked` / `voucher.revoke_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveLoyaltyConfigBirthdayRule` | `POST` | `/api/v1/loyalty/config/birthday-rules` | 提交生日加倍规则（草案，全平台，仅全国范围账号） | `customer.loyalty.manage` | `customer.birthday_rule.saved` / `customer.birthday_rule.save_failed` | web | operation 级补充 |
-| CUS-客人端 | `saveLoyaltyConfigCheckInTier` | `POST` | `/api/v1/loyalty/config/check-in-tiers` | 提交连续签到阶梯（草案） | `customer.loyalty.manage` | `customer.check_in_tier.saved` / `customer.check_in_tier.save_failed` | web | operation 级补充 |
+| CUS-客人端 | `saveLoyaltyConfigCheckInTier` | `POST` | `/api/v1/loyalty/config/check-in-tiers` | 提交连续签到阶梯（草案，全平台，仅全国范围账号） | `customer.loyalty.manage` | `customer.check_in_tier.saved` / `customer.check_in_tier.save_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveLoyaltyConfigMemberLevel` | `POST` | `/api/v1/loyalty/config/member-levels` | 提交会员等级档位（草案，全平台，仅全国范围账号） | `customer.loyalty.manage` | `customer.member_level.saved` / `customer.member_level.save_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveMerchantCardExitNoticePolicy` | `POST` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | 配置商户卡退出公示天数及上下限（全平台） | `customer.stored_value.refund` | `stored_value.exit_notice_policy_configured` / `stored_value.exit_notice_policy_config_failed` | web | operation 级补充 |
 | CUS-客人端 | `startCustomerDepositPayment` | `POST` | `/api/v1/customer/bar-reservations/{reservation_id}/deposit-payments` | 客人本人订台发起定金在线付款 | `not_applicable` | `customer.payment_created` / `customer.payment_create_failed` | app, miniapp | operation 级补充 |
@@ -4235,7 +4231,6 @@
 | FIN-财务台账 | `listReconciliationBatches` | `GET` | `/api/v1/finance/reconciliation/batches` | 查询对账批次 | `finance.reconciliation.view` | `finance.reconciliation_batch.viewed` / `finance.reconciliation_batch.viewed_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listReconciliationDifferences` | `GET` | `/api/v1/finance/reconciliation/differences` | 对账差异 | `finance.reconciliation.view` | `finance_reconciliation.difference_found` / `finance_reconciliation.view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listRefundAuthorityLimits` | `GET` | `/api/v1/finance/refund-authority/limits` | 查询退款自助额度配置 | `refund.authority.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| FIN-财务台账 | `listRefundAutoRules` | `GET` | `/api/v1/finance/refund-authority/rules` | 查询退款自动放行规则配置 | `refund.authority.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `listStaffRetroBadDebts` | `GET` | `/api/v1/finance/ar-ap-items/{id}/bad-debts` | 离职员工提成追收的转坏账记录 | `finance.ar_ap.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `lockDailyClose` | `POST` | `/api/v1/finance/daily-closes/{id}/lock` | 锁定日结 | `finance.daily_close.lock` | `finance_daily_close.locked` / `finance_daily_close.lock_failed` | web | operation 级补充 |
 | FIN-财务台账 | `markDailyCloseFinal` | `POST` | `/api/v1/finance/daily-closes/{id}/final-marks` | 五类数据最终标记 | `finance.daily_close.lock` | `finance_daily_close.final_marked` / `finance_daily_close.final_mark_failed` | web | operation 级补充 |
@@ -4272,7 +4267,6 @@
 | FIN-财务台账 | `syncMerchantExpenseAuto` | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费/停车抵免券成本到费用台账（按期幂等可重跑） | `finance.merchant_expense.manage` | `merchant_expense.auto_synced` / `merchant_expense.auto_sync_failed` | web | operation 级补充 |
 | FIN-财务台账 | `updateDividendPlan` | `PUT` | `/api/v1/finance/dividends/plans/{id}` | 修改分红方案：提交新版本，最高权限审批，自生效起始日起生效；最高权限本人提交直接生效（历史分红单按单内所记版本追溯，不受影响） | `finance.dividend.manage` | `dividend.plan_updated` / `dividend.plan_update_failed` | web | operation 级补充 |
 | FIN-财务台账 | `upsertRefundAuthorityLimit` | `POST` | `/api/v1/finance/refund-authority/limits` | 提交退款自助额度（草案） | `refund.authority.manage` | `refund_authority.changed` / `refund_authority.change_failed` | web | operation 级补充 |
-| FIN-财务台账 | `upsertRefundAutoRule` | `POST` | `/api/v1/finance/refund-authority/rules` | 提交退款自动放行规则（草案） | `refund.authority.manage` | `refund_authority.changed` / `refund_authority.change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `waivePointsRecovery` | `POST` | `/api/v1/finance/points-recoveries/{customerId}/waive` | 财务办理会员全部待追回积分小额豁免 | `finance.points_recovery.waive` | `points.recovery.waive_completed` / `points.recovery.waive_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | FIN-财务台账 | `withdrawDividendPlanVersion` | `POST` | `/api/v1/finance/dividends/plans/{id}/withdraw` | 撤回待审批的分红方案版本（提交人本人或最高权限；审批单一并撤掉） | `finance.dividend.manage` | `dividend.plan_withdrawn` / `dividend.plan_withdraw_failed` | web | operation 级补充 |
 | FIN-财务台账 | `withdrawDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | 撤回审批中的分红代扣个税税率版本（提交人本人或最高权限；复核单一并撤掉） | `finance.dividend.manage` | `dividend.tax_rate_withdrawn` / `dividend.tax_rate_withdraw_failed` | web | operation 级补充 |

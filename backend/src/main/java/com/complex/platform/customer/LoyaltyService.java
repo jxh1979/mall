@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -10,6 +10,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.MonthDay;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
@@ -780,15 +781,11 @@ public class LoyaltyService {
     }
 
     Multiplier birthdayMultiplier(CustomerRecord customer, Instant at) {
-        if (customer.birthDate() == null) {
+        // 生日「今天」同按所在地(北京)日历日:会员北京生日当天 0~8 点消费,UTC 口径还算前一天、拿不到生日倍率。
+        if (customer.birthDate() == null || !MonthDay.from(customer.birthDate()).equals(MonthDay.from(LocalDate.ofInstant(at, LocalZone.ID)))) {
             return Multiplier.ONCE;
         }
-        // 生日窗口「今天」同按所在地(北京)日历日:会员北京生日当天 0~8 点消费,UTC 口径还算前一天、拿不到生日倍率。
-        LocalDate today = LocalDate.ofInstant(at, LocalZone.ID);
-        LocalDate birth = customer.birthDate();
         return repository.findBirthdayRuleAt(at)
-                .filter(rule -> birth.getMonthValue() == today.getMonthValue()
-                        && ("birthday_month".equals(rule.windowType()) || birth.getDayOfMonth() == today.getDayOfMonth()))
                 .map(rule -> new Multiplier(rule.multiplierBasisPoints(), rule.id())).orElse(Multiplier.ONCE);
     }
 

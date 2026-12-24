@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -65,7 +65,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
 
     private static final String[] VIEW_CODES = {"entity.binding.view", "merchant.profile.view", "governance.project.view",
             "governance.space.view", "floor_plan.view", "partner.org.view", "leasing.lead.manage", "leasing.intent.manage",
-            "leasing.brand.manage", "customer.loyalty.view"};
+            "leasing.brand.manage"};
 
     @Autowired private AccessRepository accessRepository;
     @Autowired private PlatformRepository platformRepository;
@@ -109,43 +109,12 @@ class CrossProjectGovernanceJdbcIntegrationTests {
         assertThat(mine(ticked, "/api/v1/leasing/brands", "$.data.items[*].id")).containsExactly(id("brand", "b"));
         assertThat(mine(ticked, "/api/v1/leasing/follow-ups", "$.data.items[*].id")).containsExactly(id("fu", "b"));
         assertThat(mine(ticked, "/api/v1/leasing/blacklist-exceptions", "$.data.items[*].id")).containsExactly(id("lbe", "b"));
-        assertThat(mine(ticked, "/api/v1/loyalty/config/check-in-tiers?project_id=" + projectB, "$.data.items[*].id"))
-                .containsExactly(id("tier", "b"));
 
         // 普通员工（本人项目 A、没有可跨项目角色）：照旧只出 A
         RequestPostProcessor plain = staffOfA("plain", plainRole("plain", VIEW_CODES));
         assertThat(mine(plain, "/api/v1/platform/merchants", "$.data.items[*].id")).containsExactly(id("mch", "a"));
         assertThat(mine(plain, "/api/v1/platform/spaces", "$.data.items[*].id")).containsExactly(id("sp", "a"));
         assertThat(mine(plain, "/api/v1/leasing/leads", "$.data.items[*].id")).containsExactly(id("lead", "a"));
-        assertThat(mine(plain, "/api/v1/loyalty/config/check-in-tiers?project_id=" + projectB, "$.data.items[*].id"))
-                .containsExactly(id("tier", "a"));
-    }
-
-    // 18E 复核：只逐个勾 B 的人，本人项目 A 也不在该码可触及范围内（该码没有别的来源）——签到阶梯不带 project_id、带不可触及的 C
-    // 都 403，不回退到 A、不写进 A；普通员工照旧忽略不可触及的 project_id、落本人项目（守护）。修复前不带 project_id 返回 A 的档位（200，第一处断言即红）。
-    @Test
-    void checkInTiersDoNotFallBackToAnOwnProjectTheRoleDoesNotReach() throws Exception {
-        jdbc.update("INSERT INTO customer_check_in_tiers (id, project_id, streak_days, award_points, status) VALUES (?, ?, 3, 10, 'active')",
-                id("tier", "a"), projectA);
-        RequestPostProcessor ticked = staffOfA("lt", tickedBRole("lt", "customer.loyalty.view", "customer.loyalty.manage"));
-
-        mockMvc.perform(get("/api/v1/loyalty/config/check-in-tiers").with(ticked))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
-        mockMvc.perform(get("/api/v1/loyalty/config/check-in-tiers?project_id=" + projectC).with(ticked))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
-        send(ticked, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
-        send(ticked, post("/api/v1/loyalty/config/check-in-tiers"), "{\"streak_days\":8,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_check_in_tiers WHERE project_id IN (?, ?) AND streak_days IN (7, 8)",
-                Integer.class, projectA, projectC)).isZero();
-
-        RequestPostProcessor plain = staffOfA("lp", plainRole("lp", "customer.loyalty.view", "customer.loyalty.manage"));
-        send(plain, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50,\"effective_from\":\""
-                        + LocalDate.now(LocalZone.ID).plusDays(1) + "\"}")
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectA));
     }
 
     // 勾全部：看到与各项目关联的主体；没关联任何项目的主体不出（只到项目为止）。修复前只出本人项目 A 关联的（第一处断言即红）。
@@ -209,7 +178,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
     }
 
-    // 新建（蛇形请求体）：只勾 B 的人在 B 建空间、商户、线索（带 B 的意向铺位不带 project_id，或带 project_id）、品牌、签到阶梯都落 B；
+    // 新建（蛇形请求体）：只勾 B 的人在 B 建空间、商户、线索（带 B 的意向铺位不带 project_id，或带 project_id）、品牌都落 B；签到奖励全平台一套（1127-R1），只勾 B 的人存不了；
     // 在 C 建空间 403 PROJECT_SCOPE_MISMATCH 不落行。修复前在 B 建空间 403（第一处即红）。
     @Test
     void holderCreatesRecordsInTheProjectsTheRoleReaches() throws Exception {
@@ -246,9 +215,9 @@ class CrossProjectGovernanceJdbcIntegrationTests {
         assertThat(failures("leasing.brand.create_failed", "lbc-" + suffix)).containsExactly(Map.of("actor_id", userId("c"),
                 "business_id", "new", "error_code", "CROSS_PROJECT_FORBIDDEN"));
         send(ticked, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectB + "\",\"streak_days\":5,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50,\"effective_from\":\""
+                "{\"streak_days\":5,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50,\"effective_from\":\""
                         + LocalDate.now(LocalZone.ID).plusDays(1) + "\"}")
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("FORBIDDEN"));
     }
 
     // 守护＋原有缺陷回归（待开发清单第 79 条）：普通员工新建商户不带 project_id 落本人项目；新建线索与品牌落本人项目、在本人列表里看得到
@@ -369,7 +338,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
         return kind + "_g19_" + tag + "_" + suffix;
     }
 
-    /** 某项目的一套治理与招商行：商户、关联主体、空间、商户的待生效主体绑定、场地营业时间、平面图、外部机构、线索（10 天未跟进）、意向、品牌、跟进、黑名单例外单、签到阶梯。 */
+    /** 某项目的一套治理与招商行：商户、关联主体、空间、商户的待生效主体绑定、场地营业时间、平面图、外部机构、线索（10 天未跟进）、意向、品牌、跟进、黑名单例外单。 */
     private void seedProjectRows(String tag, String projectId) {
         String merchantId = merchant(tag, projectId);
         String entity = businessEntity(tag, projectId);
@@ -396,8 +365,6 @@ class CrossProjectGovernanceJdbcIntegrationTests {
                 INSERT INTO leasing_blacklist_exceptions (id, project_id, brand_id, target_type, reason, requested_by, review_id, status)
                 VALUES (?, ?, ?, 'lead_create', 'G19 夹具', 'usr_g19', ?, 'pending_approval')
                 """, id("lbe", tag), projectId, brand, "rv_g19_" + tag + "_" + suffix);
-        jdbc.update("INSERT INTO customer_check_in_tiers (id, project_id, streak_days, award_points, status) VALUES (?, ?, 3, 10, 'active')",
-                id("tier", tag), projectId);
     }
 
     private String merchant(String tag, String projectId) {
