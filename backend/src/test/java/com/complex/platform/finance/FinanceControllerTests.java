@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 package com.complex.platform.finance;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -66,6 +66,9 @@ class FinanceControllerTests {
     // 第十八批 Y 段第 181 条 181-R1：对账差异识别与提交关闭复核的服务。
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private FinanceReconciliationDifferenceService reconciliationDifferences;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private PropertyFeeRateService propertyFeeRates;
 
     @Autowired
     private AuthorizationService authorizationService;

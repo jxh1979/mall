@@ -5,6 +5,7 @@ import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.evidence.ConfigVersionRow;
 import com.complex.platform.finance.dto.RefundAuthorityLimitRequest;
 import com.complex.platform.finance.dto.RefundAutoRuleRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,8 @@ public class RefundAuthorizationController {
 
     private static final String VIEW_PERMISSION = "refund.authority.view";
     private static final String MANAGE_PERMISSION = "refund.authority.manage";
+    /** 1135-R5：不带综合体的那份全国通用，没有全部项目范围的人改不了。 */
+    private static final String NATIONWIDE_DENIED = "退款额度全国通用的那份，要有全部项目范围的授权";
 
     private final RefundAuthorizationConfigService service;
     private final AuthorizationService authorizationService;
@@ -40,10 +43,10 @@ public class RefundAuthorizationController {
     }
 
     @GetMapping("/limits")
-    public ApiResponse<PageResponse<RefundAuthorityLimitRecord>> listLimits(
+    public ApiResponse<PageResponse<ConfigVersionRow<RefundAuthorityLimitRecord>>> listLimits(
             @RequestParam(name = "project_id", required = false) String projectId) {
         authorizationService.requirePermission(VIEW_PERMISSION);
-        // B1d② 可按综合体过滤：传 project_id → 该综合体 + 全局；不传 → 全部（平台口径）。
+        // B1d② 可按综合体过滤：传 project_id → 该综合体 + 全局；不传 → 全局 + 本人够得着的综合体（1135-R8）。
         return ApiResponse.ok(service.listLimits(projectId));
     }
 
@@ -52,14 +55,15 @@ public class RefundAuthorizationController {
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("refund_authority.change_failed", MANAGE_PERMISSION, "refund_authority_limit", null,
                 key, () -> {
-                    authorizationService.requirePermission(MANAGE_PERMISSION);
+                    String actorId = authorizationService.requireConfigScope(MANAGE_PERMISSION, NATIONWIDE_DENIED,
+                            request == null ? null : request.projectId());
                     requireIdempotencyKey(key);
-                    return service.upsertLimit(request);
+                    return service.upsertLimit(request, actorId);
                 }));
     }
 
     @GetMapping("/rules")
-    public ApiResponse<PageResponse<RefundAutoRuleRecord>> listRules(
+    public ApiResponse<PageResponse<ConfigVersionRow<RefundAutoRuleRecord>>> listRules(
             @RequestParam(name = "project_id", required = false) String projectId) {
         authorizationService.requirePermission(VIEW_PERMISSION);
         return ApiResponse.ok(service.listRules(projectId));
@@ -70,9 +74,10 @@ public class RefundAuthorizationController {
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("refund_authority.change_failed", MANAGE_PERMISSION, "refund_auto_rule", null,
                 key, () -> {
-                    authorizationService.requirePermission(MANAGE_PERMISSION);
+                    String actorId = authorizationService.requireConfigScope(MANAGE_PERMISSION, NATIONWIDE_DENIED,
+                            request == null ? null : request.projectId());
                     requireIdempotencyKey(key);
-                    return service.upsertRule(request);
+                    return service.upsertRule(request, actorId);
                 }));
     }
 }

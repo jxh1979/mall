@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -84,10 +84,12 @@ public class PassPoolOverflowService {
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
     private final PiiCipher pii;
+    private final SettlementConfigWriteService writeService;
 
     public PassPoolOverflowService(NamedParameterJdbcTemplate jdbc, PassPoolFloorGuard guard, JdbcSettlementConfigWriteRepository configs,
                                    InternalPriceScope internalPriceScope, PassPoolOverflowChanges changes, PassPoolOverflowSummary summaries,
-                                   AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit, PiiCipher pii) {
+                                   AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit, PiiCipher pii,
+                                   SettlementConfigWriteService writeService) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.configs = configs;
@@ -98,6 +100,7 @@ public class PassPoolOverflowService {
         this.idempotency = idempotency;
         this.audit = audit;
         this.pii = pii;
+        this.writeService = writeService;
     }
 
     /** 提交：权限、范围与校验在幂等之前；试算不超池 409 POOL_OVERFLOW_APPLICATION_NOT_NEEDED；最高权限提交的直接批准。不拦同一改动重复提交（JDP2-34）。 */
@@ -141,7 +144,7 @@ public class PassPoolOverflowService {
     private Pending pending(String type, String id, AccessActor actor) {
         switch (type) {
             case "channel_fee", "comprehensive_service_fee", "pass_gift_cost" -> {
-                requireManage();
+                writeService.requireManageRow(type, id);
                 SingleRowConfig cfg = SingleRowConfig.fromConfigType(type);
                 String drafter = configs.singleRowDraftUpdatedBy(cfg, id);
                 if (drafter == null) {
@@ -151,7 +154,7 @@ public class PassPoolOverflowService {
                         () -> configs.scheduleSingleRowDraft(cfg, id, actor.id(), Instant.now())));
             }
             case "pass_gift_cost_archive" -> {
-                requireManage();
+                writeService.requireManageRow("pass_gift_cost", id);
                 SingleRowConfig cfg = SingleRowConfig.PASS_GIFT_COST;
                 if (jdbc.queryForObject("SELECT count(*) FROM pass_gift_cost_configs WHERE id = :id AND is_draft = FALSE AND status = 'active'",
                         new MapSqlParameterSource("id", id), Integer.class) == 0) {
@@ -306,11 +309,6 @@ public class PassPoolOverflowService {
     private Map<String, Object> lock(String id) {
         return jdbc.queryForList("SELECT status, submitted_by, initiated_by, decided_by FROM pass_pool_overflow_applications WHERE id = :id FOR UPDATE",
                 new MapSqlParameterSource("id", requireText(id, "id"))).stream().findFirst().orElseThrow(PassPoolOverflowService::notFound);
-    }
-
-    private void requireManage() {
-        auth.requirePermission(MANAGE);
-        auth.requirePlatformScope();
     }
 
     static ApiException notPendingConflict(Map<String, Object> row, String what) {

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -76,7 +76,10 @@ class CustomerCheckInOnceJdbcIntegrationTests {
         release.countDown();
         pool.shutdownNow();
         pool.awaitTermination(20, TimeUnit.SECONDS);
+        jdbc.update("DELETE FROM customer_check_ins WHERE tier_id = ?", tier);
         jdbc.update("DELETE FROM customer_check_in_tiers WHERE id = ?", tier);
+        jdbc.update("UPDATE customers SET phone = NULL WHERE id = ?", f.customerId);
+        jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", f.projectId);
     }
 
     /** 同一编号签到后再提交两次：都返回第一次的签到结果并提示已完成，只加一次积分；换新编号再签仍按「今天已签到」拒绝。 */

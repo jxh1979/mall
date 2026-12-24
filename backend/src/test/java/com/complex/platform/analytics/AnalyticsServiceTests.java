@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1476,7 +1476,7 @@ class AnalyticsServiceTests {
         when(segments.latestSnapshotDate(any(), any())).thenAnswer(call -> call.getArgument(1));
         return new AnalyticsController(service, authorizationService, mock(OperatingParamsService.class), exportFiles, operations,
                 new ProjectDashboards(authorizationService, service, analyticsRepository, segments, mock(AmusementBusinessDayAnalytics.class),
-                        new com.complex.platform.common.BusinessDayResolver(), operations, FIXED_CLOCK));
+                        new com.complex.platform.common.BusinessDayResolver(), operations, FIXED_CLOCK), new com.complex.platform.common.BusinessDayResolver());
     }
 
     /** 归属 org_a 的账号经给定角色持有各角色所列的权限码，并以其身份登录。 */

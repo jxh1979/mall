@@ -66,6 +66,7 @@ class InternalPriceCatalogJdbcIntegrationTests {
         jdbcTemplate.update("DELETE FROM internal_price_catalog WHERE merchant_id = ?", "merch_ipc_" + suffix);
         jdbcTemplate.update("DELETE FROM merchants WHERE id = ?", "merch_ipc_" + suffix);
         jdbcTemplate.update("DELETE FROM merchants WHERE id = ?", "merch_other_ipc_" + suffix);
+        jdbcTemplate.update("DELETE FROM access_users WHERE id = ?", "usr_ipc_arch_" + suffix);
     }
 
     /** 收编等价：四处旧价重放 V380 → 目录条目逐分同值 + 引用建立 + 解析器按目录解析回同一个数。 */
@@ -174,9 +175,12 @@ class InternalPriceCatalogJdbcIntegrationTests {
         String activeId = jdbcTemplate.queryForObject(
                 "SELECT id FROM internal_price_catalog WHERE item_code = ? AND is_draft = FALSE AND status = 'active'",
                 String.class, itemCode);
-        // 软删同样差人：生效行最后编辑人是转正的 APPROVER，故由 DRAFTER 执行下线。
+        // 软删同样差人：生效行最后编辑人是转正的 APPROVER，故由另一人执行下线；下线与转正同是域主管公司的人（1135-R2）。
+        String archiver = "usr_ipc_arch_" + suffix;
+        jdbcTemplate.update("INSERT INTO access_users (id, username, account_type, organization_id, status, created_at)"
+                + " VALUES (?, ?, 'staff', 'be_ent_platform', 'active', now())", archiver, archiver);
         writeService.archive("internal_price_item", activeId, new ArchiveRequest(
-                "idem-ipc-arch-" + suffix, "该 SKU 已停售，下线归档"), DRAFTER);
+                "idem-ipc-arch-" + suffix, "该 SKU 已停售，下线归档"), archiver);
         assertThat(priceResolver.resolve(null, merchant, itemCode)).isEmpty();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM internal_price_catalog WHERE item_code = ? AND status = 'inactive'",

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -41,9 +42,9 @@ class LoyaltyServiceTests {
         repo.saveCustomer(new CustomerRecord("c1", "13800000000", "138****0000", "active", null, T0, T0, T0));
         // 等级：base(rank0) / silver(rank1,升级1000,倍率1.5x)
         repo.saveMemberLevel(new CustomerMemberLevelRecord(
-                "lv_base", "base", "基础", 0, 0, null, null, 10000, null, null, "active", T0, T0));
+                "lv_base", "base", "基础", 0, 0, null, null, 10000, null, null, null, "active", false, null, T0, T0));
         repo.saveMemberLevel(new CustomerMemberLevelRecord(
-                "lv_silver", "silver", "白银", 1, 1000, null, null, 15000, null, null, "active", T0, T0));
+                "lv_silver", "silver", "白银", 1, 1000, null, null, 15000, null, null, null, "active", false, null, T0, T0));
         return repo;
     }
 
@@ -56,7 +57,7 @@ class LoyaltyServiceTests {
     void checkInIncrementsStreakAndAwardsTierThenResetsOnBreak() {
         InMemoryLoyaltyRepository repo = seededRepo();
         AuditEventService audit = new AuditEventService(new RecordingAudit());
-        repo.saveCheckInTier(new CustomerCheckInTierRecord("t3", null, 3, 50, null, null, "active", T0, T0));
+        repo.saveCheckInTier(new CustomerCheckInTierRecord("t3", null, 3, 50, null, null, null, "active", false, null, T0, T0));
 
         // day1
         CustomerCheckInRecord d1 = serviceAt(repo, audit, T0).checkIn("c1", "miniapp");
@@ -107,7 +108,7 @@ class LoyaltyServiceTests {
         repo.saveCustomer(new CustomerRecord("c1", "138", "138", "active",
                 LocalDate.of(1990, 1, 2), T0, T0, T0));
         repo.saveBirthdayRule(new CustomerBirthdayRuleRecord(
-                "br", "生日双倍", "birthday_day", 20000, null, null, "active", T0, T0));
+                "br", "生日双倍", "birthday_day", 20000, null, null, null, "active", false, null, T0, T0));
         AuditEventService audit = new AuditEventService(new RecordingAudit());
         // 北京 2026-01-02 01:00 = 会员生日当天凌晨消费 → 100 * 2.0 = 200。
         // 锚 UTC 时还算 1/1,生日当天最热闹的那几小时反而拿不到生日倍率。
@@ -123,7 +124,7 @@ class LoyaltyServiceTests {
         repo.saveCustomer(new CustomerRecord("c1", "138", "138", "active",
                 LocalDate.of(1990, 1, 1), T0, T0, T0));
         repo.saveBirthdayRule(new CustomerBirthdayRuleRecord(
-                "br", "生日双倍", "birthday_day", 20000, null, null, "active", T0, T0));
+                "br", "生日双倍", "birthday_day", 20000, null, null, null, "active", false, null, T0, T0));
         AuditEventService audit = new AuditEventService(new RecordingAudit());
         // T0 = 2026-01-01 == birthday day -> 100 * 2.0 = 200 (no level multiplier configured -> 1.0x)
         long awarded = serviceAt(repo, audit, T0).earnPoints("c1", 100, "consume_amount", "order1", "buy", 365);
@@ -137,7 +138,7 @@ class LoyaltyServiceTests {
         repo.saveCustomer(new CustomerRecord("c1", "138", "138", "active",
                 LocalDate.of(1990, 7, 1), T0, T0, T0));
         repo.saveBirthdayRule(new CustomerBirthdayRuleRecord(
-                "br", "生日双倍", "birthday_day", 20000, null, null, "active", T0, T0));
+                "br", "生日双倍", "birthday_day", 20000, null, null, null, "active", false, null, T0, T0));
         AuditEventService audit = new AuditEventService(new RecordingAudit());
         long awarded = serviceAt(repo, audit, T0).earnPoints("c1", 100, "consume_amount", "order1", "buy", null);
         assertThat(awarded).isEqualTo(100);
@@ -178,7 +179,7 @@ class LoyaltyServiceTests {
         service.earnPoints("c1", 100, "consume_amount", "o1", "buy", 10);
         LoyaltyService perMember = mock(LoyaltyService.class);
         when(perMember.expirePointsForCustomer("c0", T0)).thenThrow(new IllegalStateException("账户数据异常"));
-        when(perMember.evaluateLevelForCustomer(eq("c0"), any(), eq(T0))).thenThrow(new IllegalStateException("账户数据异常"));
+        when(perMember.evaluateLevelForCustomer(eq("c0"), any(), any(), eq(T0))).thenThrow(new IllegalStateException("账户数据异常"));
         ApplicationContext context = mock(ApplicationContext.class);
         when(context.getBean(LoyaltyService.class)).thenReturn(perMember);
         ReflectionTestUtils.setField(service, "applicationContext", context);
@@ -187,7 +188,7 @@ class LoyaltyServiceTests {
         assertThatCode(() -> service.evaluateLevels(T0)).doesNotThrowAnyException();
 
         verify(perMember).expirePointsForCustomer("c1", T0);
-        verify(perMember).evaluateLevelForCustomer(eq("c1"), any(), eq(T0));
+        verify(perMember).evaluateLevelForCustomer(eq("c1"), any(), any(), eq(T0));
     }
 
     // ---- 冻结 / 解冻 ----
@@ -666,12 +667,17 @@ class LoyaltyServiceTests {
         }
 
         @Override
-        public List<CustomerBirthdayRuleRecord> listActiveBirthdayRules() {
-            return birthdayRules.values().stream().filter(r -> "active".equals(r.status())).toList();
+        public Optional<CustomerMemberLevelRecord> findMemberLevelAt(String levelCode, Instant at) {
+            return listMemberLevels().stream().filter(level -> level.levelCode().equals(levelCode)).findFirst();
         }
 
         @Override
-        public CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn) {
+        public Optional<CustomerBirthdayRuleRecord> findBirthdayRuleAt(Instant at) {
+            return birthdayRules.values().stream().findFirst();
+        }
+
+        @Override
+        public CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn, String tierId) {
             checkIns.put(checkIn.customerId() + ":" + checkIn.checkInDate(), checkIn);
             return checkIn;
         }

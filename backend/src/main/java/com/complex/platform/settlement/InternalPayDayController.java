@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -26,7 +26,7 @@ public class InternalPayDayController {
     }
 
     @GetMapping("/rules")
-    public ApiResponse<List<InternalPayDayService.Rule>> listRules() {
+    public ApiResponse<List<InternalPayDayService.RuleView>> listRules() {
         return ApiResponse.ok(service.rules());
     }
 

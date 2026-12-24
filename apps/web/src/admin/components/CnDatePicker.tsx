@@ -28,6 +28,8 @@ type Props = {
   today?: string;
   /** 日模式最早可选日（YYYY-MM-DD），更早的日子灰显不可点。 */
   min?: string;
+  /** 日模式最晚可选日（YYYY-MM-DD），更晚的日子灰显不可点。 */
+  max?: string;
 };
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
@@ -72,6 +74,7 @@ export function CnDatePicker({
   placeholder,
   today,
   min,
+  max,
   ...rest
 }: Props) {
   const testId = rest["data-testid"];
@@ -249,13 +252,14 @@ export function CnDatePicker({
                   const day = i + 1;
                   const isSel = selected?.year === view.year && selected?.month === view.month && selected?.day === day;
                   const isToday = todayParts?.year === view.year && todayParts?.month === view.month && todayParts?.day === day;
+                  const date = `${view.year}-${pad(view.month)}-${pad(day)}`;
                   return (
                     <button
                       key={day}
                       type="button"
                       className={`cn-date-cell${isSel ? " is-selected" : ""}${isToday ? " is-today" : ""}`}
                       aria-pressed={isSel}
-                      disabled={min !== undefined && `${view.year}-${pad(view.month)}-${pad(day)}` < min}
+                      disabled={(min !== undefined && date < min) || (max !== undefined && date > max)}
                       onClick={() => pickDay(day)}
                     >
                       {day}

@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -8,13 +8,14 @@ import { PermissionButton } from "../security/Can";
 import { hasPermissions } from "../security/PermissionGate";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { ApiError } from "../../shared/apiError";
-import type { AdminPageProps, BusinessEntityRow } from "../types";
+import type { AdminPageProps, BusinessEntityRow, GovernanceProjectRow } from "../types";
 import { InternalPayDaysPanel } from "./InternalPayDaysPanel";
 import { DistributionSchemePanel } from "./DistributionSchemePanel";
 import { RetroApplicationsPanel } from "./RetroApplicationsPanel";
 import { PoolOverflowApply, PoolOverflowStatus, person, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 import { PASSED_RESUBMIT, effectiveTimingText, type EffectiveTiming } from "./effectiveTiming";
-import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
+import { WITHDRAW_HINT, cannotHandleHint } from "./configVersions";
+import { useScopeDates, type ScopeDates } from "../hooks/useScopeBusinessDate";
 
 // 结算配置中心（新立项）总控页 —— PRD settlement-rebuild §9（ADM-STL-001）。
 // 批0：①「看全局」当前生效配置一览；②草案待复核队列 + 复核转正。
@@ -24,8 +25,6 @@ import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 // 第十八批第 24 条：加「高价值判定」页签——全平台统一阈值连同上下限与理由提交最高权限审批，批准后才生效（不在本页复核转正）。
 const MANAGE = ["settlement.config.manage"];
 const BASE = "/api/v1/settlement/config";
-// 第十八批 DS 段第 729 条 729-R3（JDS-28；规矩 36 事先知道必被拒的先变灰）：草案只有起草人本人或最高权限能撤回。
-const WITHDRAW_HINT = "只有起草人本人或最高权限能撤回";
 
 type ConfigItem = { group: string; key: string; label: string; value: string };
 // 第十八批 DR 段第 622 条 622-R5：带生效起始日期的九类与内部结算价另带生效起始日期与生效时机；已过的另带起草人账号与姓名。
@@ -34,12 +33,16 @@ type DraftItem = {
   effectiveFrom?: string | null; effectiveTiming?: EffectiveTiming | null; draftedBy?: string | null; draftedByName?: string | null;
   // 第十八批 DS 段第 729 条 729-R3：起草人账号（撤回钮据此置灰）。
   updatedBy?: string | null;
+  // 第 1135 条 1135-R8：所属综合体（空＝全国通用）与本人能不能转正、下线。
+  projectId?: string | null; canHandle?: boolean;
 };
+type EffectiveDateRange = { projectId: string; projectName: string; earliestDays: number; latestDays: number; effectiveFrom?: string | null };
 type CommissionNoticePeriod = {
   merchantId: string; merchantName: string; noticeDays?: number | null; minDays?: number | null; maxDays?: number | null;
 };
 type Overview = {
   platformDefaults: ConfigItem[]; pendingDraftCount: number; pendingDrafts: DraftItem[]; commissionNoticePeriods?: CommissionNoticePeriod[];
+  effectiveDateRanges?: EffectiveDateRange[];
 };
 
 // 通票分账配置块 + V340 卡座提成（configGroup 即转正泛化 configType，rank_tiers 例外走 /rank-tiers/activate）。
@@ -53,7 +56,8 @@ type EditKey =
   | "revenue_stream_attribution"
   | "commission_rate"
   | "commission_notice_period"
-  | "high_value_threshold";
+  | "high_value_threshold"
+  | "effective_date_range";
 
 type BlockDef = { key: EditKey; title: string; defaultKey?: string; note?: string; endpoint: string };
 
@@ -98,12 +102,22 @@ const HIGH_VALUE_BLOCKS: BlockDef[] = [
   },
 ];
 
-const ALL_BLOCKS: BlockDef[] = [...BLOCKS, ...COMMISSION_POINTS_BLOCKS, ...HIGH_VALUE_BLOCKS];
+// 第 1139 条 1139-R4（PGM:743 切换日期按综合体配置）。
+const DATE_RANGE_BLOCKS: BlockDef[] = [
+  {
+    key: "effective_date_range",
+    title: "生效日期范围",
+    endpoint: "effective-date-range",
+    note: "按综合体定结算规则的生效起始日期最早、最晚能填到哪天。两头按天数算，填 0 就是当天可以起用；全国通用的配置取各综合体都允许的那几天。",
+  },
+];
+
+const ALL_BLOCKS: BlockDef[] = [...BLOCKS, ...COMMISSION_POINTS_BLOCKS, ...HIGH_VALUE_BLOCKS, ...DATE_RANGE_BLOCKS];
 // 第十八批 BQ 段第 371 条 371-R2、371-R3（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、
 // 经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：这些配置的草案须带生效起始日期（不早于今天由后端按营业日判）。
 const DATED_KEYS = new Set<EditKey>([
   "distribution_method", "comprehensive_service_fee", "pass_gift_cost", "combo_discount", "channel_fee", "commission_rate", "commission_notice_period",
-  "high_value_threshold",
+  "high_value_threshold", "effective_date_range",
 ]);
 
 const ROLE_TYPE_OPTIONS: [string, string][] = [
@@ -186,6 +200,14 @@ const GROUP_LABELS: Record<string, string> = {
   turnover_rent_rule: "营业额抽成规则",
   // 批10/E：内部结算 SKU 目录条目在「内部结算价目录」页维护并落草案，此队列可直接复核转正。
   internal_price_item: "内部结算价目录条目",
+  effective_date_range: "生效日期范围",
+  // 第 1136 条 1136-R8：这六类在物业费、退款分级授权、会员等级与忠诚度三个业务页提交，在此复核转正。
+  property_fee_rate: "物业费单价",
+  refund_authority_limit: "退款额度",
+  refund_auto_rule: "退款自动放行规则",
+  member_level: "会员等级",
+  check_in_tier: "签到奖励",
+  birthday_rule: "生日加倍规则",
 };
 // 支持「下线」（软删）的草案类型，对齐后端 archive 白名单。
 // V340 卡座提成：商户级特例条目须可下线，否则该商户被特例永久遮挡、回落不到项目/全局默认口径。
@@ -253,6 +275,9 @@ type Form = {
   highValueThresholdMinYuan: string;
   highValueThresholdMaxYuan: string;
   reason: string;
+  // 1139-R4：生效起始日期最早、最晚距今几天。
+  earliestDays: string;
+  latestDays: string;
   // 371-R2：生效起始日期（年-月-日）。
   effectiveFrom: string;
 };
@@ -266,6 +291,7 @@ const EMPTY_FORM: Form = {
   roleType: "sales", rateBp: "", minRateBp: "", maxRateBp: "",
   predeductMode: "by_ticket_amount", ticketGiftAmountYuan: "", ticketGiftAmountMinYuan: "", ticketGiftAmountMaxYuan: "",
   highValueThresholdYuan: "", highValueThresholdMinYuan: "", highValueThresholdMaxYuan: "", reason: "",
+  earliestDays: "", latestDays: "",
   effectiveFrom: "",
 };
 
@@ -304,6 +330,12 @@ function projectFromSummary(summary: string): string | undefined {
   return m[1];
 }
 
+// 第 1135 条 1135-R8（规矩 36）：够不着的草案先变灰，写明要谁来办；内部结算价由域主管公司批（ENUM:54）。
+function handleHint(draft: DraftItem): string | undefined {
+  if (draft.canHandle !== false) return undefined;
+  return draft.configGroup === "internal_price_item" ? "内部结算价由对应的域主管公司审批" : cannotHandleHint(draft.projectId);
+}
+
 export function SettlementConfigPage({ api, user, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
   // 第十八批 CB 段第 394 条 394-R2（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交高价值判定阈值即批准。
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
@@ -321,11 +353,14 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
   const [poolNonce, setPoolNonce] = React.useState(0);
-  // 第十八批 DR 段第 622 条 622-R7：日期框最早可选该配置范围的当前营业日（项目、商户与各类保存口所用范围一一对应）。
-  const minDate = useScopeBusinessDate(api,
+  // 第十八批 DR 段第 622 条 622-R7、第 1139 条 1139-R4：日期框两头取该配置范围的（项目、商户与各类保存口所用范围一一对应）。
+  const scopeDates = useScopeDates(api,
     editing === "combo_discount" || editing === "high_value_threshold" ? null : form.projectId.trim() || null,
     editing === "comprehensive_service_fee" || editing === "commission_rate" || editing === "commission_notice_period" ? form.merchantId.trim() || null : null,
     editing !== null && DATED_KEYS.has(editing));
+  // 生效日期范围这份自己不受范围限制，只限不早于今天。
+  const dateLimits: ScopeDates = editing === "effective_date_range" ? { min: scopeDates.businessDate } : scopeDates;
+  const [projects, setProjects] = React.useState<GovernanceProjectRow[]>([]);
 
   // 归因主体下拉数据源。该端点要 entity.binding.view（与本页 settlement.config.manage 是两个权限），
   // 缺权限就别请求（403 会污染整页），降级成手填主体 id —— 与改造前行为一致。
@@ -364,6 +399,10 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     setForm(EMPTY_FORM);
     setFormError("");
     setEditing(key);
+    if (key === "effective_date_range") {
+      api.get<GovernanceProjectRow[]>("/api/v1/platform/projects")
+        .then((rows) => setProjects(Array.isArray(rows) ? rows : [])).catch(() => setProjects([]));  // 拿不到名单就手填编号
+    }
   }
   const setField = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((prev) => ({ ...prev, [k]: e.target.value }));
@@ -555,8 +594,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                         permissionsState={effectivePermissions}
                         permissions={MANAGE}
                         data-testid={`settlement-config-activate-${d.id}`}
-                        disabled={busy === `activate-${d.id}` || d.effectiveTiming === "passed"}
-                        disabledHint={d.effectiveTiming === "passed" ? PASSED_RESUBMIT : undefined}
+                        disabled={busy === `activate-${d.id}` || d.effectiveTiming === "passed" || handleHint(d) !== undefined}
+                        disabledHint={handleHint(d) ?? (d.effectiveTiming === "passed" ? PASSED_RESUBMIT : undefined)}
                         onClick={() => void activate(d)}
                       >{busy === `activate-${d.id}` ? "转正中…" : "复核转正"}</PermissionButton>
                     )}
@@ -565,10 +604,12 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                         permissionsState={effectivePermissions}
                         permissions={MANAGE}
                         data-testid={`settlement-config-archive-${d.id}`}
-                        disabled={busy === `archive-${d.id}`}
+                        disabled={busy === `archive-${d.id}` || handleHint(d) !== undefined}
+                        disabledHint={handleHint(d)}
                         onClick={() => void archive(d)}
                       >{busy === `archive-${d.id}` ? "下线中…" : "下线"}</PermissionButton>
                     ) : null}
+                    {handleHint(d) ? <span className="admin-muted-action" data-testid={`settlement-config-handle-hint-${d.id}`}>{handleHint(d)}</span> : null}
                     <PermissionButton
                       permissionsState={effectivePermissions}
                       permissions={MANAGE}
@@ -627,6 +668,17 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     </div>
   );
 
+  const dateRangeTab = (
+    <div data-testid="settlement-config-date-range">
+      {renderBlocks(DATE_RANGE_BLOCKS)}
+      {(data?.effectiveDateRanges ?? []).map((range) => (
+        <div key={range.projectId} data-testid={`settlement-config-effective-date-range-${range.projectId}`}>
+          {range.projectName}：最早距今 {range.earliestDays} 天，最晚距今 {range.latestDays} 天
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <section data-testid="settlement-config-page">
       <AdminPageHeader
@@ -647,6 +699,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
             { key: "internal-pay-days", label: "付账日与钱路指派", forceRender: true,
               children: <InternalPayDaysPanel api={api} effectivePermissions={effectivePermissions} onChanged={reload} /> },
             { key: "high-value", label: "高价值判定", forceRender: true, children: highValueTab },
+            { key: "date-range", label: "生效日期范围", forceRender: true, children: dateRangeTab },
             // 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请……经最高权限审批后才可执行」）。
             { key: "retro-applications", label: "追溯适用申请", forceRender: true,
               children: <RetroApplicationsPanel api={api} effectivePermissions={effectivePermissions} isMaster={isMaster} userId={user.id} /> },
@@ -669,8 +722,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
           error={formError || undefined}
           onClose={() => setEditing(null)}
           onSubmit={() => void submitEdit()}
-          steps={editSteps(editing, form, setField, entities, canEntityView, ticketTypes, canTicketTypeView, minDate, data?.commissionNoticePeriods ?? [])}
-          summary={editSummary(editing, form, ticketTypes, isMaster)}
+          steps={editSteps(editing, form, setField, entities, canEntityView, ticketTypes, canTicketTypeView, dateLimits, data?.commissionNoticePeriods ?? [], projects)}
+          summary={editSummary(editing, form, ticketTypes, isMaster, projects)}
         />
       ) : null}
     </section>
@@ -686,8 +739,9 @@ function editSteps(
   canEntityView: boolean,
   ticketTypes: TicketTypeOption[],
   canTicketTypeView: boolean,
-  minDate: string | undefined,
+  dateLimits: ScopeDates,
   periods: CommissionNoticePeriod[],
+  projects: GovernanceProjectRow[],
 ): GuidedStep[] {
   const projectField = (
     <label>项目（留空 = 全平台默认）
@@ -889,24 +943,35 @@ function editSteps(
         <label>阈值上限（元）<input data-testid="settlement-config-field-highValueThresholdMaxYuan" type="number" min={0} value={form.highValueThresholdMaxYuan} onChange={setField("highValueThresholdMaxYuan")} /></label>
         <label>调整理由<input data-testid="settlement-config-field-reason" value={form.reason} onChange={setField("reason")} /></label></>);
       break;
+    case "effective_date_range":
+      content = (<>
+        <label>综合体{projects.length ? (
+          <select data-testid="settlement-config-field-projectId" value={form.projectId} onChange={setField("projectId")}>
+            <option value="">请选择综合体</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name ?? p.id}</option>)}
+          </select>
+        ) : <input data-testid="settlement-config-field-projectId" value={form.projectId} onChange={setField("projectId")} placeholder="综合体编号" />}</label>
+        <label>最早距今几天（0＝当天可以起用）<input data-testid="settlement-config-field-earliestDays" type="number" min={0} value={form.earliestDays} onChange={setField("earliestDays")} /></label>
+        <label>最晚距今几天<input data-testid="settlement-config-field-latestDays" type="number" min={0} value={form.latestDays} onChange={setField("latestDays")} /></label></>);
+      break;
   }
   if (DATED_KEYS.has(key)) {
     content = (<>{content}
       <label>{key === "commission_rate"
         ? "生效起始日期（按营业日，可填今天，批准后还须等各店通告期满）"
         : "生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）"}
-        <input data-testid="settlement-config-field-effectiveFrom" type="date" min={minDate} value={form.effectiveFrom} onChange={setField("effectiveFrom")} />
+        <input data-testid="settlement-config-field-effectiveFrom" type="date" min={dateLimits.min} max={dateLimits.max} value={form.effectiveFrom} onChange={setField("effectiveFrom")} />
       </label></>);
   }
   return [{ title: "配置内容", validate: () => validate(key, form), content }];
 }
 
-function editSummary(key: EditKey, form: Form, ticketTypes: TicketTypeOption[], isMaster: boolean): GuidedSummaryItem[] {
-  const items = summaryFields(key, form, ticketTypes, isMaster);
+function editSummary(key: EditKey, form: Form, ticketTypes: TicketTypeOption[], isMaster: boolean, projects: GovernanceProjectRow[]): GuidedSummaryItem[] {
+  const items = summaryFields(key, form, ticketTypes, isMaster, projects);
   return DATED_KEYS.has(key) ? [...items, { label: "生效起始日期", value: form.effectiveFrom }] : items;
 }
 
-function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[], isMaster: boolean): GuidedSummaryItem[] {
+function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[], isMaster: boolean, projects: GovernanceProjectRow[]): GuidedSummaryItem[] {
   const scope: GuidedSummaryItem = { label: "项目", value: form.projectId.trim() || "全平台默认" };
   // 确认页给票名而不是 id —— 复核的人要看得出这条费率影响的是哪个票。
   const ticketTypeLabel = (id: string) => {
@@ -939,6 +1004,8 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
       { label: "高价值判定阈值", value: `${form.highValueThresholdYuan} 元（下限 ${form.highValueThresholdMinYuan} 元，上限 ${form.highValueThresholdMaxYuan} 元）` },
       { label: "调整理由", value: form.reason.trim() },
       { label: "生效方式", value: isMaster ? "最高权限本人提交即批准，按生效起始日期生效" : "最高权限审批批准后按生效起始日期生效" }];
+    case "effective_date_range": return [{ label: "综合体", value: projects.find((p) => p.id === form.projectId)?.name ?? form.projectId },
+      { label: "生效起始日期可选范围", value: `最早距今 ${form.earliestDays} 天，最晚距今 ${form.latestDays} 天` }];
   }
 }
 
@@ -1026,6 +1093,10 @@ function validateFields(key: EditKey, form: Form): string | null {
       if (!(min <= value && value <= max)) return "须满足 下限 ≤ 阈值 ≤ 上限。";
       return form.reason.trim() === "" ? "调整理由必填。" : null;
     }
+    case "effective_date_range":
+      if (!form.projectId.trim()) return "综合体必填。";
+      return isIntInRange(form.earliestDays, 0, Number.MAX_SAFE_INTEGER) && isIntInRange(form.latestDays, Number(form.earliestDays), Number.MAX_SAFE_INTEGER)
+        ? null : "最早、最晚天数须填不小于 0 的整数，且最早不大于最晚。";
   }
 }
 
@@ -1106,5 +1177,7 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
         highValueThresholdMaxCent: Math.round(Number(form.highValueThresholdMaxYuan) * 100),
         reason: form.reason.trim(),
       };
+    case "effective_date_range":
+      return { idempotencyKey, projectId: project, earliestDays: Number(form.earliestDays), latestDays: Number(form.latestDays) };
   }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -63,10 +63,10 @@ class InternalPayDayJdbcIntegrationTests {
                 project);
         weekdayCalendar(LocalDate.of(2041, 1, 1), LocalDate.of(2042, 3, 31));
         InternalPayDayFixtures.seed(jdbc);
-        // 配置提交与审批：平台财务两人（无商户归属），持结算配置权限。
+        // 配置提交与审批：平台财务两人（无商户归属），持结算配置权限；三个付账日与通票分账钱路全国通用，角色勾「可以查看全部项目」（1135-R3）。
         String role = "ipd_role_" + UUID.randomUUID().toString().substring(0, 8);
         access.createRole(new com.complex.platform.access.RoleRecord(role, "平台财务", null, "project", "active", Instant.now(),
-                java.util.List.of("settlement.config.view", "settlement.config.manage"), null, false, java.util.List.of()));
+                java.util.List.of("settlement.config.view", "settlement.config.manage"), null, true, java.util.List.of()));
         financeA = financeUser(role);
         financeB = financeUser(role);
     }
@@ -499,6 +499,7 @@ class InternalPayDayJdbcIntegrationTests {
             assertThatThrownBy(() -> payDays.submit(request)).as(request.toString()).isInstanceOfSatisfying(ApiException.class,
                     e -> assertThat(e.status().value()).isEqualTo(400));
         }
+        jdbc.update("UPDATE roles SET view_all_projects = FALSE WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = ?)", financeA);
         assertThatThrownBy(() -> payDays.submit(salary(other, 10, 5, 15, today))).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.code()).isEqualTo("CROSS_PROJECT_FORBIDDEN"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_pay_day_rules WHERE project_id IN (?, ?)", Integer.class, project, other)).isZero();

@@ -1,4 +1,4 @@
-# 全链路操作留痕与终端开关 PRD V0.30
+# 全链路操作留痕与终端开关 PRD V0.31
 
 > **口径修订（2026-08-06 R10）：票务「核销预检」两步流已废止**——ENUM「核销记录状态」条 明确核销记录状态**共六态**（成功／拒绝（规则不允许）／失败（设备或网络原因）／已冲正／待复核／异常）、「**不设「预检通过」态**」，且「**检票环节内部为一次动作：扫码即核销，不设先预检、后确认的两次操作**」（DEC-R6-08 / 第三轮用户裁决 UD-11）。本文原有的 `preview_passed` 状态、`verification.previewed` 事件、`/verifications/preview` 预检端点与「预检 → 确认」两步核销流程**一律废止**，废止处就地标注；已实现的端点、事件与取值待代码轮下线，期间不得新增调用、不得新写入。**限定**：本条只针对票务核销域的预检；酒吧年龄/人脸核验预检、运行配置预检、分红预检等其他域的「预检」不受影响。
 
@@ -591,7 +591,7 @@ flowchart TD
 
 **试点对象维度**：`project / merchant / business_system / module / version / device`（复用既有 scope 维度，逐字对齐 §5.7 的层级名）。**不含 `global`**——把 global 放进白名单等于全量放开，灰度就失去意义，V342 已用 CHECK 约束禁掉。按"岗位/员工/点位"的人群定向灰度仍后置 P1，不在本期把开关表做成人群定向引擎。
 
-**维护与留痕**：后台「终端开关矩阵」页新增"灰度试点（最细一档）"区块，可开/关试点、增删白名单条目，权限复用 `terminal.switch.view` / `terminal.switch.manage` 且写口限平台级主体。开/关试点、加白名单、移出白名单全部写审计（`terminal_canary.rollout_changed` / `target_added` / `target_archived`），对齐业务 HTML「终端开关启用、停用、灰度开放和被拒绝访问」都要留痕。移出白名单遵守**删除=软删除**铁律：填存档理由、行保留、可恢复（注意方向：移出白名单是**收紧**，该对象随即被灰度关闭）。
+**维护与留痕**：后台「终端开关矩阵」页新增"灰度试点（最细一档）"区块，可开/关试点、增删白名单条目，权限复用 `terminal.switch.view` / `terminal.switch.manage`，写口要有全部项目范围的授权（第十八批 GD 段第 1135 条 1135-R6，2026-12-24；PGM:736、740：灰度一开，没列进试点的都关掉），没有的 403 `PLATFORM_SCOPE_REQUIRED`。开/关试点、加白名单、移出白名单全部写审计（`terminal_canary.rollout_changed` / `target_added` / `target_archived`），对齐业务 HTML「终端开关启用、停用、灰度开放和被拒绝访问」都要留痕。移出白名单遵守**删除=软删除**铁律：填存档理由、行保留、可恢复（注意方向：移出白名单是**收紧**，该对象随即被灰度关闭）。
 
 **⛔ 铁律：与钱有关的规则不得灰度（2026-08-04 对齐平台治理地图）**
 
@@ -748,7 +748,7 @@ flowchart TD
 
 **接口**：`GET /api/v1/terminals/canary-rollouts`（`terminal.switch.view`）、`PUT /api/v1/terminals/canary-rollouts`、
 `POST /api/v1/terminals/canary-rollouts/{id}/targets`、`POST /api/v1/terminals/canary-targets/{id}/archive`
-（后三者 `terminal.switch.manage` + 平台级主体，与 §终端开关写口同一 F-CROSS-01 收口）。
+（后三者 `terminal.switch.manage` + 全部项目范围，与终端能力开关写口 `updateCapabilitySwitch` 同一判法；第十八批 GD 段第 1135 条起，原为平台级主体）。
 
 **新增事件**：`terminal_canary.viewed` / `terminal_canary.rollout_changed`（metadata 带 `active`、变更前取值 `previous_active`（新建记否；第十八批 BA 段第 270 条 270-R1，PGM:739）与 `action=canary_opened|canary_closed`）/ `terminal_canary.target_added` / `terminal_canary.target_archived`，
 失败面 `terminal_canary.view_failed` / `terminal_canary.rollout_change_failed` / `terminal_canary.target_add_failed` / `terminal_canary.target_archive_failed`；
@@ -887,6 +887,7 @@ flowchart TD
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-24 | 改 | 版本、灰度层「维护与留痕」、§6.3A 接口 | V0.31：第十八批 GD 段第 1135 条——终端能力开关和灰度试点的写口要有全部项目范围的授权 | PGM:736、740；PGM:659；待开发清单第 1135 条 |
 | 2026-12-24 | 改 | 版本、§5.4 | V0.30：第十八批 GB 段第 1100 条 1100-R12——酒吧账单调整复核层级归「治理」模块 | BSM:2019；PGM:719；待开发清单第 1100 条 |
 | 2026-12-22 | 改 | 版本、§5.2、§5.4 | V0.29：第十八批 EI 段——第 739 条平板放行开台接口，可开台并同时提交首单；第 740 条酒吧到店顺延时长归「治理」模块 | BSM:1063、BSM:1065；PGM:719；待开发清单第 739、740 条 |
 | 2026-12-22 | 改 | 版本、§5.4 | V0.28：第十八批 EP 段第 664 条 664-R3——商户工单「派给我的」列表归「外包工作台」模块，追加处理由两组页面共用、不判模块 | PGM:719「开关关闭时，端或模块就不能用；开关打开后，也还要继续看员工权限……」；待开发清单第 664 条 |

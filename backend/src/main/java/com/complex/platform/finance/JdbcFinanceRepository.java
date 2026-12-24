@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.41
+// 文件版本：V0.42
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -2277,59 +2277,60 @@ class JdbcFinanceRepository implements FinanceRepository {
 
     @Override
     public PropertyFeeRateRecord savePropertyFeeRate(PropertyFeeRateRecord rate) {
-        jdbcTemplate.update("""
+        return jdbcTemplate.queryForObject("""
                 INSERT INTO property_fee_rates (
-                    id, project_id, effective_period, rate_per_square_meter_cent, min_rate_per_square_meter_cent, max_rate_per_square_meter_cent,
-                    status, created_at, updated_at
+                    id, project_id, rate_per_square_meter_cent, min_rate_per_square_meter_cent, max_rate_per_square_meter_cent,
+                    effective_from, status, is_draft, updated_by, created_at, updated_at
                 )
                 VALUES (
-                    :id, :project_id, :effective_period, :rate, :min_rate, :max_rate, :status, :created_at, :updated_at
+                    :id, :project_id, :rate, :min_rate, :max_rate, :effective_from, 'active', TRUE, :updated_by, :created_at, :updated_at
                 )
-                ON CONFLICT (id) DO UPDATE SET
+                ON CONFLICT (project_id, is_draft) WHERE status = 'active' DO UPDATE SET
                     rate_per_square_meter_cent = EXCLUDED.rate_per_square_meter_cent,
                     min_rate_per_square_meter_cent = EXCLUDED.min_rate_per_square_meter_cent,
                     max_rate_per_square_meter_cent = EXCLUDED.max_rate_per_square_meter_cent,
-                    status = EXCLUDED.status,
+                    effective_from = EXCLUDED.effective_from,
+                    updated_by = EXCLUDED.updated_by,
                     updated_at = EXCLUDED.updated_at
+                RETURNING *
                 """, new MapSqlParameterSource()
                 .addValue("id", rate.id())
                 .addValue("project_id", rate.projectId())
-                .addValue("effective_period", rate.effectivePeriod())
                 .addValue("rate", rate.ratePerSquareMeterCent())
                 .addValue("min_rate", rate.minRatePerSquareMeterCent())
                 .addValue("max_rate", rate.maxRatePerSquareMeterCent())
-                .addValue("status", rate.status())
+                .addValue("effective_from", rate.effectiveFrom())
+                .addValue("updated_by", rate.updatedBy())
                 .addValue("created_at", timestampWithTimeZone(rate.createdAt()))
-                .addValue("updated_at", timestampWithTimeZone(rate.updatedAt())));
-        return rate;
+                .addValue("updated_at", timestampWithTimeZone(rate.updatedAt())), this::mapPropertyFeeRate);
     }
 
     @Override
     public Optional<PropertyFeeRateRecord> findEffectivePropertyFeeRate(String projectId, String period) {
-        // 精确 period 命中优先（CASE 排序 0），否则回退默认费率（effective_period IS NULL，排序 1）。
+        // 停用的只认真正用过的：同一轮里刚起用就被顶掉的，启用时刻等于停用时刻，不算；待生效的没有启用时刻，用批准时刻（updated_at）排先后。
+        java.time.YearMonth month = java.time.YearMonth.parse(period);
         return jdbcTemplate.query("""
-                SELECT id, project_id, effective_period, rate_per_square_meter_cent, min_rate_per_square_meter_cent,
-                       max_rate_per_square_meter_cent, status, created_at, updated_at
-                  FROM property_fee_rates
-                 WHERE project_id = :project_id
-                   AND status = 'active'
-                   AND (effective_period = :period OR effective_period IS NULL)
-                 ORDER BY CASE WHEN effective_period = :period THEN 0 ELSE 1 END
+                SELECT * FROM property_fee_rates
+                 WHERE project_id = :project_id AND NOT is_draft
+                   AND (status IN ('active', 'scheduled') OR activated_at < updated_at)
+                   AND (effective_from IS NULL OR effective_from <= :month_end)
+                 ORDER BY (effective_from IS NULL OR effective_from <= :month_start) DESC,
+                          CASE WHEN effective_from > :month_start THEN effective_from END,
+                          effective_from DESC NULLS LAST, COALESCE(activated_at, updated_at) DESC, id DESC
                  LIMIT 1
                 """, new MapSqlParameterSource()
                 .addValue("project_id", projectId)
-                .addValue("period", period),
+                .addValue("month_start", month.atDay(1))
+                .addValue("month_end", month.atEndOfMonth()),
                 this::mapPropertyFeeRate).stream().findFirst();
     }
 
     @Override
     public List<PropertyFeeRateRecord> listPropertyFeeRates(String projectId) {
         return jdbcTemplate.query("""
-                SELECT id, project_id, effective_period, rate_per_square_meter_cent, min_rate_per_square_meter_cent,
-                       max_rate_per_square_meter_cent, status, created_at, updated_at
-                  FROM property_fee_rates
-                 WHERE project_id = :project_id
-                 ORDER BY effective_period NULLS FIRST
+                SELECT * FROM property_fee_rates
+                 WHERE project_id = :project_id AND NOT (is_draft AND status = 'inactive')
+                 ORDER BY effective_from DESC NULLS LAST, COALESCE(activated_at, updated_at) DESC, id DESC
                 """, new MapSqlParameterSource().addValue("project_id", projectId),
                 this::mapPropertyFeeRate);
     }
@@ -2360,11 +2361,11 @@ class JdbcFinanceRepository implements FinanceRepository {
         jdbcTemplate.update("""
                 INSERT INTO property_fee_bills (
                     id, project_id, period, merchant_id, area_square_meter,
-                    rate_per_square_meter_cent, amount_cent, ar_ap_item_id, created_at
+                    rate_per_square_meter_cent, rate_id, amount_cent, ar_ap_item_id, created_at
                 )
                 VALUES (
                     :id, :project_id, :period, :merchant_id, :area,
-                    :rate, :amount, :ar_ap_item_id, :created_at
+                    :rate, :rate_id, :amount, :ar_ap_item_id, :created_at
                 )
                 ON CONFLICT (project_id, period, merchant_id) DO NOTHING
                 """, new MapSqlParameterSource()
@@ -2374,6 +2375,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("merchant_id", bill.merchantId())
                 .addValue("area", bill.areaSquareMeter())
                 .addValue("rate", bill.ratePerSquareMeterCent())
+                .addValue("rate_id", bill.rateId())
                 .addValue("amount", bill.amountCent())
                 .addValue("ar_ap_item_id", bill.arApItemId())
                 .addValue("created_at", timestampWithTimeZone(bill.createdAt())));
@@ -2384,11 +2386,13 @@ class JdbcFinanceRepository implements FinanceRepository {
         return new PropertyFeeRateRecord(
                 rs.getString("id"),
                 rs.getString("project_id"),
-                rs.getString("effective_period"),
                 rs.getLong("rate_per_square_meter_cent"),
                 rs.getObject("min_rate_per_square_meter_cent", Long.class),
                 rs.getObject("max_rate_per_square_meter_cent", Long.class),
+                rs.getObject("effective_from", LocalDate.class),
                 rs.getString("status"),
+                rs.getBoolean("is_draft"),
+                rs.getString("updated_by"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
     }

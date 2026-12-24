@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -62,7 +62,17 @@ public class JdbcSettlementConfigWriteRepository {
         //   「无法判断是否涉及钱的，一律按涉及钱处理。」）：通票分账通告期全平台一行（无范围列）、非积分商户账单异议期按项目。
         COMMISSION_NOTICE_PERIOD("bar_commission_notice_periods", "commission_notice_period", List.of("merchant_id")),
         NOTICE_PERIOD("ticket_distribution_notice_period", "distribution_notice_period", List.of()),
-        OBJECTION_PERIOD("settlement_objection_period_policy", "objection_period", List.of("project_id"));
+        OBJECTION_PERIOD("settlement_objection_period_policy", "objection_period", List.of("project_id")),
+        // 第 1139 条 1139-R1：结算规则生效日期范围，一个综合体一份。
+        EFFECTIVE_DATE_RANGE("settlement_effective_date_ranges", "effective_date_range", List.of("project_id")),
+        // 第 1136 条：在业务页维护的钱数，草案由各自的保存口落，本处管转正、撤回与到日起用。
+        PROPERTY_FEE_RATE("property_fee_rates", "property_fee_rate", List.of("project_id")),
+        REFUND_AUTHORITY_LIMIT("refund_authority_limits", "refund_authority_limit",
+                List.of("subject_type", "subject_id", "refund_domain", "project_id")),
+        REFUND_AUTO_RULE("refund_auto_rules", "refund_auto_rule", List.of("refund_domain", "rule_type", "project_id")),
+        MEMBER_LEVEL("customer_member_levels", "member_level", List.of("level_code")),
+        CHECK_IN_TIER("customer_check_in_tiers", "check_in_tier", List.of("project_id", "streak_days")),
+        BIRTHDAY_RULE("customer_birthday_rules", "birthday_rule", List.of());
 
         private final String table;
         private final String configType;
@@ -500,13 +510,22 @@ public class JdbcSettlementConfigWriteRepository {
 
     /** 草案行读取(id 定位;转正专案分支要拿 item_code/price 做 0 价守卫与快照传播)。 */
     public CatalogEntryRow findCatalogDraftById(String id) {
+        return catalogRow(id, " AND c.is_draft = TRUE");
+    }
+
+    /** 1135-R2：目录条目在用行或在审草案（下线前按它核域主管公司）。 */
+    public CatalogEntryRow findActiveCatalogRow(String id) {
+        return catalogRow(id, "");
+    }
+
+    private CatalogEntryRow catalogRow(String id, String condition) {
         List<CatalogEntryRow> rows = jdbcTemplate.query("""
                 SELECT c.id, c.item_code, c.merchant_id, c.provider_entity_id, m.merchant_type AS business_format, c.category, c.item_name,
                        c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from, c.pack_quantity
                   FROM internal_price_catalog c
                   LEFT JOIN merchants m ON m.id = c.merchant_id
-                 WHERE c.id = :id AND c.is_draft = TRUE AND c.status = 'active'
-                """, new MapSqlParameterSource().addValue("id", id), CATALOG_ROW_MAPPER);
+                 WHERE c.id = :id AND c.status = 'active'
+                """ + condition, new MapSqlParameterSource().addValue("id", id), CATALOG_ROW_MAPPER);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -522,6 +541,60 @@ public class JdbcSettlementConfigWriteRepository {
         Integer n = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM merchants WHERE id = :id",
                 new MapSqlParameterSource().addValue("id", merchantId), Integer.class);
         return n != null && n > 0;
+    }
+
+    public boolean projectExists(String projectId) {
+        return !jdbcTemplate.queryForList("SELECT id FROM projects WHERE id = :id", new MapSqlParameterSource("id", projectId), String.class).isEmpty();
+    }
+
+    /** 第 1139 条 1139-R1：某综合体的生效日期范围落草案槽，返回落地行编号。 */
+    public String upsertEffectiveDateRangeDraft(String id, String projectId, int earliestDays, int latestDays, LocalDate effectiveFrom,
+                                                String updatedBy) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO settlement_effective_date_ranges (id, project_id, earliest_days, latest_days, effective_from, updated_by)
+                VALUES (:id, :project_id, :earliest, :latest, :effective_from, :updated_by)
+                ON CONFLICT (project_id, is_draft) WHERE status = 'active' DO UPDATE SET
+                    earliest_days = EXCLUDED.earliest_days, latest_days = EXCLUDED.latest_days, effective_from = EXCLUDED.effective_from,
+                    updated_by = EXCLUDED.updated_by, updated_at = now()
+                RETURNING id
+                """, new MapSqlParameterSource("id", id).addValue("project_id", projectId).addValue("earliest", earliestDays)
+                .addValue("latest", latestDays).addValue("effective_from", effectiveFrom).addValue("updated_by", updatedBy), String.class);
+    }
+
+    /** 第 1139 条 1139-R2：某综合体在用的生效日期范围 {最早, 最晚} 天；不带综合体取全部综合体的共同部分。没配返回 null。 */
+    public int[] effectiveDateRange(String projectId) {
+        return jdbcTemplate.query("""
+                SELECT MAX(earliest_days), MIN(latest_days) FROM settlement_effective_date_ranges
+                 WHERE status = 'active' AND NOT is_draft AND (CAST(:project_id AS TEXT) IS NULL OR project_id = :project_id)
+                """, new MapSqlParameterSource("project_id", projectId),
+                rs -> rs.next() && rs.getObject(1) != null ? new int[] {rs.getInt(1), rs.getInt(2)} : null);
+    }
+
+    /** 第 1135 条 1135-R2：一行配置所属的综合体、商户；两项都空＝全国通用。 */
+    public record ConfigScope(String projectId, String merchantId) {
+    }
+
+    /**
+     * 1135-R2：按转正端点的配置类型取一行配置（草案、在用、待生效都取）的范围，转正、撤回、下线与草案队列共用；取不到行返回 null，未知类型 400。
+     * 营业额抽成按合同所属综合体，合同没写综合体的才按商户；收入归属规则的默认行没有商户，即全国通用。
+     */
+    public ConfigScope findConfigScope(String configType, String id) {
+        String from = switch (configType) {
+            case "turnover_rent_rule" -> "c.project_id, CASE WHEN c.project_id IS NULL THEN r.merchant_id END AS merchant_id"
+                    + " FROM turnover_rent_rules r LEFT JOIN contracts c ON c.id = r.contract_id WHERE r.id = :id";
+            case "revenue_stream_attribution" -> "project_id, NULL AS merchant_id FROM revenue_stream_attribution WHERE id = :id";
+            case "rank_tiers" -> "project_id, NULL AS merchant_id FROM ticket_distribution_rank_tiers WHERE id = :id";
+            case "distribution_scheme" -> "project_id, NULL AS merchant_id FROM ticket_distribution_scheme_versions WHERE id = :id";
+            case "attribution_rule" -> "NULL AS project_id, merchant_id FROM merchant_revenue_attribution_rules WHERE id = :id";
+            case "internal_price_item" -> "NULL AS project_id, merchant_id FROM internal_price_catalog WHERE id = :id";
+            default -> {
+                SingleRowConfig cfg = SingleRowConfig.fromConfigType(configType);
+                yield (cfg.scopeColumns.contains("project_id") ? "project_id, " : "NULL AS project_id, ")
+                        + (cfg.scopeColumns.contains("merchant_id") ? "merchant_id" : "NULL AS merchant_id") + " FROM " + cfg.table + " WHERE id = :id";
+            }
+        };
+        return jdbcTemplate.query("SELECT " + from, new MapSqlParameterSource("id", id),
+                (rs, i) -> new ConfigScope(rs.getString("project_id"), rs.getString("merchant_id"))).stream().findFirst().orElse(null);
     }
 
     /** FS-024:业态为「其他」且档案未指定主管公司(V511 supervising_company_id)的商户 → true(写入口据此拒绝开通结算/分账)。 */
@@ -849,10 +922,8 @@ public class JdbcSettlementConfigWriteRepository {
     /**
      * 全部结算配置表的待复核草案(供 overview 草案队列)。giveaway(废)/settlement_tax(零消费)不入。
      *
-     * <p><b>本方法是有意的平台级全量读(无 project scope 过滤),不是隔离缺口</b>:唯一调用方
-     * {@code SettlementConfigService.overview()} → {@code GET /api/v1/settlement/config/overview},
-     * 该端点强制 {@code settlement.config.view} + {@code requirePlatformScope()}——平台管理员专属,
-     * 项目级操作者在 controller 层就 403、到不了这里。「平台管理员跨项目审所有配置草案」正是本队列的语义。
+     * <p><b>本方法不按综合体过滤，由唯一调用方逐行过滤</b>（第 1135 条 1135-R8）：{@code SettlementConfigService.overview()} 按
+     * {@link #findConfigScope} 取每份草案所属的综合体，只把全国通用的和本人够得着的给出去；综合体的财务也进得了总览，别的地方要用须同样过滤。
      * 静态扫描器(verify:tenant-isolation)不识别端点级 scope 闸,同 revenue_stream_attribution 的
      * SEC-P2-TENANT-ISOLATION-BATCH1-PLATFORM-READ-001 台账口径;本表族的 scoped 读通道由
      * {@link JdbcCommissionPointsConfigRepository} / {@link JdbcSettlementBillRepository} 的 finder 提供。
@@ -938,6 +1009,67 @@ public class JdbcSettlementConfigWriteRepository {
                                || '，上限 ' || max_days || '）' || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM settlement_objection_period_policy WHERE is_draft = TRUE AND status = 'active'
+                    UNION ALL
+                    SELECT r.id, 'effective_date_range',
+                           p.name || ' 生效日期范围 最早今天后 ' || r.earliest_days || ' 天、最晚今天后 ' || r.latest_days || ' 天 生效起=' || r.effective_from,
+                           r.updated_at, r.updated_by
+                      FROM settlement_effective_date_ranges r JOIN projects p ON p.id = r.project_id
+                     WHERE r.is_draft AND r.status = 'active'
+                    UNION ALL
+                    SELECT r.id, 'property_fee_rate',
+                           COALESCE(p.name, r.project_id) || ' 物业费单价 每平方米每月 '
+                               || (r.rate_per_square_meter_cent / 100.0)::numeric(14, 2) || ' 元（下限 '
+                               || (r.min_rate_per_square_meter_cent / 100.0)::numeric(14, 2) || '，上限 '
+                               || (r.max_rate_per_square_meter_cent / 100.0)::numeric(14, 2) || '） 生效起=' || r.effective_from,
+                           r.updated_at, r.updated_by
+                      FROM property_fee_rates r LEFT JOIN projects p ON p.id = r.project_id
+                     WHERE r.is_draft AND r.status = 'active'
+                    UNION ALL
+                    -- 员工姓名是密文，由 SettlementConfigService.draftItem 补在最前面。
+                    SELECT l.id, 'refund_authority_limit',
+                           COALESCE(p.name, l.project_id, '全国')
+                               || CASE l.refund_domain WHEN 'ticket' THEN ' 票务退款' WHEN 'bar' THEN ' 酒吧退款' WHEN 'finance' THEN ' 财务退款'
+                                                       ELSE ' 全部退款' END
+                               || ' 单笔额度 ' || (l.limit_amount_cent / 100.0)::numeric(14, 2) || ' 元（下限 '
+                               || (l.min_limit_amount_cent / 100.0)::numeric(14, 2) || '，上限 '
+                               || (l.max_limit_amount_cent / 100.0)::numeric(14, 2) || '） 生效起=' || l.effective_from,
+                           l.updated_at, l.updated_by
+                      FROM refund_authority_limits l LEFT JOIN projects p ON p.id = l.project_id
+                     WHERE l.is_draft AND l.status = 'active'
+                    UNION ALL
+                    SELECT r.id, 'refund_auto_rule',
+                           COALESCE(p.name, r.project_id, '全国')
+                               || CASE r.refund_domain WHEN 'ticket' THEN ' 票务退款' WHEN 'bar' THEN ' 酒吧退款' WHEN 'finance' THEN ' 财务退款'
+                                                       ELSE ' 全部退款' END
+                               || ' 自动放行规则「' || CASE r.rule_type WHEN 'expired_unused' THEN '到期未用' WHEN 'unused' THEN '未使用' ELSE r.rule_type END
+                               || '」' || CASE WHEN r.enabled THEN '启用' ELSE '停用' END || ' 生效起=' || r.effective_from,
+                           r.updated_at, r.updated_by
+                      FROM refund_auto_rules r LEFT JOIN projects p ON p.id = r.project_id
+                     WHERE r.is_draft AND r.status = 'active'
+                    UNION ALL
+                    SELECT id, 'member_level',
+                           '全国 会员等级「' || level_name || '」 排序 ' || level_rank || ' 升级门槛 ' || upgrade_threshold || ' 成长值（下限 '
+                               || min_upgrade_threshold || '，上限 ' || max_upgrade_threshold || '） 积分倍率 '
+                               || trim_scale(point_multiplier_basis_points / 10000.0) || ' 倍（下限 '
+                               || trim_scale(min_point_multiplier_basis_points / 10000.0) || ' 倍，上限 '
+                               || trim_scale(max_point_multiplier_basis_points / 10000.0) || ' 倍） 生效起=' || effective_from,
+                           updated_at, updated_by
+                      FROM customer_member_levels WHERE is_draft AND status = 'active'
+                    UNION ALL
+                    SELECT t.id, 'check_in_tier',
+                           COALESCE(p.name, t.project_id, '全国') || ' 连续签到 ' || t.streak_days || ' 天奖励 ' || t.award_points || ' 积分（下限 '
+                               || t.min_award_points || '，上限 ' || t.max_award_points || '） 生效起=' || t.effective_from,
+                           t.updated_at, t.updated_by
+                      FROM customer_check_in_tiers t LEFT JOIN projects p ON p.id = t.project_id
+                     WHERE t.is_draft AND t.status = 'active'
+                    UNION ALL
+                    SELECT id, 'birthday_rule',
+                           '全国 生日加倍规则「' || rule_name || '」 ' || CASE window_type WHEN 'birthday_day' THEN '生日当天' ELSE '生日当月' END || ' '
+                               || trim_scale(multiplier_basis_points / 10000.0) || ' 倍（下限 '
+                               || trim_scale(min_multiplier_basis_points / 10000.0) || ' 倍，上限 '
+                               || trim_scale(max_multiplier_basis_points / 10000.0) || ' 倍） 生效起=' || effective_from,
+                           updated_at, updated_by
+                      FROM customer_birthday_rules WHERE is_draft AND status = 'active'
                     UNION ALL
                     SELECT id, 'high_value_threshold',
                            '高价值判定阈值(最近一次实际到货价) ' || high_value_threshold_cent || ' 分，上下限 '

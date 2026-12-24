@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.96
+# P0 OpenAPI Operation 验收矩阵 V1.97
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1568 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1569 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -566,13 +566,13 @@
 | terminals | `POST` | `/api/v1/terminals/mdm/violations` | `reportMdmPolicyViolation` | 上报 MDM 设备违规 | `MdmPolicyViolationRequest` | `mdm.device.manage` | `staff-token` | `project-device` | web | 是 | `device.policy_violation` | `device.policy_violation_failed` |
 | customer | `GET` | `/api/v1/customer/check-ins` | `listCustomerCheckIns` | 客人签到记录 | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `customer.check_ins_viewed` | `customer.check_ins_view_failed` |
 | customer | `POST` | `/api/v1/customer/check-ins` | `customerCheckIn` | 客人每日签到 | `CustomerCheckInRequest` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `customer.checked_in` | `customer.check_in_failed` |
-| customer | `GET` | `/api/v1/loyalty/member-levels` | `listMemberLevels` | 会员等级配置列表 | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| customer | `GET` | `/api/v1/loyalty/member-levels` | `listMemberLevels` | 在用的会员等级列表 | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | customer | `GET` | `/api/v1/loyalty/config/member-levels` | `listLoyaltyConfigMemberLevels` | 会员等级档位配置列表（全平台） | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `customer.member_level.listed` | `not_applicable` |
-| customer | `POST` | `/api/v1/loyalty/config/member-levels` | `saveLoyaltyConfigMemberLevel` | 新增或更新会员等级档位（全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.member_level.saved` | `customer.member_level.save_failed` |
+| customer | `POST` | `/api/v1/loyalty/config/member-levels` | `saveLoyaltyConfigMemberLevel` | 提交会员等级档位（草案，全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.member_level.saved` | `customer.member_level.save_failed` |
 | customer | `GET` | `/api/v1/loyalty/config/check-in-tiers` | `listLoyaltyConfigCheckInTiers` | 连续签到阶梯配置列表（全平台与综合体） | `-` | `customer.loyalty.view` | `staff-token` | `project` | web | 否 | `customer.check_in_tier.listed` | `not_applicable` |
-| customer | `POST` | `/api/v1/loyalty/config/check-in-tiers` | `saveLoyaltyConfigCheckInTier` | 新增或更新连续签到阶梯 | `object` | `customer.loyalty.manage` | `staff-token` | `project` | web | 否 | `customer.check_in_tier.saved` | `customer.check_in_tier.save_failed` |
+| customer | `POST` | `/api/v1/loyalty/config/check-in-tiers` | `saveLoyaltyConfigCheckInTier` | 提交连续签到阶梯（草案） | `object` | `customer.loyalty.manage` | `staff-token` | `project` | web | 否 | `customer.check_in_tier.saved` | `customer.check_in_tier.save_failed` |
 | customer | `GET` | `/api/v1/loyalty/config/birthday-rules` | `listLoyaltyConfigBirthdayRules` | 生日加倍规则配置列表（全平台） | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `customer.birthday_rule.listed` | `not_applicable` |
-| customer | `POST` | `/api/v1/loyalty/config/birthday-rules` | `saveLoyaltyConfigBirthdayRule` | 新增或更新生日加倍规则（全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.birthday_rule.saved` | `customer.birthday_rule.save_failed` |
+| customer | `POST` | `/api/v1/loyalty/config/birthday-rules` | `saveLoyaltyConfigBirthdayRule` | 提交生日加倍规则（草案，全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.birthday_rule.saved` | `customer.birthday_rule.save_failed` |
 | customer | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/freeze` | `freezePointsAccount` | 冻结会员积分账户 | `LoyaltyFreezeRequest` | `customer.points.freeze` | `staff-token` | `project` | web | 否 | `customer.points.frozen` | `customer.points.freeze_failed` |
 | customer | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/unfreeze` | `unfreezePointsAccount` | 解冻会员积分账户 | `LoyaltyFreezeRequest` | `customer.points.freeze` | `staff-token` | `project` | web | 否 | `customer.points.unfrozen` | `customer.points.unfreeze_failed` |
 | customer | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/evaluate-level` | `evaluateMemberLevel` | 手动触发会员等级评估 | `-` | `customer.loyalty.evaluate` | `staff-token` | `project` | web | 否 | `member.level_changed` | `customer.level_evaluate_failed` |
@@ -783,8 +783,8 @@
 | integration | `POST` | `/api/v1/integration/polling-checks` | `recordIntegrationPollingCheck` | 登记第三方定时轮询校验快照 | `object` | `integration.retry.manage` | `staff-token` | `platform` | web | 是 | `integration.polling_check.recorded` | `integration.polling_check.record_failed` |
 | ticketing | `POST` | `/api/v1/ticketing/orders/{order_id}/confirm-payment` | `confirmTicketOrderPayment` | 确认票务订单支付成功（回写 paid） | `ConfirmTicketOrderPaymentRequest` | `finance.payment.register` | `staff-token` | `platform` | web, kiosk | 是 | `ticket_order.payment_confirmed` | `ticket_order.payment_confirm_failed` |
 | ticketing | `POST` | `/api/v1/ticketing/orders/{order_id}/cancel` | `cancelTicketOrder` | 取消未支付票务订单（回补库存） | `StatusChangeRequest` | `ticket.order.create` | `staff-token` | `platform` | web, kiosk | 是 | `ticket_order.cancelled` | `ticket_order.cancel_failed` |
-| finance | `GET` | `/api/v1/finance/property-fee/rates` | `listPropertyFeeRates` | 列出某项目的物业费费率 | `-` | `finance.property_fee.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
-| finance | `POST` | `/api/v1/finance/property-fee/rates` | `createPropertyFeeRate` | 维护物业费费率（项目级、可按期） | `PropertyFeeRateRequest` | `finance.property_fee.manage` | `staff-token` | `project` | web | 是 | `finance_property_fee.rate_set` | `finance_property_fee.rate_set_failed` |
+| finance | `GET` | `/api/v1/finance/property-fee/rates` | `listPropertyFeeRates` | 列出某综合体的物业费单价各版 | `-` | `finance.property_fee.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| finance | `POST` | `/api/v1/finance/property-fee/rates` | `createPropertyFeeRate` | 提交物业费单价（按综合体，按生效起始日期起用） | `PropertyFeeRateRequest` | `finance.property_fee.manage` | `staff-token` | `project` | web | 是 | `finance_property_fee.rate_set` | `finance_property_fee.rate_set_failed` |
 | finance | `POST` | `/api/v1/finance/property-fee/bills` | `billPropertyFee` | 物业费按期计费（每平米固定单价 × 面积，不退不补） | `PropertyFeeBillRequest` | `finance.property_fee.manage` | `staff-token` | `project-merchant` | web | 是 | `finance_property_fee.billed` | `finance_property_fee.bill_failed` |
 | finance | `GET` | `/api/v1/finance/entity-taxes` | `listEntityTaxDeclarations` | 税费申报登记分页查询（按经营主体、所属月、税种、状态筛选） | `-` | `finance.entity_tax.view` | `staff-token` | `platform` | web | 否 | `entity_tax.listed` | `entity_tax.list_failed` |
 | finance | `POST` | `/api/v1/finance/entity-taxes` | `declareEntityTax` | 登记税费实际申报金额并提交财务、税务、法务审核与最高确认 | `EntityTaxDeclarationRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.declared` | `entity_tax.declare_failed` |
@@ -803,9 +803,9 @@
 | finance | `POST` | `/api/v1/finance/merchant-expenses/{id}/reverse` | `reverseMerchantExpenseEntry` | 红字冲销费用台账行（负金额新行，不改历史行，理由必填） | `MerchantExpenseReversalRequest` | `finance.merchant_expense.manage` | `staff-token` | `merchant` | web | 是 | `merchant_expense.reversed` | `merchant_expense.reverse_failed` |
 | finance | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | `syncMerchantExpenseAuto` | 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费到费用台账（按期幂等可重跑） | `MerchantExpenseSyncRequest` | `finance.merchant_expense.manage` | `staff-token` | `platform` | web | 是 | `merchant_expense.auto_synced` | `merchant_expense.auto_sync_failed` |
 | finance | `GET` | `/api/v1/finance/refund-authority/limits` | `listRefundAuthorityLimits` | 查询退款自助额度配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
-| finance | `POST` | `/api/v1/finance/refund-authority/limits` | `upsertRefundAuthorityLimit` | 新增或更新退款自助额度 | `RefundAuthorityLimitRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
+| finance | `POST` | `/api/v1/finance/refund-authority/limits` | `upsertRefundAuthorityLimit` | 提交退款自助额度（草案） | `RefundAuthorityLimitRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
 | finance | `GET` | `/api/v1/finance/refund-authority/rules` | `listRefundAutoRules` | 查询退款自动放行规则配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
-| finance | `POST` | `/api/v1/finance/refund-authority/rules` | `upsertRefundAutoRule` | 新增或更新退款自动放行规则 | `RefundAutoRuleRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
+| finance | `POST` | `/api/v1/finance/refund-authority/rules` | `upsertRefundAutoRule` | 提交退款自动放行规则（草案） | `RefundAutoRuleRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
 | bar | `POST` | `/api/v1/bar/table-sessions/{session_id}/scan-orders` | `placeBarScanOrder` | 扫码点单（绑桌台会话） | `BarScanOrderRequest` | `bar.order.create` | `staff-token` | `project-bar-table` | miniapp | 是 | `bar.scan_order_created` | `bar.scan_order_create_failed` |
 | customer | `GET` | `/api/v1/customer/bar-tables/{table_id}/menu` | `listCustomerBarScanMenu` | 扫码点单查看菜单 | `-` | `public` | `public` | `public-project` | app, miniapp | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/customer/bar-tables/{table_id}/scan-orders` | `createCustomerBarScanOrder` | 扫码点单下单（即时付款） | `CustomerBarScanOrderRequest` | `public` | `public` | `public-project` | app, miniapp | 是 | `customer.bar_scan_order.created` | `customer.bar_scan_order.create_failed` |
@@ -1264,6 +1264,7 @@
 | settlement | `POST` | `/api/v1/settlement/config/combo-discount` | `settlementConfigUpsertComboDiscount` | 维护通票凑整参数（全平台，草案） | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.ticket_combo_discount_configs.updated` | `settlement.config.ticket_combo_discount_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/channel-fee` | `settlementConfigUpsertChannelFee` | 维护渠道费用(通路费/销售渠道费,草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.channel_fee_configs.updated` | `settlement.config.channel_fee_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/commission-notice-period` | `settlementConfigSaveCommissionNoticePeriod` | 保存酒吧销售提成费率变更通告期草案 | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.bar_commission_notice_periods.updated` | `settlement.config.bar_commission_notice_periods.update_failed` |
+| settlement | `POST` | `/api/v1/settlement/config/effective-date-range` | `settlementConfigSaveEffectiveDateRange` | 维护某综合体的结算规则生效日期范围(草案) | `object` | `settlement.config.manage` | `staff-token` | `project` | web | 是 | `settlement.config.effective_date_range.updated` | `settlement.config.effective_date_range.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/commission-rate` | `settlementConfigUpsertCommissionRate` | 维护卡座销售提成费率(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.bar_commission_rate_configs.updated` | `settlement.config.bar_commission_rate_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/rank-tiers` | `settlementConfigUpsertRankTiers` | 维护排名档位梯子(草案·整套替换) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.ticket_distribution_rank_tiers.updated` | `settlement.config.ticket_distribution_rank_tiers.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | `settlementConfigUpsertRevenueStreamAttribution` | 维护业态收入归属(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.revenue_stream_attribution.updated` | `settlement.config.revenue_stream_attribution.update_failed` |

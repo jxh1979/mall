@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -40,12 +40,15 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
     static final String PASSED = "生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案";
     /**
      * 371-R1 六类（分配方式、门票综合服务费、通票凑整参数、渠道费用、卡座提成费率、赠送权益预估成本）＋ 371-R3 高价值判定阈值
-     * ＋ 第十八批 CB 段第 398 条 398-R1 通票分账通告期（全平台一行）与非积分商户账单异议期（按项目）。
+     * ＋ 第十八批 CB 段第 398 条 398-R1 通票分账通告期（全平台一行）与非积分商户账单异议期（按项目）＋ 第 1139 条结算规则生效日期范围（按综合体）
+     * ＋ 第 1136 条在业务页维护的物业费单价、退款额度、退款自动放行规则、会员等级、连续签到奖励、生日加倍规则。
      */
     public static final Set<SingleRowConfig> DATED = EnumSet.of(SingleRowConfig.DISTRIBUTION_METHOD,
             SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, SingleRowConfig.COMBO_DISCOUNT, SingleRowConfig.CHANNEL_FEE,
             SingleRowConfig.COMMISSION_RATE, SingleRowConfig.PASS_GIFT_COST, SingleRowConfig.HIGH_VALUE_THRESHOLD,
-            SingleRowConfig.NOTICE_PERIOD, SingleRowConfig.OBJECTION_PERIOD, SingleRowConfig.COMMISSION_NOTICE_PERIOD);
+            SingleRowConfig.NOTICE_PERIOD, SingleRowConfig.OBJECTION_PERIOD, SingleRowConfig.COMMISSION_NOTICE_PERIOD,
+            SingleRowConfig.EFFECTIVE_DATE_RANGE, SingleRowConfig.PROPERTY_FEE_RATE, SingleRowConfig.REFUND_AUTHORITY_LIMIT,
+            SingleRowConfig.REFUND_AUTO_RULE, SingleRowConfig.MEMBER_LEVEL, SingleRowConfig.CHECK_IN_TIER, SingleRowConfig.BIRTHDAY_RULE);
 
     private final JdbcSettlementConfigWriteRepository repository;
     private final BusinessDayResolver businessDays;
@@ -86,8 +89,40 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
         return timing(SingleRowConfig.HIGH_VALUE_THRESHOLD, objectId, now);
     }
 
-    /** 落草案：生效起始日期必填、须为有效日期且不得早于该配置范围当前营业日（等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正；两句报错与 355-R1 内部结算价同文）。 */
+    /** 能填的生效起始日期两头（都含）；全国通用的配置取各综合体的共同部分，没有共同部分时最早晚于最晚。 */
+    record AllowedDates(LocalDate earliest, LocalDate latest) {
+    }
+
+    /**
+     * 第 1139 条 1139-R2：按该配置范围在用的「生效日期范围」算出能填的两头——有综合体的取它那份，只有商户的取商户所属综合体那份，都没有的（全国通用）
+     * 取各综合体的共同部分；没配范围返回 null，不限。
+     */
+    AllowedDates allowedDates(String projectId, String merchantId, Instant at) {
+        int[] days = repository.effectiveDateRange(projectId != null ? projectId : businessDays.projectOfMerchant(merchantId));
+        if (days == null) {
+            return null;
+        }
+        LocalDate today = scopeBusinessDate(projectId, merchantId, at);
+        return new AllowedDates(today.plusDays(days[0]), today.plusDays(days[1]));
+    }
+
+    /**
+     * 提交结算规则时核生效起始日期：不早于今天，且落在该范围的「生效日期范围」里（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」，最高权限也核）。
+     * 只在提交时核，批准不重核。
+     */
     public LocalDate requireEffectiveDate(String effectiveFrom, String projectId, String merchantId) {
+        LocalDate date = requireNotBeforeToday(effectiveFrom, projectId, merchantId);
+        AllowedDates allowed = allowedDates(trimToNull(projectId), trimToNull(merchantId), Instant.now());
+        if (allowed != null && (date.isBefore(allowed.earliest()) || date.isAfter(allowed.latest()))) {
+            throw ApiException.badRequest("VALIDATION_FAILED", allowed.earliest().isAfter(allowed.latest())
+                    ? "各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围"
+                    : "生效起始日期只能填 " + allowed.earliest() + " 至 " + allowed.latest());
+        }
+        return date;
+    }
+
+    /** 落草案：生效起始日期必填、须为有效日期且不得早于该配置范围当前营业日（等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正；两句报错与 355-R1 内部结算价同文）。 */
+    public LocalDate requireNotBeforeToday(String effectiveFrom, String projectId, String merchantId) {
         LocalDate date;
         try {
             date = LocalDate.parse(requireText(effectiveFrom, "effective_from"));

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -92,6 +92,8 @@ class PassIncentiveSubmitterProdTests {
         platformStaffId = "usr_p619_" + s;
         platformStaff = web.staff(platformStaffId, "staff", "be_ent_platform", null, "settlement.config.view", "settlement.config.manage");
         cityStaff = web.staff("usr_c619_" + s, "staff", cityCompany, null, "settlement.config.view", "settlement.config.manage");
+        // 1135-R2：公司账号不挂综合体，给综合体起草、转正分账方案要角色勾上项目范围。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id IN (?, ?)", "role_" + platformStaffId, "role_usr_c619_" + s);
     }
 
     /**

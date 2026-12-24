@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -33,6 +33,7 @@ function fillLevelNumbers() {
   fill("member-level-threshold-max", "500");
   fill("member-level-multiplier-min", "1");
   fill("member-level-multiplier-max", "1.5");
+  fill("member-level-effective-from", "2026-12-28");
 }
 
 describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => {
@@ -78,11 +79,12 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.change(screen.getByLabelText("生日规则名称"), { target: { value: "生日双倍积分" } });
     fill("birthday-rule-multiplier-min", "1.5");
     fill("birthday-rule-multiplier-max", "3");
+    fill("birthday-rule-effective-from", "2026-12-28");
     fireEvent.click(screen.getByTestId("birthday-rule-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1]?.[0]).toBe("/api/v1/loyalty/config/birthday-rules");
     expect(post.mock.calls[1]?.[1]).not.toHaveProperty("projectId");
-    expect(setGlobalError).not.toHaveBeenCalled();
+    expect(setGlobalError).not.toHaveBeenCalledWith(expect.any(String));
   });
 
   // OBS-13-01（BSM L820）：等级只按滚动统计周期内的成长值与升级门槛定级，保护期等三项参数全平台统一另行配置；
@@ -116,22 +118,24 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.change(screen.getByLabelText("签到奖励积分"), { target: { value: "0" } });
     fill("check-in-tier-award-min", "0");
     fill("check-in-tier-award-max", "0");
+    fill("check-in-tier-effective-from", "2026-12-28");
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
-    expect(setGlobalError).not.toHaveBeenCalled();
+    expect(setGlobalError).not.toHaveBeenCalledWith(expect.any(String));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ id: null, projectId: "", streakDays: 7, awardPoints: 0 });
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ projectId: "", streakDays: 7, awardPoints: 0 });
 
     fireEvent.change(screen.getByLabelText("综合体编号查询"), { target: { value: "prj_A" } });
     fireEvent.click(screen.getByTestId("loyalty-query"));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/v1/loyalty/config/check-in-tiers?project_id=prj_A"));
     fireEvent.click(await screen.findByTestId("check-in-tier-edit-check_in_tier_0"));
+    fill("check-in-tier-effective-from", "2026-12-28");
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
-    expect(post.mock.calls[1]?.[1]).toMatchObject({ id: "check_in_tier_0", projectId: null });
+    expect(post.mock.calls[1]?.[1]).toMatchObject({ projectId: null, streakDays: 3 });
   });
 
-  // 第 1100 条 1100-R7（BSM:521「未填写上下限的参数不得上线」；规矩 112）：在用的要连上下限一起填，停用不要求；倍率按「倍」填、换成万分比提交。
-  it("1100-R7 列表写出上下限；在用时漏填上下限不发请求，停用不要求", async () => {
+  // 第 1100 条 1100-R7（BSM:521「未填写上下限的参数不得上线」；规矩 112）：要连上下限一起填；倍率按「倍」填、换成万分比提交。
+  it("1100-R7 列表写出上下限；漏填上下限不发请求", async () => {
     const post = vi.fn().mockResolvedValue({});
     const setGlobalError = vi.fn();
     renderPage(makeApi(post), setGlobalError);
@@ -159,13 +163,6 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.click(screen.getByTestId("birthday-rule-save"));
     expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("生日倍率的下限和上限"));
     expect(post).not.toHaveBeenCalled();
-
-    fill("birthday-rule-multiplier-min", "");
-    fill("birthday-rule-multiplier-max", "");
-    fireEvent.change(screen.getByLabelText("生日规则状态"), { target: { value: "inactive" } });
-    fireEvent.click(screen.getByTestId("birthday-rule-save"));
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ id: "birthday_rule_1", status: "inactive", minMultiplierBasisPoints: null, maxMultiplierBasisPoints: null });
   });
 
   it("签到天数小于 1 被前端拦下报错不发请求", async () => {
@@ -179,5 +176,75 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
     expect(setGlobalError).toHaveBeenCalledWith(expect.stringContaining("连续签到天数"));
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+// 第 1136 条 1136-R8（BSM:521「必须填写生效起始日期，并先存为草案」；规矩 48 起草人自己撤回；规矩 40「姓名（账号）」）：等级、签到、生日按版本填、按版本列。
+describe("MemberLoyaltyConfigPage 按版本（1136-R8）", () => {
+  const DRAFT = { isDraft: true, effectiveFrom: "2026-12-28", updatedByName: "李四" };
+  function mount(post = vi.fn().mockResolvedValue({ id: "new", status: "active", isDraft: true })) {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(
+      url.includes("member-levels") ? [{ ...LEVELS[0], id: "lv-draft", ...DRAFT, updatedBy: "usr_ops_2" }, LEVELS[0], { ...LEVELS[0], id: "lv-old", status: "inactive" }]
+        : url.includes("check-in-tiers") ? [{ ...TIERS[0], id: "ti-draft", ...DRAFT, updatedBy: "u1" }, { ...TIERS[0], id: "ti-next", status: "scheduled", effectiveFrom: "2027-01-01" }, ...TIERS]
+          : url.includes("birthday-rules") ? BIRTHDAYS : { businessDate: url.includes("project_id=prj_A") ? "2026-12-23" : "2026-12-24" }));
+    const setGlobalError = vi.fn();
+    renderPage({ ...makeApi(post), get }, setGlobalError);
+    return { post, setGlobalError };
+  }
+  const text = (id: string) => screen.queryByTestId(id)?.textContent ?? "";
+
+  it("列出各版本、生效起始日期和提交人；本人的草案能撤回，别人的变灰；没有状态下拉", async () => {
+    const { post } = mount();
+    await waitFor(() => expect(text("member-level-lv-draft")).toContain("待复核"));
+    expect(text("member-level-lv-draft")).toContain("李四（usr_ops_2）");
+    expect(text("member-level-lv-draft")).toContain("2026年12月28日");
+    expect(text("member-level-member_level_1")).toContain("在用");
+    expect(text("member-level-lv-old")).toContain("已被替换");
+    expect(text("check-in-tier-ti-next")).toContain("待生效");
+    for (const label of ["等级状态", "签到阶梯状态", "生日规则状态"]) expect(screen.queryByLabelText(label)).toBeNull();
+    expect((screen.getByTestId("config-withdraw-lv-draft") as HTMLButtonElement).disabled).toBe(true);
+    expect(text("config-withdraw-hint-lv-draft")).toBe("只有起草人本人或最高权限能撤回");
+    expect(screen.queryByTestId("member-level-edit-lv-old")).toBeNull();
+    fireEvent.click(screen.getByTestId("config-withdraw-ti-draft"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/check_in_tier/ti-draft/withdraw", {}));
+  });
+
+  it("修改带出在用那版的值，等级代码、签到天数只读；没填生效起始日期不提交，填了带日期、不带编号和状态，并提示等复核", async () => {
+    const { post, setGlobalError } = mount();
+    await waitFor(() => expect(screen.queryByTestId("member-level-effective-from")).not.toBeNull());
+    expect(text("member-level-form")).toContain("往上调从最高一级开始改，往下调从最低一级开始改，复核照同样顺序");
+    expect(text("check-in-tier-form")).toContain("这一档不想单独送，就填和前一档一样，第一档填 0");
+    fireEvent.click(screen.getByTestId("member-level-edit-member_level_1"));
+    expect((screen.getByLabelText("等级代码") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("check-in-tier-edit-check_in_tier_1"));
+    expect((screen.getByLabelText("连续签到天数") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("birthday-rule-edit-birthday_rule_1"));
+    await waitFor(() => expect(screen.getByTestId("check-in-tier-effective-from").getAttribute("min")).toBe("2026-12-23"));
+    for (const form of ["member-level", "check-in-tier", "birthday-rule"]) {
+      fireEvent.click(screen.getByTestId(`${form}-save`));
+      expect(setGlobalError).toHaveBeenLastCalledWith("请填写生效起始日期");
+    }
+    expect(screen.getByTestId("member-level-effective-from").getAttribute("min")).toBe("2026-12-24");
+    expect(post).not.toHaveBeenCalled();
+    for (const form of ["member-level", "check-in-tier", "birthday-rule"]) {
+      fill(`${form}-effective-from`, "2026-12-26");
+      fireEvent.click(screen.getByTestId(`${form}-save`));
+      await waitFor(() => expect((screen.getByTestId(`${form}-effective-from`) as HTMLInputElement).value).toBe(""));
+    }
+    const bodies = post.mock.calls.map((call) => call[1] as Record<string, unknown>);
+    expect(bodies[0]).toEqual({ levelCode: "gold", levelName: "金卡", levelRank: 2, upgradeThreshold: 5000, minUpgradeThreshold: 1000, maxUpgradeThreshold: 9000,
+      pointMultiplierBasisPoints: 15000, minPointMultiplierBasisPoints: 10000, maxPointMultiplierBasisPoints: 20000, effectiveFrom: "2026-12-26" });
+    expect(bodies[1]).toEqual({ projectId: "prj_A", streakDays: 7, awardPoints: 100, minAwardPoints: 50, maxAwardPoints: 200, effectiveFrom: "2026-12-26" });
+    expect(bodies[2]).toEqual({ ruleName: "生日双倍", windowType: "birthday_day", multiplierBasisPoints: 20000, minMultiplierBasisPoints: 15000, maxMultiplierBasisPoints: 30000, effectiveFrom: "2026-12-26" });
+    expect(text("config-saved-notice")).toBe("已提交，等另一位同事在结算配置中心复核转正");
+  });
+
+  it("提交被拒时把后端的话写出来", async () => {
+    const { setGlobalError } = mount(vi.fn().mockRejectedValue(new Error("要高于前一级的倍率")));
+    await waitFor(() => expect(screen.queryByTestId("birthday-rule-effective-from")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("birthday-rule-edit-birthday_rule_1"));
+    fill("birthday-rule-effective-from", "2026-12-26");
+    fireEvent.click(screen.getByTestId("birthday-rule-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenLastCalledWith("要高于前一级的倍率"));
   });
 });

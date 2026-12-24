@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -427,6 +427,19 @@ class SiteGoLiveChecksTests {
         assertThat(blank()).doesNotContain("员工扣除合计上限");
     }
 
+    /** 1139-R5（BSM:521「未填写上下限的参数不得上线」）：一个综合体一份，别的综合体的、在审的、批准了还没到日的都不算。 */
+    @Test
+    void settlementEffectiveDateRangeMustBeInUseForThisComplex() {
+        String range = "结算规则生效日期范围";
+        assertThat(blank()).contains(range);
+        effectiveDateRange(elsewhere(), "active", false);
+        effectiveDateRange(project, "active", true);
+        effectiveDateRange(project, "scheduled", false);
+        assertThat(blank()).contains(range);
+        jdbc.update("UPDATE settlement_effective_date_ranges SET status = 'active' WHERE project_id = ? AND status = 'scheduled'", project);
+        assertThat(blank()).doesNotContain(range);
+    }
+
     /** 1091-R9（PGM:502、BSM:1834）：出厂只有数值、没有上下限；原数不动、只补上下限也算有人定过。 */
     @Test
     void reminderDaysAndAnomalySensitivityNeedBounds() {
@@ -467,13 +480,13 @@ class SiteGoLiveChecksTests {
         assertThat(missing("parameter_bounds")).doesNotContain(NO_REVIEW_SETTINGS, NO_THRESHOLDS);
     }
 
-    /** 1091-R3、R14（BSM:1689「每平米固定单价 × 商户计租面积」）：单价按月取，只有上个月那行时本月出不了账；面积空着的商户出账时会被跳过。 */
+    /** 1091-R3、R14（BSM:1689「每平米固定单价 × 商户计租面积」）：单价按月取，只有下个月起用的那版时本月出不了账；面积空着的商户出账时会被跳过。 */
     @Test
     void propertyFeeNeedsThisMonthsRateAndEveryShopsArea() {
         String noRate = "本月起的物业费单价还没定";
         String noArea = "「夜色酒吧」的计租面积还没填，物业费出不了账";
-        String month = YearMonth.now(LocalZone.ID).toString();
-        propertyFeeRate(YearMonth.now(LocalZone.ID).minusMonths(1).toString(), 1500);
+        LocalDate month = YearMonth.now(LocalZone.ID).atDay(1);
+        propertyFeeRate(month.plusMonths(1), 1500);
         assertThat(missing("parameter_bounds")).contains(noRate).doesNotContain(noArea);
         propertyFeeRate(month, 0);
         assertThat(missing("parameter_bounds")).as("填 0 算已定，也用不到面积").doesNotContain(noRate, noArea);
@@ -483,7 +496,7 @@ class SiteGoLiveChecksTests {
         shop("b200_far_" + s, "别处酒吧", "bar", elsewhere());
         shop("b200_off_" + s, "停业酒吧", "bar", project);
         jdbc.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", "b200_off_" + s);
-        assertThat(missing("parameter_bounds")).as("只有长期默认单价也算定了").doesNotContain(noRate).contains(noArea)
+        assertThat(missing("parameter_bounds")).as("没写起用日的（自始有效）也算定了").doesNotContain(noRate).contains(noArea)
                 .noneMatch(line -> line.contains("别处酒吧") || line.contains("停业酒吧"));
         jdbc.update("UPDATE merchants SET area_square_meter = 0 WHERE id = ?", bar);
         assertThat(missing("parameter_bounds")).as("没有铺位的填 0").doesNotContain(noArea);
@@ -593,6 +606,7 @@ class SiteGoLiveChecksTests {
         reviews.listApprovalDeadlines().forEach(row -> approvalDeadline(row.actionType()));
         energySettings(project, "approved", 1, THRESHOLDS);
         propertyFeeRate(null, 1500);
+        effectiveDateRange(project, "active", false);
         expiryColour(project, true);
         priceRule(ticket, "student", true);
         priceRule(ticket, "member", false);
@@ -668,10 +682,16 @@ class SiteGoLiveChecksTests {
                 "b200_err" + order + "_" + s, status, order, thresholds);
     }
 
-    private void propertyFeeRate(String month, long cents) {
-        jdbc.update("INSERT INTO property_fee_rates(id,project_id,effective_period,rate_per_square_meter_cent,min_rate_per_square_meter_cent,"
-                + "max_rate_per_square_meter_cent) VALUES(?,?,?,?,0,5000)",
-                "b200_pfr_" + System.nanoTime(), project, month, cents);
+    /** 已批准的一版物业费单价；起用日在今天以后的待生效。 */
+    private void propertyFeeRate(LocalDate from, long cents) {
+        jdbc.update("INSERT INTO property_fee_rates(id,project_id,effective_from,status,rate_per_square_meter_cent,min_rate_per_square_meter_cent,"
+                + "max_rate_per_square_meter_cent) VALUES(?,?,?,?,?,0,5000)", "b200_pfr_" + System.nanoTime(), project, from,
+                from != null && from.isAfter(LocalDate.now(LocalZone.ID)) ? "scheduled" : "active", cents);
+    }
+
+    private void effectiveDateRange(String projectId, String status, boolean draft) {
+        jdbc.update("INSERT INTO settlement_effective_date_ranges(id,project_id,earliest_days,latest_days,effective_from,status,is_draft)"
+                + " VALUES(?,?,0,30,CURRENT_DATE,?,?)", "b200_edr_" + System.nanoTime(), projectId, status, draft);
     }
 
     private void expiryColour(String projectId, boolean active) {

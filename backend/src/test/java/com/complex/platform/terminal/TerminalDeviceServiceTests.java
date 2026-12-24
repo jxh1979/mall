@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -56,7 +56,8 @@ class TerminalDeviceServiceTests {
                 new NoopMdmRepository(),
                 deviceRepository,
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
-                auditEventService);
+                auditEventService,
+                org.mockito.Mockito.mock(com.complex.platform.access.AuthorizationService.class));
         merchants.clear();
         // 第十八批 G 段 82b-R5 ④：入口权限码可触及的项目桩成平台管理员（全部设备都能管），与范围方法默认给空同一语义
         var authorization = org.mockito.Mockito.mock(com.complex.platform.access.AuthorizationService.class);

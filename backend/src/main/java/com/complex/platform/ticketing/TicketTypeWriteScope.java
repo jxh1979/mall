@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -174,13 +174,6 @@ public class TicketTypeWriteScope {
     /** 权益模板存档、取消存档、申请删除：按模板提供方。模板不存在不拦。 */
     public void requireTemplate(String templateId) {
         repository.findEntitlementTemplateById(templateId).ifPresent(template -> requireTemplateMerchant(template.merchantId()));
-    }
-
-    /** 全场统一设置（二维码刷新间隔，BSM:741「二维码按后台统一设置的刷新间隔自动刷新」）：有商户号的不能改。 */
-    public void requireNotMerchant() {
-        if (!unrestricted() && auth.currentMerchantIdQuietly().isPresent()) {
-            throw ApiException.forbidden(SCOPE_FORBIDDEN, "商户账号不能修改全场统一设置");
-        }
     }
 
     /**

@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.api.ApiException;
@@ -52,14 +52,14 @@ class PeopleGoLiveChecks implements GoLiveChecks {
     private static final Set<String> COMPANY_APPROVALS = Set.of("ticket.product.publish.approve", "ticket.reward.national.approve",
             "ticket.reward.rule.approve", "ticket.reward.sales_contract.approve");
 
-    /** 业务上不按综合体核人的：上面那几种审批，和平台只有一份、办理时只看权限的设置。 */
-    private static final Set<String> NOT_BY_PROJECT = Stream.concat(COMPANY_APPROVALS.stream(), Stream.of("governance.project.manage",
-            "entity.binding.manage", "settlement.config.manage", "refund.authority.manage", "analytics.operating_params.manage", "terminal.switch.manage",
-            "mdm.policy.manage", "ticket.student_cert.review")).collect(Collectors.toUnmodifiableSet());
+    /** 业务上不按综合体核人的：上面那几种审批，和办理时只看权限的学生证审核。 */
+    private static final Set<String> NOT_BY_PROJECT = Stream.concat(COMPANY_APPROVALS.stream(), Stream.of("ticket.student_cert.review"))
+            .collect(Collectors.toUnmodifiableSet());
 
-    /** 全国一份、办理时要全国范围授权的（AuthorizationService.allowsPlatformScope）：岗位只管本综合体的，持有了也办不了。 */
-    private static final Set<String> NATIONWIDE = Set.of("customer.loyalty.manage", "ticket.reward.config.manage", "ticket.points.billing.manage",
-            "finance.four_flow_config.manage");
+    /** 有全国那一份、办那一份要全国范围授权的（AuthorizationService.allowsPlatformScope）：岗位只管本综合体的，持有了也办不了。 */
+    private static final Set<String> NATIONWIDE = Set.of("settlement.config.manage", "refund.authority.manage", "customer.loyalty.manage",
+            "analytics.operating_params.manage", "terminal.switch.manage", "mdm.policy.manage", "ticket.reward.config.manage",
+            "ticket.points.billing.manage", "finance.four_flow_config.manage");
 
     /** 只认经岗位（角色）持有的审批权限，单独授予和临时授权不算，同 SupervisorReviewService 的 specific_role 与 EnergyService。 */
     private static final Set<String> ROLE_ONLY = Stream.concat(COMPANY_APPROVALS.stream(), Stream.of(APPROVE, "ticket.product.refundable.approve",

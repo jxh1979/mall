@@ -1,7 +1,10 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
+import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.AuthorizationService.ProjectReach;
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.common.crypto.PiiCipher;
@@ -37,6 +40,9 @@ public class SettlementConfigService {
     private final JdbcTemplate jdbcTemplate;
     private final AuditDisplayNames displayNames;
     private final PiiCipher pii;
+    private final AuthorizationService auth;
+    private final BusinessDayResolver businessDays;
+    private final InternalPriceScope internalPrices;
 
     public SettlementConfigService(JdbcSettlementBillRepository configRepository,
                                    JdbcSettlementConfigWriteRepository writeRepository,
@@ -44,7 +50,8 @@ public class SettlementConfigService {
                                    JdbcHighValueThresholdRepository highValueThresholdRepository,
                                    SettlementConfigScheduledActivationService scheduledActivation,
                                    InternalPriceScheduledActivationService internalPriceActivation,
-                                   JdbcTemplate jdbcTemplate, AuditDisplayNames displayNames, PiiCipher pii) {
+                                   JdbcTemplate jdbcTemplate, AuditDisplayNames displayNames, PiiCipher pii, AuthorizationService auth,
+                                   BusinessDayResolver businessDays, InternalPriceScope internalPrices) {
         this.configRepository = configRepository;
         this.writeRepository = writeRepository;
         this.commissionPointsConfigRepository = commissionPointsConfigRepository;
@@ -54,6 +61,9 @@ public class SettlementConfigService {
         this.jdbcTemplate = jdbcTemplate;
         this.displayNames = displayNames;
         this.pii = pii;
+        this.auth = auth;
+        this.businessDays = businessDays;
+        this.internalPrices = internalPrices;
     }
 
     /** 平台默认口径概览 + 待复核草案队列(批1 起草案源=全部结算配置表 UNION,见 {@link JdbcSettlementConfigWriteRepository#listPendingConfigDrafts})。 */
@@ -109,23 +119,59 @@ public class SettlementConfigService {
         List<DraftItem> drafts = new ArrayList<>();
         Instant now = Instant.now();
         RetroText names = new RetroText(jdbcTemplate, pii);
+        ProjectReach reach = auth.projectReach(auth.currentActor(), "settlement.config.view");
+        ProjectReach handling = auth.projectReach(auth.currentActor(), "settlement.config.manage");
         for (PendingConfigDraft d : writeRepository.listPendingConfigDrafts()) {
-            drafts.add(draftItem(d, now, names));
+            DraftScope scope = draftScope(d, reach, handling);
+            if (scope != null) {
+                drafts.add(draftItem(withSubjectName(d, names), scope, now, names));
+            }
         }
         List<CommissionNoticePeriod> periods = jdbcTemplate.query("""
-                SELECT m.id,m.merchant_name,p.notice_days,p.min_days,p.max_days FROM merchants m
+                SELECT m.id,m.merchant_name,p.notice_days,p.min_days,p.max_days,m.project_id FROM merchants m
                   LEFT JOIN bar_commission_notice_periods p ON p.merchant_id=m.id AND p.status='active' AND NOT p.is_draft
                  WHERE m.merchant_type='bar' AND m.status='active' ORDER BY m.merchant_name,m.id
-                """, (r,n) -> new CommissionNoticePeriod(r.getString(1), r.getString(2), r.getObject(3, Integer.class),
-                        r.getObject(4, Integer.class), r.getObject(5, Integer.class)));
-        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods);
+                """, (r,n) -> !reach.covers(r.getString(6)) ? null : new CommissionNoticePeriod(r.getString(1), r.getString(2),
+                        r.getObject(3, Integer.class), r.getObject(4, Integer.class), r.getObject(5, Integer.class)))
+                .stream().filter(Objects::nonNull).toList();
+        // 1139-R1：各综合体在用的生效日期范围，只给本人看得到的综合体。
+        List<EffectiveDateRange> ranges = jdbcTemplate.query("""
+                SELECT r.project_id, p.name, r.earliest_days, r.latest_days, r.effective_from FROM settlement_effective_date_ranges r
+                  JOIN projects p ON p.id = r.project_id WHERE r.status = 'active' AND NOT r.is_draft ORDER BY p.name, p.id
+                """, (r, n) -> new EffectiveDateRange(r.getString(1), r.getString(2), r.getInt(3), r.getInt(4), r.getObject(5, LocalDate.class)))
+                .stream().filter(range -> reach.covers(range.projectId())).toList();
+        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods, ranges);
+    }
+
+    /** 一份草案所属的综合体（空＝全国通用）与本人能不能办。 */
+    private record DraftScope(String projectId, boolean canHandle) {
+    }
+
+    /**
+     * 第 1135 条 1135-R8（PGM:659「所有业务数据默认按项目隔离」）：全国通用的草案有查看权都看得到、有全部项目范围的才能办；带综合体的（没有综合体的按商户所属综合体）只给够得着的人。
+     * 能不能办与转正、下线的闸（{@link SettlementConfigWriteService#requireManageRow}）同一判断。内部结算价由域主管公司的人办（ENUM:54），公司人员不挂综合体，
+     * 能办就看得到。看不到的返回 null。
+     */
+    private DraftScope draftScope(PendingConfigDraft d, ProjectReach viewing, ProjectReach handling) {
+        var row = writeRepository.findConfigScope(d.configGroup(), d.id());
+        if (row == null) {
+            return null;
+        }
+        String project = row.projectId() != null ? row.projectId() : businessDays.projectOfMerchant(row.merchantId());
+        boolean canHandle = project == null ? handling.allProjects() : handling.covers(project);
+        if (SingleRowConfig.INTERNAL_PRICE_ITEM.configType().equals(d.configGroup())) {
+            CatalogEntryRow price = writeRepository.findCatalogDraftById(d.id());
+            canHandle = auth.isMasterAuthority(auth.currentActor())
+                    || price != null && !internalPrices.handledBy(auth.currentActor().id(), List.of(price)).isEmpty();
+        }
+        return canHandle || project == null || viewing.covers(project) ? new DraftScope(project, canHandle) : null;
     }
 
     /**
      * 第十八批 DR 段第 622 条 622-R5（规矩 36「事先知道必被拒的先变灰」、规矩 19；2026-12-15 18DR 控制席判定第 6 点）：带生效起始日期的九类与内部结算价，
      * 按该草案范围当前营业日给生效时机（与批准时的 409 同一判断）；已过的写明起草人（各草案表的最后修改人）账号与姓名。其余组都为空。
      */
-    private DraftItem draftItem(PendingConfigDraft d, Instant now, RetroText names) {
+    private DraftItem draftItem(PendingConfigDraft d, DraftScope scope, Instant now, RetroText names) {
         EffectiveTiming timing = null;
         String drafter = null;
         if (SingleRowConfig.INTERNAL_PRICE_ITEM.configType().equals(d.configGroup())) {
@@ -143,18 +189,34 @@ public class SettlementConfigService {
             }
         }
         if (timing == null) {
-            return new DraftItem(d.id(), d.configGroup(), d.summary(), null, null, null, null, d.updatedBy());
+            return new DraftItem(d.id(), d.configGroup(), d.summary(), null, null, null, null, d.updatedBy(), scope.projectId(), scope.canHandle());
         }
         String draftedBy = timing.passed() ? drafter : null;
         return new DraftItem(d.id(), d.configGroup(), d.summary(), timing.effectiveFrom(), timing.timing(), draftedBy,
-                draftedBy == null ? null : names.person(draftedBy), d.updatedBy());
+                draftedBy == null ? null : names.person(draftedBy), d.updatedBy(), scope.projectId(), scope.canHandle());
+    }
+
+    /** 第 1136 条（规矩 40「姓名（账号）」）：退款额度草案的摘要前面补上是谁的额度；员工姓名是密文，合并查询里拼不出来。 */
+    private PendingConfigDraft withSubjectName(PendingConfigDraft d, RetroText names) {
+        if (!SingleRowConfig.REFUND_AUTHORITY_LIMIT.configType().equals(d.configGroup())) {
+            return d;
+        }
+        return jdbcTemplate.queryForObject("SELECT subject_type, subject_id FROM refund_authority_limits WHERE id = ?", (r, n) -> {
+            String subject = r.getString(2);
+            String who = "staff_level".equals(r.getString(1)) ? "职级 " + subject : names.person(subject) + "（" + subject + "）";
+            return new PendingConfigDraft(d.id(), d.configGroup(), who + " " + d.summary(), d.updatedBy());
+        }, d.id());
     }
 
     public record CommissionNoticePeriod(String merchantId, String merchantName, Integer noticeDays, Integer minDays, Integer maxDays) {}
 
+    /** 第 1139 条：某综合体结算规则生效起始日期的可选范围（最早、最晚距今天数，按营业日）。 */
+    public record EffectiveDateRange(String projectId, String projectName, int earliestDays, int latestDays, LocalDate effectiveFrom) {}
+
     /** 结算配置总览投影(批0)。 */
     public record SettlementConfigOverview(List<ConfigItem> platformDefaults, int pendingDraftCount,
-                                           List<DraftItem> pendingDrafts, List<CommissionNoticePeriod> commissionNoticePeriods) {
+                                           List<DraftItem> pendingDrafts, List<CommissionNoticePeriod> commissionNoticePeriods,
+                                           List<EffectiveDateRange> effectiveDateRanges) {
     }
 
     /** 单个配置项当前生效值(展示用)。 */
@@ -183,9 +245,10 @@ public class SettlementConfigService {
      * 待复核草案条目(展示用)。第十八批 DR 段第 622 条 622-R5：effectiveFrom、effectiveTiming（passed／today／future）只有带生效起始日期的九类与内部结算价有；
      * draftedBy、draftedByName 只在已过时给（起草人改期后重新提交）。
      * 第十八批 DS 段第 729 条 729-R3：updatedBy 起草人账号，各类都给（撤回只限起草人本人或最高权限，队列据此置灰）。
+     * 第 1135 条 1135-R8：projectId 所属综合体，空＝全国通用；canHandle 本人能不能转正、下线这份草案。
      */
     public record DraftItem(String id, String configGroup, String summary, LocalDate effectiveFrom, String effectiveTiming,
-                            String draftedBy, String draftedByName, String updatedBy) {
+                            String draftedBy, String draftedByName, String updatedBy, String projectId, boolean canHandle) {
     }
 
     /** 分 → 元（去掉多余的零，如 500 → 5、350 → 3.5）。 */

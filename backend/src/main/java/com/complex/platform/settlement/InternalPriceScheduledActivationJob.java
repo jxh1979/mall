@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.Instant;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  * comprehensive_service_fee_configs；③ 通票凑整参数 ticket_combo_discount_configs；④ 渠道费用（销售渠道费与支付通路费）channel_fee_configs；
  * ⑤ 卡座提成费率 bar_commission_rate_configs；⑥ 赠送权益预估成本 pass_gift_cost_configs；⑦ 高价值判定阈值 high_value_thresholds；
  * ⑧ 通票分账通告期 ticket_distribution_notice_period；⑨ 非积分商户账单异议期 settlement_objection_period_policy；
- * ⑩ 内部结算价 internal_price_catalog（连同四处业务快照）。
+ * ⑩ 内部结算价 internal_price_catalog（连同四处业务快照）。后来加的见 {@link SettlementConfigScheduledActivationService#DATED}。
  */
 // ponytail: 上限＝营业日起点后 1 秒；定时线程都被别的作业占着时再晚几秒；营业日配置切换当天起点不在整点的（生效时刻落在新起点之后）
 // 最多晚约 5 分钟。要更准再改成按各范围下一起点到点预排。

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -285,12 +285,12 @@ class HighValueThresholdMasterApprovalJdbcIntegrationTests {
         return new SupervisorReviewApprovalRequest(key + UUID.randomUUID(), "复核", List.of(), null, decision, "核实阈值依据");
     }
 
-    /** 结算配置管理人员（平台域员工账号，无商户归属）。 */
+    /** 结算配置管理人员（平台域员工账号，无商户归属；阈值全国通用，角色勾「可以查看全部项目」，1135-R2）。 */
     private RequestPostProcessor staff(String id) {
         jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())",
                 id, id, project);
         String role = "hvt_role_" + id;
-        jdbc.update("INSERT INTO roles(id,role_name,created_at) VALUES(?,?,now())", role, "高价值阈值测试角色-" + id);
+        jdbc.update("INSERT INTO roles(id,role_name,view_all_projects,created_at) VALUES(?,?,TRUE,now())", role, "高价值阈值测试角色-" + id);
         for (String permission : List.of("settlement.config.manage", "settlement.config.view")) {
             jdbc.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,?)", role, permission);
         }

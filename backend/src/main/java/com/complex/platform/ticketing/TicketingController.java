@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -124,8 +124,7 @@ public class TicketingController {
     @PutMapping("/ticketing/qr-refresh-config")
     public ApiResponse<QrRefreshConfigResponse> updateQrRefreshConfig(
             @RequestBody @jakarta.validation.Valid QrRefreshConfigRequest request) {
-        authorizationService.requirePermission("ticket.product.manage");
-        writeScope.requireNotMerchant();
+        authorizationService.requireConfigScope("ticket.product.manage", "二维码刷新间隔全国通用，要有全部项目范围的授权");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.updateQrRefreshConfig(request));
     }

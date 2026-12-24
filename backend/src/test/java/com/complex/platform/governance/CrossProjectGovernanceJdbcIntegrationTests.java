@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -14,6 +14,7 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.RoleRecord;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.leasing.LeasingBrandRecord;
 import com.complex.platform.leasing.LeasingFollowUpRecord;
 import com.complex.platform.leasing.LeasingIntentRecord;
@@ -142,7 +143,8 @@ class CrossProjectGovernanceJdbcIntegrationTests {
 
         RequestPostProcessor plain = staffOfA("lp", plainRole("lp", "customer.loyalty.view", "customer.loyalty.manage"));
         send(plain, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
+                "{\"project_id\":\"" + projectC + "\",\"streak_days\":7,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50,\"effective_from\":\""
+                        + LocalDate.now(LocalZone.ID).plusDays(1) + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectA));
     }
 
@@ -244,7 +246,8 @@ class CrossProjectGovernanceJdbcIntegrationTests {
         assertThat(failures("leasing.brand.create_failed", "lbc-" + suffix)).containsExactly(Map.of("actor_id", userId("c"),
                 "business_id", "new", "error_code", "CROSS_PROJECT_FORBIDDEN"));
         send(ticked, post("/api/v1/loyalty/config/check-in-tiers"),
-                "{\"project_id\":\"" + projectB + "\",\"streak_days\":5,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50}")
+                "{\"project_id\":\"" + projectB + "\",\"streak_days\":5,\"award_points\":10,\"min_award_points\":0,\"max_award_points\":50,\"effective_from\":\""
+                        + LocalDate.now(LocalZone.ID).plusDays(1) + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.common;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +60,8 @@ class RuleBoundsProdHttpTests {
 
     private final String s = String.valueOf(System.nanoTime());
     private final String project = "b204_rb_" + s;
+    /** 会员三类的生效起始日期。 */
+    private final String tomorrow = LocalDate.now(LocalZone.ID).plusDays(1).toString();
     private RequestPostProcessor who;
 
     @BeforeEach
@@ -73,43 +76,35 @@ class RuleBoundsProdHttpTests {
     /** 1100-R7（BSM:1970「会员等级的门槛和倍率」）：门槛、倍率各一对，都要齐；起始等级门槛 0，上下限可以都填 0。 */
     @Test
     void memberLevelThresholdAndMultiplierNeedTheirBounds() throws Exception {
-        Map<String, Object> level = Map.of("level_code", "L" + s, "level_name", "等级甲", "level_rank", 1, "status", "active",
-                "upgrade_threshold", 100, "min_upgrade_threshold", 50, "max_upgrade_threshold", 200,
+        Map<String, Object> level = Map.of("level_code", "L" + s, "level_name", "等级甲", "level_rank", 1,
+                "upgrade_threshold", 100, "min_upgrade_threshold", 50, "max_upgrade_threshold", 200, "effective_from", tomorrow,
                 "point_multiplier_basis_points", 15000, "min_point_multiplier_basis_points", 10000, "max_point_multiplier_basis_points", 20000);
         JsonNode saved = bounded(HttpMethod.POST, LOYALTY + "member-levels", level, "customer.member_level.saved",
                 "upgrade_threshold", "point_multiplier_basis_points");
         listed(LOYALTY + "member-levels", saved, "min_upgrade_threshold", "max_point_multiplier_basis_points");
 
         Map<String, Object> starter = with(with(with(level, "upgrade_threshold", 0), "min_upgrade_threshold", 0), "max_upgrade_threshold", 0);
-        assertThat(send(HttpMethod.POST, LOYALTY + "member-levels", with(starter, "level_code", "S" + s)).getStatus()).isEqualTo(200);
-
-        Map<String, Object> stopped = Map.of("id", saved.path("id").asText(), "level_code", "L" + s, "level_name", "等级甲", "level_rank", 1,
-                "status", "inactive", "upgrade_threshold", 100, "point_multiplier_basis_points", 15000);
-        assertThat(send(HttpMethod.POST, LOYALTY + "member-levels", stopped).getStatus()).as("停用不要求上下限").isEqualTo(200);
-        refused(HttpMethod.POST, LOYALTY + "member-levels", with(stopped, "min_upgrade_threshold", 50), "停用时只填一边");
+        assertThat(send(HttpMethod.POST, LOYALTY + "member-levels", with(with(with(starter, "level_code", "S" + s), "level_rank", 0),
+                "point_multiplier_basis_points", 10000)).getStatus()).isEqualTo(200);
     }
 
     /** 1100-R7（BSM:831「生日倍率与生日窗口全国平台统一规定」）：下限也要大于 1 倍。 */
     @Test
     void birthdayMultiplierNeedsItsBounds() throws Exception {
-        Map<String, Object> rule = Map.of("rule_name", "生日双倍" + s, "window_type", "birthday_day", "status", "active",
+        Map<String, Object> rule = Map.of("rule_name", "生日双倍" + s, "window_type", "birthday_day", "effective_from", tomorrow,
                 "multiplier_basis_points", 20000, "min_multiplier_basis_points", 15000, "max_multiplier_basis_points", 30000);
         refused(HttpMethod.POST, LOYALTY + "birthday-rules", with(rule, "min_multiplier_basis_points", 10000), "下限等于 1 倍");
         JsonNode saved = bounded(HttpMethod.POST, LOYALTY + "birthday-rules", rule, "customer.birthday_rule.saved", "multiplier_basis_points");
         listed(LOYALTY + "birthday-rules", saved, "min_multiplier_basis_points", "max_multiplier_basis_points");
-        assertThat(send(HttpMethod.POST, LOYALTY + "birthday-rules", Map.of("id", saved.path("id").asText(), "rule_name", "生日双倍" + s,
-                "window_type", "birthday_day", "status", "inactive", "multiplier_basis_points", 20000)).getStatus()).as("停用不要求上下限").isEqualTo(200);
     }
 
     /** 1100-R7（BSM:830「按连续天数阶梯奖励积分」）。 */
     @Test
     void checkInAwardNeedsItsBounds() throws Exception {
-        Map<String, Object> tier = Map.of("project_id", project, "streak_days", 7, "status", "active",
+        Map<String, Object> tier = Map.of("project_id", project, "streak_days", 7, "effective_from", tomorrow,
                 "award_points", 100, "min_award_points", 0, "max_award_points", 500);
         JsonNode saved = bounded(HttpMethod.POST, LOYALTY + "check-in-tiers", tier, "customer.check_in_tier.saved", "award_points");
         listed(LOYALTY + "check-in-tiers?project_id=" + project, saved, "min_award_points", "max_award_points");
-        assertThat(send(HttpMethod.POST, LOYALTY + "check-in-tiers", Map.of("id", saved.path("id").asText(), "project_id", project,
-                "streak_days", 7, "status", "inactive", "award_points", 100)).getStatus()).as("停用不要求上下限").isEqualTo(200);
     }
 
     /** 1100-R8（BSM:1355「分类、颜色和提前天数按综合体后台可配（业务参数，按综合体可配……）」）：移除不要求上下限，原来的两个值留着。 */

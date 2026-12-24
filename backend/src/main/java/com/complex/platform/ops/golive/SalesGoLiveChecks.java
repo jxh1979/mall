@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.CustomerTerms;
@@ -137,7 +137,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
         record Level(String name, long threshold, String unbounded) {
         }
         List<Level> levels = jdbc.query("SELECT level_name, upgrade_threshold, concat_ws('、', CASE WHEN min_upgrade_threshold IS NULL THEN '升级门槛' END,"
-                + " CASE WHEN min_point_multiplier_basis_points IS NULL THEN '积分倍率' END) AS unbounded FROM customer_member_levels WHERE status = 'active'"
+                + " CASE WHEN min_point_multiplier_basis_points IS NULL THEN '积分倍率' END) AS unbounded FROM customer_member_levels WHERE status = 'active' AND NOT is_draft"
                 + " ORDER BY level_rank, id", (rs, n) -> new Level(rs.getString("level_name"), rs.getLong("upgrade_threshold"), rs.getString("unbounded")));
         List<String> missing = new ArrayList<>();
         if (levels.size() < MEMBER_LEVELS) {
@@ -146,14 +146,14 @@ class SalesGoLiveChecks implements GoLiveChecks {
         // 倍率库里必填且大于 0；起始等级的门槛就是 0，往上各级是 0 就是没填。
         levels.stream().skip(1).filter(level -> level.threshold() == 0).forEach(level -> missing.add("「" + level.name() + "」没填升级门槛"));
         levels.stream().filter(level -> !level.unbounded().isEmpty()).forEach(level -> missing.add("「" + level.name() + "」还没定上限和下限：" + level.unbounded()));
-        List<Boolean> birthdays = jdbc.queryForList("SELECT min_multiplier_basis_points IS NOT NULL FROM customer_birthday_rules WHERE status = 'active'", Boolean.class);
+        List<Boolean> birthdays = jdbc.queryForList("SELECT min_multiplier_basis_points IS NOT NULL FROM customer_birthday_rules WHERE status = 'active' AND NOT is_draft", Boolean.class);
         if (birthdays.isEmpty()) {
             missing.add("没有在用的生日倍率");
         } else if (birthdays.contains(false)) {
             missing.add("生日倍率还没定上限和下限");
         }
         // 签到发奖固定取全平台的档位（PointsWalletService.dailyCheckIn），只按综合体建的发不出来。
-        List<Boolean> tiers = jdbc.queryForList("SELECT min_award_points IS NOT NULL FROM customer_check_in_tiers WHERE status = 'active' AND project_id IS NULL",
+        List<Boolean> tiers = jdbc.queryForList("SELECT min_award_points IS NOT NULL FROM customer_check_in_tiers WHERE status = 'active' AND NOT is_draft AND project_id IS NULL",
                 Boolean.class);
         if (tiers.isEmpty()) {
             missing.add("没有在用的连续签到奖励档位，不送就建一档填 0 分");
@@ -284,7 +284,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
 
     private List<String> refundLimits(String projectId) {
         Set<String> limited = new HashSet<>(jdbc.queryForList("SELECT DISTINCT subject_id FROM refund_authority_limits WHERE subject_type = 'staff'"
-                + " AND status = 'active'", String.class));
+                + " AND status = 'active' AND NOT is_draft", String.class));
         List<Holding> holdings = holders.of(projectId, List.of("bar.bill.refund", "finance.refund.create")).stream()
                 .filter(h -> h.reaches() && limited.contains(h.userId())).toList();
         List<String> missing = new ArrayList<>();
@@ -297,7 +297,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
         }
         // 取数同 RefundAuthorizationRepository.findActiveLimit：本综合体单独定的先于全平台的。
         List<String> unbounded = jdbc.queryForList("SELECT subject_id FROM (SELECT DISTINCT ON (subject_id, refund_domain) subject_id, min_limit_amount_cent"
-                + " FROM refund_authority_limits WHERE subject_type = 'staff' AND status = 'active' AND (project_id = ? OR project_id IS NULL)"
+                + " FROM refund_authority_limits WHERE subject_type = 'staff' AND status = 'active' AND NOT is_draft AND (project_id = ? OR project_id IS NULL)"
                 + " ORDER BY subject_id, refund_domain, (project_id IS NULL)) l WHERE min_limit_amount_cent IS NULL", String.class, projectId);
         List<String> users = holdings.stream().map(Holding::userId).distinct().filter(unbounded::contains).toList();
         if (!users.isEmpty()) {

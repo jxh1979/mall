@@ -42,7 +42,8 @@ class MdmServiceTests {
                 mdmRepository,
                 terminalRepository,
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
-                new AuditEventService(auditEventRepository)
+                new AuditEventService(auditEventRepository),
+                org.mockito.Mockito.mock(com.complex.platform.access.AuthorizationService.class)
         );
     }
 

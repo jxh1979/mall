@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -49,14 +49,16 @@ public class FinanceController implements com.complex.platform.security.ExportFi
     private final com.complex.platform.customer.StoredValueService storedValueService;
     // 第十八批 Y 段第 181 条 181-R1：对账差异识别与提交关闭复核（四态）。
     private final FinanceReconciliationDifferenceService reconciliationDifferences;
+    private final PropertyFeeRateService propertyFeeRates;
 
     public FinanceController(FinanceService service, AuthorizationService authorizationService,
                              com.complex.platform.customer.StoredValueService storedValueService,
-                             FinanceReconciliationDifferenceService reconciliationDifferences) {
+                             FinanceReconciliationDifferenceService reconciliationDifferences, PropertyFeeRateService propertyFeeRates) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.storedValueService = storedValueService;
         this.reconciliationDifferences = reconciliationDifferences;
+        this.propertyFeeRates = propertyFeeRates;
     }
 
     @GetMapping("/ar-ap-items")
@@ -476,13 +478,13 @@ public class FinanceController implements com.complex.platform.security.ExportFi
     public ApiResponse<PropertyFeeRateRecord> createPropertyFeeRate(@RequestBody @jakarta.validation.Valid PropertyFeeRateRequest request) {
         authorizationService.requirePermission("finance.property_fee.manage");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
-        return ApiResponse.ok(service.createPropertyFeeRate(request));
+        return ApiResponse.ok(propertyFeeRates.createPropertyFeeRate(request));
     }
 
     @GetMapping("/property-fee/rates")
-    public ApiResponse<List<PropertyFeeRateRecord>> listPropertyFeeRates(@RequestParam("project_id") String projectId) {
+    public ApiResponse<List<com.complex.platform.evidence.ConfigVersionRow<PropertyFeeRateRecord>>> listPropertyFeeRates(@RequestParam("project_id") String projectId) {
         authorizationService.requirePermission("finance.property_fee.manage");
-        return ApiResponse.ok(service.listPropertyFeeRates(projectId));
+        return ApiResponse.ok(propertyFeeRates.listPropertyFeeRates(projectId));
     }
 
     @PostMapping("/property-fee/bills")

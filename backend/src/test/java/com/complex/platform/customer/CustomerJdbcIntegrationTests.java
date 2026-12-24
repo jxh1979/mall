@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -420,7 +420,7 @@ class CustomerJdbcIntegrationTests {
         org.assertj.core.api.Assertions.assertThatCode(() -> {
             repository.listMemberLevels();
             repository.listCheckInTiers(null);
-            repository.listActiveBirthdayRules();
+            repository.findBirthdayRuleAt(Instant.now());
         }).doesNotThrowAnyException();
     }
 

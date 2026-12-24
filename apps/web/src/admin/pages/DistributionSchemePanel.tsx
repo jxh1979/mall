@@ -1,9 +1,9 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { PermissionButton, useCan } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
 import { ApiError } from "../../shared/apiError";
-import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
+import { useScopeDates } from "../hooks/useScopeBusinessDate";
 import type { AdminPageProps } from "../types";
 
 // 第十八批第 2 条（ENUM 第 52 行）：通票分账方案＝「参与家数档位表」＋「第一段名单与金额」，同一套通告—生效—版本机制。
@@ -93,8 +93,8 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
   const canApprove = useCan(effectivePermissions, APPROVE);
   const isMaster = user?.id === "usr_master_authority" && user?.username === "master-authority";
   const canWithdraw = (v: Version) => (user != null && v.draftedBy === user.id) || isMaster;
-  // 第十八批 DR 段第 622 条 622-R7：通告期全平台一行，日期框最早可选平台默认的当前营业日。
-  const noticeMinDate = useScopeBusinessDate(api, null, null, true);
+  // 第十八批 DR 段第 622 条 622-R7、第 1139 条 1139-R4：通告期全平台一行，日期框两头取全国通用的。
+  const noticeDates = useScopeDates(api, null, null, true);
 
   const reload = React.useCallback(async (prefill: boolean) => {
     const data = await api.get<Scheme>(BASE);
@@ -391,7 +391,7 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
           onChange={(e) => setNotice({ ...notice, min: e.target.value })} /></label>
         <label>上限<input data-testid="distribution-scheme-notice-max" type="number" min={1} value={notice.max}
           onChange={(e) => setNotice({ ...notice, max: e.target.value })} /></label>
-        <label>生效起始日期<input data-testid="distribution-scheme-notice-effective-from" type="date" min={noticeMinDate} value={notice.effectiveFrom}
+        <label>生效起始日期<input data-testid="distribution-scheme-notice-effective-from" type="date" min={noticeDates.min} max={noticeDates.max} value={notice.effectiveFrom}
           onChange={(e) => setNotice({ ...notice, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="distribution-scheme-notice-save"
           disabled={busy} onClick={saveNotice}>{isMaster ? "提交（最高权限本人提交即转正）" : "保存通告期草案"}</PermissionButton>

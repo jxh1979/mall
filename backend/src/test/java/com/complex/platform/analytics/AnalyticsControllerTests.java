@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.analytics;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -126,7 +126,6 @@ class AnalyticsControllerTests {
             "GET,/api/v1/analytics/dashboards/bar,analytics.dashboard.view",
             "GET,/api/v1/analytics/traffic-hourly,analytics.dashboard.view",
             "GET,/api/v1/analytics/operating-params,analytics.dashboard.view",
-            "POST,/api/v1/analytics/operating-params,analytics.operating_params.manage",
             "GET,/api/v1/analytics/group-overview,analytics.group.view",
             "GET,/api/v1/analytics/business-metric-snapshots,analytics.dashboard.view",
             "GET,/api/v1/analytics/merchant-health,analytics.dashboard.view",
@@ -156,6 +155,18 @@ class AnalyticsControllerTests {
         }
 
         verify(authorizationService).requirePermission(permission);
+    }
+
+    /** 1135-R6：经营面积的写口按请求里的综合体走配置写口共用的范围闸（权限码在闸里核）。 */
+    @Test
+    void operatingParamsWriteChecksPermissionAndProjectTogether() throws Exception {
+        mockMvc.perform(post("/api/v1/analytics/operating-params")
+                        .with(user("analytics").roles("P0_SMOKE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyFor("/api/v1/analytics/operating-params", true)))
+                .andExpect(status().isOk());
+
+        verify(authorizationService).requireConfigScope("analytics.operating_params.manage", "这项设置全国通用，要有全部项目范围的授权", "project_1");
     }
 
     @Test
@@ -457,6 +468,11 @@ class AnalyticsControllerTests {
         @Bean
         ProjectDashboards projectDashboards() {
             return Mockito.mock(ProjectDashboards.class);
+        }
+
+        @Bean
+        com.complex.platform.common.BusinessDayResolver businessDayResolver() {
+            return new com.complex.platform.common.BusinessDayResolver();
         }
 
         @Bean

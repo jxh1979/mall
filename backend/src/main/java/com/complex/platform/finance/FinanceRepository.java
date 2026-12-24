@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -193,20 +193,21 @@ public interface FinanceRepository {
 
     // ── F-OPS-08 物业费固定计费（V150，替代已废止 CAM）────────────────────────────
 
-    /** upsert 物业费费率（ON CONFLICT(id) 更新单价/状态）。default 原样返回兼容既有测试双子。 */
+    /** 第 1136 条：物业费单价落草案槽（一个项目一份，后交覆盖前交），返回落地那行。default 原样返回兼容既有测试双子。 */
     default PropertyFeeRateRecord savePropertyFeeRate(PropertyFeeRateRecord rate) {
         return rate;
     }
 
     /**
-     * 解析某项目某期的生效费率：精确 effective_period 命中优先，否则回退到该项目默认费率（effective_period IS NULL），
-     * 仅取 status='active'。无任何生效费率返回 empty。default 返回 empty 兼容既有测试双子。
+     * 第 1136 条 1136-R2（BSM:521「已发生的业务一律按当时生效的版本计算」；BSM:1689「按自然月计费」）：某项目某账期用哪一版单价——
+     * 账期 1 号及之前起用的各版取起用日最晚的；都没有的取当月内起用最早的（第一版就从月中起用）；起用日相同取后批准的。草案、批准后没用过就停的不算。
+     * 没有返回 empty。default 返回 empty 兼容既有测试双子。
      */
     default Optional<PropertyFeeRateRecord> findEffectivePropertyFeeRate(String projectId, String period) {
         return Optional.empty();
     }
 
-    /** 列出某项目的所有物业费费率（按 effective_period，NULL 默认在前）。default 返回空兼容既有测试双子。 */
+    /** 列出某项目物业费单价各版（起用日倒序，撤回的草案除外）。default 返回空兼容既有测试双子。 */
     default List<PropertyFeeRateRecord> listPropertyFeeRates(String projectId) {
         return List.of();
     }

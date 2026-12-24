@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
 import com.complex.platform.settlement.PassPoolOverflowSummary;
@@ -59,6 +59,7 @@ public class AuditBusinessNames {
             Map.entry("bar_product_category", "bar_product_categories.category_name"),
             Map.entry("bar_table", "bar_tables.table_name"),
             Map.entry("bar_void_reason_code", "bar_void_reason_codes.label_zh@code"),
+            Map.entry("birthday_rule", "customer_birthday_rules.rule_name"),
             Map.entry("compliance_expiry_item", "compliance_expiry_items.item_name"),
             Map.entry("contract_approval_flow", "contract_approval_flows.name"),
             Map.entry("contract_key_date", "contract_key_dates.title"),
@@ -88,6 +89,7 @@ public class AuditBusinessNames {
             Map.entry("invoice_subject_rule", "invoice_subject_rules.invoice_item_name"),
             Map.entry("leasing_brand", "leasing_brands.brand_name"),
             Map.entry("mdm_app_whitelist", "mdm_app_whitelist.app_label"),
+            Map.entry("member_level", "customer_member_levels.level_name"),
             Map.entry("merchant_bill", "merchant_bills.bill_no"),
             Map.entry("merchant_service_work_order", "merchant_service_work_orders.title"),
             Map.entry("merchant_work_order", "merchant_service_work_orders.title"),

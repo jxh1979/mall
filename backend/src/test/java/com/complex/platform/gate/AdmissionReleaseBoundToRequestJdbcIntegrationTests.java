@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -20,8 +20,6 @@ import com.complex.platform.bar.BarTableRecord;
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.ArApPaymentRecord;
 import com.complex.platform.finance.FinanceRepository;
-import com.complex.platform.finance.RefundAuthorityLimitRecord;
-import com.complex.platform.finance.RefundAuthorizationRepository;
 import com.complex.platform.support.AppendOnlyTestBypass;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -88,9 +86,6 @@ class AdmissionReleaseBoundToRequestJdbcIntegrationTests {
 
     @Autowired
     private FinanceRepository financeRepository;
-
-    @Autowired
-    private RefundAuthorizationRepository refundAuthorizationRepository;
 
     @Autowired
     private BarRepository barRepository;
@@ -318,8 +313,8 @@ class AdmissionReleaseBoundToRequestJdbcIntegrationTests {
                 now
         ));
         // 没有额度时业务按超出自助授权限额拒绝（REFUND_REVIEW_REQUIRED）；额度是单笔口径
-        refundAuthorizationRepository.saveLimit(new RefundAuthorityLimitRecord(
-                "rl_f16_" + suffix, "staff", userId, "finance", 10000L, null, "active", null, null));
+        jdbcTemplate.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
+                + " VALUES (?, 'staff', ?, 'finance', 10000)", "rl_f16_" + suffix, userId);
     }
 
     /** 本类商户的一张订单，挂两条未出品明细（未出品明细退菜即时生效，不走高价值先审）。 */

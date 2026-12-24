@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.MerchantDataReadScope;
@@ -10,7 +10,6 @@ import com.complex.platform.aiprefill.PrefillRow.Field;
 import com.complex.platform.aiprefill.PrefillRow.Suggestion;
 import com.complex.platform.aiprefill.PrefillScene;
 import com.complex.platform.aiprefill.PrefillTextRedactor;
-import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.contract.ContractScopeGuard;
 import com.complex.platform.inventory.InventoryRepository;
@@ -21,9 +20,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -59,19 +55,20 @@ public class InternalPricePrefillScene implements PrefillScene {
 
     private final InternalPriceScope scope;
     private final JdbcSettlementConfigWriteRepository catalog;
-    private final BusinessDayResolver businessDays;
+    private final SettlementConfigScheduledActivationService scheduledActivation;
     private final InventoryRepository inventory;
     private final AuthorizationService auth;
     private final MerchantDataReadScope reads;
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper json;
 
-    public InternalPricePrefillScene(InternalPriceScope scope, JdbcSettlementConfigWriteRepository catalog, BusinessDayResolver businessDays,
-                                     InventoryRepository inventory, AuthorizationService auth, MerchantDataReadScope reads,
+    public InternalPricePrefillScene(InternalPriceScope scope, JdbcSettlementConfigWriteRepository catalog,
+                                     SettlementConfigScheduledActivationService scheduledActivation, InventoryRepository inventory,
+                                     AuthorizationService auth, MerchantDataReadScope reads,
                                      NamedParameterJdbcTemplate jdbc, ObjectMapper json) {
         this.scope = scope;
         this.catalog = catalog;
-        this.businessDays = businessDays;
+        this.scheduledActivation = scheduledActivation;
         this.inventory = inventory;
         this.auth = auth;
         this.reads = reads;
@@ -394,18 +391,9 @@ public class InternalPricePrefillScene implements PrefillScene {
         return text;
     }
 
-    /** 同原录入接口：不得早于提供方当前营业日。 */
+    /** 同原录入接口：不得早于提供方当前营业日，并落在商户所属综合体的生效日期范围里（第 1139 条）。 */
     private String date(String merchantId, Object value) {
-        LocalDate date;
-        try {
-            date = LocalDate.parse(value instanceof String text ? text.trim() : "");
-        } catch (DateTimeParseException error) {
-            throw invalid("请填生效起始日期");
-        }
-        if (date.isBefore(InternalPriceScheduledActivationService.providerBusinessDate(businessDays, merchantId, Instant.now()))) {
-            throw invalid("生效起始日期不得早于今天（按营业日）");
-        }
-        return date.toString();
+        return scheduledActivation.requireEffectiveDate(value instanceof String text ? text : null, null, merchantId).toString();
     }
 
     private static ApiException invalid(String message) {

@@ -37,11 +37,12 @@ describe("RefundAuthorityPage 引导式新增退款规则", () => {
     fireEvent.click(screen.getByTestId("refund-rule-create-open"));
     fireEvent.change(screen.getByLabelText("规则退款域"), { target: { value: "bar" } });
     fireEvent.change(screen.getByLabelText("规则类型"), { target: { value: "expired_unused" } });
+    fireEvent.change(screen.getByTestId("refund-rule-effective-from"), { target: { value: "2026-12-25" } });
     fireEvent.click(screen.getByTestId("refund-rule-guided-next"));
     fireEvent.click(screen.getByTestId("refund-rule-add"));
     await waitFor(() => expect(post.mock.calls.some((c) => c[0] === "/api/v1/finance/refund-authority/rules")).toBe(true));
     const call = post.mock.calls.find((c) => c[0] === "/api/v1/finance/refund-authority/rules");
-    expect(call?.[1]).toMatchObject({ refundDomain: "bar", ruleType: "expired_unused", enabled: true, status: "active" });
+    expect(call?.[1]).toMatchObject({ refundDomain: "bar", ruleType: "expired_unused", enabled: true, effectiveFrom: "2026-12-25" });
     await waitFor(() => expect(screen.queryByTestId("refund-rule-guided")).toBeNull());
   });
 

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -88,8 +88,8 @@ public class LoyaltyService {
         if ("frozen".equals(account.accountStatus())) {
             throw ApiException.conflict("POINTS_ACCOUNT_FROZEN", "积分账户已被冻结");
         }
-        long levelMultiplier = levelMultiplierBasisPoints(account.level());
-        long birthdayMultiplier = birthdayMultiplierBasisPoints(customer, now);
+        long levelMultiplier = levelMultiplier(account.level(), now).basisPoints();
+        long birthdayMultiplier = birthdayMultiplier(customer, now).basisPoints();
         long awarded = applyMultiplier(applyMultiplier(basePoints, levelMultiplier), birthdayMultiplier);
         long recovery = pointsRecoveries == null ? 0 : pointsRecoveries.consume(customerId, awarded, account.balance(), sourceId, now);
         long balanceAfter = account.balance() + awarded - recovery;
@@ -154,8 +154,8 @@ public class LoyaltyService {
         if ("frozen".equals(account.accountStatus())) {
             throw ApiException.conflict("POINTS_ACCOUNT_FROZEN", "积分账户已被冻结");
         }
-        long levelMultiplier = levelMultiplierBasisPoints(account.level());
-        long birthdayMultiplier = birthdayMultiplierBasisPoints(customer, now);
+        long levelMultiplier = levelMultiplier(account.level(), now).basisPoints();
+        long birthdayMultiplier = birthdayMultiplier(customer, now).basisPoints();
         long awarded = applyMultiplier(applyMultiplier(basePoints, levelMultiplier), birthdayMultiplier);
         Instant expireAt = validityDays != null && validityDays > 0
                 ? now.plusSeconds((long) validityDays * 86_400L)
@@ -379,7 +379,7 @@ public class LoyaltyService {
     public CustomerPointsAccountRecord evaluateLevel(String customerId, Instant now) {
         CustomerPointsAccountRecord account = repository.findPointsByCustomerIdForUpdate(customerId)
                 .orElseThrow(() -> ApiException.notFound("POINTS_ACCOUNT_NOT_FOUND", "积分账户不存在或已被删除"));
-        return evaluateAccount(account, repository.listMemberLevels(), now, false);
+        return evaluateAccount(account, repository.listMemberLevels(), repository.listMemberLevelVersions(), now, false);
     }
 
     /** 全量等级评估（每日作业逻辑本体，可单测直调；系统作业不过权限闸）。
@@ -392,6 +392,7 @@ public class LoyaltyService {
         if (levels.isEmpty()) {
             return 0;
         }
+        List<CustomerRepository.MemberLevelVersion> versions = repository.listMemberLevelVersions();
         int changed = 0;
         String cursor = null;
         List<String> page;
@@ -400,7 +401,7 @@ public class LoyaltyService {
             for (String customerId : page) {
                 cursor = customerId;
                 try {
-                    if (self.evaluateLevelForCustomer(customerId, levels, now)) {
+                    if (self.evaluateLevelForCustomer(customerId, levels, versions, now)) {
                         changed++;
                     }
                 } catch (RuntimeException e) {
@@ -413,23 +414,24 @@ public class LoyaltyService {
 
     /** 单账户等级评估小事务（F2 批处理步进；行锁只覆盖单账户）。 */
     @Transactional
-    public boolean evaluateLevelForCustomer(String customerId, List<CustomerMemberLevelRecord> levels, Instant now) {
+    public boolean evaluateLevelForCustomer(String customerId, List<CustomerMemberLevelRecord> levels,
+            List<CustomerRepository.MemberLevelVersion> versions, Instant now) {
         CustomerPointsAccountRecord account = repository.findPointsByCustomerIdForUpdate(customerId).orElse(null);
         if (account == null) {
             return false;
         }
-        CustomerPointsAccountRecord after = evaluateAccount(account, levels, now, false);
+        CustomerPointsAccountRecord after = evaluateAccount(account, levels, versions, now, false);
         return !account.level().equals(after.level());
     }
 
     /** 成长值入账或冲回后在同一事务内即时重算（门票核销、商户消费完成即记成长值；退款、核销冲正冲回成长值）。 */
     void regrade(String customerId, Instant at, boolean reversal) {
         repository.findPointsByCustomerIdForUpdate(customerId)
-                .ifPresent(account -> evaluateAccount(account, repository.listMemberLevels(), at, reversal));
+                .ifPresent(account -> evaluateAccount(account, repository.listMemberLevels(), repository.listMemberLevelVersions(), at, reversal));
     }
 
     private CustomerPointsAccountRecord evaluateAccount(CustomerPointsAccountRecord account,
-            List<CustomerMemberLevelRecord> levels, Instant now, boolean reversal) {
+            List<CustomerMemberLevelRecord> levels, List<CustomerRepository.MemberLevelVersion> versions, Instant now, boolean reversal) {
         if (levels.isEmpty()) {
             return account;
         }
@@ -448,14 +450,18 @@ public class LoyaltyService {
         if (current == null) {
             return account;
         }
-        boolean lower = rankOf(qualified) < rankOf(current);
+        List<CustomerMemberLevelRecord> earlier = versions.stream()
+                .filter(v -> (v.from() == null || !v.from().isAfter(cycleStart)) && (v.until() == null || v.until().isAfter(cycleStart)))
+                .map(CustomerRepository.MemberLevelVersion::level).toList();
+        CustomerMemberLevelRecord graded = grade(levels, earlier, current, rolling);
+        boolean lower = rankOf(graded) < rankOf(current);
         // 保护期外按滚动成长值定级；成长值冲回不受保护期限制。降级生效后立即通知。
         if (until == null || reversal) {
             if (!lower) {
                 return account;
             }
-            CustomerPointsAccountRecord changed = applyLevelChange(account, qualified, reversal ? "reversal" : "downgrade", now, null);
-            notice(customerId, NOTICE_DOWNGRADED, null, account.level(), qualified.levelCode(), now);
+            CustomerPointsAccountRecord changed = applyLevelChange(account, graded, reversal ? "reversal" : "downgrade", now, null);
+            notice(customerId, NOTICE_DOWNGRADED, null, account.level(), graded.levelCode(), now);
             return changed;
         }
         boolean ended = !now.isBefore(until);
@@ -463,18 +469,19 @@ public class LoyaltyService {
         long growth = ended ? rollingGrowth(customerId, until, rollingMonths) : rolling;
         String warned = cycleNotice(customerId, until, NOTICE_WARNING);
         boolean kept = cycleNotice(customerId, until, NOTICE_KEPT) != null;
-        if (warned != null && !kept && growth >= current.upgradeThreshold()) {
+        CustomerMemberLevelRecord regraded = grade(levels, earlier, current, growth);
+        if (warned != null && !kept && rankOf(regraded) >= rankOf(current)) {
             notice(customerId, NOTICE_KEPT, until, account.level(), account.level(), now);
             kept = true;
         }
         if (!ended) {
             int noticeDays = (int) configs.levelParam(TicketRewardConfigService.LEVEL_NOTICE_DAYS, cycleStart);
             if (warned == null && lower && !now.isBefore(until.minus(noticeDays, ChronoUnit.DAYS))) {
-                notice(customerId, NOTICE_WARNING, until, account.level(), qualified.levelCode(), now);
+                notice(customerId, NOTICE_WARNING, until, account.level(), graded.levelCode(), now);
             }
             return account;
         }
-        CustomerMemberLevelRecord target = kept ? current : highestQualified(levels, growth);
+        CustomerMemberLevelRecord target = kept ? current : regraded;
         if (rankOf(target) >= rankOf(current)) {
             return applyLevelChange(account, current, "keep", now, null);
         }
@@ -488,6 +495,21 @@ public class LoyaltyService {
             notice(customerId, NOTICE_DOWNGRADED, null, account.level(), target.levelCode(), now);
         }
         return changed;
+    }
+
+    /**
+     * 按成长值定级。现行门槛定出的比现级低时，再按最近一次定级那刻在用的各级（earlier）算一次，取高的、不高于现级：门槛上调不让已定级的会员整批降级，
+     * 下次定级变化后才用新门槛（1136-R6；BSM:820「只对后续周期生效，不追溯已确认的等级」）。
+     */
+    private CustomerMemberLevelRecord grade(List<CustomerMemberLevelRecord> levels, List<CustomerMemberLevelRecord> earlier,
+            CustomerMemberLevelRecord current, long growth) {
+        CustomerMemberLevelRecord today = highestQualified(levels, growth);
+        CustomerMemberLevelRecord before = highestQualified(earlier, growth);
+        if (rankOf(today) >= rankOf(current) || before == null || levelFor(earlier, current.levelCode()) == null) {
+            return today;
+        }
+        CustomerMemberLevelRecord same = levelFor(levels, before.levelCode());
+        return rankOf(same) >= rankOf(current) ? current : rankOf(same) > rankOf(today) ? same : today;
     }
 
     private CustomerPointsAccountRecord applyLevelChange(CustomerPointsAccountRecord account,
@@ -711,11 +733,12 @@ public class LoyaltyService {
         } else {
             streak = 1;
         }
-        long award = tierAwardForStreak(streak);
+        CustomerCheckInTierRecord tier = tierForStreak(streak);
+        long award = tier == null ? 0 : tier.awardPoints();
         CustomerCheckInRecord checkIn = repository.saveCheckIn(new CustomerCheckInRecord(
                 "checkin_" + UUID.randomUUID().toString().replace("-", ""),
                 customerId, today, streak, award,
-                sourceTerminal == null ? "miniapp" : sourceTerminal, now));
+                sourceTerminal == null ? "miniapp" : sourceTerminal, now), tier == null ? null : tier.id());
         long recovery = pointsRecoveries == null ? 0 : pointsRecoveries.consume(customerId, award, account.balance(), "check_in", now);
         long balanceAfter = account.balance() + award - recovery;
         long keepProgress = account.keepThresholdProgress() + award;
@@ -741,47 +764,32 @@ public class LoyaltyService {
     // 辅助
     // ============================================================
 
-    private long tierAwardForStreak(int streak) {
-        long award = 0;
-        for (CustomerCheckInTierRecord tier : repository.listCheckInTiers(null)) {
-            if (tier.streakDays() <= streak && tier.streakDays() > 0) {
-                // 取命中的最高阶梯（列表按 streak_days 升序）。
-                award = tier.awardPoints();
-            }
-        }
-        return award;
+    /** 命中的最高阶梯（列表按 streak_days 升序）；一档都没够上为空。 */
+    private CustomerCheckInTierRecord tierForStreak(int streak) {
+        return repository.listCheckInTiers(null).stream().filter(tier -> tier.streakDays() <= streak).reduce((lower, higher) -> higher).orElse(null);
     }
 
-    /** 包内复用：商户消费奖励（MerchantConsumptionRewardService）按同一等级倍率计算。 */
-    long levelMultiplierBasisPoints(String levelCode) {
-        for (CustomerMemberLevelRecord level : repository.listMemberLevels()) {
-            if (level.levelCode().equals(levelCode)) {
-                return level.pointMultiplierBasisPoints();
-            }
-        }
-        return BASIS_POINTS_DENOMINATOR;
+    /** 倍率和它取自哪一版配置；那一刻没有版本、或没命中生日的按 1 倍，编号为空。 */
+    record Multiplier(long basisPoints, String versionId) {
+        private static final Multiplier ONCE = new Multiplier(BASIS_POINTS_DENOMINATOR, null);
     }
 
-    long birthdayMultiplierBasisPoints(CustomerRecord customer, Instant now) {
+    /** 某一时刻的等级倍率；商户消费奖励（MerchantConsumptionRewardService）传付款时刻（1136-R5）。 */
+    Multiplier levelMultiplier(String levelCode, Instant at) {
+        return repository.findMemberLevelAt(levelCode, at).map(level -> new Multiplier(level.pointMultiplierBasisPoints(), level.id())).orElse(Multiplier.ONCE);
+    }
+
+    Multiplier birthdayMultiplier(CustomerRecord customer, Instant at) {
         if (customer.birthDate() == null) {
-            return BASIS_POINTS_DENOMINATOR;
+            return Multiplier.ONCE;
         }
         // 生日窗口「今天」同按所在地(北京)日历日:会员北京生日当天 0~8 点消费,UTC 口径还算前一天、拿不到生日倍率。
-        LocalDate today = LocalDate.ofInstant(now, LocalZone.ID);
+        LocalDate today = LocalDate.ofInstant(at, LocalZone.ID);
         LocalDate birth = customer.birthDate();
-        long best = BASIS_POINTS_DENOMINATOR;
-        for (CustomerBirthdayRuleRecord rule : repository.listActiveBirthdayRules()) {
-            boolean hit = switch (rule.windowType()) {
-                case "birthday_day" -> birth.getMonthValue() == today.getMonthValue()
-                        && birth.getDayOfMonth() == today.getDayOfMonth();
-                case "birthday_month" -> birth.getMonthValue() == today.getMonthValue();
-                default -> false;
-            };
-            if (hit) {
-                best = Math.max(best, rule.multiplierBasisPoints());
-            }
-        }
-        return best;
+        return repository.findBirthdayRuleAt(at)
+                .filter(rule -> birth.getMonthValue() == today.getMonthValue()
+                        && ("birthday_month".equals(rule.windowType()) || birth.getDayOfMonth() == today.getDayOfMonth()))
+                .map(rule -> new Multiplier(rule.multiplierBasisPoints(), rule.id())).orElse(Multiplier.ONCE);
     }
 
     private long applyMultiplier(long points, long basisPoints) {

@@ -1,11 +1,12 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.ParameterBounds;
@@ -14,6 +15,7 @@ import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.WorkingDayCalendar;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -71,6 +73,8 @@ public class InternalPayDayService {
     /** 第 1102 条（BSM:1071）：发薪日，按综合体一条；借用出账日及其上下限三列。 */
     private static final String SALARY = "salary";
     private static final String GLOBAL = "__global__";
+    /** 第 1135 条 1135-R3：三个付账日与不按综合体设的钱路全国通用。 */
+    private static final String NATIONWIDE_DENIED = "付账日与钱路指派全国通用，要有全部项目范围的授权";
     private static final Set<String> PROJECT_ROUTES = Set.of("merchant_fee", "turnover_rent");
     private static final String PASS_DISTRIBUTION = "ticket_distribution";
 
@@ -90,6 +94,10 @@ public class InternalPayDayService {
         int[] payDays() {
             return new int[]{firstPayDay, secondPayDay, thirdPayDay};
         }
+    }
+
+    /** 第 1135 条 1135-R8：配置列表的一行，canHandle 本人能不能审批它（与 {@link #decide} 的范围闸同一判断）。 */
+    public record RuleView(@JsonUnwrapped Rule rule, boolean canHandle) {
     }
 
     public record RuleRequest(String idempotencyKey, String kind, String route, Integer firstPayDay, Integer secondPayDay,
@@ -257,11 +265,15 @@ public class InternalPayDayService {
 
     // ─── 配置：三个付账日与钱路指派规则 ───────────────────────────────
 
-    public List<Rule> rules() {
+    /** 1135-R8：全国通用的有查看权都看得到、有全部项目范围的才能审批；按综合体的只给够得着的人。 */
+    public List<RuleView> rules() {
         auth.requirePermission(VIEW);
         auth.requirePlatformScope();
-        return jdbc.query("SELECT * FROM internal_pay_day_rules ORDER BY kind, route NULLS FIRST, effective_from DESC, submitted_at DESC",
-                this::rule);
+        ProjectReach viewing = auth.projectReach(auth.currentActor(), VIEW);
+        ProjectReach handling = auth.projectReach(auth.currentActor(), MANAGE);
+        return jdbc.query("SELECT * FROM internal_pay_day_rules ORDER BY kind, route NULLS FIRST, effective_from DESC, submitted_at DESC", this::rule)
+                .stream().filter(rule -> rule.projectId() == null || viewing.covers(rule.projectId()))
+                .map(rule -> new RuleView(rule, rule.projectId() == null ? handling.allProjects() : handling.covers(rule.projectId()))).toList();
     }
 
     @Transactional
@@ -276,6 +288,9 @@ public class InternalPayDayService {
             boolean salary = SALARY.equals(r.kind());
             boolean scoped = salary || route && r.route() != null && PROJECT_ROUTES.contains(r.route());
             String project = scoped ? requireProject(salary ? requireText(r.projectId(), "project_id") : r.projectId(), MANAGE) : null;
+            if (!scoped) {
+                auth.requireConfigScope(MANAGE, NATIONWIDE_DENIED);
+            }
             if (salary) {
                 if (r.route() != null || r.paySlot() != null || r.firstPayDay() != null || r.secondPayDay() != null || r.thirdPayDay() != null) {
                     throw invalid("发薪日只填综合体、发薪日、上下限和生效起始日，不填钱路和付账日");
@@ -311,8 +326,8 @@ public class InternalPayDayService {
                 throw invalid("配置类别须为三个付账日、钱路指派规则或发薪日");
             }
             boolean dated = route || salary;
-            if (dated && (r.effectiveFrom() == null || r.effectiveFrom().isBefore(today))) {
-                throw invalid("生效起始日不得早于当前营业日（已生成单据沿用其已固化的版本）");
+            if (dated) {
+                scheduledActivation.requireEffectiveDate(r.effectiveFrom() == null ? null : r.effectiveFrom().toString(), project, null);
             }
             return idem.execute("submitInternalPayDayRule", key, r, () -> {
                 lock();
@@ -362,6 +377,10 @@ public class InternalPayDayService {
                 throw invalid("审批结论须为通过或驳回");
             }
             boolean approve = "approve".equals(r.decision());
+            // 1135-R3：通过、驳回都按规则所属综合体核，放在幂等之前，够不着的人拿别人成功过的请求编号重放也不返回结果。
+            for (String project : jdbc.queryForList("SELECT project_id FROM internal_pay_day_rules WHERE id=?", String.class, id)) {
+                auth.requireConfigScope(MANAGE, NATIONWIDE_DENIED, project);
+            }
             return idem.execute("decideInternalPayDayRule:" + id, key, r, () -> {
                 lock();
                 Rule rule = jdbc.query("SELECT * FROM internal_pay_day_rules WHERE id=? FOR UPDATE", this::rule, id).stream()
@@ -374,7 +393,6 @@ public class InternalPayDayService {
                 if (actor.equals(rule.submittedBy()) && !auth.isMasterAuthority(auth.currentActor())) {
                     throw ApiException.forbidden("SELF_APPROVAL_FORBIDDEN", "付账日配置的提交人不能审批自己提交的配置");
                 }
-                if (rule.projectId() != null) requireProject(rule.projectId(), MANAGE);
                 LocalDate today = scheduledActivation.scopeBusinessDate(rule.projectId(), null, Instant.now());
                 LocalDate from = rule.effectiveFrom();
                 if (approve && !"pay_days".equals(rule.kind()) && from.isBefore(today)) {

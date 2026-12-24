@@ -1,5 +1,6 @@
 package com.complex.platform.terminal;
 
+import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -58,17 +59,20 @@ public class MdmService {
     private final TerminalDeviceRepository terminalDeviceRepository;
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
+    private final AuthorizationService authorizationService;
 
     public MdmService(
             MdmRepository mdmRepository,
             TerminalDeviceRepository terminalDeviceRepository,
             IdempotencyService idempotencyService,
-            AuditEventService auditEventService
+            AuditEventService auditEventService,
+            AuthorizationService authorizationService
     ) {
         this.mdmRepository = mdmRepository;
         this.terminalDeviceRepository = terminalDeviceRepository;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
+        this.authorizationService = authorizationService;
     }
 
     // ── 开关状态 ────────────────────────────────────────────────────────────
@@ -100,6 +104,10 @@ public class MdmService {
                 "mdm.app_whitelist.change_failed",
                 POLICY_MANAGE,
                 "mdm_app_whitelist",
+                () -> {
+                    mdmRepository.findAppWhitelistById(entryId).ifPresent(row -> requireReach(row.scopeType(), row.scopeId()));
+                    requireReach(request.scopeType(), request.scopeId());
+                },
                 () -> {
                     MdmAppWhitelistRequest actual = requireRequest(request);
                     String scopeType = trimToDefault(actual.scopeType(), "global");
@@ -143,6 +151,10 @@ public class MdmService {
                 POLICY_MANAGE,
                 "mdm_site_whitelist",
                 () -> {
+                    mdmRepository.findSiteWhitelistById(entryId).ifPresent(row -> requireReach(row.scopeType(), row.scopeId()));
+                    requireReach(request.scopeType(), request.scopeId());
+                },
+                () -> {
                     MdmSiteWhitelistRequest actual = requireRequest(request);
                     String scopeType = trimToDefault(actual.scopeType(), "global");
                     requireScopeType(scopeType);
@@ -178,6 +190,7 @@ public class MdmService {
                 "mdm.policy_check_failed",
                 DEVICE_MANAGE,
                 "terminal_device",
+                () -> { },
                 () -> {
                     MdmDeviceEnrollRequest actual = requireRequest(request);
                     String deviceId = requireText(actual.deviceId(), "device_id");
@@ -273,6 +286,7 @@ public class MdmService {
                 "device.policy_violation_failed",
                 DEVICE_MANAGE,
                 "mdm_policy_violation",
+                () -> { },
                 () -> {
                     MdmPolicyViolationRequest actual = requireRequest(request);
                     String deviceId = requireText(actual.deviceId(), "device_id");
@@ -325,6 +339,7 @@ public class MdmService {
                 "device.policy_violation_failed",
                 DEVICE_MANAGE,
                 "mdm_policy_violation",
+                () -> { },
                 () -> {
                     String id = requireText(deviceId, "device_id");
                     Instant now = Instant.now();
@@ -388,6 +403,7 @@ public class MdmService {
                 "mdm.violation.handle_failed",
                 VIOLATION_HANDLE,
                 "mdm_policy_violation",
+                () -> { },
                 () -> {
                     String id = requireText(violationId, "violation_id");
                     String chosen = requireText(disposition, "disposition");
@@ -474,6 +490,16 @@ public class MdmService {
         }
     }
 
+    /**
+     * 1135-R6（PGM:625「工作手机预装软件清单和网站白名单由后台维护」；PGM:659）：适用某个综合体的清单行须够得着它，适用全国或某机型的须有全部项目范围；
+     * 改已有行时原行与新填的范围都核，免得把全国的行改成自己家的。
+     */
+    private void requireReach(String scopeType, String scopeId) {
+        authorizationService.requireConfigScope(POLICY_MANAGE, "适用全国或某机型的清单，要有全部项目范围的授权",
+                "project".equals(trimToNull(scopeType)) ? scopeId : null);
+    }
+
+    /** gate 在幂等之前跑（重放也核范围），它的拒绝照留失败痕迹。 */
     private <T> T executeWrite(
             String operationId,
             String idempotencyKey,
@@ -483,10 +509,12 @@ public class MdmService {
             String failureEvent,
             String permissionCode,
             String businessType,
+            Runnable gate,
             Supplier<T> action,
             java.util.function.Function<T, String> businessIdOf
     ) {
         try {
+            gate.run();
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,

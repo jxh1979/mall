@@ -17,11 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
  * 终端开关灰度层后台维护接口（V342，R-10）。权限复用终端开关的
  * {@code terminal.switch.view} / {@code terminal.switch.manage}，写口同样只允许平台级主体
  * （与 {@code TerminalDeviceController#updateCapabilitySwitch} 同一 F-CROSS-01 收口：
- * 灰度能改变谁能用哪个端/能力，属平台级治理，不得下放给商户主体）。
+ * 灰度能改变谁能用哪个端/能力，属平台级治理，不得下放给商户主体）。1135-R6（PGM:736、740）：灰度一开，没列进试点的
+ * 综合体全部关掉，写口须有全部项目范围。
  */
 @RestController
 @RequestMapping("/api/v1/terminals")
 public class TerminalCanaryController {
+
+    private static final String NATIONWIDE = "灰度试点影响所有综合体，要有全部项目范围的授权";
 
     private final TerminalCanaryService service;
     private final AuthorizationService authorizationService;
@@ -41,8 +44,7 @@ public class TerminalCanaryController {
     @PutMapping("/canary-rollouts")
     public ApiResponse<TerminalCanaryRolloutRecord> upsertRollout(
             @RequestBody CanaryRolloutRequest request) {
-        authorizationService.requirePermission("terminal.switch.manage");
-        authorizationService.requirePlatformScope();
+        authorizationService.requireConfigScope("terminal.switch.manage", NATIONWIDE);
         return ApiResponse.ok(service.upsertRollout(request));
     }
 
@@ -51,8 +53,7 @@ public class TerminalCanaryController {
     public ApiResponse<TerminalCanaryTargetRecord> addTarget(
             @PathVariable String id,
             @RequestBody CanaryTargetRequest request) {
-        authorizationService.requirePermission("terminal.switch.manage");
-        authorizationService.requirePlatformScope();
+        authorizationService.requireConfigScope("terminal.switch.manage", NATIONWIDE);
         return ApiResponse.ok(service.addTarget(id, request));
     }
 
@@ -61,8 +62,7 @@ public class TerminalCanaryController {
     public ApiResponse<TerminalCanaryTargetRecord> archiveTarget(
             @PathVariable String id,
             @RequestBody CanaryTargetRequest request) {
-        authorizationService.requirePermission("terminal.switch.manage");
-        authorizationService.requirePlatformScope();
+        authorizationService.requireConfigScope("terminal.switch.manage", NATIONWIDE);
         return ApiResponse.ok(service.archiveTarget(id, request));
     }
 }

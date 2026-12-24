@@ -1,101 +1,121 @@
 package com.complex.platform.finance;
 
-import com.complex.platform.common.Hashing;
+import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.ConfigDraftSaved;
 import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.ConfigVersionRow;
 import com.complex.platform.finance.dto.RefundAuthorityLimitRequest;
 import com.complex.platform.finance.dto.RefundAutoRuleRequest;
-import java.util.LinkedHashMap;
+import com.complex.platform.settlement.SettlementConfigScheduledActivationService;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import static com.complex.platform.common.Strings.requireText;
 
 /**
  * 退款分级授权「配置」服务（Stage C，审计 A2 闭环）：平台管理员维护 refund_authority_limits / refund_auto_rules
- * 主数据（员工自助退款额度 / 自动放行规则），替代手工改库；配好后打开功能标志即三域分级授权生效。
+ * 主数据（员工自助退款额度 / 自动放行规则），替代手工改库；配好后打开功能标志即分级授权生效。
  *
  * <p>刻意与 {@link RefundAuthorizationService}（运行时 classify 引擎）分离：引擎被三域退款链注入、被多处单测
  * {@code new RefundAuthorizationService(repo)}，保持零额外依赖最稳；配置写需 {@link AuditEventService} 留痕，
  * 若塞进引擎构造会连带破坏既有单测。
  *
- * <p>配置写=安全敏感动作（决定谁能退多少、哪些自动放行），故 upsert 落审计事件 {@code refund_authority.changed}。
- * 幂等：repository 按自然键 ON CONFLICT DO UPDATE；id 由自然键确定性派生（首次 INSERT 用、冲突保留原行）。
+ * <p>配置写=安全敏感动作（决定谁能退多少、哪些自动放行），故落审计事件 {@code refund_authority.changed}。
+ *
+ * <p>第 1136 条 1136-R3（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」，点名退款与授权的
+ * 额度上限）：保存只落草案，另一人在结算配置中心转正后按生效起始日期起用；落草案、成功留痕、最高权限本人的转正同一事务。收回额度、停用规则都是提交新的一版。
  */
 @Service
 public class RefundAuthorizationConfigService {
 
     private final RefundAuthorizationRepository repository;
     private final AuditEventService auditEventService;
+    private final SettlementConfigScheduledActivationService scheduledActivation;
+    private final ApplicationEventPublisher events;
+    private final AuthorizationService authorizationService;
+    private final AuditDisplayNames displayNames;
 
     public RefundAuthorizationConfigService(
-            RefundAuthorizationRepository repository, AuditEventService auditEventService) {
+            RefundAuthorizationRepository repository, AuditEventService auditEventService,
+            SettlementConfigScheduledActivationService scheduledActivation, ApplicationEventPublisher events,
+            AuthorizationService authorizationService, AuditDisplayNames displayNames) {
         this.repository = repository;
         this.auditEventService = auditEventService;
+        this.scheduledActivation = scheduledActivation;
+        this.events = events;
+        this.authorizationService = authorizationService;
+        this.displayNames = displayNames;
     }
 
-    public PageResponse<RefundAuthorityLimitRecord> listLimits(String projectId) {
-        List<RefundAuthorityLimitRecord> items = repository.listLimits(trimToNullProject(projectId));
-        return new PageResponse<>(items, 1, 50, items.size());
+    public PageResponse<ConfigVersionRow<RefundAuthorityLimitRecord>> listLimits(String projectId) {
+        return reachable(projectId, repository::listLimits, RefundAuthorityLimitRecord::projectId, row -> row.isDraft() ? row.updatedBy() : null);
     }
 
-    public RefundAuthorityLimitRecord upsertLimit(RefundAuthorityLimitRequest request) {
+    /** 1135-R8：只给全国通用的加上本人够得着的综合体；指定了够不着的综合体 403。 */
+    private <T> PageResponse<ConfigVersionRow<T>> reachable(String requestedProject, Function<String, List<T>> versions,
+                                                            Function<T, String> projectOf, Function<T, String> drafter) {
+        String projectId = trimToNullProject(requestedProject);
+        var reach = authorizationService.projectReach(authorizationService.currentActor(), "refund.authority.view");
+        if (projectId != null && !reach.covers(projectId)) {
+            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH);
+        }
+        List<T> rows = versions.apply(projectId).stream().filter(row -> projectOf.apply(row) == null || reach.covers(projectOf.apply(row))).toList();
+        return new PageResponse<>(ConfigVersionRow.of(rows, drafter, displayNames), 1, 50, rows.size());
+    }
+
+    @Transactional
+    public RefundAuthorityLimitRecord upsertLimit(RefundAuthorityLimitRequest request, String actorId) {
         RefundAuthorityLimitRequest actual = requireRequest(request);
         String subjectType = requireText(actual.subjectType(), "subject_type");
         String subjectId = requireText(actual.subjectId(), "subject_id");
         String refundDomain = requireText(actual.refundDomain(), "refund_domain");
         long limitAmountCent = requireNonNegative(actual.limitAmountCent(), "limit_amount_cent");
-        String status = trimToDefault(actual.status(), "active");
         Long min = actual.minLimitAmountCent();
         Long max = actual.maxLimitAmountCent();
-        // 第 1100 条 1100-R6（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）：在用的必填；停用的可以都不填，填了照核。
-        if ("active".equals(status) || min != null || max != null) {
-            ParameterBounds.require("退款额度（分）", 0, min, limitAmountCent, max, null);
-        }
-        // B1d② id 含 project 维度，使不同综合体（及全局）同 subject/domain 的额度互不覆盖。
+        // 第 1100 条 1100-R6（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）。
+        ParameterBounds.require("退款额度（分）", 0, min, limitAmountCent, max, null);
         String projectId = trimToNullProject(actual.projectId());
-        RefundAuthorityLimitRecord saved = repository.saveLimit(new RefundAuthorityLimitRecord(
-                "refund_limit_" + slug(subjectType + "_" + subjectId + "_" + refundDomain
-                        + "_" + (projectId == null ? "global" : projectId)),
-                subjectType, subjectId, refundDomain, limitAmountCent, min, max, projectId, status, null, null));
-        Map<String, Object> audited = new LinkedHashMap<>(Map.of("subject_type", subjectType, "subject_id", subjectId, "refund_domain", refundDomain,
-                "limit_amount_cent", limitAmountCent));
-        // 审计元数据不收空值，停用没填上下限的不写。
-        if (min != null) {
-            audited.put("min_limit_amount_cent", min);
-            audited.put("max_limit_amount_cent", max);
-        }
+        LocalDate effectiveFrom = scheduledActivation.requireNotBeforeToday(actual.effectiveFrom(), projectId, null);
+        String id = repository.saveLimit(new RefundAuthorityLimitRecord(newId("refund_limit_"), subjectType, subjectId, refundDomain, limitAmountCent,
+                min, max, projectId, effectiveFrom, "active", true, actorId, null, null)).id();
         auditEventService.recordSuccess(
-                "refund_authority.changed", "refund.authority.manage", "refund_authority_limit", saved.id(),
-                null, actual.idempotencyKey(), audited);
-        return saved;
+                "refund_authority.changed", "refund.authority.manage", "refund_authority_limit", id,
+                null, actual.idempotencyKey(), Map.of("subject_type", subjectType, "subject_id", subjectId, "refund_domain", refundDomain,
+                        "limit_amount_cent", limitAmountCent, "min_limit_amount_cent", min, "max_limit_amount_cent", max,
+                        "effective_from", effectiveFrom.toString()));
+        events.publishEvent(new ConfigDraftSaved("refund_authority_limit", id));
+        return repository.listLimits(projectId).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
     }
 
-    public PageResponse<RefundAutoRuleRecord> listRules(String projectId) {
-        List<RefundAutoRuleRecord> items = repository.listRules(trimToNullProject(projectId));
-        return new PageResponse<>(items, 1, 50, items.size());
+    public PageResponse<ConfigVersionRow<RefundAutoRuleRecord>> listRules(String projectId) {
+        return reachable(projectId, repository::listRules, RefundAutoRuleRecord::projectId, row -> row.isDraft() ? row.updatedBy() : null);
     }
 
-    public RefundAutoRuleRecord upsertRule(RefundAutoRuleRequest request) {
+    @Transactional
+    public RefundAutoRuleRecord upsertRule(RefundAutoRuleRequest request, String actorId) {
         RefundAutoRuleRequest actual = requireRequest(request);
         String refundDomain = requireText(actual.refundDomain(), "refund_domain");
         String ruleType = requireText(actual.ruleType(), "rule_type");
         boolean enabled = actual.enabled() != null && actual.enabled();
-        String status = trimToDefault(actual.status(), "active");
-        // B1d② id 含 project 维度，使不同综合体（及全局）同 domain/rule_type 的规则互不覆盖。
         String projectId = trimToNullProject(actual.projectId());
-        RefundAutoRuleRecord saved = repository.saveRule(new RefundAutoRuleRecord(
-                "refund_rule_" + slug(refundDomain + "_" + ruleType
-                        + "_" + (projectId == null ? "global" : projectId)),
-                refundDomain, ruleType, enabled, projectId, status, null, null));
+        LocalDate effectiveFrom = scheduledActivation.requireNotBeforeToday(actual.effectiveFrom(), projectId, null);
+        String id = repository.saveRule(new RefundAutoRuleRecord(newId("refund_rule_"), refundDomain, ruleType, enabled, projectId, effectiveFrom,
+                "active", true, actorId, null, null)).id();
         auditEventService.recordSuccess(
-                "refund_authority.changed", "refund.authority.manage", "refund_auto_rule", saved.id(),
+                "refund_authority.changed", "refund.authority.manage", "refund_auto_rule", id,
                 null, actual.idempotencyKey(),
-                Map.of("refund_domain", refundDomain, "rule_type", ruleType, "enabled", enabled));
-        return saved;
+                Map.of("refund_domain", refundDomain, "rule_type", ruleType, "enabled", enabled, "effective_from", effectiveFrom.toString()));
+        events.publishEvent(new ConfigDraftSaved("refund_auto_rule", id));
+        return repository.listRules(projectId).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
     }
 
     // ── 校验/工具（ApiRequests 仅有 requireIdempotencyKey，其余内联） ──
@@ -116,20 +136,13 @@ public class RefundAuthorizationConfigService {
         return value;
     }
 
-    private String trimToDefault(String value, String defaultValue) {
-        String trimmed = value == null ? "" : value.trim();
-        return trimmed.isEmpty() ? defaultValue : trimmed;
+    private static String newId(String prefix) {
+        return prefix + UUID.randomUUID().toString().replace("-", "");
     }
 
     /** 空白 project_id 归一为 null（=全局/平台默认），与 DB NULL 语义对齐。 */
     private String trimToNullProject(String value) {
         String trimmed = value == null ? "" : value.trim();
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private String slug(String value) {
-        String s = value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
-        // 第十八批 ED 段第 893 条：主键列 64 位、前缀最长 13 位，超过 51 位改取定长摘要。
-        return s.length() > 51 ? Hashing.idempotencyCode(s) : s;
     }
 }

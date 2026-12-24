@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -220,9 +220,10 @@ class TicketTypeWriteScope354Tests {
     @Test
     void merchantAccountCannotChangeTheParkWideQrRefreshInterval() throws Exception {
         int other = qrInterval != null && qrInterval == 20 ? 25 : 20;
-        denied(send(clerkA, put("/api/v1/ticketing/qr-refresh-config"), """
+        send(clerkA, put("/api/v1/ticketing/qr-refresh-config"), """
                 {"idempotency_key": "c354-qr-%s", "refresh_interval_seconds": %d}
-                """.formatted(UUID.randomUUID(), other)));
+                """.formatted(UUID.randomUUID(), other)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("PLATFORM_SCOPE_REQUIRED"));
         assertThat(currentQrInterval()).isEqualTo(qrInterval);
     }
 

@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -8,7 +8,8 @@ import { PermissionButton } from "../security/Can";
 import type { AdminPageProps } from "../types";
 import { PoolOverflowApply, PoolOverflowStatus, person, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 import { PASSED_RESUBMIT, effectiveTimingText, type EffectiveTiming } from "./effectiveTiming";
-import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
+import { useScopeDates, type ScopeDates } from "../hooks/useScopeBusinessDate";
+import { WITHDRAW_HINT } from "./configVersions";
 
 // 内部结算价目录（内部结算 SKU 目录，ADM-STL-003）—— 批10/E（V379/V380），业务 HTML「内部结算价目录」节。
 // 平台所有内部结算价集中在这里维护，是成本侧唯一真源、唯一可改价处：
@@ -23,8 +24,6 @@ import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 const BASE = "/api/v1/settlement/config";
 const MANAGE = ["settlement.config.manage"];
 const SUBMIT = ["settlement.internal_price.submit"];
-// 第十八批 DS 段第 729 条 729-R3（R1 修复意见 2、6、7；规矩 36 事先知道必被拒的先变灰）：草案只有起草人本人或最高权限能撤回（同结算配置中心待复核队列）。
-const WITHDRAW_HINT = "只有起草人本人或最高权限能撤回";
 
 type CatalogRow = {
   id: string;
@@ -78,8 +77,8 @@ function parseNewItems(text: string): { category: string; itemName: string; pack
 }
 
 /** 第 888 条 888-R4：AI 预填的起始区——勾选这家提供方现有的条目（默认全选）、粘贴新条目、填一次生效起始日期（BSM:521，AI 不给建议）。 */
-function PrefillStart({ api, merchantId, entityId, minDate, busy, create }: Pick<AdminPageProps, "api"> & {
-  merchantId: string; entityId: string; minDate?: string; busy: boolean; create: (body: Record<string, unknown>) => void;
+function PrefillStart({ api, merchantId, entityId, dates, busy, create }: Pick<AdminPageProps, "api"> & {
+  merchantId: string; entityId: string; dates: ScopeDates; busy: boolean; create: (body: Record<string, unknown>) => void;
 }) {
   const [items, setItems] = React.useState<CatalogRow[] | null>(null);
   const [dropped, setDropped] = React.useState<ReadonlySet<string>>(new Set());
@@ -123,7 +122,7 @@ function PrefillStart({ api, merchantId, entityId, minDate, busy, create }: Pick
         <label><span>新条目（一行一条：品类，名称，每份件数）</span>
           <textarea data-testid="ipc-prefill-new" rows={4} cols={40} value={newItems} onChange={(event) => setNewItems(event.target.value)} /></label>
         <label><span>生效起始日期（带到每一条，可逐条改）</span>
-          <CnDatePicker data-testid="ipc-prefill-from" value={effectiveFrom} onChange={setEffectiveFrom} today={minDate} min={minDate} aria-label="生效起始日期" /></label>
+          <CnDatePicker data-testid="ipc-prefill-from" value={effectiveFrom} onChange={setEffectiveFrom} today={dates.businessDate} min={dates.min} max={dates.max} aria-label="生效起始日期" /></label>
       </div>
       <div className="admin-form-row">
         <button type="button" data-testid="ipc-prefill-start" disabled={busy || items === null} onClick={begin}>{busy ? "正在建批" : "开始取建议"}</button>
@@ -155,11 +154,11 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
   const [overflows, setOverflows] = React.useState<(PoolOverflowTarget & { itemName?: string })[]>([]);
   // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
   const [poolNonce, setPoolNonce] = React.useState(0);
-  // 第十八批 DR 段第 622 条 622-R7：日期框最早可选提供方当前营业日（商户按该商户，主体提供的按平台默认营业日）。
+  // 第十八批 DR 段第 622 条 622-R7、第 1139 条 1139-R4：日期框两头取提供方的（商户按该商户，主体提供的按全国通用）。
   // 888-R4：AI 预填的提供方取上面表单填的，商户账号没填就是本商户。
   const ownerEntity = form.entityId.trim();
   const ownerMerchant = form.merchantId.trim() || (ownerEntity ? "" : user.merchantId ?? "");
-  const minDate = useScopeBusinessDate(api, null, ownerMerchant || null, true);
+  const dates = useScopeDates(api, null, ownerMerchant || null, true);
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
   const load = React.useCallback(async () => {
@@ -341,7 +340,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
         <label><span>条目名称</span><input data-testid="ipc-form-name" value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} /></label>
         <label><span>内部结算价（元）</span><input data-testid="ipc-form-price" inputMode="decimal" value={form.priceYuan} onChange={(e) => setForm({ ...form, priceYuan: e.target.value })} placeholder="0=商户让利型" /></label>
         <label><span>每份件数</span><input data-testid="ipc-form-pack" inputMode="numeric" value={form.packQuantity} onChange={(e) => setForm({ ...form, packQuantity: e.target.value })} placeholder="不填＝1；已有条目不填＝沿用" /></label>
-        <label><span>生效起始日期</span><input data-testid="ipc-form-effective-from" type="date" min={minDate} value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></label>
+        <label><span>生效起始日期</span><input data-testid="ipc-form-effective-from" type="date" min={dates.min} max={dates.max} value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={SUBMIT} data-testid="ipc-form-submit" disabled={busy === "save"} onClick={() => void submitDraft()}>
           保存草案
         </PermissionButton>
@@ -350,7 +349,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
       <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={SUBMIT} scene="internal_price"
         target={ownerMerchant && ownerEntity ? null : ownerMerchant ? `merchant:${ownerMerchant}` : ownerEntity ? `entity:${ownerEntity}` : null}
         noTargetHint={ownerMerchant ? "提供商家与提供主体二选一" : "请先在上面填提供商家或提供主体"}
-        start={(create, creating) => <PrefillStart api={api} merchantId={ownerMerchant} entityId={ownerEntity} minDate={minDate} busy={creating} create={create} />}
+        start={(create, creating) => <PrefillStart api={api} merchantId={ownerMerchant} entityId={ownerEntity} dates={dates} busy={creating} create={create} />}
         submitRow={submitPrefilled} onSubmitted={() => void load()}
         onRowsViewed={(viewed) => reportViewedObjects?.("internal_price_item", viewed.map((row) => ({ id: row.objectId, merchantId: ownerMerchant || null })))} />
       {/* 控制席判定第 2 点：商户人员起草的照样看到超池提示，申请入口对他置灰并写原因，由平台的转正审批人提。 */}

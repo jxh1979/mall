@@ -29,15 +29,15 @@ public interface RefundAuthorizationRepository {
      */
     boolean isAutoRuleEnabled(String refundDomain, String ruleType, String projectId);
 
-    /** 配置：按 (subject_type, subject_id, refund_domain, project_id) 幂等 upsert 额度（B1d② 含 project 维度）。 */
+    /** 配置：额度落草案槽（主体、退款域、综合体相同的只一份在审，后交覆盖前交），返回落地那行。 */
     RefundAuthorityLimitRecord saveLimit(RefundAuthorityLimitRecord limit);
 
-    /** B1d② 按综合体(project)隔离列额度：projectId 非空→该综合体 + 全局(NULL)；为空→全部（平台口径）。 */
+    /** B1d② 按综合体(project)隔离列额度各版（撤回的草案除外）：projectId 非空→该综合体 + 全局(NULL)；为空→全部（平台口径）。 */
     List<RefundAuthorityLimitRecord> listLimits(String projectId);
 
-    /** 配置：按 (refund_domain, rule_type, project_id) 幂等 upsert 规则（B1d② 含 project 维度）。 */
+    /** 配置：规则落草案槽（退款域、规则类型、综合体相同的只一份在审，后交覆盖前交），返回落地那行。 */
     RefundAutoRuleRecord saveRule(RefundAutoRuleRecord rule);
 
-    /** B1d② 按综合体(project)隔离列自动退规则：projectId 非空→该综合体 + 全局；为空→全部。 */
+    /** B1d② 按综合体(project)隔离列自动退规则各版（撤回的草案除外）：projectId 非空→该综合体 + 全局；为空→全部。 */
     List<RefundAutoRuleRecord> listRules(String projectId);
 }

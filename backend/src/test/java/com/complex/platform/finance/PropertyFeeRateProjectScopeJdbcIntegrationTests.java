@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -13,8 +13,10 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.RoleRecord;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.support.StaffRequestFixture;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterEach;
@@ -112,10 +114,23 @@ class PropertyFeeRateProjectScopeJdbcIntegrationTests {
         mockMvc.perform(get(RATES + "?project_id=" + projectB).with(admin)).andExpect(status().isOk());
     }
 
+    /** 第 1136 条：同一起用日先后批了两版，旧版停用和新版起用记同一时刻，列表照样先列后批的那一版。 */
+    @Test
+    void versionsOfTheSameDayListTheLaterApprovedFirst() throws Exception {
+        for (String[] row : List.of(new String[] {"pfr_z_" + s, "inactive", "2026-06-01T10:00:00Z"}, new String[] {"pfr_a_" + s, "active", "2026-06-01T16:00:00Z"})) {
+            jdbc.update("INSERT INTO property_fee_rates(id, project_id, rate_per_square_meter_cent, effective_from, status, activated_at, updated_at)"
+                    + " VALUES (?, ?, 500, DATE '2026-06-01', ?, CAST(? AS TIMESTAMPTZ), TIMESTAMPTZ '2026-06-01T16:00:00Z')", row[0], projectA, row[1], row[2]);
+        }
+        RequestPostProcessor admin = new StaffRequestFixture(jdbc).staff("r368adm_" + s, "platform_admin", null, null, CODE);
+        mockMvc.perform(get(RATES + "?project_id=" + projectA).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value("pfr_a_" + s)).andExpect(jsonPath("$.data[1].id").value("pfr_z_" + s));
+    }
+
     private ResultActions create(RequestPostProcessor who, String project, String key) throws Exception {
         return mockMvc.perform(post(RATES).with(who).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + key + "\",\"project_id\":\"" + project + "\",\"rate_per_square_meter_cent\":500,"
-                        + "\"min_rate_per_square_meter_cent\":0,\"max_rate_per_square_meter_cent\":10000}"));
+                        + "\"min_rate_per_square_meter_cent\":0,\"max_rate_per_square_meter_cent\":10000,\"effective_from\":\""
+                        + LocalDate.now(LocalZone.ID) + "\"}"));
     }
 
     private static RequestPostProcessor session(AccessActor actor) {

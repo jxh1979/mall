@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -103,7 +103,7 @@ class SettlementWriteFailureAuditJdbcIntegrationTests {
         String key = "r4_rl_" + suffix;
         send("/api/v1/finance/refund-authority/limits", staff("r4_rl_" + suffix, "refund.authority.view"),
                 "{\"idempotency_key\":\"" + key + "\",\"subject_type\":\"staff\",\"subject_id\":\"r4_op_" + suffix
-                        + "\",\"refund_domain\":\"ticket\",\"limit_amount_cent\":50000,\"min_limit_amount_cent\":0,\"max_limit_amount_cent\":100000,\"status\":\"active\"}")
+                        + "\",\"refund_domain\":\"ticket\",\"limit_amount_cent\":50000,\"min_limit_amount_cent\":0,\"max_limit_amount_cent\":100000,\"effective_from\":\"2099-01-01\"}")
                 .andExpect(status().isForbidden());
 
         assertThat(failuresByKey("refund_authority.change_failed", key))
@@ -201,12 +201,12 @@ class SettlementWriteFailureAuditJdbcIntegrationTests {
         return mockMvc.perform(body == null ? request : request.content(body));
     }
 
-    /** 平台域员工账号（无商户归属），经一个中文名角色持有给定权限码（后台 Web 终端）。 */
+    /** 平台域员工账号（无商户归属），经一个勾了「可以查看全部项目」的中文名角色持有给定权限码（后台 Web 终端）。 */
     private RequestPostProcessor staff(String id, String... permissions) {
         jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())",
                 id, id, project);
         String role = "r4_role_" + id;
-        jdbc.update("INSERT INTO roles(id,role_name,created_at) VALUES(?,?,now())", role, "写口失败留痕测试角色-" + id);
+        jdbc.update("INSERT INTO roles(id,role_name,view_all_projects,created_at) VALUES(?,?,TRUE,now())", role, "写口失败留痕测试角色-" + id);
         for (String permission : permissions) {
             jdbc.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,?)", role, permission);
         }

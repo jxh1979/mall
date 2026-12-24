@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.terminal;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -247,7 +247,7 @@ class TerminalDeviceControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.enabled").value(false));
 
-        verify(authorizationService).requirePermission("terminal.switch.manage");
+        verify(authorizationService).requireConfigScope("terminal.switch.manage", "终端能力开关全国通用，要有全部项目范围的授权");
     }
 
     @Test

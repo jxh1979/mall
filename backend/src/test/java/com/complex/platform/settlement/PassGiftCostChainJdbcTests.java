@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -110,6 +110,8 @@ class PassGiftCostChainJdbcTests {
         String park = f.merchant("park", "amusement");
         String approver = "usr_pgcc_ap_" + f.s;
         f.staffs.staff(approver, "staff", f.project, null, "settlement.config.manage", "settlement.config.view");
+        // 1135-R2：下面的规则不带综合体、全国通用，批准人的角色也要勾「可以查看全部项目」。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_" + approver);
         Session drafter = webLogin("usr_rf395_cfg_" + f.s); // 夹具建的结算配置员
         LocalDate tomorrow = businessDays.businessDate(null, null, Instant.now()).plusDays(1);
         send(drafter, CFG + "/pass-gift-cost", """

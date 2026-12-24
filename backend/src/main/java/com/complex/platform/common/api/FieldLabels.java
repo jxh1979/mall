@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.80
+// 文件版本：V0.81
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1137,6 +1137,8 @@ public final class FieldLabels {
         // 第十八批 Y 段第 181 条 181-R2 对账差异停留时限与超时升级（同前端 fieldLabels.ts）。
         p("stage", "阶段");
         p("working_days", "工作日数");
+        p("earliest_days", "最早距今天数");
+        p("latest_days", "最晚距今天数");
         p("min_working_days", "时限下限（工作日）");
         p("max_working_days", "时限上限（工作日）");
         // 第十八批 AD 段第 204 条 204-R1 审批时限（同前端 fieldLabels.ts 现值）。
