@@ -1,14 +1,20 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AiPrefillBatchView, AiPrefillReview } from "./AiPrefillReview";
+import { AiPrefillBatchView, AiPrefillPaste, AiPrefillReview } from "./AiPrefillReview";
 import { AdminApi } from "../client/adminClient";
 import type { EffectivePermissionsState } from "../types";
 
 // 第 888 条 888-R3（BSM:1634「建议值与现有值并排显示，由人工逐条确认或修改，全部确认后才能提交……AI 不可用时，照常由人工填写」；第 888 条「回车确认并跳到
 // 下一条、关掉再开从没确认的接着来」；规矩 98「全部逐条确认」；规矩 36 事先知道必被拒的先变灰）。经真实客户端，只桩网络层，假应答按后端蛇形键。
 type Json = Record<string, unknown>;
+// 每行都有一个日期控件：记下画了哪几行的，核没变的行不重画。
+const drawn = vi.hoisted(() => [] as string[]);
+vi.mock("./CnDatePicker", async (original) => {
+  const { CnDatePicker } = await original<typeof import("./CnDatePicker")>();
+  return { CnDatePicker: (props: React.ComponentProps<typeof CnDatePicker>) => { drawn.push(String(props["aria-label"])); return <CnDatePicker {...props} />; } };
+});
 type FakeRow = Json & { row_key: string; title: string; fields: Json[]; decision: string | null; revision: number; unchanged: boolean; result_id: string | null; suggest_status: string };
 
 const field = (key: string, label: string, type: string, extra: Json = {}): Json =>
@@ -27,6 +33,12 @@ function item(rowKey: string, title: string, price: { current?: number | null; s
   };
 }
 const priceOf = (row: FakeRow) => row.fields.find((f) => f.key === "price_cent")!;
+// 单选：现有值、建议值、确认值都是「原值＋当时的中文名」一对。
+const YES = { value: "yes", label: "勾上" };
+const NO = { value: "no", label: "不勾" };
+const CHECK_OPTIONS = [{ field_key: "checked", choices: [YES, NO] }];
+const tick = (rowKey: string, title: string, extra: Json = {}): FakeRow =>
+  ({ ...item(rowKey, title), fields: [field("checked", "勾选", "choice", { current: NO, suggested: YES, value: YES })], ...extra });
 
 const GRANTED: EffectivePermissionsState = { status: "ready", value: { grants: ["demo.submit"], denies: [], wildcard: false } };
 const envelope = (status: number, body: Json) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -34,11 +46,11 @@ const ok = (data: unknown) => envelope(200, { success: true, code: "OK", data })
 const refuse = (status: number, detail: string, message: string) => envelope(status, { success: false, code: "CONFLICT", detail_code: detail, message });
 
 /** 照后端的状态机桩一批：逐条确认、全部确认才能提交、逐条回报后转已完成。suggest 可换成自定的取建议应答。 */
-function fakeServer(rows: FakeRow[] | null, options: { current?: Json; suggest?: () => Promise<void>; submit?: () => Response | undefined; submitted?: () => void } = {}) {
+function fakeServer(rows: FakeRow[] | null, options: { current?: Json; suggest?: () => Promise<void>; submit?: () => Response | undefined; submitted?: () => void; view?: Json } = {}) {
   const state = { status: "reviewing", rows: rows ?? [], exists: rows !== null };
   const calls: { method: string; path: string; body: Json }[] = [];
   const view = () => JSON.parse(JSON.stringify({ id: "b1", scene: "demo", target: "merchant:m1", status: state.status, owner_name: "张三", model: "本机模型",
-    pending_count: state.rows.filter((row) => row.suggest_status === "pending").length, rows: state.rows, confirmed_at: null, created_at: "2026-12-23T02:00:00Z" })) as Json;
+    pending_count: state.rows.filter((row) => row.suggest_status === "pending").length, rows: state.rows, confirmed_at: null, created_at: "2026-12-23T02:00:00Z", ...options.view })) as Json;
   const settle = () => {
     if (state.status === "submitting" && state.rows.every((row) => row.decision === "skip" || (row.decision === "accept" && (row.unchanged || row.result_id)))) state.status = "done";
   };
@@ -68,10 +80,12 @@ function fakeServer(rows: FakeRow[] | null, options: { current?: Json; suggest?:
       const row = state.rows.find((one) => one.row_key === rowPath[1])!;
       const values = (body.values ?? {}) as Json;
       if (Number(values.price_cent) === 99999) return refuse(400, "VALIDATION_FAILED", "这个价高得离谱");
-      row.fields = row.fields.map((f) => (String(f.key) in values ? { ...f, value: values[String(f.key)] } : f));
+      row.fields = row.fields.map((f) => (String(f.key) in values
+        ? { ...f, value: f.type === "choice" ? [YES, NO].find((one) => one.value === values[String(f.key)]) : values[String(f.key)] } : f));
       row.decision = body.decision as string | null;
       if (row.decision) row.revision += 1;
-      row.unchanged = row.decision === "accept" && priceOf(row).value === priceOf(row).current;
+      const main = row.fields.find((f) => ["price_cent", "checked"].includes(String(f.key)));
+      row.unchanged = row.decision === "accept" && JSON.stringify(main?.value) === JSON.stringify(main?.current);
       if (row.suggest_status === "pending" && row.decision) row.suggest_status = "none";
       if (!row.decision) state.status = "reviewing"; else settle();
       return ok(JSON.parse(JSON.stringify(row)));
@@ -381,7 +395,7 @@ describe("AI 预填逐条复核（888-R3）", () => {
     fireEvent.click(screen.getByRole("button", { name: "取建议" }));
     await waitFor(() => expect(row("2")).not.toBeNull());
     expect(server.sent("POST", "")[0]!.body).toMatchObject({ scene: "demo", target: "merchant:m1", item_keys: ["sku_1"] });
-    expect(onRowsViewed).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onRowsViewed).toHaveBeenCalledTimes(1));
     expect(onRowsViewed.mock.calls[0]![0]).toHaveLength(2);
   });
 
@@ -422,6 +436,177 @@ describe("AI 预填逐条复核（888-R3）", () => {
     mount({ effectivePermissions: { status: "ready", value: { grants: [], denies: [], wildcard: false } } });
     await waitFor(() => expect(opener()?.title).toBe("当前账号无此操作权限"));
     expect(server.calls).toHaveLength(0);
+  });
+});
+
+// 第 888 条 888-R9（BSM:1634「建议值与现有值并排显示，由人工逐条确认或修改，全部确认后才能提交」）：权限、合同几页要用的单选、候选行、填到原表单与分组。
+describe("AI 预填底座扩展（888-R9）", () => {
+  beforeEach(() => { drawn.length = 0; });
+  const select = (key: string) => within(row(key)!).queryByRole("combobox") as HTMLSelectElement | null;
+  const headings = () => within(screen.getByTestId("ai-prefill-table")).queryAllByRole("rowheader").map((one) => one.textContent);
+
+  it("取到建议后中间多出一行：按行键配对，先确认的不被盖掉，没变的行不重画", async () => {
+    const releases: (() => void)[] = [];
+    const server = fakeServer([item("1", "金酒"), item("3", "威士忌"), item("4", "白兰地")],
+      { view: { pending_count: 5 }, suggest: () => new Promise<void>((resolve) => { releases.push(resolve); }) });
+    mount();
+    await openPanel();
+    await waitFor(() => expect(releases).toHaveLength(1));
+    server.state.rows.splice(1, 0, item("2", "朗姆"));
+    releases[0]!();
+    await waitFor(() => expect(releases).toHaveLength(2));
+    fireEvent.click(button("3", /^确认/)!);
+    await waitFor(() => expect(button("3", /^改回未确认/)).not.toBeNull());
+    drawn.length = 0;
+    releases[1]!();
+    await waitFor(() => expect(row("2")).not.toBeNull());
+    expect(row("3")?.textContent).toContain("已确认，还没提交");
+    expect([...document.querySelectorAll("[data-prefill-row]")].map((one) => one.getAttribute("data-prefill-row"))).toEqual(["1", "2", "3", "4"]);
+    expect(drawn).toContain("朗姆 生效起始日期");
+    expect(drawn).not.toContain("白兰地 生效起始日期");
+  });
+
+  it("单选显示中文名、交的是原值；选项没了的要重新选", async () => {
+    const server = fakeServer([tick("1", "查看合同"), tick("2", "起草合同", { fields: [field("checked", "勾选", "choice", { value: { value: "gone", label: "已停用" } })] })],
+      { view: { options: CHECK_OPTIONS } });
+    mount();
+    await openPanel();
+    await waitFor(() => expect(select("1")).not.toBeNull());
+    expect(row("1")!.children[1]!.textContent).toBe("勾选：不勾");
+    expect(row("1")!.children[2]!.textContent).toBe("勾选：勾上");
+    expect([...select("1")!.options].map((one) => one.text)).toEqual(["请选择", "勾上", "不勾"]);
+    expect(select("1")!.value).toBe("yes");
+    fireEvent.change(select("1")!, { target: { value: "no" } });
+    fireEvent.click(button("1", /^确认/)!);
+    await waitFor(() => expect(row("1")!.children[4]!.textContent).toBe("勾选：不勾"));
+    expect(server.sent("PUT", "/b1/rows/1")[0]!.body).toMatchObject({ values: { checked: "no" } });
+    expect(select("2")!.value).toBe("");
+    fireEvent.click(button("2", /^确认/)!);
+    await waitFor(() => expect(row("2")!.textContent).toContain("请选择勾选"));
+    expect(server.sent("PUT", "/b1/rows/2")).toHaveLength(0);
+  });
+
+  it("连按回车：每次确认一条，焦点到下一条的下拉；只有日期的行落在「确认」按钮上", async () => {
+    const onlyDate = { ...item("3", "营业执照"), fields: [field("until", "到期日期", "date", { value: "2027-01-01" })] };
+    const server = fakeServer([tick("1", "查看合同"), tick("2", "起草合同"), onlyDate], { view: { options: CHECK_OPTIONS } });
+    mount();
+    await openPanel();
+    await waitFor(() => expect(document.activeElement).toBe(row("1") && select("1")));
+    fireEvent.keyDown(select("1")!, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(select("2")));
+    fireEvent.keyDown(select("2")!, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(button("3", /^确认/)));
+    fireEvent.click(button("3", /^确认/)!);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("ai-prefill-progress")));
+    expect(server.calls.filter((call) => call.method === "PUT")).toHaveLength(3);
+  });
+
+  it("按住回车不放：重复发出的回车不确认，下拉和按钮都一样", async () => {
+    const server = fakeServer([tick("1", "查看合同"), item("2", "金酒")], { view: { options: CHECK_OPTIONS } });
+    mount();
+    await openPanel();
+    await waitFor(() => expect(document.activeElement).toBe(row("1") && select("1")));
+    const held = { key: "Enter", repeat: true };
+    fireEvent.keyDown(select("1")!, held);
+    fireEvent.keyDown(price("2")!, held);
+    await expect(waitFor(() => expect(server.calls.some((call) => call.method === "PUT")).toBe(true), { timeout: 200 }), "重复的回车不能确认").rejects.toThrow();
+    // 按钮的回车由浏览器变成点击，拦住默认动作就不会点。
+    expect(fireEvent.keyDown(button("1", /^确认/)!, held)).toBe(false);
+    expect(fireEvent.keyDown(button("1", /^不要这条/)!, held)).toBe(false);
+    expect(fireEvent.keyDown(button("1", /^确认/)!, { key: "Enter" })).toBe(true);
+  });
+
+  it("取到一半断网：看得见的都确认完也不能提交，写还有几条没问过；没取到的写个数", async () => {
+    let times = 0;
+    fakeServer([tick("1", "查看合同")], { view: { options: CHECK_OPTIONS, pending_count: 20, missing_count: 2 },
+      suggest: async () => { times += 1; if (times === 2) throw new TypeError("网络断开"); } });
+    mount();
+    await openPanel();
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-error")?.textContent).toContain("网络断开"));
+    fireEvent.click(button("1", /^确认/)!);
+    await waitFor(() => expect(progress()).toBe("已确认 1 条，20 条还没问过 AI"));
+    expect(submitButton().disabled).toBe(true);
+    expect(submitButton().title).toBe("还有 20 条没问过 AI，请点「没有建议的再试一次」");
+    expect(screen.queryByTestId("ai-prefill-retry")).not.toBeNull();
+    expect(screen.getByTestId("ai-prefill-panel").textContent).toContain("有 2 个权限没取到建议，请在勾选区自己核对，或点「没有建议的再试一次」");
+  });
+
+  it("取建议断网后每条都由人填好确认：不再算没问过 AI，照常能提交", async () => {
+    fakeServer([item("1", "金酒", { suggested: null }, { suggest_status: "pending" }), item("2", "朗姆", { suggested: null }, { suggest_status: "pending" })],
+      { suggest: () => Promise.reject(new Error("网络断了")) });
+    mount();
+    await openPanel();
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-error")).not.toBeNull());
+    for (const key of ["1", "2"]) {
+      fireEvent.click(button(key, /^确认/)!);
+      await waitFor(() => expect(button(key, /^改回未确认/)).not.toBeNull());
+    }
+    await waitFor(() => expect(progress()).toContain("2 条都确认完了"));
+    expect(submitButton().disabled).toBe(false);
+  });
+
+  it("填到原表单：全部确认后把行、整批输入和回报交给页面，不调录入接口；回报一次报全部待交的行", async () => {
+    let offline = true;
+    const server = fakeServer([tick("1", "查看合同"), tick("2", "起草合同"), tick("3", "删除合同"), tick("4", "归档合同")],
+      { view: { options: CHECK_OPTIONS, input: { position_name: "商务专员" } }, submitted: () => { if (offline) throw new TypeError("网络断开"); } });
+    const fillForm = vi.fn();
+    const { submitRow } = mount({ submitRow: undefined, fillForm, label: "AI 预填新模板" });
+    await waitFor(() => expect(opener()?.textContent).toBe("AI 预填新模板"));
+    await openPanel();
+    await waitFor(() => expect(row("1")).not.toBeNull());
+    expect(submitButton().textContent).toBe("填到表单里");
+    expect(submitButton().disabled).toBe(true);
+    fireEvent.change(select("3")!, { target: { value: "no" } });
+    for (const [key, name] of [["1", /^确认/], ["2", /^确认/], ["3", /^确认/], ["4", /^不要这条/]] as const) {
+      fireEvent.click(button(key, name)!);
+      await waitFor(() => expect(button(key, /^改回未确认/)).not.toBeNull());
+    }
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(fillForm).toHaveBeenCalledTimes(1));
+    expect(server.sent("POST", "/b1/submit")).toHaveLength(1);
+    expect(submitRow).not.toHaveBeenCalled();
+    const [filled, input, report] = fillForm.mock.calls[0]!;
+    expect(filled.map((one: { rowKey: string }) => one.rowKey)).toEqual(["1", "2", "3"]);
+    expect(input).toEqual({ positionName: "商务专员" });
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-panel")).toBeNull());
+    await expect(report("tpl_1")).resolves.toBe("已保存，但 AI 预填没记上，请打开这批点放弃");
+    offline = false;
+    await expect(report("tpl_1")).resolves.toBe("");
+    expect(server.sent("POST", "/b1/submitted").at(-1)!.body).toMatchObject({ row_keys: ["1", "2"], result_id: "tpl_1" });
+  });
+
+  it("填到原表单：没有要交的行时只关面板", async () => {
+    fakeServer([tick("1", "查看合同")], { view: { options: CHECK_OPTIONS } });
+    const fillForm = vi.fn();
+    mount({ submitRow: undefined, fillForm });
+    await openPanel();
+    await waitFor(() => expect(row("1")).not.toBeNull());
+    fireEvent.click(button("1", /^不要这条/)!);
+    await waitFor(() => expect(submitButton().disabled).toBe(false));
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-panel")).toBeNull());
+    expect(fillForm).not.toHaveBeenCalled();
+  });
+
+  it("分组：小标题按给的次序出现，回车按画出来的次序走", async () => {
+    fakeServer([tick("1", "查看合同"), tick("2", "起草合同"), tick("3", "删除合同")], { view: { options: CHECK_OPTIONS } });
+    mount({ group: (rows) => [["建议多加的", rows.filter((one) => one.rowKey !== "1")], ["保持不变的", rows.filter((one) => one.rowKey === "1")]] });
+    await openPanel();
+    await waitFor(() => expect(headings()).toEqual(["建议多加的", "保持不变的"]));
+    await waitFor(() => expect(document.activeElement).toBe(select("2")));
+    fireEvent.keyDown(select("2")!, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(select("3")));
+    fireEvent.keyDown(select("3")!, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(select("1")));
+  });
+
+  it("粘贴起始区：没粘文字不能取，粘了把文字交出去", async () => {
+    const onStart = vi.fn();
+    render(<AiPrefillPaste hint="一行一个。" label="货品清单" max={6000} busy={false} onStart={onStart} />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "开始取建议" }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.change(screen.getByRole("textbox", { name: "货品清单" }), { target: { value: "金酒 750ml" } });
+    fireEvent.click(screen.getByRole("button", { name: "开始取建议" }));
+    expect(onStart).toHaveBeenCalledWith("金酒 750ml");
   });
 });
 

@@ -1,6 +1,6 @@
 package com.complex.platform.aiprefill;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Repository;
 class JdbcAiPrefillBatchRepository {
 
     private static final String SELECT = "SELECT id, scene, target_key, owner_user_id, merchant_id, provider_entity_id, status, rows, model, call_size,"
-            + " single_failures, confirmed_at, created_at FROM ai_prefill_batches";
+            + " single_failures, confirmed_at, created_at, input FROM ai_prefill_batches";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -50,12 +51,12 @@ class JdbcAiPrefillBatchRepository {
 
     void insert(PrefillBatch batch) {
         jdbc.update("INSERT INTO ai_prefill_batches (id, scene, target_key, owner_user_id, merchant_id, provider_entity_id, status, rows, call_size,"
-                + " created_at) VALUES (:id, :scene, :target_key, :owner_user_id, :merchant_id, :provider_entity_id, :status, CAST(:rows AS JSONB),"
-                + " :call_size, :created_at)",
+                + " created_at, input) VALUES (:id, :scene, :target_key, :owner_user_id, :merchant_id, :provider_entity_id, :status, CAST(:rows AS JSONB),"
+                + " :call_size, :created_at, CAST(:input AS JSONB))",
                 params(batch).addValue("scene", batch.scene()).addValue("target_key", batch.target())
                         .addValue("owner_user_id", batch.ownerUserId()).addValue("merchant_id", batch.merchantId())
                         .addValue("provider_entity_id", batch.providerEntityId())
-                        .addValue("created_at", Timestamp.from(batch.createdAt())));
+                        .addValue("created_at", Timestamp.from(batch.createdAt())).addValue("input", batch.input() == null ? null : write(batch.input())));
     }
 
     void update(PrefillBatch batch) {
@@ -66,9 +67,13 @@ class JdbcAiPrefillBatchRepository {
     }
 
     private MapSqlParameterSource params(PrefillBatch batch) {
+        return new MapSqlParameterSource("id", batch.id()).addValue("status", batch.status()).addValue("call_size", batch.callSize())
+                .addValue("rows", write(batch.rows()));
+    }
+
+    private String write(Object value) {
         try {
-            return new MapSqlParameterSource("id", batch.id()).addValue("status", batch.status()).addValue("call_size", batch.callSize())
-                    .addValue("rows", json.writeValueAsString(batch.rows()));
+            return json.writeValueAsString(value);
         } catch (JsonProcessingException error) {
             throw new IllegalStateException(error);
         }
@@ -79,11 +84,13 @@ class JdbcAiPrefillBatchRepository {
     }
 
     private PrefillBatch map(ResultSet rs) throws SQLException {
+        String input = rs.getString("input");
         try {
             return new PrefillBatch(rs.getString("id"), rs.getString("scene"), rs.getString("target_key"), rs.getString("owner_user_id"),
                     rs.getString("merchant_id"), rs.getString("provider_entity_id"), rs.getString("status"),
                     json.readValue(rs.getString("rows"), new TypeReference<List<PrefillRow>>() { }), rs.getString("model"),
-                    rs.getInt("call_size"), rs.getInt("single_failures"), instant(rs, "confirmed_at"), instant(rs, "created_at"));
+                    rs.getInt("call_size"), rs.getInt("single_failures"), instant(rs, "confirmed_at"), instant(rs, "created_at"),
+                    input == null ? null : json.readValue(input, new TypeReference<Map<String, Object>>() { }));
         } catch (JsonProcessingException error) {
             throw new IllegalStateException(error);
         }

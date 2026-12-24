@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AuditDataWindowRequest;
@@ -169,6 +169,15 @@ public class AuditDataWindowService {
     /** 683-R2：给在用模板加权限码等于当场授给在用员工，其中的外审账号只能新得查看类；不加时段闸（18DK 推出项第 27 条）。 */
     void requireBeforeTemplateEdit(List<AccessUser> holders, Collection<String> added) {
         requireViewOnly(false, holders, added, false);
+    }
+
+    /** 888-R5（PGM:682）：这份模板只能放查看类——是外部审计模板或其直接复制件，或在用员工里有带外审标记的。 */
+    boolean viewOnlyTemplate(PermissionTemplate template, Collection<String> holderIds) {
+        return auditTemplate(template) || holderIds.stream().anyMatch(id -> marks(id, false));
+    }
+
+    static boolean viewOnlyCode(String code) {
+        return VIEW_ONLY.matcher(code).matches();
     }
 
     /**

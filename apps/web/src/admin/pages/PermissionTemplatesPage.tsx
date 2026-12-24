@@ -1,5 +1,6 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
+import { AiPrefillReview, type AiPrefillReport } from "../components/AiPrefillReview";
 import { groupPermissionsByMenuModule, permissionCode } from "../adminRoutes";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
@@ -11,6 +12,7 @@ import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { APPROVAL_ROUTES, approvalNamesIn, editingNamesIn, isAuditTemplate, MASTER_TEMPLATE_EDIT_NOTE } from "./permissionTemplateApproval";
+import { groupPrefillRows, PermissionPrefillStart, prefilledCodes } from "./permissionPrefill";
 
 const TEMPLATE_MANAGE_PERMISSION = "access.permission_template.manage";
 const TEMPLATE_APPLY_PERMISSION = "access.permission_template.apply";
@@ -106,6 +108,9 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
   const [newValidUntil, setNewValidUntil] = React.useState("");
   const [newSingleUse, setNewSingleUse] = React.useState(false);
   const [newPermissionCodes, setNewPermissionCodes] = React.useState<string[]>([]);
+  // 第 888 条 888-R5：AI 预填填到表单后，保存成功要回报的那一批；换模板、表单重读、开关新建弹窗就丢掉，免得把别的保存记到它上面。
+  const editReport = React.useRef<AiPrefillReport | null>(null);
+  const newReport = React.useRef<AiPrefillReport | null>(null);
   // 行明细抽屉：模板表整行可点 → 该模板完整字段（类型/状态/有效性中文·权限点列全）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
@@ -153,10 +158,12 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
     setSingleUse(Boolean(next.singleUse));
     setSelectedPermissionCodes(templatePermissionCodes(next));
     setCopyName(`${displayTemplateName(next)}01`);
+    editReport.current = null;
   }, [mode, rows, selectedId]);
 
   // 权限分组与左侧菜单对应（分组逻辑与访问治理工作台新建角色共用，见 adminRoutes）。
   const groupedPermissions = React.useMemo(() => groupPermissionsByMenuModule(permissions), [permissions]);
+  const groupPrefilled = React.useMemo(() => groupPrefillRows(permissions), [permissions]);
 
   // 引导式「新建权限模板」入口：重置独立新建 state 并打开弹窗（不触碰内联编辑表单/选中态）。
   function openCreateTemplate() {
@@ -167,6 +174,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
     setNewSingleUse(false);
     setNewPermissionCodes([]);
     setCreateError("");
+    newReport.current = null;
     setCreateOpen(true);
   }
 
@@ -214,7 +222,8 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
         operatorNote: newType === "temporary" ? "后台权限模板临时授权配置" : "后台权限模板配置",
       };
       const saved = await api.post<PermissionTemplateRow>("/api/v1/access/permission-templates", body);
-      setActionResult(`保存权限模板：${saved.id}，${newPermissionCodes.length} 个权限点${newSingleUse ? "，单次有效" : ""}`);
+      const unreported = await newReport.current?.(saved.id);
+      setActionResult(`保存权限模板：${saved.id}，${newPermissionCodes.length} 个权限点${newSingleUse ? "，单次有效" : ""}${unreported ? `；${unreported}` : ""}`);
       // 新建成功后选中该模板，方便随后复制/应用（复制/应用动作依赖选中态）。
       setMode("existing");
       setSelectedId(saved.id);
@@ -268,7 +277,8 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
         operatorNote: templateType === "temporary" ? "后台权限模板临时授权配置" : "后台权限模板配置",
       };
       const saved = await api.put<PermissionTemplateRow>(`/api/v1/access/permission-templates/${encodeURIComponent(selected.id)}`, body);
-      setActionResult(`保存权限模板：${saved.id}，${selectedPermissionCodes.length} 个权限点${singleUse ? "，单次有效" : ""}`);
+      const unreported = await editReport.current?.(saved.id);
+      setActionResult(`保存权限模板：${saved.id}，${selectedPermissionCodes.length} 个权限点${singleUse ? "，单次有效" : ""}${unreported ? `；${unreported}` : ""}`);
       setMode("existing");
       setSelectedId(saved.id);
       await reload();
@@ -369,6 +379,17 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
           >＋ 新建权限模板</PermissionButton>
           <span className="admin-muted-action">下方为「选中编辑」既有模板与复制/应用；新建请用此按钮。</span>
         </div>
+        <div data-testid="permission-template-ai-new">
+          <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={[TEMPLATE_MANAGE_PERMISSION]} scene="permission_codes"
+            target="template:new" noTargetHint="" label="AI 预填新模板" group={groupPrefilled}
+            start={(create, busy) => <PermissionPrefillStart name="" busy={busy} create={create} />}
+            fillForm={(filled, input, report) => {
+              openCreateTemplate();
+              setNewName(input.positionName ?? "");
+              setNewPermissionCodes(prefilledCodes([], filled));
+              newReport.current = report;
+            }} />
+        </div>
         {/* 选中编辑既有模板（走 PUT）：字段 testid 加 -edit- 前缀，与引导弹窗内的新建字段区隔，避免同名撞号。 */}
         <div className="admin-form-row admin-permission-template-form">
           <label>模板名称
@@ -398,6 +419,16 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
           </PermissionButton>
           <span data-testid="permission-template-selected-count" className="admin-muted-action">已选 {selectedPermissionCodes.length} 个权限</span>
           {isMaster ? <span className="admin-muted-action">{MASTER_TEMPLATE_EDIT_NOTE}</span> : null}
+        </div>
+        <div data-testid="permission-template-ai-edit">
+          <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={[TEMPLATE_MANAGE_PERMISSION]} scene="permission_codes"
+            target={selected ? `template:${selected.id}` : null} noTargetHint="请先在表格中选择要编辑的模板" label="AI 预填这份模板的权限" group={groupPrefilled}
+            start={(create, busy) => <PermissionPrefillStart name={templateName} busy={busy} create={create}
+              note={isMaster ? undefined : "须审批的权限不在建议里，请先在高危授权审批里申请。"} />}
+            fillForm={(filled, _input, report) => {
+              setSelectedPermissionCodes((codes) => prefilledCodes(codes, filled));
+              editReport.current = report;
+            }} />
         </div>
 
         <div className="admin-form-row admin-permission-apply-row">
@@ -488,7 +519,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
         submitLabel="保存模板"
         submitting={createSaving}
         error={createError || undefined}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => { newReport.current = null; setCreateOpen(false); }}
         onSubmit={() => void createTemplate()}
         steps={[
           {

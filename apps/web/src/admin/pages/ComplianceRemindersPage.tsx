@@ -1,5 +1,6 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
+import { AiPrefillPaste, AiPrefillReview, type AiPrefillRow } from "../components/AiPrefillReview";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { Tabs } from "antd";
 import { useAdminResource } from "../hooks/useAdminResource";
@@ -91,21 +92,22 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
   const [grantError, setGrantError] = React.useState<string | undefined>();
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
+  const load = async () => {
+    const settled = await Promise.allSettled(complianceApiPaths.map((path) => api.get<unknown>(path)));
+    const at = (index: number): unknown => {
+      const outcome = settled[index];
+      return outcome && outcome.status === "fulfilled" ? outcome.value : [];
+    };
+    setData({
+      reminders: asRows<Reminder>(at(0)),
+      keyDates: asRows<ContractKeyDate>(at(1)),
+      expiryItems: asRows<ExpiryItem>(at(2)),
+      typeConfigs: asRows<TypeConfig>(at(3)),
+      merchants: asRows<MerchantAdmissionRow>(at(4)),
+    });
+  };
   const { loading, error, reload } = useAdminResource(
-    async () => {
-      const settled = await Promise.allSettled(complianceApiPaths.map((path) => api.get<unknown>(path)));
-      const at = (index: number): unknown => {
-        const outcome = settled[index];
-        return outcome && outcome.status === "fulfilled" ? outcome.value : [];
-      };
-      setData({
-        reminders: asRows<Reminder>(at(0)),
-        keyDates: asRows<ContractKeyDate>(at(1)),
-        expiryItems: asRows<ExpiryItem>(at(2)),
-        typeConfigs: asRows<TypeConfig>(at(3)),
-        merchants: asRows<MerchantAdmissionRow>(at(4)),
-      });
-    },
+    load,
     { onError: setGlobalError, fallbackMessage: "合规到期台账读取失败", onStart: () => setGlobalError(null) },
   );
 
@@ -158,6 +160,23 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
       setActionResult({ action: "compliance_expiry_item_created", itemName: expiryForm.itemName });
       reload();
     } catch (e) { setGlobalError((e as Error).message); }
+  };
+
+  // 第 888 条 888-R7（PGM:531「超过宽限期仍未更新的一律阻断」）：确认了的一张证照照办理方式走原来的续期或新建接口。
+  const submitPrefilled = async (row: AiPrefillRow, idempotencyKey: string) => {
+    const value = (key: string) => {
+      const found = row.fields.find((field) => field.key === key)?.value;
+      return (typeof found === "object" ? found?.value : found) ?? null;
+    };
+    // 请求编号只能用驼峰键：写成蛇形会被客户端自动生成的编号盖掉，重交就会多登记一张。
+    const common = { idempotencyKey, validFrom: value("valid_from"), validTo: value("valid_to"), documentNo: value("document_no") };
+    const handling = String(value("handling"));
+    const saved = handling === "new"
+      ? await api.post<ExpiryItem>("/api/v1/compliance/expiry-items", { ...common, subjectType: "merchant", subjectId: value("merchant_id"),
+        merchantId: value("merchant_id"), itemType: value("item_type"), itemName: value("item_name"), humanConfirmed: true, ownerUserId: user.id,
+        sourceType: row.fields.some((field) => field.suggested != null) ? "ai_suggestion" : "manual" })
+      : await api.post<ExpiryItem>(`/api/v1/compliance/expiry-items/${encodeURIComponent(handling)}/renewal`, common);
+    return saved.id;
   };
 
   function openConfigEditor(config: TypeConfig) {
@@ -406,16 +425,21 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
           <label>有效期止<input type="date" data-testid="compliance-expiry-valid-to" value={expiryForm.validTo} onChange={(e) => setExpiryForm({ ...expiryForm, validTo: e.target.value })} /></label>
           <PermissionButton permissionsState={effectivePermissions} permissions={EXPIRY_MANAGE} data-testid="compliance-expiry-create" onClick={() => void createExpiryItem()}>补录证照到期</PermissionButton>
         </div>
+        {/* 交完只换数据、不走 reload：整页重载会把复核面板和没交成功的原因一起收掉。 */}
+        <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={EXPIRY_MANAGE} scene="expiry_item" target="new" noTargetHint=""
+          label="AI 预填证照" submitRow={submitPrefilled} onSubmitted={() => void load()}
+          start={(create, busy) => <AiPrefillPaste label="证照文字" max={100000} busy={busy} onStart={(text) => create({ input: { text } })}
+            hint="系统不识别扫描件和图片，请从电子稿复制文字。请先去掉个人姓名和住址。一张证照写在一起，两张之间空一行。" />} />
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="compliance-expiry-items-table">
-            <thead><tr><th>商户</th><th>证照名称</th><th>类型</th><th>编号</th><th>有效期止</th><th>到期动作</th><th>状态</th><th>详情</th><th>操作</th></tr></thead>
+            <thead><tr><th>商户</th><th>证照名称</th><th>类型</th><th>编号</th><th>有效期止</th><th>到期动作</th><th>来源</th><th>状态</th><th>详情</th><th>操作</th></tr></thead>
             <tbody>
               {expiryItems.slice(0, 100).map((row) => (
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`compliance-expiry-row-${row.id}`}
                   onClick={() => openExpiryDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openExpiryDetail(row); } }}>
                   <td>{merchantName(row.merchantId)}</td><td>{row.itemName ?? "-"}</td><td>{cLabel(ITEM_TYPE_LABELS, row.itemType)}</td><td>{row.documentNo ?? "-"}</td>
-                  <td>{cnDate(row.validTo)}</td><td>{formatBusinessStatus(row.expiryAction)}</td><td>{formatBusinessStatus(row.status)}</td>
+                  <td>{cnDate(row.validTo)}</td><td>{formatBusinessStatus(row.expiryAction)}</td><td>{cLabel(SOURCE_LABELS, row.sourceType)}</td><td>{formatBusinessStatus(row.status)}</td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看证照到期详情" onClick={(event) => { event.stopPropagation(); openExpiryDetail(row); }}>查看详情</button></td>
                 <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                   <PermissionButton permissionsState={effectivePermissions} permissions={EXPIRY_MANAGE} data-testid={`compliance-expiry-renew-${row.id}`}

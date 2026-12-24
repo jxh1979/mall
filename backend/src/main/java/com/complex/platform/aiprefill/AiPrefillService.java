@@ -1,6 +1,6 @@
 package com.complex.platform.aiprefill;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.LocalLlmClient;
@@ -9,6 +9,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.evidence.AuditEventService;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,8 +59,12 @@ public class AiPrefillService {
     }
 
     /** 页面用的批次；ownerName 既是发起人也是逐条确认的人，写「姓名（账号）」（规矩 40），没有员工档案的只写账号。 */
-    public record BatchView(String id, String scene, String target, String status, String ownerName, String model, int pendingCount,
-                            List<PrefillRow> rows, Instant confirmedAt, Instant createdAt) {
+    public record BatchView(String id, String scene, String target, String status, String ownerName, String model, int pendingCount, int missingCount,
+                            List<PrefillRow> rows, List<Options> options, Map<String, Object> input, Instant confirmedAt, Instant createdAt) {
+    }
+
+    /** 一个单选字段的可选项，每项是原值和中文名。 */
+    public record Options(String fieldKey, List<Map<String, String>> choices) {
     }
 
     public record Current(boolean aiEnabled, boolean canStart, String cannotStartReason, BatchView batch) {
@@ -89,8 +94,9 @@ public class AiPrefillService {
         if (!model.available()) {
             throw ApiException.conflict("AI_PREFILL_DISABLED", AI_OFF);
         }
+        Map<String, Object> input = scene.input(start);
         PrefillBatch batch = new PrefillBatch(UUID.randomUUID().toString(), sceneCode, target, actor, owner.merchantId(), owner.providerEntityId(),
-                PrefillBatch.REVIEWING, scene.rows(owner, start), null, scene.callSize(), 0, null, Instant.now());
+                PrefillBatch.REVIEWING, scene.rows(owner, target, start), null, scene.callSize(), 0, null, Instant.now(), input);
         try {
             tx.executeWithoutResult(status -> {
                 repository.insert(batch);
@@ -135,26 +141,29 @@ public class AiPrefillService {
             return view(batch);
         }
         LocalLlmJson answer = model.suggestJson(scene.systemPrompt(), scene.prompt(batch, call));
-        Map<String, PrefillRow.Suggestion> suggestions = answer.available() ? scene.parse(call, answer.content()) : null;
+        Map<String, PrefillRow.Suggestion> suggestions = answer.available()
+                ? named(scene, batch, call, scene.parse(batch, call, answer.content())) : null;
         String failure = suggestions != null ? null : answer.available() ? "invalid_response" : answer.reason();
         Set<String> keys = call.stream().map(PrefillRow::rowKey).collect(Collectors.toSet());
         PrefillBatch next = change(id, locked -> applied(locked, keys, suggestions, failure, answer.model()));
         if (failure != null && (GIVE_UP.contains(failure) || next.singleFailures() >= MAX_FAILURES)) {
-            audit.recordFailure("ai_prefill.failed", scene.permissionCode(), BUSINESS_TYPE, id, null, null, failure);
+            audit.recordFailure("ai_prefill.failed", scene.permissionCode(batch.target()), BUSINESS_TYPE, id, null, null, failure);
         }
         return view(next);
     }
 
     /**
-     * 一次调用的结果写回批次：拿到的逐条写建议，漏答、答错的那几条标没有建议；超时或答非所问，多于一条的减半重取、只剩一条的标没有建议；
+     * 一次调用的结果写回批次：拿到的逐条写建议，漏答、答错的那几条标没有建议（候选行没提到的去掉）；超时或答非所问，多于一条的减半重取、只剩一条的标没有建议；
      * 连不上，或只剩一条仍连续三次失败，剩下的全标没有建议，不让人干等。
      */
     static PrefillBatch applied(PrefillBatch batch, Set<String> keys, Map<String, PrefillRow.Suggestion> suggestions, String failure, String model) {
         Predicate<PrefillRow> waiting = row -> row.pending() && keys.contains(row.rowKey());
         String used = model == null ? batch.model() : model;
         if (failure == null) {
-            return batch.called(batch.rows().stream().map(row -> !waiting.test(row) ? row : suggestions.containsKey(row.rowKey())
-                    ? row.suggested(suggestions.get(row.rowKey())) : row.suggestStatus(PrefillRow.NONE)).toList(), used, batch.callSize(), 0);
+            return batch.called(batch.rows().stream()
+                    .filter(row -> !row.optional() || !waiting.test(row) || suggestions.containsKey(row.rowKey()))
+                    .map(row -> !waiting.test(row) ? row : suggestions.containsKey(row.rowKey())
+                            ? row.suggested(suggestions.get(row.rowKey())) : row.suggestStatus(PrefillRow.NONE)).toList(), used, batch.callSize(), 0);
         }
         boolean giveUp = GIVE_UP.contains(failure);
         if (!giveUp && keys.size() > 1) {
@@ -178,7 +187,7 @@ public class AiPrefillService {
             if (row.resultId() != null) {
                 throw ApiException.conflict("AI_PREFILL_ROW_SUBMITTED", "这条已经提交成功，不能再改");
             }
-            PrefillRow next = (PrefillRow.ACCEPT.equals(decision) ? scene.accept(locked, row, values == null ? Map.of() : values) : row)
+            PrefillRow next = (PrefillRow.ACCEPT.equals(decision) ? scene.accept(locked, row, chosen(scene, locked, row, values == null ? Map.of() : values)) : row)
                     .decided(decision, Instant.now());
             PrefillBatch changed = locked.rows(r -> r.rowKey().equals(rowKey) ? next : r);
             return decision == null ? changed.status(PrefillBatch.REVIEWING, null) : changed.doneWhenFinished();
@@ -192,7 +201,8 @@ public class AiPrefillService {
             requireOpen(locked);
             long undecided = undecided(locked);
             if (undecided > 0) {
-                throw ApiException.conflict("AI_PREFILL_UNCONFIRMED", "还有 " + undecided + " 条没确认，全部确认后才能提交");
+                boolean unasked = locked.rows().stream().anyMatch(row -> row.hidden() && row.pending());
+                throw ApiException.conflict("AI_PREFILL_UNCONFIRMED", "还有 " + undecided + " 条没确认" + (unasked ? "或没问过 AI" : "") + "，全部确认后才能提交");
             }
             List<PrefillRow> sending = locked.rows().stream().filter(row -> row.accepted() && row.resultId() == null).toList();
             Map<String, PrefillRow> reread = scene.reread(locked, sending).stream().collect(Collectors.toMap(PrefillRow::rowKey, Function.identity()));
@@ -299,7 +309,54 @@ public class AiPrefillService {
     }
 
     private static long undecided(PrefillBatch batch) {
-        return batch.rows().stream().filter(row -> row.decision() == null).count();
+        return batch.rows().stream().filter(PrefillRow::undecided).count();
+    }
+
+    /** 模型给的单选原值配上中文名；不在可选项里的丢掉，这个字段就没有建议。 */
+    private static Map<String, PrefillRow.Suggestion> named(PrefillScene scene, PrefillBatch batch, List<PrefillRow> rows,
+                                                            Map<String, PrefillRow.Suggestion> given) {
+        if (given == null) {
+            return null;
+        }
+        Map<String, List<Map<String, String>>> options = scene.choices(batch);
+        Map<String, PrefillRow.Suggestion> named = new HashMap<>();
+        for (PrefillRow row : rows) {
+            PrefillRow.Suggestion one = given.get(row.rowKey());
+            if (one != null) {
+                Map<String, Object> values = new HashMap<>(one.values());
+                row.fields().stream().filter(PrefillRow.Field::single)
+                        .forEach(field -> values.computeIfPresent(field.key(), (key, value) -> option(options, key, value)));
+                named.put(row.rowKey(), new PrefillRow.Suggestion(values, one.reason()));
+            }
+        }
+        return named;
+    }
+
+    /** 人交的单选原值配上中文名；不在可选项里的 400。 */
+    private static Map<String, Object> chosen(PrefillScene scene, PrefillBatch batch, PrefillRow row, Map<String, Object> values) {
+        if (row.fields().stream().noneMatch(PrefillRow.Field::single)) {
+            return values;
+        }
+        Map<String, List<Map<String, String>>> options = scene.choices(batch);
+        Map<String, Object> next = new HashMap<>(values);
+        for (PrefillRow.Field field : row.fields()) {
+            if (field.single() && next.get(field.key()) != null) {
+                Map<String, String> option = option(options, field.key(), next.get(field.key()));
+                if (option == null) {
+                    throw ApiException.badRequest("VALIDATION_FAILED", "「" + field.label() + "」选的不在可选项里，请重新选");
+                }
+                next.put(field.key(), option);
+            }
+        }
+        return next;
+    }
+
+    private static Map<String, String> option(Map<String, List<Map<String, String>>> options, String key, Object value) {
+        return options.getOrDefault(key, List.of()).stream().filter(option -> value.equals(PrefillRow.raw(option))).findFirst().orElse(null);
+    }
+
+    private static List<PrefillRow> shown(PrefillBatch batch) {
+        return batch.rows().stream().filter(row -> !row.hidden()).toList();
     }
 
     private PrefillBatch change(String id, UnaryOperator<PrefillBatch> step) {
@@ -311,28 +368,33 @@ public class AiPrefillService {
         });
     }
 
+    /** 整批输入与可选项只给本人；候选行没有建议的不给，只报个数。 */
     private BatchView view(PrefillBatch batch) {
+        boolean mine = owned(batch);
+        List<Options> options = !mine || !batch.open() ? List.of() : scene(batch.scene()).choices(batch).entrySet().stream()
+                .map(one -> new Options(one.getKey(), one.getValue())).toList();
         String owner = batch.ownerUserId();
         String name = names.staffNames(List.of(owner)).get(owner);
         return new BatchView(batch.id(), batch.scene(), batch.target(), batch.status(), name == null ? owner : name + "（" + owner + "）", batch.model(),
-                (int) batch.rows().stream().filter(PrefillRow::pending).count(), batch.rows(), batch.confirmedAt(), batch.createdAt());
+                (int) count(batch, PrefillRow::pending), (int) count(batch, row -> row.hidden() && !row.pending()), shown(batch), options,
+                mine ? batch.input() : null, batch.confirmedAt(), batch.createdAt());
     }
 
     /** 留痕只写条数与模型名，不写任何价格（BSM:1672 查看价格单独授权，操作日志不核价格权限）。 */
     private void record(String event, PrefillBatch batch) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("scene", batch.scene());
-        detail.put("total_count", batch.rows().size());
+        detail.put("total_count", shown(batch).size());
         if (batch.model() != null) {
             detail.put("model", batch.model());
         }
         if (!"ai_prefill.batch.created".equals(event)) {
             detail.put("as_suggested_count", count(batch, row -> row.accepted() && row.hasSuggestion() && row.asSuggested()));
             detail.put("changed_count", count(batch, row -> row.accepted() && row.hasSuggestion() && !row.asSuggested()));
-            detail.put("filled_by_hand_count", count(batch, row -> row.accepted() && !row.hasSuggestion()));
+            detail.put("filled_by_hand_count", count(batch, row -> row.accepted() && !row.hasSuggestion() && !row.hidden()));
             detail.put("skipped_count", count(batch, row -> PrefillRow.SKIP.equals(row.decision())));
         }
-        audit.recordSuccess(event, scene(batch.scene()).permissionCode(), BUSINESS_TYPE, batch.id(), null, null, detail);
+        audit.recordSuccess(event, scene(batch.scene()).permissionCode(batch.target()), BUSINESS_TYPE, batch.id(), null, null, detail);
     }
 
     private static long count(PrefillBatch batch, Predicate<PrefillRow> test) {

@@ -2609,7 +2609,9 @@ body[data-sensitive="true"] textarea {
 .admin-prefill-choices { display: flex; flex-wrap: wrap; gap: 6px 18px; max-height: 240px; margin: 8px 0; overflow-y: auto; }
 .admin-prefill-table td { height: auto; padding-top: 10px; padding-bottom: 10px; vertical-align: top; }
 .admin-prefill-table label { display: grid; gap: 4px; margin-bottom: 8px; font-size: 12.5px; color: var(--adm-text-2); }
-.admin-prefill-table input { scroll-margin: 120px 0 40px; height: 36px; padding: 0 10px; font-size: 13.5px; color: var(--adm-text); background: var(--adm-surface); border: 1px solid var(--adm-border-strong); border-radius: 8px; }
+.admin-prefill-table input, .admin-prefill-table select { scroll-margin: 120px 0 40px; height: 36px; padding: 0 10px; font-size: 13.5px; color: var(--adm-text); background: var(--adm-surface); border: 1px solid var(--adm-border-strong); border-radius: 8px; }
+/* 粘贴框按默认宽度只有十几个字，一行一条的文字会折得看不出是几行。 */
+.admin-prefill-panel textarea { width: min(680px, 72vw); }
 .admin-prefill-notice { color: var(--adm-warn); }
 .admin-prefill-problem { color: var(--adm-danger); }
 
@@ -2617,7 +2619,8 @@ body[data-sensitive="true"] textarea {
   .admin-prefill-panel { max-width: calc(100vw - 32px); }
   /* 窄屏整页滚动，贴顶不起作用，改为固定在屏幕底部。 */
   .admin-prefill-bar { position: fixed; inset: auto 0 0; margin: 0; }
-  .admin-prefill-table input { scroll-margin: 20px 0 160px; }
+  .admin-prefill-table input, .admin-prefill-table select { scroll-margin: 20px 0 160px; }
+  .admin-prefill-table select { width: 100%; }
   .admin-prefill-table thead { display: none; }
   .admin-prefill-table, .admin-prefill-table tbody, .admin-prefill-table tr, .admin-prefill-table td { display: block; }
   .admin-prefill-table tr { padding: 10px 0; border-bottom: 1px solid var(--adm-border); }

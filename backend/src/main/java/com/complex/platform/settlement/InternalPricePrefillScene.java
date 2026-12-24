@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.MerchantDataReadScope;
@@ -98,7 +98,7 @@ public class InternalPricePrefillScene implements PrefillScene {
     }
 
     @Override
-    public String permissionCode() {
+    public String permissionCode(String target) {
         return InternalPriceScope.SUBMIT;
     }
 
@@ -129,7 +129,7 @@ public class InternalPricePrefillScene implements PrefillScene {
     }
 
     @Override
-    public List<PrefillRow> rows(Owner owner, Start start) {
+    public List<PrefillRow> rows(Owner owner, String target, Start start) {
         if (owner.merchantId() != null ? !catalog.merchantExists(owner.merchantId()) : !catalog.businessEntityExists(owner.providerEntityId())) {
             throw invalid("没有找到这家提供方");
         }
@@ -219,7 +219,7 @@ public class InternalPricePrefillScene implements PrefillScene {
 
     /** 建议价须大于 0、最多两位小数、换成分不溢出；0 元算没有建议（ENUM:53 让利须商户自己确认）。 */
     @Override
-    public Map<String, Suggestion> parse(List<PrefillRow> rows, JsonNode content) {
+    public Map<String, Suggestion> parse(PrefillBatch batch, List<PrefillRow> rows, JsonNode content) {
         JsonNode items = content.path("items");
         if (!items.isArray()) {
             return null;

@@ -1,11 +1,12 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
+import { AiPrefillPaste, AiPrefillReview, type AiPrefillRow } from "../components/AiPrefillReview";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { useAdminResource } from "../hooks/useAdminResource";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import type { AdminPageProps, BarProductRow, BarProductCategoryRow, InventoryItemRow, StockBalanceRow } from "../types";
-import { PermissionButton } from "../security/Can";
+import { PermissionButton, useCan } from "../security/Can";
 import { RowActions, type RowAction } from "../components/RowActions";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { FormModal } from "../components/FormModal";
@@ -108,6 +109,10 @@ export function BarProductsPage({ api, user, setActionResult, setGlobalError, ef
   // 引导式流程 phase-3：新建商品/新建分类收起为主按钮，点击弹出分步引导（GuidedFlowModal）。
   const [productOpen, setProductOpen] = React.useState(false);
   const [categoryOpen, setCategoryOpen] = React.useState(false);
+  // 第 888 条 888-R6：AI 预填给哪家酒吧录；挂商户的就是本店，只有平台管理员要选（别人读酒吧清单会 403）。
+  const [prefillPicked, setPrefillPicked] = React.useState("");
+  const prefillBar = user.merchantId || prefillPicked;
+  const choosesPrefillBar = useCan(effectivePermissions, ["bar.product.manage"]) && !user.merchantId && user.accountType === "platform_admin";
   // 第十八批 AK 段第 221 条 221-R3：沽清弹框（要沽清的商品、档位、原因）与送主管复核后的提示。
   const [soldOutTarget, setSoldOutTarget] = React.useState<BarProductRow | null>(null);
   const [soldOutType, setSoldOutType] = React.useState<SoldOutType | "">("");
@@ -370,6 +375,31 @@ export function BarProductsPage({ api, user, setActionResult, setGlobalError, ef
     }
   }
 
+  /** 888-R6：AI 预填确认过的一条，走原新建接口；「扣哪个库存」的值是「物料编号|库位编号」，空着就是不扣库存。 */
+  async function submitPrefilled(row: AiPrefillRow, idempotencyKey: string): Promise<string> {
+    const value = (key: string) => {
+      const found = row.fields.find((field) => field.key === key)?.value ?? null;
+      return typeof found === "object" ? found?.value ?? null : found;
+    };
+    const stock = value("stock");
+    const cut = String(stock).indexOf("|");
+    const created = await api.post<BarProductRow>("/api/v1/bar/products", {
+      idempotencyKey,
+      barId: prefillBar,
+      productName: value("product_name"),
+      category: value("category"),
+      categoryId: value("category_id"),
+      priceCent: value("price_cent"),
+      status: "active",
+      catalogItemCode: value("catalog_item_code"),
+      stockDeductionRequired: stock !== null,
+      inventoryItemId: stock && String(stock).slice(0, cut),
+      stockLocationId: stock && String(stock).slice(cut + 1),
+      standardPourVolume: value("standard_pour_volume"),
+    });
+    return created.id;
+  }
+
   async function changeCategory(row: BarProductRow, categoryId: string) {
     try {
       await api.post(`/api/v1/bar/catalog/products/${row.id}/category`, { categoryId: categoryId || null });
@@ -481,7 +511,13 @@ export function BarProductsPage({ api, user, setActionResult, setGlobalError, ef
           <PermissionButton permissionsState={effectivePermissions} permissions={["bar.product.manage"]} data-testid="bar-product-create-open" onClick={() => { setFormError(null); setProductOpen(true); }}>
             ＋ 新建商品
           </PermissionButton>
+          {choosesPrefillBar ? <label><span>AI 预填给哪家酒吧</span><BarVenueSelect api={api} testId="bar-product-prefill-bar" value={prefillPicked} onChange={setPrefillPicked} setGlobalError={setGlobalError} /></label> : null}
         </div>
+        <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={["bar.product.manage"]} scene="bar_product"
+          target={prefillBar ? `bar:${prefillBar}` : null} noTargetHint={choosesPrefillBar ? "请先选酒吧" : "暂只能由商户账号办理"} label="AI 预填新商品"
+          start={(create, busy) => <AiPrefillPaste hint="一行一个商品，请从电子菜单或货品清单复制文字；系统不识别图片" label="菜单或货品清单文字"
+            max={100_000} busy={busy} onStart={(text) => create({ input: { text } })} />}
+          submitRow={submitPrefilled} onSubmitted={() => void reload()} />
         <GuidedFlowModal
           open={productOpen}
           title="新建商品"

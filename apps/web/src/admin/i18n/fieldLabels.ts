@@ -1,4 +1,4 @@
-// 文件版本：V1.14
+// 文件版本：V1.15
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3451,6 +3451,16 @@ export const FIELD_LABELS: Record<string, string> = {
   row_keys: "提交成功的行",
   retry_missing: "没有建议的再试一次",
   batch: "批次",
+  field_key: "字段",
+  choices: "可选值",
+  missing_count: "没取到建议的条数",
+  input: "整批输入",
+  optional: "候选",
+  position_name: "岗位或角色名称",
+  duties: "职责说明",
+  party_text: "写着公司和店的句子",
+  date_text: "写着日期的句子",
+  checked: "勾选",
   space_options: "可选铺位",
   on_plan: "已在图上",
   shapes: "图上区域",
@@ -4226,7 +4236,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 CT 段第 424 条收尾复核（PGM:291「用户看到的每一处文字都是中文，含状态、枚举……」）：储值流水类型（同后端 chk_csvt_type 闭集），
   //   中文名逐字同 StoredValueLedgerPage 的 TXN_LABELS；柜台开卡充值与柜台退卡的结果区同用。
   txn_type: { topup: "充值", consume: "消费", consume_reversal: "退款回冲", refund: "退卡", adjust: "调整" },
-  scene: { claim: "在线领取核销", transfer: "转让给他人", renew: "转存（延期）", deposit: "存酒登记隐私同意" },
+  scene: { claim: "在线领取核销", transfer: "转让给他人", renew: "转存（延期）", deposit: "存酒登记隐私同意", internal_price: "内部结算价", permission_codes: "权限勾选", contract_draft: "合同起草", expiry_item: "证照录入", bar_product: "酒吧商品", stock_item: "库存物料" },
   // 18AP 收尾复核修正：人工例外取酒命中的消费历史条件、营销确认依据（StoredWinePage 同名用词）、存酒有效期与转存参数键（NotificationWindowsPage 同名用词）。
   history_condition: { orders_within_1m: "近 1 个月笔数达标", orders_within_3m: "近 3 个月笔数达标", orders_total: "累计笔数达标" },
   marketing_confirm_basis: { attributed_marketer: "该客户对应的营销人员确认", marketer_supervisor: "营销已离职，由其直接上级确认", on_duty_marketing_supervisor: "无归属营销，由当班营销主管确认" },
