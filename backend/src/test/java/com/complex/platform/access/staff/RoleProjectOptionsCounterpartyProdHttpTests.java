@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,11 +9,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,6 +138,7 @@ class RoleProjectOptionsCounterpartyProdHttpTests {
         String scheme = data(send(payroll, post(PAYROLL + "/schemes"), scheme(worker))).path("id").asText();
         assertThat(ids(payroll, PAYROLL + "/schemes?user_id=" + worker)).contains(scheme);
         var approved = PayrollApprovedFactsFixture.createForSubject(jdbc, json, worker, project, merchant, counterparty, "usr_rpo_pay_" + s, MONTH, 500_000, 0, null);
+        InternalPayDayFixtures.salary(jdbc, project, 5, LocalDate.of(2001, 1, 1));
         String facts = data(send(payroll, post(PAYROLL + "/period-facts"), period(worker, approved))).path("id").asText();
         assertThat(ids(payroll, PAYROLL + "/period-facts?user_id=" + worker + "&month=" + MONTH)).contains(facts, approved.facts());
         String calculation = data(send(payroll, post(PAYROLL + "/calculations"), settle(worker, approved.facts(), null, null))).path("id").asText();
@@ -333,7 +336,6 @@ class RoleProjectOptionsCounterpartyProdHttpTests {
         body.put("cycle_end", MONTH + "-31");
         body.put("cycle_standard_minutes", 0);
         body.put("rest_compensated_minutes", Map.of());
-        body.put("agreed_due_date", "2025-08-05");
         body.put("reason", "联营店员工计薪期");
         return body;
     }

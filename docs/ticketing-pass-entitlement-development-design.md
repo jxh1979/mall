@@ -1,10 +1,10 @@
-# 票务通票、权益、核销与结算开发设计 V0.21
+# 票务通票、权益、核销与结算开发设计 V0.22
 
 > **核销口径**：核销记录只有成功／拒绝（规则不允许）／失败（设备或网络原因）／已冲正／待复核／异常六态。检票环节内部扫码即核销，不设先校验、后确认的两次操作，也不设中间态；系统不提供人工放行。
 
 > **口径修订（2026-08-06 R10）：「场次容量」已废止**——BSM「容量控制」条 明确「**只按单个游乐项目的实时在玩人数控制容量，不再按场次/时段或点位/设备另设容量；排队人数不占用容量**」（DEC-R5-2026-08-04-04；R8 用户裁决 D-02）。本文原「场次容量」一律改称「**项目容量（实时在玩人数）**」；双阈值不变（运营容量软上限告警放行、安全容量硬上限阻断并自动停运）。仍按场次/时段或点位/设备维度罗列的页面、接口、组件与字段只作历史结构参考，容量口径一律以本条为准，相关字段待代码轮下线，期间不得据以新增受控维度。
 
-> 版本：V0.21 ｜ 最后更新：2026-12-24 ｜ 覆盖迁移基线：见各小节迁移号（当前仓库最新 V385）｜ 状态：现行
+> 版本：V0.22 ｜ 最后更新：2026-12-24 ｜ 覆盖迁移基线：见各小节迁移号（当前仓库最新 V385）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -167,9 +167,9 @@ erDiagram
 
 支付时限是全平台统一可配的业务参数，出厂默认 5 分钟，上下限出厂为 1 至 30 分钟。
 
-> **当前实现缺口**：`TicketOrderExpiryJob` 对 `ticket.order.expiry.unpaid-timeout-minutes` 的 Java 缺省值仍是 30 分钟，生产配置未覆盖为出厂默认 5 分钟，也未实现 1 至 30 分钟的配置边界校验；须按上句修复，当前代码不得反向定义业务默认值。
+> **当前实现（第十八批 GC 段第 1101 条，2026-12-24）**：时限和上下限存在 `ticket_qr_refresh_config` 的三列里（`payment_limit_minutes`、`payment_limit_min_minutes`、`payment_limit_max_minutes`），出厂 5、1、30 分钟。有全部项目范围 `ticket.product.manage` 的人和最高权限可以在票务策略页改，保存即生效并留痕（`TicketPaymentLimitService`）。`TicketOrderExpiryJob.closeOverdueUnpaidOrders` 每分钟关一轮，每轮读最新时限，已经下的单也按最新时限算，正好满时限的不关。
 
-> **当前实现（第十八批 FK 段第 868 条，2026-12-22）**：`TicketingService.cancelExpiredUnpaidTicketOrders` 不开整批事务，`TicketOrderService.cancelExpiredUnpaidOrders` 每单各开一个事务，单笔失败记日志后继续；`TicketOrderExpiryJob` 的超时取消与过期票处理两步各自兜错。`CustomerOnlinePaymentSettlementJob` 只查创建满 30 秒、不超过 24 小时的付款单，渠道单创建后 23 小时失效（`PaymentGatewayRequest.expiresAt`）。重新发起付款不作废旧付款单，迟到付成的走 `TicketOrderService.confirmPayment` 的金额不符原路待退。接真实支付渠道时必须一并做到的两件事（渠道网络调用移到数据库事务之外且每次 3 秒内超时，渠道单按失效时刻设置）写在 `PaymentGatewayPort` 的说明里。
+> **当前实现（第十八批 FK 段第 868 条，2026-12-22）**：`TicketingService.cancelExpiredUnpaidTicketOrders` 不开整批事务，`TicketOrderService.cancelExpiredUnpaidOrders` 每单各开一个事务，单笔失败记日志后继续；关单前向渠道查单出错（超时、网络断）的，这一单本轮不关，下一轮再查（第十八批 GC 段第 1101 条）；`TicketOrderExpiryJob` 有两条定时，各自兜错：`closeOverdueUnpaidOrders` 关超时未付的单，缺省 60000 毫秒一轮（`ticket.order.expiry.scheduled.fixed-delay-ms`）；`processExpiredEntitlements` 处理过期票，固定 300000 毫秒一轮（第十八批 GC 段第 1101 条 1101-R2）。`CustomerOnlinePaymentSettlementJob` 只查创建满 30 秒、不超过 24 小时的付款单，渠道单创建后 23 小时失效（`PaymentGatewayRequest.expiresAt`）。重新发起付款不作废旧付款单，迟到付成的走 `TicketOrderService.confirmPayment` 的金额不符原路待退。接真实支付渠道时必须一并做到的三件事（渠道网络调用移到数据库事务之外且每次 3 秒内超时，渠道单按失效时刻设置，查单超时或网络不通抛异常、不当成没付款）写在 `PaymentGatewayPort` 的说明里。
 
 关键约束：
 
@@ -178,7 +178,7 @@ erDiagram
 - 退款按**票实例**判断：一张「票」= 一行 `ticket_instances`，一张票可拆出一至多行通过 `issued_entitlements.parent_ticket_id` 归属的权益；多人票人数和一人多次票次数属于票及其子权益属性，不得把单个权益行当成一张票。普通退款只允许发生在订单完全未核销时；门票或权益一经开始核销（含部分核销），除通票安全例外外，该订单不得形成“部分核销 + 部分退款”。
   - **实现约束**：`TicketRefundService.requestRefund` 的 `resolveRefundInstances` 解析 `ticket_instance_ids` 前须先检查订单是否存在任何核销事实；订单完全未核销时，`ticket_refund_lines` 才可展开所选 `ticket_instances` 的全部 `issued_entitlements` 做冲正和金额拆分。
   - **当前积分耦合缺口**：现行 `TicketVerificationService` / `LoyaltyService` 仍直接按订单核销比例确认积分。业务边界应改为票务只提交核销人次事实，由积分域按已生效票务规则计算；当前代码不得反向成为业务规则。
-- 门票到期生命周期（F-TXN-03，piece②）：系统定时任务 `TicketingService.processExpiredPaidEntitlements`（按权益 `valid_to < now` 实时判定，父票本场（订单综合体本营业日）已有入场类核销成功的权益先剔除、场次结束后下一轮再处理（第十八批 AH 段 239-R2），由 `TicketOrderExpiryJob` 触发、开关 `ticket.order.expiry.scheduled.enabled` 默认关）——
+- 门票到期生命周期（F-TXN-03，piece②）：系统定时任务 `TicketingService.processExpiredPaidEntitlements`（按权益 `valid_to < now` 实时判定，父票本场（订单综合体本营业日）已有入场类核销成功的权益先剔除、场次结束后下一轮再处理（第十八批 AH 段 239-R2），由 `TicketOrderExpiryJob.processExpiredEntitlements` 触发、开关 `ticket.order.expiry.scheduled.enabled` 默认关）——
   - **到期不退款（业务 HTML 为准）**：到期未核销款先扣一次通路费，经第三方渠道售出的再扣一次销售渠道费，余额按票种经营域归属；付款时已发的积分不收回，积分发行成本由合同销售方另行承担、不从这笔票款扣。目标业务态只允许「已过期」；当前 `processExpiredPaidEntitlements` / `forfeitEntitlement` 实际写入技术值 `forfeited`，是待修实现缺口，不得把该值解释为第七个票/权益业务状态。
   - **~~到期按票实例自动退款（2026-06-29 口径）~~ 已废止（2026-08-03）**：该口径把「到期未用」当成了退款理由，与上面两条 HTML 原文直接冲突。`TicketRefundService.autoRefundExpiredWholeTickets` 已随之删除（删前全仓 grep 确认零调用点、`npm run verify:tenant-isolation` PASS）。票种 `refundable` 只表示「**客人可申请**整票退款」，勾选与否都不影响到期处置；客人仍走人工申请 → 审批 → 确认拨付的退款链。后台勾选框与 OpenAPI `refundable` 描述已同步去掉「到期未用自动退」。
   - **退款在途与到期并行**：退款申请使用独立的 `usage_blocked`/`block_reason` 可用性阻断字段，票和权益业务状态仍只取六态。到期任务可置 `expired`，退款流程按退款单状态继续处理，不以新增 `refund_pending` 或 `forfeited` 票/权益状态承载。
@@ -1371,6 +1371,7 @@ com.complex.ticketing
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-24 | 改 | §4.2/全文版本 | 版本升至 V0.22；第十八批 GC 段第 1101 条：支付时限改由后台配置，缺口说明改为现状；关单与过期票处理拆成两条定时；渠道查单出错的那一轮不关单 | ENUM:40；BSM:521；待开发清单第 1101 条 |
 | 2026-12-24 | 改 | §6.2.1.0/全文版本 | 版本升至 V0.21；第十八批 GB 段第 1100 条 1100-R10：`ticket_price_rules` 字段表补派生价的下限 `min_value`、上限 `max_value` 和单位 | BSM:2013；BSM:521；待开发清单第 1100 条 |
 | 2026-12-22 | 改 | §10.4.1/全文版本 | 版本升至 V0.20；取酒与人工例外放酒须录瓶底标签并与存酒记录核对，两个请求体加必填 `bottle_label_value` | BSM:1074；操作员 2026-12-01 看-22「保留取酒时核对瓶身标签」；待开发清单第 652 条 |
 | 2026-12-22 | 改 | §4.2、§10A/全文版本 | 版本升至 V0.19；第十八批 FP 段第 884 条：票务积分付款成功即记给付款人、注册归集后补记，成长值按核销记给实际使用会员，退款与冲正各冲各的；到期未用票的积分不收回、发行成本不从票款扣 | BSM:746；BSM:807；ENUM:48；规矩 83（操作员 2026-12-22 积分铁律）；待开发清单第 884 条 |

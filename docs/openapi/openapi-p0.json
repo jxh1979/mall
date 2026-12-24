@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.95",
+    "version": "V1.96",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -279,7 +279,12 @@
         ],
         "operationId": "updatePermissionTemplate",
         "summary": "修改权限模板",
-        "description": "第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：本次新增的授予权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人修改的除外，不经审批、直接生效。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人改了岗位映射所引模板的权限时，在岗员工新增的须审批权限当场生效，不挂起、不建复核单，同岗原来待审、被驳回的须审批权限随之生效；只改名称不影响待审与驳回；员工显式拒绝仍优先。第 683 条 683-R2（PGM:682）：在用员工里有外审账号，而新增的权限码含他还没有的非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），点出该账号，整笔不保存；最高权限同判，不判数据时段。",
+        "description": "第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：本次新增的授予权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人修改的除外，不经审批、直接生效。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人改了岗位映射所引模板的权限时，在岗员工新增的须审批权限当场生效，不挂起、不建复核单，同岗原来待审、被驳回的须审批权限随之生效；只改名称不影响待审与驳回；员工显式拒绝仍优先。第 683 条 683-R2（PGM:682）：在用员工里有外审账号，而新增的权限码含他还没有的非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），点出该账号，整笔不保存；最高权限同判，不判数据时段。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：模板有平台管理员在用的，只有平台管理员和最高权限能改，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
+        "x-failure-codes": [
+          "GRANT_REQUIRES_APPROVAL",
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
+        ],
         "x-permission": "access.permission_template.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -320,11 +325,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-auth-context": "staff-token",
-        "x-failure-codes": [
-          "GRANT_REQUIRES_APPROVAL",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
-        ]
+        "x-auth-context": "staff-token"
       }
     },
     "/api/v1/access/permission-templates/{id}/apply": {
@@ -334,7 +335,7 @@
         ],
         "operationId": "applyPermissionTemplate",
         "summary": "应用权限模板",
-        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或所套模板是外部审计模板（含直接复制件）时，目标新得的权限含非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），整笔不套用；外包账号套外部审计模板的，已有的修改类权限须先收回，同样 409 AUDIT_ACCOUNT_VIEW_ONLY。先于时段判，最高权限同判。",
+        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或所套模板是外部审计模板（含直接复制件）时，目标新得的权限含非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），整笔不套用；外包账号套外部审计模板的，已有的修改类权限须先收回，同样 409 AUDIT_ACCOUNT_VIEW_ONLY。先于时段判，最高权限同判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-permission": "access.permission_template.apply",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -377,7 +378,8 @@
           "GRANT_EXCEEDS_OWN_PERMISSIONS",
           "GRANT_REQUIRES_APPROVAL",
           "AUDIT_DATA_WINDOW_REQUIRED",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
         ]
       }
     },
@@ -656,7 +658,7 @@
         ],
         "operationId": "createTemporaryGrant",
         "summary": "临时授权",
-        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记时，所授权限含他还没有的非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不发授权；先于时段判，最高权限同判。",
+        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记时，所授权限含他还没有的非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不发授权；先于时段判，最高权限同判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-permission": "access.temporary_grant.create",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -675,6 +677,9 @@
           "400": {
             "$ref": "#/components/responses/Error"
           },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -686,7 +691,8 @@
         "x-failure-codes": [
           "GRANT_EXCEEDS_OWN_PERMISSIONS",
           "AUDIT_DATA_WINDOW_REQUIRED",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
         ]
       }
     },
@@ -697,6 +703,10 @@
         ],
         "operationId": "revokeTemporaryGrant",
         "summary": "撤销临时授权",
+        "description": "第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
+        "x-failure-codes": [
+          "PLATFORM_ADMIN_REQUIRED"
+        ],
         "x-permission": "access.temporary_grant.revoke",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -1459,6 +1469,380 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/access/platform-admins": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "operationId": "getPlatformAdmins",
+        "summary": "平台管理员：人数上限、在用人数与名单",
+        "description": "第十八批 GC 段第 1103 条 1103-R1（BSM:588「人数上限由后台配置（业务参数，全平台统一可配，须同时配置上下限）」）：返回人数上限及其上下限（没填过时三个数都为空）、在用人数和在用的平台管理员名单。部署时建的那个平台管理员也算在内。只有最高权限本人能办，其他人 403 MASTER_AUTHORITY_REQUIRED，不设权限码。",
+        "x-failure-codes": [
+          "MASTER_AUTHORITY_REQUIRED"
+        ],
+        "x-permission": "authenticated",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "responses": {
+          "200": {
+            "description": "人数上限与在用名单。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PlatformAdminView"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/access/platform-admins/limit": {
+      "put": {
+        "tags": [
+          "access"
+        ],
+        "operationId": "setPlatformAdminLimit",
+        "summary": "平台管理员：填写人数上限",
+        "description": "第十八批 GC 段第 1103 条 1103-R1（BSM:588；BSM:576）：人数上限、下限、最大值和缘由都必填，须满足 1 ≤ 下限 ≤ 上限 ≤ 最大值，否则 400 VALIDATION_FAILED。保存即生效，不经审批。没有出厂值，没填之前不能新设平台管理员。可以改到比现有人数少，现有的不动，只是不能再新设。只有最高权限本人能办，其他人 403 MASTER_AUTHORITY_REQUIRED，不设权限码。成功记 access.platform_admin.limit_updated（带改前改后），返回同 getPlatformAdmins。",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "MASTER_AUTHORITY_REQUIRED"
+        ],
+        "x-permission": "authenticated",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "access.platform_admin.limit_updated",
+        "x-audit-event-failure": "access.platform_admin.limit_update_failed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "limit_value",
+                  "min_value",
+                  "max_value",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "limit_value": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "人数上限。"
+                  },
+                  "min_value": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "人数上限的下限，不小于 1。"
+                  },
+                  "max_value": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "人数上限的最大值。"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "缘由，必填，写进留痕。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的人数上限与在用名单。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PlatformAdminView"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/access/platform-admins/{user_id}": {
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "operationId": "appointPlatformAdmin",
+        "summary": "平台管理员：把在职员工设为平台管理员",
+        "description": "第十八批 GC 段第 1103 条 1103-R2（BSM:588、BSM:576、BSM:1464、PGM:528、PGM:682）：不新建账号，岗位、直接上级、员工档案、登录名和密码都不动，设好后他原来的登录全部失效、须重新登录。须是在用的员工账号，不挂商户，员工档案已审核，在职或试岗，有直接上级，不是外审人员；不符合或已经是平台管理员的 409 PLATFORM_ADMIN_NOT_ELIGIBLE，提示写明哪一条。人数上限没填 409 PLATFORM_ADMIN_LIMIT_NOT_CONFIGURED；在用人数已到上限 409 PLATFORM_ADMIN_LIMIT_REACHED。员工还持有日常功能以外的高危权限（含还没到生效时间的）409 PLATFORM_ADMIN_HIGH_RISK_HELD，提示列出权限名称，须先撤掉，设好后需要的再逐项单独授予。缘由没填 400 VALIDATION_FAILED；账号不存在 404 USER_NOT_FOUND。办完即生效，不经审批。只有最高权限本人能办，其他人 403 MASTER_AUTHORITY_REQUIRED，不设权限码。成功记 access.platform_admin.appointed。",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "MASTER_AUTHORITY_REQUIRED",
+          "USER_NOT_FOUND",
+          "PLATFORM_ADMIN_NOT_ELIGIBLE",
+          "PLATFORM_ADMIN_LIMIT_NOT_CONFIGURED",
+          "PLATFORM_ADMIN_LIMIT_REACHED",
+          "PLATFORM_ADMIN_HIGH_RISK_HELD"
+        ],
+        "x-permission": "authenticated",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "access.platform_admin.appointed",
+        "x-audit-event-failure": "access.platform_admin.appoint_failed",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "description": "账号编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "缘由，必填，写进留痕。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "设为之后的账号类型、状态与在用人数。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PlatformAdminChange"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/access/platform-admins/{user_id}/disable": {
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "operationId": "disablePlatformAdmin",
+        "summary": "平台管理员：停用",
+        "description": "第十八批 GC 段第 1103 条 1103-R2（BSM:588、BSM:576）：有员工档案的改回普通员工，照常上班，返回里列出他仍持有的高危权限，撤不撤由最高权限本人决定；没有员工档案的（部署时建的那个）停用账号和登录凭证。两种都让他原来的登录全部失效。没填人数上限也能停用。不是在用的平台管理员 409 PLATFORM_ADMIN_NOT_ELIGIBLE；缘由没填 400 VALIDATION_FAILED；账号不存在 404 USER_NOT_FOUND。办完即生效，不经审批。只有最高权限本人能办，其他人 403 MASTER_AUTHORITY_REQUIRED，不设权限码。成功记 access.platform_admin.disabled。停岗、离职时的收回随人事单生效，不走本操作（见 setStaffEmploymentStatus）。",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "MASTER_AUTHORITY_REQUIRED",
+          "USER_NOT_FOUND",
+          "PLATFORM_ADMIN_NOT_ELIGIBLE"
+        ],
+        "x-permission": "authenticated",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "access.platform_admin.disabled",
+        "x-audit-event-failure": "access.platform_admin.disable_failed",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "description": "账号编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "缘由，必填，写进留痕。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "停用之后的账号类型、状态、在用人数与仍持有的高危权限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PlatformAdminChange"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -19273,7 +19657,7 @@
         ],
         "operationId": "createAiPrefillBatch",
         "summary": "发起一批 AI 预填",
-        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目、手填的新条目或粘贴的文字建一批，全部行待取建议。登录即可调用，权限按场景核，共六个场景（见 AiPrefillBatch.scene）。内部结算价 internal_price：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。内部结算价一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。 第十八批 GA 段第 888 条 888-R5～R7 加五个场景，原录入接口、原权限、原审批都不变；缺下列权限码的一律 403 PERMISSION_DENIED。权限勾选 permission_codes：须持 access.permission.view，改模板与新建模板另须 access.permission_template.manage，新建角色另须 access.role.manage；改模板时 updatePermissionTemplate 必拒的先按同一错误码拒绝（404 TEMPLATE_NOT_FOUND、403 CROSS_ORG_FORBIDDEN、403 CROSS_MERCHANT_FORBIDDEN、409 TEMPLATE_REAUTHORIZATION_REQUIRED），新建模板、新建角色时平台管理员以外的账号没有项目归属 403 PROJECT_SCOPE_REQUIRED；改模板的候选里不列本人没有的、须审批的（最高权限除外）和外部审计模板里非查看类的权限，新建角色只列本人有的。酒吧商品 bar_product：须持 bar.product.manage，挂商户的账号只能给本店做（403 CROSS_MERCHANT_FORBIDDEN），平台管理员任选酒吧，其他不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED；内部结算价条目、扣哪个库存两项另须本人持 bar.internal_settlement_price.view、inventory.stock.view，没有的不出这一项。库存物料 stock_item：须持 inventory.stock.move，归属同 createInventoryItem，不挂商户的账号里只有平台管理员能做，其他 403 MERCHANT_SCOPE_REQUIRED。合同起草 contract_draft：须持 contract.draft.manage、merchant.profile.view、entity.binding.view，商户账号与外部人员账号 403 PLATFORM_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；固定八条。证照录入 expiry_item：须持 compliance.expiry_item.manage，外部人员账号 403 MERCHANT_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；空一行算下一张。文字没填或超过上限（见 AiPrefillBatchCreateRequest.input）400 VALIDATION_FAILED。粘贴的文字先隐去个人信息再存（PGM:686）：岗位职责、菜单与货品清单隐去手机号、证件号、账号、邮箱，合同与证照另按标签隐去姓名、住址、账户；合同只存写着公司和店的句子与写着日期的句子，整份不存。",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目、手填的新条目或粘贴的文字建一批，全部行待取建议。登录即可调用，权限按场景核，共六个场景（见 AiPrefillBatch.scene）。内部结算价 internal_price：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。内部结算价一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。 第十八批 GA 段第 888 条 888-R5～R7 加五个场景，原录入接口、原权限、原审批都不变；缺下列权限码的一律 403 PERMISSION_DENIED。权限勾选 permission_codes：须持 access.permission.view，改模板与新建模板另须 access.permission_template.manage，新建角色另须 access.role.manage；改模板时 updatePermissionTemplate 必拒的先按同一错误码拒绝（404 TEMPLATE_NOT_FOUND、403 CROSS_ORG_FORBIDDEN、403 PLATFORM_ADMIN_REQUIRED（第十八批 GC 段第 1103 条 1103-R2）、403 CROSS_MERCHANT_FORBIDDEN、409 TEMPLATE_REAUTHORIZATION_REQUIRED），新建模板、新建角色时平台管理员以外的账号没有项目归属 403 PROJECT_SCOPE_REQUIRED；改模板的候选里不列本人没有的、须审批的（最高权限除外）和外部审计模板里非查看类的权限，新建角色只列本人有的。酒吧商品 bar_product：须持 bar.product.manage，挂商户的账号只能给本店做（403 CROSS_MERCHANT_FORBIDDEN），平台管理员任选酒吧，其他不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED；内部结算价条目、扣哪个库存两项另须本人持 bar.internal_settlement_price.view、inventory.stock.view，没有的不出这一项。库存物料 stock_item：须持 inventory.stock.move，归属同 createInventoryItem，不挂商户的账号里只有平台管理员能做，其他 403 MERCHANT_SCOPE_REQUIRED。合同起草 contract_draft：须持 contract.draft.manage、merchant.profile.view、entity.binding.view，商户账号与外部人员账号 403 PLATFORM_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；固定八条。证照录入 expiry_item：须持 compliance.expiry_item.manage，外部人员账号 403 MERCHANT_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；空一行算下一张。文字没填或超过上限（见 AiPrefillBatchCreateRequest.input）400 VALIDATION_FAILED。粘贴的文字先隐去个人信息再存（PGM:686）：岗位职责、菜单与货品清单隐去手机号、证件号、账号、邮箱，合同与证照另按标签隐去姓名、住址、账户；合同只存写着公司和店的句子与写着日期的句子，整份不存。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -19293,6 +19677,7 @@
           "MERCHANT_SCOPE_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "TEMPLATE_NOT_FOUND",
           "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_DISABLED"
@@ -19524,6 +19909,7 @@
           "MERCHANT_SCOPE_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "TEMPLATE_NOT_FOUND",
           "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_OWNER_ONLY",
@@ -19611,6 +19997,7 @@
           "MERCHANT_SCOPE_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "TEMPLATE_NOT_FOUND",
           "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_OWNER_ONLY",
@@ -19710,6 +20097,7 @@
           "MERCHANT_SCOPE_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "TEMPLATE_NOT_FOUND",
           "TEMPLATE_REAUTHORIZATION_REQUIRED",
           "AI_PREFILL_OWNER_ONLY",
@@ -25199,6 +25587,166 @@
         "x-auth-context": "staff-token"
       }
     },
+    "/api/v1/ticketing/payment-limit": {
+      "get": {
+        "tags": [
+          "ticketing"
+        ],
+        "operationId": "getTicketPaymentLimit",
+        "summary": "读下单支付时限及上下限",
+        "description": "第十八批 GC 段第 1101 条 1101-R1（ENUM:40「支付时限为业务参数，全平台统一可配，出厂默认 5 分钟，上下限出厂为 1 至 30 分钟」）：返回全平台一份的门票下单支付时限和上下限，单位分钟。没有该权限 403 PERMISSION_DENIED。",
+        "x-failure-codes": [
+          "PERMISSION_DENIED"
+        ],
+        "x-permission": "ticket.product.view",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "responses": {
+          "200": {
+            "description": "当前支付时限及上下限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TicketPaymentLimit"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      },
+      "put": {
+        "tags": [
+          "ticketing"
+        ],
+        "operationId": "updateTicketPaymentLimit",
+        "summary": "改下单支付时限及上下限",
+        "description": "第十八批 GC 段第 1101 条 1101-R1、1101-R2（ENUM:40「超过支付时限系统自动关闭，无人工干预」）：三个数和缘由都必填，须满足 1 ≤ 下限 ≤ 时限 ≤ 上限，否则 400 VALIDATION_FAILED，提示写清哪一项。没有 ticket.product.manage 403 PERMISSION_DENIED；权限只到本综合体的 403 PLATFORM_SCOPE_REQUIRED（下单支付时限全平台统一，须有全部项目范围的授权）；最高权限可改，平台管理员须另行单独授予该权限。保存即生效，不走草案和审批，留改前、改后和缘由。只管门票订单（含通票）；系统每分钟关一轮超过时限没付的订单，已经下的单也按最新时限算，正好满时限的不关。",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "PERMISSION_DENIED",
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
+        "x-permission": "ticket.product.manage",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "ticket.payment_limit_updated",
+        "x-audit-event-failure": "ticket.payment_limit_update_failed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "limit_minutes",
+                  "min_minutes",
+                  "max_minutes",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "limit_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "支付时限（分钟）。"
+                  },
+                  "min_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "时限下限（分钟），不小于 1。"
+                  },
+                  "max_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "时限上限（分钟）。"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "缘由，必填，写进留痕。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的支付时限及上下限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TicketPaymentLimit"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
     "/api/v1/ticketing/pricing-scope": {
       "get": {
         "tags": [
@@ -27562,7 +28110,10 @@
         ],
         "operationId": "getUserEffectivePermissions",
         "summary": "查询指定账号有效权限集",
-        "description": "平台管理用：返回指定账号的有效权限集（四源合并、DENY 优先）。需 access.user.view 权限；只读不消费单次授权。",
+        "description": "平台管理用：返回指定账号的有效权限集（四源合并、DENY 优先）。需 access.user.view 权限；只读不消费单次授权。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：平台管理员账号的有效权限只有平台管理员和最高权限能看，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
+        "x-failure-codes": [
+          "PLATFORM_ADMIN_REQUIRED"
+        ],
         "x-permission": "access.user.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -27606,10 +28157,11 @@
         ],
         "operationId": "assignStaffLevel",
         "summary": "分配员工职级与薪资",
-        "description": "用于为员工分配职级与具体薪资（职级只给薪资大范围，具体薪资单独填写；币种 P0 仅 CNY，金额整数分）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：已定岗员工改职级按新职级的岗位映射重算，与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），职级不变；未定岗或职级未变的只记职级与薪资，不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人给已定岗员工改职级时，新岗位映射模板内须审批的权限（含原来待审、被驳回的）当场生效，不挂起、不建复核单；员工显式拒绝仍优先。其他人改职级照旧挂起送审。第 683 条 683-R1（PGM:682）：与定岗同判外审账号只能查看，新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），职级不变；先于时段判。",
+        "description": "用于为员工分配职级与具体薪资（职级只给薪资大范围，具体薪资单独填写；币种 P0 仅 CNY，金额整数分）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：已定岗员工改职级按新职级的岗位映射重算，与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），职级不变；未定岗或职级未变的只记职级与薪资，不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人给已定岗员工改职级时，新岗位映射模板内须审批的权限（含原来待审、被驳回的）当场生效，不挂起、不建复核单；员工显式拒绝仍优先。其他人改职级照旧挂起送审。第 683 条 683-R1（PGM:682）：与定岗同判外审账号只能查看，新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），职级不变；先于时段判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-failure-codes": [
           "AUDIT_DATA_WINDOW_REQUIRED",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
         ],
         "x-permission": "access.staff_level.manage",
         "x-data-scope": "project",
@@ -52959,7 +53511,13 @@
         ],
         "operationId": "assignUserRole",
         "summary": "为用户分配角色",
-        "description": "第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：装配的是外部审计角色 role_auditor_external，或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不装配；在目标账号与角色判定之后、跨项目审批与须审批闸之前判，最高权限同判；角色申请（createAccessGrantRequest 的 user_role）获批后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或装配的是外部审计角色时，他新得的权限含非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不装配；外包账号装外部审计角色的，已有的修改类权限须先收回，同样 409 AUDIT_ACCOUNT_VIEW_ONLY。先于时段判，最高权限同判。",
+        "description": "第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：装配的是外部审计角色 role_auditor_external，或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不装配；在目标账号与角色判定之后、跨项目审批与须审批闸之前判，最高权限同判；角色申请（createAccessGrantRequest 的 user_role）获批后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或装配的是外部审计角色时，他新得的权限含非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不装配；外包账号装外部审计角色的，已有的修改类权限须先收回，同样 409 AUDIT_ACCOUNT_VIEW_ONLY。先于时段判，最高权限同判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
+        "x-failure-codes": [
+          "GRANT_REQUIRES_APPROVAL",
+          "AUDIT_DATA_WINDOW_REQUIRED",
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
+        ],
         "x-permission": "access.role.assign",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -52994,12 +53552,7 @@
           "500": {
             "$ref": "#/components/responses/Error"
           }
-        },
-        "x-failure-codes": [
-          "GRANT_REQUIRES_APPROVAL",
-          "AUDIT_DATA_WINDOW_REQUIRED",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
-        ]
+        }
       }
     },
     "/api/v1/access/role-assignments/unassign": {
@@ -53009,6 +53562,10 @@
         ],
         "operationId": "unassignUserRole",
         "summary": "取消用户角色",
+        "description": "第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
+        "x-failure-codes": [
+          "PLATFORM_ADMIN_REQUIRED"
+        ],
         "x-permission": "access.role.assign",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -53381,10 +53938,11 @@
         "x-audit-event-success": "access.user_position.assigned",
         "x-audit-event-failure": "access.user_position.assign_failed",
         "x-auth-context": "staff-token",
-        "description": "目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 FG 段第 831 条：定岗人没有上级时不拦定岗，岗位的普通权限照常生效，须审批的高危权限挂起，随附的释放单待审，补齐上级后重新生成审批链再办。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人定岗时，岗位模板内须审批的权限当场生效，不挂起、不建复核单，原来待审、被驳回的随之生效（旧待审单作废，另记 access.user_position.high_risk_granted）；员工显式拒绝仍优先。其他人定岗照旧挂起送审。第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或岗位映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不定岗；先于时段判，判标记时不看当前岗位派生的外审身份，最高权限同判。",
+        "description": "目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 FG 段第 831 条：定岗人没有上级时不拦定岗，岗位的普通权限照常生效，须审批的高危权限挂起，随附的释放单待审，补齐上级后重新生成审批链再办。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人定岗时，岗位模板内须审批的权限当场生效，不挂起、不建复核单，原来待审、被驳回的随之生效（旧待审单作废，另记 access.user_position.high_risk_granted）；员工显式拒绝仍优先。其他人定岗照旧挂起送审。第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或岗位映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不定岗；先于时段判，判标记时不看当前岗位派生的外审身份，最高权限同判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-failure-codes": [
           "AUDIT_DATA_WINDOW_REQUIRED",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
         ],
         "parameters": [
           {
@@ -53433,12 +53991,13 @@
         ],
         "operationId": "changeUserScope",
         "summary": "变更人员所属项目或商户（新范围岗位权限送审）",
-        "description": "第十八批 AE 段第 201 条 201-R5（PGM:709「跨商户、跨项目权限每次均须先审批，审批通过后方可生效」）：把员工改挂到新的所属项目或商户。同一事务内旧岗位派生权限、直接装配的角色、模板套用、临时授权与员工单独授予立即撤销（员工显式拒绝保留），账号归属改为新范围，新范围岗位权限整单生成授权申请（request_type 为 user_scope_change）进主管审批链，审批通过后才生效；返回该授权申请（含 review_id）。organization_id 留空沿用原项目，merchant_id 留空为平台员工；position_code、staff_level_id 留空沿用当前岗位与职级，都取不到时 400 VALIDATION_FAILED；final_approver_id 可指定主线最终审批人；reason 为空时以 operator_note 作申请理由。所属项目与商户均未变化 400 SCOPE_UNCHANGED（同范围换岗用定岗入口）；目标为最高权限账号 400 MASTER_AUTHORITY_NO_POSITION；目标或新范围不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN；新商户不在新项目经营 403 MERCHANT_NOT_IN_PROJECT；账号不存在 404 USER_NOT_FOUND；新范围找不到岗位角色模板 404 POSITION_ROLE_TEMPLATE_NOT_FOUND；职级未知 400 UNKNOWN_STAFF_LEVEL；币种不是 CNY 400 UNSUPPORTED_CURRENCY。成功记 access.user_scope.changed（新旧归属、撤销与冻结的增权、授权申请与复核单编号），任一步失败记 access.user_scope.change_failed。第十八批 EK 段第 481 条 481-R4（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人提交的不建复核单，新范围岗位权限在同一事务内落地，返回的授权申请 status 为 applied、review_id 为空，final_approver_id 不起作用；其他人照旧送审。第 683 条 683-R2（PGM:682）：新范围岗位按定岗同判外审账号，新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），未划定数据时段 409 AUDIT_DATA_WINDOW_REQUIRED，都不变更归属。",
+        "description": "第十八批 AE 段第 201 条 201-R5（PGM:709「跨商户、跨项目权限每次均须先审批，审批通过后方可生效」）：把员工改挂到新的所属项目或商户。同一事务内旧岗位派生权限、直接装配的角色、模板套用、临时授权与员工单独授予立即撤销（员工显式拒绝保留），账号归属改为新范围，新范围岗位权限整单生成授权申请（request_type 为 user_scope_change）进主管审批链，审批通过后才生效；返回该授权申请（含 review_id）。organization_id 留空沿用原项目，merchant_id 留空为平台员工；position_code、staff_level_id 留空沿用当前岗位与职级，都取不到时 400 VALIDATION_FAILED；final_approver_id 可指定主线最终审批人；reason 为空时以 operator_note 作申请理由。所属项目与商户均未变化 400 SCOPE_UNCHANGED（同范围换岗用定岗入口）；目标为最高权限账号 400 MASTER_AUTHORITY_NO_POSITION；目标或新范围不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN；新商户不在新项目经营 403 MERCHANT_NOT_IN_PROJECT；账号不存在 404 USER_NOT_FOUND；新范围找不到岗位角色模板 404 POSITION_ROLE_TEMPLATE_NOT_FOUND；职级未知 400 UNKNOWN_STAFF_LEVEL；币种不是 CNY 400 UNSUPPORTED_CURRENCY。成功记 access.user_scope.changed（新旧归属、撤销与冻结的增权、授权申请与复核单编号），任一步失败记 access.user_scope.change_failed。第十八批 EK 段第 481 条 481-R4（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人提交的不建复核单，新范围岗位权限在同一事务内落地，返回的授权申请 status 为 applied、review_id 为空，final_approver_id 不起作用；其他人照旧送审。第 683 条 683-R2（PGM:682）：新范围岗位按定岗同判外审账号，新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），未划定数据时段 409 AUDIT_DATA_WINDOW_REQUIRED，都不变更归属。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-failure-codes": [
           "VALIDATION_FAILED",
           "SCOPE_UNCHANGED",
           "MASTER_AUTHORITY_NO_POSITION",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "MERCHANT_NOT_IN_PROJECT",
           "USER_NOT_FOUND",
@@ -53575,12 +54134,13 @@
         ],
         "operationId": "setUserPermissionOverrides",
         "summary": "设置员工单独授予或显式拒绝",
-        "description": "第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：effect=grant 时，目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不写授予；在未登记权限码判定之后、只临时持有与须审批闸之前判，最高权限同判。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：effect=grant 且目标账号带外审标记时，所授权限含他还没有的非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不写授予；先于时段判，最高权限同判。",
+        "description": "第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：effect=grant 时，目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不写授予；在未登记权限码判定之后、只临时持有与须审批闸之前判，最高权限同判。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：effect=grant 且目标账号带外审标记时，所授权限含他还没有的非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不写授予；先于时段判，最高权限同判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-failure-codes": [
           "VALIDATION_FAILED",
           "UNKNOWN_PERMISSION",
           "USER_NOT_FOUND",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "MASTER_AUTHORITY_DENY_FORBIDDEN",
           "GRANT_REQUIRES_APPROVAL",
@@ -53692,12 +54252,13 @@
         ],
         "operationId": "removeUserPermissionOverrides",
         "summary": "解除员工单独授予或显式拒绝",
-        "description": "第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：解除员工级覆盖。effect=grant 删除单独授予；effect=deny 只删员工显式拒绝，岗位高危挂起行不在此解除（只有挂起、没有显式拒绝的码 400 VALIDATION_FAILED，挂起经「岗位高危权限释放」授权申请审批解除）。解除显式拒绝若使须审批的权限从既有授予来源生效，等同一次授出，403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_deny_removal；持授权 U 盘密钥的最高权限本人解除的除外，当场解除、当场生效，留一条已生效且没有复核单的 user_permission_deny_removal 记录，第十八批 EK 段第 481 条 481-R3，BSM:576、判-2）；其余解除后生效的码不得超出操作人自身长期持有，否则 403 GRANT_EXCEEDS_OWN_PERMISSIONS。最高权限本人会话解除自己账号上的显式拒绝时，不过 access.role.assign 门禁，也不过上述两道闸（M002-F08 操作员裁决「本人免审批，他人须审批」，本人不要求事先持有该码）；其他人解除最高权限账号的拒绝照常过闸。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。成功记 access.user_permission_override.remove（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.remove_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：解除员工级覆盖。effect=grant 删除单独授予；effect=deny 只删员工显式拒绝，岗位高危挂起行不在此解除（只有挂起、没有显式拒绝的码 400 VALIDATION_FAILED，挂起经「岗位高危权限释放」授权申请审批解除）。解除显式拒绝若使须审批的权限从既有授予来源生效，等同一次授出，403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_deny_removal；持授权 U 盘密钥的最高权限本人解除的除外，当场解除、当场生效，留一条已生效且没有复核单的 user_permission_deny_removal 记录，第十八批 EK 段第 481 条 481-R3，BSM:576、判-2）；其余解除后生效的码不得超出操作人自身长期持有，否则 403 GRANT_EXCEEDS_OWN_PERMISSIONS。最高权限本人会话解除自己账号上的显式拒绝时，不过 access.role.assign 门禁，也不过上述两道闸（M002-F08 操作员裁决「本人免审批，他人须审批」，本人不要求事先持有该码）；其他人解除最高权限账号的拒绝照常过闸。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。成功记 access.user_permission_override.remove（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.remove_failed。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能办，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-failure-codes": [
           "VALIDATION_FAILED",
           "UNKNOWN_PERMISSION",
           "USER_NOT_FOUND",
           "CROSS_ORG_FORBIDDEN",
+          "PLATFORM_ADMIN_REQUIRED",
           "CROSS_MERCHANT_FORBIDDEN",
           "GRANT_REQUIRES_APPROVAL",
           "GRANT_EXCEEDS_OWN_PERMISSIONS"
@@ -53859,13 +54420,14 @@
         "x-audit-event-success": "access.grant_request.applied",
         "x-audit-event-failure": "access.grant_request.apply_failed",
         "x-auth-context": "staff-token",
-        "description": "request_type 为 user_permission_grant、user_permission_deny_removal、position_high_risk_release 时，发起人还必须具备 access.role.assign，否则 403（入口对 access.grant_request.apply 与 access.role.assign 一次核验，同一单次授予来源只消耗一次；不具备的拒绝不消耗任何来源）。目标员工不在发起人可触及的项目内、或发起人带商户而目标属其他商户的（平台管理员除外），403（CROSS_ORG_FORBIDDEN / CROSS_MERCHANT_FORBIDDEN），不建单。可触及的项目按入口核验的权限判（M736）：发起人经可跨项目角色持有该权限的，按该角色可查看的项目判，上述三类申请取 access.grant_request.apply 与 access.role.assign 各自可触及项目的交集；其余发起人仍是本人所属项目（细则见平台治理 PRD §12 M736 补记）。request_type 为 role_project_reapproval（M736）时须带 role_id，只收对该角色有待重新审批的可查看项目的员工，否则 400（VALIDATION_FAILED）；不论发起人是谁、角色是否含须审批的权限都受理。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：request_type 为 temporary_permission 且目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件）），或 request_type 为 user_position 且岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）、或目标账号带外审标记时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不建单；在目标账号范围判定之后判，审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：request_type 为 user_permission_grant 且目标账号带外审标记，或 request_type 为 user_role 且所申请角色是外部审计角色 role_auditor_external、或目标账号带外审标记时，同样须已划定时段，否则 409 AUDIT_DATA_WINDOW_REQUIRED，不建单；user_position 的岗位映射角色是外部审计角色时同判。第十八批 DX 段第 630 条。授权申请向导可填主线最终审批人 final_approver_id，去除首尾空白后传入，留空则省略。指定者须在合法主线上且满足政策层级下限。第十八批 DX 段第 629 条。必须沿发起人上级审批的事项，商户老板或外部机构账号没有合法审批主线时返回 409 DIRECT_SUPERIOR_REQUIRED，仅有平行线不能替代主线。具备合法终审节点的主线照常办理。人事会签、域公司审批仍按专门流程。第十八批 EK 段第 481 条 481-R5（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人发起的各类申请提交即生效，不建复核单，返回 status 为 applied、review_id 为空，final_approver_id 不起作用；position_high_risk_release 所填权限已有待审释放单的，最高权限本人也可以直接提，旧单留着，其他人仍 400 VALIDATION_FAILED；其他人照旧待审。第 683 条 683-R1（PGM:682）：temporary_permission、user_permission_grant、user_role、user_position 四类建单时判外审账号只能查看，目标新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不建单；先于时段判，获批落地时再判一次（见 reviewAccessGrantRequest），最高权限同判。",
+        "description": "request_type 为 user_permission_grant、user_permission_deny_removal、position_high_risk_release 时，发起人还必须具备 access.role.assign，否则 403（入口对 access.grant_request.apply 与 access.role.assign 一次核验，同一单次授予来源只消耗一次；不具备的拒绝不消耗任何来源）。目标员工不在发起人可触及的项目内、或发起人带商户而目标属其他商户的（平台管理员除外），403（CROSS_ORG_FORBIDDEN / CROSS_MERCHANT_FORBIDDEN），不建单。可触及的项目按入口核验的权限判（M736）：发起人经可跨项目角色持有该权限的，按该角色可查看的项目判，上述三类申请取 access.grant_request.apply 与 access.role.assign 各自可触及项目的交集；其余发起人仍是本人所属项目（细则见平台治理 PRD §12 M736 补记）。request_type 为 role_project_reapproval（M736）时须带 role_id，只收对该角色有待重新审批的可查看项目的员工，否则 400（VALIDATION_FAILED）；不论发起人是谁、角色是否含须审批的权限都受理。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：request_type 为 temporary_permission 且目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件）），或 request_type 为 user_position 且岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）、或目标账号带外审标记时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不建单；在目标账号范围判定之后判，审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：request_type 为 user_permission_grant 且目标账号带外审标记，或 request_type 为 user_role 且所申请角色是外部审计角色 role_auditor_external、或目标账号带外审标记时，同样须已划定时段，否则 409 AUDIT_DATA_WINDOW_REQUIRED，不建单；user_position 的岗位映射角色是外部审计角色时同判。第十八批 DX 段第 630 条。授权申请向导可填主线最终审批人 final_approver_id，去除首尾空白后传入，留空则省略。指定者须在合法主线上且满足政策层级下限。第十八批 DX 段第 629 条。必须沿发起人上级审批的事项，商户老板或外部机构账号没有合法审批主线时返回 409 DIRECT_SUPERIOR_REQUIRED，仅有平行线不能替代主线。具备合法终审节点的主线照常办理。人事会签、域公司审批仍按专门流程。第十八批 EK 段第 481 条 481-R5（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人发起的各类申请提交即生效，不建复核单，返回 status 为 applied、review_id 为空，final_approver_id 不起作用；position_high_risk_release 所填权限已有待审释放单的，最高权限本人也可以直接提，旧单留着，其他人仍 400 VALIDATION_FAILED；其他人照旧待审。第 683 条 683-R1（PGM:682）：temporary_permission、user_permission_grant、user_role、user_position 四类建单时判外审账号只能查看，目标新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不建单；先于时段判，获批落地时再判一次（见 reviewAccessGrantRequest），最高权限同判。第十八批 GC 段第 1103 条 1103-R2（BSM:588；PGM:659）：目标是平台管理员账号的，只有平台管理员和最高权限能提申请，其他人 403 PLATFORM_ADMIN_REQUIRED（平台管理员账号的授权只能由平台管理员或最高权限办理）。",
         "x-failure-codes": [
           "AUDIT_DATA_WINDOW_REQUIRED",
           "DIRECT_SUPERIOR_REQUIRED",
           "FINAL_APPROVER_NOT_IN_CHAIN",
           "FINAL_APPROVER_BELOW_POLICY_MINIMUM",
-          "AUDIT_ACCOUNT_VIEW_ONLY"
+          "AUDIT_ACCOUNT_VIEW_ONLY",
+          "PLATFORM_ADMIN_REQUIRED"
         ],
         "requestBody": {
           "$ref": "#/components/requestBodies/AccessGrantApplyRequest"
@@ -80108,8 +80670,8 @@
           "settlement"
         ],
         "operationId": "listInternalPayDayRules",
-        "summary": "查三个付账日与钱路指派规则(含待审与历史版本)",
-        "description": "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的即批准（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。",
+        "summary": "查三个付账日、钱路指派规则与发薪日(含待审与历史版本)",
+        "description": "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的即批准（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 GC 段第 1102 条 1102-R1（BSM:1071）。kind=salary 为一个综合体的发薪日，project_id 为综合体编号，statement_day 为次月几日发薪，min_statement_day、max_statement_day 为上下限，钱路、付账顺位和三个付账日都为空；待审的发薪日过了生效起始日同样不能批准。",
         "x-permission": "settlement.config.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -80139,8 +80701,8 @@
           "settlement"
         ],
         "operationId": "submitInternalPayDayRule",
-        "summary": "提交三个付账日或钱路指派规则(待另一人审批)",
-        "description": "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批；最高权限本人提交的，同一事务即批准，返回 status=approved（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 FH 段第 845 条。提交和批准三个付账日时，全公司出账日按各项目最长的异议期上限核对，项目自己的出账日只按本项目的上限核对。",
+        "summary": "提交三个付账日、钱路指派规则或发薪日(待另一人审批)",
+        "description": "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批；最高权限本人提交的，同一事务即批准，返回 status=approved（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 FH 段第 845 条。提交和批准三个付账日时，全公司出账日按各项目最长的异议期上限核对，项目自己的出账日只按本项目的上限核对。第十八批 GC 段第 1102 条 1102-R1（BSM:1071「薪资发放日由后台配置（业务参数，按项目可配，须同时配置上下限），不得迟于次月 15 日」）。kind=salary 填 project_id、statement_day、min_statement_day、max_statement_day 和 effective_from，按综合体各设一份。须满足 1 ≤ 下限 ≤ 发薪日 ≤ 上限 ≤ 15，缺项或越界 400 VALIDATION_FAILED，上限超过 15 提示「发薪日不得迟于次月 15 日」。填了钱路、付账顺位或三个付账日，或生效起始日为空、早于该综合体当前营业日，400 PAY_DAY_CONFIG_INVALID。发薪日不核对异议期与付账日的先后，不影响三个付账日和各钱路的出账日。新的发薪日只管生效后新登记的计薪依据（见 staffPayrollPeriodDraft）。",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -80172,9 +80734,10 @@
                     "type": "string",
                     "enum": [
                       "pay_days",
-                      "route"
+                      "route",
+                      "salary"
                     ],
-                    "description": "pay_days=三个付账日；route=钱路指派规则。"
+                    "description": "pay_days=三个付账日；route=钱路指派规则；salary=发薪日。"
                   },
                   "route": {
                     "type": "string",
@@ -80221,7 +80784,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 28,
-                    "description": "该钱路次月出账日。通票赠饮、分账追收沿用通票分账的出账日，不单独设置。"
+                    "description": "该钱路次月出账日。通票赠饮、分账追收沿用通票分账的出账日，不单独设置。kind=salary 时为次月几日发薪，1 至 15。"
                   },
                   "pay_slot": {
                     "type": "integer",
@@ -80232,7 +80795,7 @@
                   "effective_from": {
                     "type": "string",
                     "format": "date",
-                    "description": "指派规则生效起始日，不得早于当前营业日。到审批时已经过期的草案应驳回后重新提交。"
+                    "description": "指派规则或发薪日的生效起始日，不得早于当前营业日。到审批时已经过期的草案应驳回后重新提交。"
                   },
                   "reason": {
                     "type": "string",
@@ -80240,19 +80803,19 @@
                   },
                   "project_id": {
                     "type": "string",
-                    "description": "商户费用汇总和营业额抽成专用。填写有权维护的项目编号。"
+                    "description": "商户费用汇总、营业额抽成和发薪日专用。填写有权维护的项目编号。"
                   },
                   "min_statement_day": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 28,
-                    "description": "项目出账日下限，不得高于出账日。"
+                    "description": "项目出账日下限，不得高于出账日。kind=salary 时为发薪日下限。"
                   },
                   "max_statement_day": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 28,
-                    "description": "项目出账日上限，不得低于出账日。"
+                    "description": "项目出账日上限，不得低于出账日。kind=salary 时为发薪日上限，不大于 15。"
                   }
                 }
               }
@@ -80288,7 +80851,7 @@
         ],
         "operationId": "decideInternalPayDayRule",
         "summary": "审批付账日配置(提交人不得自审)",
-        "description": "提交人审批自己的配置 403 SELF_APPROVAL_FORBIDDEN；已审批 409 PAY_DAY_RULE_ALREADY_DECIDED；通过时复核付账顺序、通票共用出账日和生效日期，已经早于当前营业日的规则不可批准；三个付账日自审批之日生效并同步全平台统一值。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人提交的除外，可本人审批，不报 SELF_APPROVAL_FORBIDDEN。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。",
+        "description": "提交人审批自己的配置 403 SELF_APPROVAL_FORBIDDEN；已审批 409 PAY_DAY_RULE_ALREADY_DECIDED；通过时复核付账顺序、通票共用出账日和生效日期，已经早于当前营业日的规则不可批准；三个付账日自审批之日生效并同步全平台统一值。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人提交的除外，可本人审批，不报 SELF_APPROVAL_FORBIDDEN。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 GC 段第 1102 条 1102-R1。发薪日只复核生效起始日，已经早于该综合体当前营业日的不可批准，按填写的生效起始日生效，不改三个付账日。",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -81216,7 +81779,7 @@
         ],
         "operationId": "setStaffEmploymentStatus",
         "summary": "发起员工任职状态变更复核",
-        "description": "CG-12（BSM:1478「辞退与其他涉及员工的人力操作一样，须经 HR 与该员工直属领导、向上三级复核后生效，生效即转「离职」」）：任一目标状态（待入职 / 在职 / 试岗 / 停岗 / 离职）都只发起「HR 会签（hr_review 平行线，按员工所属部门配置自动解析具备 staff.hr.review 的负责人）＋该员工直属领导向上三级」复核，返回复核单（review_status=pending_review）；全部节点通过后才写入，通过前档案状态不变。注册审批时系统置的初始状态不算「变更」。失败码：APPROVAL_LINE_EMPTY（员工本人不得充当 HR 节点）、EMPLOYMENT_STATUS_CHANGED（通过落地时状态已被其他已生效复核变更）。 HR 不由申请人指定；直属领导计第一级，共取三层组织上级后再回避发起人或受益人，不额外上移补第四层。部门 HR 配置或可用链缺失时保持待处理，补齐后重新生成审批链。 独立状态变更须由有权限且在范围内的直属领导发起；本人请假和注册审批不套用此发起限制。第十八批 FG 段第 830 条（规矩 74「老板发起后，由该店所属经营域的公司（如娱乐平台公司）有权的人批，再加人力会签；老板不能批自己发起的」）：往上不足三级、链顶是不设上级的商户老板或最高权限的，按实有几级生成；商户老板本人发起、主线没有别人的，主线为一个 approver_kind=role、approver_id 为空的节点，由该店所属经营域公司里经角色持有 governance.supervisor_review.approve、管理范围覆盖该员工的人审批，该公司没有这样的人时保持待处理。持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 review_status=approved。最高权限本人发起不受直属领导限制。 批准后未到effective_at只登记排期；批准且到时即撤销员工角色、岗位模板、临时及单独增权，旧业务会话和重新登录失效。权限判定同步检查已批准到期状态，不等待定时作业间隔。待办交接、设备和工资结清另行继续；无人接手不保留原权限。恢复在职不会自动复活已撤销授权。 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.profile.review 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN）；只改范围判定，发起复核与直属领导前置不变。 第十八批 FJ 段第 852 条（规矩 81）：已离职员工复职，到生效时按档案手机号重新登记登录用的号；号码已归其他在职员工的 409 STAFF_PHONE_IN_USE、状态不变，须先在档案里换号。",
+        "description": "CG-12（BSM:1478「辞退与其他涉及员工的人力操作一样，须经 HR 与该员工直属领导、向上三级复核后生效，生效即转「离职」」）：任一目标状态（待入职 / 在职 / 试岗 / 停岗 / 离职）都只发起「HR 会签（hr_review 平行线，按员工所属部门配置自动解析具备 staff.hr.review 的负责人）＋该员工直属领导向上三级」复核，返回复核单（review_status=pending_review）；全部节点通过后才写入，通过前档案状态不变。注册审批时系统置的初始状态不算「变更」。失败码：APPROVAL_LINE_EMPTY（员工本人不得充当 HR 节点）、EMPLOYMENT_STATUS_CHANGED（通过落地时状态已被其他已生效复核变更）。 HR 不由申请人指定；直属领导计第一级，共取三层组织上级后再回避发起人或受益人，不额外上移补第四层。部门 HR 配置或可用链缺失时保持待处理，补齐后重新生成审批链。 独立状态变更须由有权限且在范围内的直属领导发起；本人请假和注册审批不套用此发起限制。第十八批 FG 段第 830 条（规矩 74「老板发起后，由该店所属经营域的公司（如娱乐平台公司）有权的人批，再加人力会签；老板不能批自己发起的」）：往上不足三级、链顶是不设上级的商户老板或最高权限的，按实有几级生成；商户老板本人发起、主线没有别人的，主线为一个 approver_kind=role、approver_id 为空的节点，由该店所属经营域公司里经角色持有 governance.supervisor_review.approve、管理范围覆盖该员工的人审批，该公司没有这样的人时保持待处理。持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 review_status=approved。最高权限本人发起不受直属领导限制。 批准后未到effective_at只登记排期；批准且到时即撤销员工角色、岗位模板、临时及单独增权，旧业务会话和重新登录失效。权限判定同步检查已批准到期状态，不等待定时作业间隔。待办交接、设备和工资结清另行继续；无人接手不保留原权限。恢复在职不会自动复活已撤销授权。 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.profile.review 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN）；只改范围判定，发起复核与直属领导前置不变。 第十八批 FJ 段第 852 条（规矩 81）：已离职员工复职，到生效时按档案手机号重新登记登录用的号；号码已归其他在职员工的 409 STAFF_PHONE_IN_USE、状态不变，须先在档案里换号。 第十八批 GC 段第 1103 条 1103-R3（PGM:581；ENUM:240）：停岗、离职到生效时点，该员工是平台管理员的一并改回普通员工，记 access.platform_admin.revoked_on_employment_stop；复职后仍是普通员工，要再当须由最高权限本人重新设（见 appointPlatformAdmin）。",
         "x-permission": "staff.profile.review",
         "x-data-scope": "project",
         "x-auth-context": "staff-token",
@@ -93533,7 +94096,7 @@
         ],
         "operationId": "staffPayrollSchemeDraft",
         "summary": "保存薪资方案草案",
-        "description": "沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。",
+        "description": "沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 GC 段第 1100 条 1100-R1（BSM:1490、ENUM:283）：方案含绩效时，A 档倍率、C 档倍率、C 档连续未达标周期、绩效周期月数都须同时填上下限，取值在上下限内，倍率下限不小于 0，周期与月数下限不小于 1，否则 400 VALIDATION_FAILED；随方案一起审批。",
         "x-permission": "staff.payroll.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -94150,7 +94713,10 @@
         ],
         "operationId": "staffPayrollPeriodDraft",
         "summary": "保存期间计薪事实草案",
-        "description": "沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。",
+        "description": "沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 GC 段第 1102 条 1102-R2（BSM:1071、BSM:1490、BSM:1674、PGM:607）：约定发薪日 agreed_due_date 不再由请求填写，由系统按方案所属综合体已批准、已生效的发薪日带出并固化。该员工该月还没有月薪单或离职单的，取工资月份次月的发薪日，登记晚了也不顺延；已有的按补发，取当天或之后第一个发薪日。没有已批准的发薪日 409 PAY_DAY_NOT_CONFIGURED（本综合体还没有已批准的发薪日，请财务先填），不保存。之后改了发薪日，已登记的不变；离职单仍按更早的法定结清日办理。",
+        "x-failure-codes": [
+          "PAY_DAY_NOT_CONFIGURED"
+        ],
         "x-permission": "staff.payroll.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -136804,6 +137370,66 @@
               "string",
               "null"
             ]
+          },
+          "a_coefficient_min": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "A 档倍率下限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "a_coefficient_max": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "A 档倍率上限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "c_coefficient_min": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "C 档倍率下限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "c_coefficient_max": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "C 档倍率上限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "c_missed_periods_min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "C 档连续未达标周期下限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "c_missed_periods_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "C 档连续未达标周期上限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "assessment_period_months_min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "绩效周期月数下限；保存方案时必填，早先保存的方案读回可为空。"
+          },
+          "assessment_period_months_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "绩效周期月数上限；保存方案时必填，早先保存的方案读回可为空。"
           }
         },
         "required": [
@@ -137342,10 +137968,6 @@
               "format": "int64"
             }
           },
-          "agreed_due_date": {
-            "type": "string",
-            "format": "date"
-          },
           "statutory_due_date": {
             "type": [
               "string",
@@ -137368,7 +137990,6 @@
           "cycle_end",
           "cycle_standard_minutes",
           "rest_compensated_minutes",
-          "agreed_due_date",
           "reason"
         ],
         "description": "选择本人本期已批准有效方案和本项目批准日历；期间事实依据审批。实际工时来自真实领取/归还或批准核时，不手填工时冒充；法定结清日为离职场景必需。"
@@ -137442,7 +138063,8 @@
           },
           "agreed_due_date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "约定发薪日，登记时由系统按本综合体的发薪日带出。"
           },
           "statutory_due_date": {
             "type": [
@@ -140611,6 +141233,155 @@
             ],
             "description": "启用或登记完成时间，没办完为空。",
             "format": "date-time"
+          }
+        }
+      },
+      "PlatformAdminView": {
+        "type": "object",
+        "description": "平台管理员人数上限、在用人数与名单。",
+        "additionalProperties": false,
+        "required": [
+          "limit_value",
+          "min_value",
+          "max_value",
+          "active_count",
+          "items"
+        ],
+        "properties": {
+          "limit_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "人数上限，没填过为空。"
+          },
+          "min_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "人数上限的下限，没填过为空。"
+          },
+          "max_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "人数上限的最大值，没填过为空。"
+          },
+          "active_count": {
+            "type": "integer",
+            "description": "在用的平台管理员人数。"
+          },
+          "items": {
+            "type": "array",
+            "description": "在用的平台管理员，按建号先后。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "user_id",
+                "username",
+                "display_name",
+                "has_staff_profile"
+              ],
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "description": "账号编号。"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "登录名。"
+                },
+                "display_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "员工姓名，没有员工档案的为空。"
+                },
+                "has_staff_profile": {
+                  "type": "boolean",
+                  "description": "有没有员工档案。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PlatformAdminChange": {
+        "type": "object",
+        "description": "设为或停用平台管理员之后的账号现状。",
+        "additionalProperties": false,
+        "required": [
+          "user_id",
+          "account_type",
+          "status",
+          "active_count"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "description": "账号编号。"
+          },
+          "account_type": {
+            "type": "string",
+            "description": "账号类型：platform_admin 平台管理员、staff 员工。"
+          },
+          "status": {
+            "type": "string",
+            "description": "账号状态：active 在用、disabled 停用。"
+          },
+          "active_count": {
+            "type": "integer",
+            "description": "办完后在用的平台管理员人数。"
+          },
+          "remaining_high_risk_permissions": {
+            "type": "array",
+            "description": "停用后他仍持有的高危权限，没有为空数组；只有停用时返回。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "permission_code",
+                "permission_name"
+              ],
+              "properties": {
+                "permission_code": {
+                  "type": "string",
+                  "description": "权限编码。"
+                },
+                "permission_name": {
+                  "type": "string",
+                  "description": "权限名称。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "TicketPaymentLimit": {
+        "type": "object",
+        "description": "全平台统一的门票下单支付时限及上下限，单位分钟。",
+        "additionalProperties": false,
+        "required": [
+          "limit_minutes",
+          "min_minutes",
+          "max_minutes"
+        ],
+        "properties": {
+          "limit_minutes": {
+            "type": "integer",
+            "description": "支付时限，出厂 5。"
+          },
+          "min_minutes": {
+            "type": "integer",
+            "description": "时限下限，出厂 1。"
+          },
+          "max_minutes": {
+            "type": "integer",
+            "description": "时限上限，出厂 30。"
           }
         }
       },

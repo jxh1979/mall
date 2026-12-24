@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.*;
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
@@ -9,6 +9,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.EvidenceEventService;
 import com.complex.platform.governance.review.*;
 import com.complex.platform.governance.chain.ApprovalChainNode;
+import com.complex.platform.support.InternalPayDayFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.*;
@@ -218,6 +219,97 @@ class PayrollWorkflowJdbcIntegrationTests {
         for(String who:leaders){act(who);reviews.approve(submitted.reviewId(),decision());}
         act(hr);reviews.approve(submitted.reviewId(),decision());assertThat(config.scheme(draft.id()).status()).isEqualTo("pending_review");
         act(finance);reviews.approve(submitted.reviewId(),decision());assertThat(config.scheme(draft.id()).status()).isEqualTo("approved");
+    }
+
+    /** 1100-R1（BSM:1490、ENUM:283「须同时配置上下限」）：绩效倍率、次数、周期四组上下限缺一不可、取值须在内；填齐的经审批读回一致。 */
+    @Test void performanceRulesNeedBoundsAroundEveryConfiguredValue() {
+        Object[] full={new BigDecimal("1.0"),new BigDecimal("1.5"),new BigDecimal("0.5"),new BigDecimal("0.9"),1,3,1,2};
+        for(int i=0;i<8;i++){var missing=full.clone();missing[i]=null;refusedScheme(missing);}
+        refusedScheme(new BigDecimal("1.0"),new BigDecimal("1.1"),full[2],full[3],1,3,1,2);
+        refusedScheme(full[0],full[1],new BigDecimal("-0.1"),full[3],1,3,1,2);
+        refusedScheme(full[0],full[1],full[2],full[3],0,3,1,2);
+        refusedScheme(full[0],full[1],full[2],full[3],1,3,0,2);
+        assertThat(config.schemes(user)).isEmpty();
+        var draft=config.draftScheme(performanceScheme(full));
+        var pending=config.submitScheme(draft.id(),new SubmitRequest(key(),List.of(upload("staff_payroll_scheme",draft.id())),List.of(new SupervisorReviewEvaluateRequest.ParallelLine("finance_review",finance))));
+        for(String who:leaders){act(who);reviews.approve(pending.reviewId(),decision());}
+        act(hr);reviews.approve(pending.reviewId(),decision());act(finance);reviews.approve(pending.reviewId(),decision());
+        assertThat(config.scheme(draft.id()).status()).isEqualTo("approved");
+        assertThat(config.scheme(draft.id()).performanceRules()).isEqualTo(performanceScheme(full).performanceRules());
+    }
+    private void refusedScheme(Object... bounds) {
+        assertThatThrownBy(()->config.draftScheme(performanceScheme(bounds))).as(Arrays.toString(bounds))
+            .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(400));
+    }
+    private SchemeDraftRequest performanceScheme(Object... b) {
+        return new SchemeDraftRequest(key(),user,LocalDate.of(2025,7,1),null,"test_position",
+            List.of(new Component("base","基础工资","base","fixed_monthly",500000,"month","proportional","测试合同月薪"),
+                new Component("performance","绩效工资","performance","performance",100000,"month","proportional","测试绩效公式")),
+            new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),Map.of("A",new BigDecimal("1.2"),"B",BigDecimal.ONE,"C",new BigDecimal("0.8")),
+                "全勤且达标",2,1,Map.of(),null,(BigDecimal)b[0],(BigDecimal)b[1],(BigDecimal)b[2],(BigDecimal)b[3],(Integer)b[4],(Integer)b[5],(Integer)b[6],(Integer)b[7]),
+            new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试核定工时制度","测试计薪基数"),"次月发薪日发放","绩效参数带上下限");
+    }
+
+    /** 1102-R2（BSM:1071）：本综合体没有已批准的发薪日就登记不了，不落行。 */
+    @Test void periodNeedsAnApprovedSalaryPayDay() {
+        prepare(500000,0);
+        assertThatThrownBy(()->config.draftPeriod(periodRequest(month,source.calendar(),null))).isInstanceOfSatisfying(ApiException.class,
+            e->assertThat(e.code()+e.getMessage()).isEqualTo("PAY_DAY_NOT_CONFIGURED本综合体还没有已批准的发薪日，请财务先填"));
+        assertThat(config.periods(user,month)).extracting(PeriodFacts::id).containsExactly(source.facts());
+    }
+
+    /** 1102-R2（BSM:1071、BSM:1674 遇休息日提前、BSM:1490 补差列入下一次应发工资）：约定发薪日由系统带出，月薪单按它付；当月发过的再登记取当天或之后第一个发薪日。 */
+    @Test void agreedDueDateComesFromTheSalaryPayDay() {
+        prepare(500000,0);InternalPayDayFixtures.salary(jdbc,project,10,LocalDate.of(2001,1,1));
+        String calendar=calendar(LocalDate.of(2025,7,1),LocalDate.of(2025,8,31));
+        var facts=config.draftPeriod(periodRequest(month,calendar,null));
+        assertThat(facts.agreedDueDate()).as("周日").isEqualTo(LocalDate.of(2025,8,10));
+        var leaving=config.draftPeriod(periodRequest(month,calendar,LocalDate.of(2025,7,20)));
+        assertThat(leaving.agreedDueDate()).isEqualTo(LocalDate.of(2025,8,10));
+        assertThat(StaffPayrollCalculator.dueDate(leaving.agreedDueDate(),leaving.statutoryDueDate(),StaffPayrollConfigurationService.calendarMap(config.calendar(calendar).days())))
+            .as("法定结清日 7 月 20 日是周日").isEqualTo(LocalDate.of(2025,7,18));
+
+        jdbc.update("UPDATE staff_payroll_period_facts SET status='pending_review',review_id=?,evidence_attachment_ids='[\"测试原件\"]'::jsonb WHERE id=?",key(),facts.id());
+        jdbc.update("UPDATE staff_payroll_period_facts SET status='approved',approved_at=now() WHERE id=?",facts.id());
+        source=new PayrollApprovedFactsFixture.Source(source.scheme(),calendar,facts.id());
+        var r=request("monthly");var calc=payroll.calculate(r);
+        assertThat(settle(r,calc,tax(calc,0)).paymentDueDate()).isEqualTo(LocalDate.of(2025,8,8));
+
+        LocalDate today=LocalDate.now(com.complex.platform.common.LocalZone.ID);
+        var later=config.draftPeriod(periodRequest(month,calendar(today.minusDays(10),today.plusMonths(2)),null)).agreedDueDate();
+        assertThat(later.getDayOfMonth()).isEqualTo(10);
+        assertThat(later).isBetween(today.minusDays(1),today.plusMonths(1));
+    }
+
+    /** 1102-R2（规矩 1）：改了发薪日，先前登记的不变，新登记的用新的。 */
+    @Test void changedSalaryPayDayOnlyAppliesToNewPeriods() {
+        prepare(500000,0);InternalPayDayFixtures.salary(jdbc,project,6,LocalDate.of(2001,1,1));
+        String calendar=calendar(LocalDate.of(2025,7,1),LocalDate.of(2025,8,31));
+        String before=config.draftPeriod(periodRequest(month,calendar,null)).id();
+        InternalPayDayFixtures.salary(jdbc,project,12,LocalDate.of(2002,1,1));
+        assertThat(config.draftPeriod(periodRequest(month,calendar,null)).agreedDueDate()).isEqualTo(LocalDate.of(2025,8,12));
+        assertThat(config.period(before).agreedDueDate()).isEqualTo(LocalDate.of(2025,8,6));
+    }
+
+    /** 1102-R2：12 月工资的发薪日在次年 1 月，所选日历没盖到就 409 并写明缺哪天。 */
+    @Test void decemberPayDayNeedsTheCalendarToReachJanuary() {
+        prepare(500000,0);InternalPayDayFixtures.salary(jdbc,project,9,LocalDate.of(2001,1,1));
+        assertThatThrownBy(()->config.draftPeriod(periodRequest("2025-12",calendar(LocalDate.of(2025,12,1),LocalDate.of(2025,12,31)),null)))
+            .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(409)).hasMessageContaining("2026-01-09");
+        assertThat(config.draftPeriod(periodRequest("2025-12",calendar(LocalDate.of(2025,12,1),LocalDate.of(2026,1,31)),null)).agreedDueDate())
+            .isEqualTo(LocalDate.of(2026,1,9));
+    }
+    private PeriodDraftRequest periodRequest(String month,String calendar,LocalDate statutory) {
+        var ym=YearMonth.parse(month);
+        return new PeriodDraftRequest(key(),user,month,source.scheme(),calendar,List.of(),null,ym.atDay(1),ym.atEndOfMonth(),0,Map.of(),statutory,"登记计薪依据");
+    }
+    /** 已批准的工资日历，周六周日休息。 */
+    private String calendar(LocalDate from,LocalDate to) {
+        String id="pc_"+key();
+        var days=from.datesUntil(to.plusDays(1)).map(d->new CalendarDay(d,d.getDayOfWeek().getValue()>5?"rest_day":"workday")).toList();
+        jdbc.update("INSERT INTO staff_payroll_calendar_versions(id,project_id,version,start_date,end_date,days,source_basis,reason,status,created_by,approved_at) VALUES(?,?,'V0.09',?,?,?::jsonb,'测试日历事实','测试已批日历','approved',?,now())",
+            id,project,from,to,config.encode(days),actor);
+        return id;
     }
 
     @Test void pendingPerformanceDoesNotHoldBaseAndItsLaterSupplementIsPaidOnlyOnce() {
@@ -576,7 +668,8 @@ class PayrollWorkflowJdbcIntegrationTests {
         assertThat(config.scores(user,month)).extracting(ScoreAdjustment::id).containsExactly(score);
         var old=config.period(source.facts());
         var request=new PeriodDraftRequest(key(),user,month,source.scheme(),source.calendar(),old.componentFacts(),old.performanceFacts(),
-            old.cycleStart(),old.cycleEnd(),old.cycleStandardMinutes(),old.restCompensatedMinutes(),old.agreedDueDate(),old.statutoryDueDate(),"补齐原主体计薪事实");
+            old.cycleStart(),old.cycleEnd(),old.cycleStandardMinutes(),old.restCompensatedMinutes(),old.statutoryDueDate(),"补齐原主体计薪事实");
+        InternalPayDayFixtures.salary(jdbc,project,5,LocalDate.of(2001,1,1));
         var draft=config.draftPeriod(request);
         assertThat(draft.projectId()).isEqualTo(project);assertThat(draft.payerCompanyId()).isEqualTo(project);
         // 旧主体的历史办理权不扩大为当前员工新任岗或新扣罚权。

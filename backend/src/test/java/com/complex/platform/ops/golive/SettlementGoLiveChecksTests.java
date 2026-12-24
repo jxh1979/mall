@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -112,6 +113,7 @@ class SettlementGoLiveChecksTests {
     @Test
     void payDaysAgreeWithTheBusinessErrors() {
         jdbc.update("UPDATE internal_pay_day_rules SET status = 'rejected' WHERE kind = 'route'");
+        InternalPayDayFixtures.salary(jdbc, project, 10, LocalDate.of(2026, 1, 1));
         LocalDate period = TODAY.withDayOfMonth(1).minusMonths(1);
         refused("PAY_DAY_NOT_CONFIGURED", () -> payDayService.merchantStatementDate(false, project, period, Instant.now()));
         refused("PAY_DAY_NOT_CONFIGURED", () -> payDayService.schedule("parking_credit_cost", project, period, Instant.now()));
@@ -130,6 +132,27 @@ class SettlementGoLiveChecksTests {
         assertThatCode(() -> payDayService.merchantStatementDate(false, project, period, Instant.now())).doesNotThrowAnyException();
         assertThatCode(() -> payDayService.schedule("parking_credit_cost", project, period, Instant.now())).doesNotThrowAnyException();
         assertThat(missing("pay_days")).isEmpty();
+    }
+
+    /** 1102-R4（规矩 112；BSM:1071 发薪日「按项目可配」）：与业务报错一致，只有本综合体已批准、已生效的发薪日才算定了。 */
+    @Test
+    void salaryDayMustBeApprovedAndInForceForThisComplex() {
+        String undecided = "本综合体还没定发薪日";
+        String ofProject = "UPDATE internal_pay_day_rules SET status = ?, effective_from = ? WHERE kind = 'salary' AND project_id = ?";
+        assertThat(missing("pay_days")).contains(undecided);
+        InternalPayDayFixtures.salary(jdbc, "b205_oth_" + s, 10, LocalDate.of(2026, 1, 1));
+        assertThat(missing("pay_days")).as("只有别的综合体定了").contains(undecided);
+        refused("PAY_DAY_NOT_CONFIGURED", () -> payDayService.salaryPayDay(project, YearMonth.from(TODAY), false, Instant.now()));
+
+        InternalPayDayFixtures.salary(jdbc, project, 10, LocalDate.of(2026, 1, 1));
+        jdbc.update(ofProject, "pending", LocalDate.of(2026, 1, 1), project);
+        assertThat(missing("pay_days")).as("只提交没批").contains(undecided);
+        jdbc.update(ofProject, "approved", TODAY.plusDays(1), project);
+        assertThat(missing("pay_days")).as("批了还没到生效日").contains(undecided);
+
+        jdbc.update(ofProject, "approved", LocalDate.of(2026, 1, 1), project);
+        assertThat(missing("pay_days")).doesNotContain(undecided);
+        assertThatCode(() -> payDayService.salaryPayDay(project, YearMonth.from(TODAY), false, Instant.now())).doesNotThrowAnyException();
     }
 
     @Test

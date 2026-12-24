@@ -1,10 +1,11 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.*;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.*;
@@ -39,6 +40,7 @@ public class StaffPayrollConfigurationService {
     final AuditEventService audit;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.context.ApplicationEventPublisher events;
     @org.springframework.beans.factory.annotation.Autowired private StaffHrRoutingService hrRouting;
+    @org.springframework.beans.factory.annotation.Autowired private com.complex.platform.settlement.InternalPayDayService payDays;
     public StaffPayrollConfigurationService(JdbcTemplate jdbc,ObjectMapper json,AuthorizationService auth,AccessRepository access,
             JdbcStaffRepository staff,IdempotencyService idem,SupervisorReviewService reviews,EvidenceEventRepository evidence,
             EvidenceAttachmentValidator attachments,AuditEventService audit) {
@@ -134,9 +136,9 @@ public class StaffPayrollConfigurationService {
         requireScope(scope,scheme.projectId(),scheme.merchantId(),scheme.payerCompanyId());
         var calendar=calendar(requireText(r.calendarVersionId(),"calendar_version_id"));
         if(!"approved".equals(calendar.status())||!scheme.projectId().equals(calendar.projectId()))throw invalid("须选择本项目已批准的工资日历");
-        if(r.cycleStart()==null||r.cycleEnd()==null||r.cycleEnd().isBefore(r.cycleStart())||r.cycleStandardMinutes()<0||r.agreedDueDate()==null
+        if(r.cycleStart()==null||r.cycleEnd()==null||r.cycleEnd().isBefore(r.cycleStart())||r.cycleStandardMinutes()<0
             ||r.cycleStart().isAfter(month(r.month()).atEndOfMonth())||r.cycleEnd().isBefore(month(r.month()).atDay(1)))
-            throw invalid("须明确实际核定周期、标准工时和约定支付日");
+            throw invalid("须明确实际核定周期和标准工时");
         requireText(r.reason(),"reason");
         if(r.componentFacts()==null||r.restCompensatedMinutes()==null)throw invalid("须填写计薪项目依据及已批准调休事实");
         Set<String> codes=new HashSet<>();
@@ -146,13 +148,16 @@ public class StaffPayrollConfigurationService {
             if(fact.embeddedLeaveCent()<0)throw invalid("事假已扣金额不能为负");
             requireText(fact.evidenceBasis(),"evidence_basis");
         }
-        StaffPayrollCalculator.dueDate(r.agreedDueDate(),r.statutoryDueDate(),calendarMap(calendar.days()));
         return idem.execute("payrollPeriodDraft",requireText(r.idempotencyKey(),"idempotency_key"),r,()->{
             lockEmployee(r.userId());String id=id("ppf");
+            // 第 1102 条（BSM:1071）：约定支付日取本综合体的发薪日；该月已发过工资的按补发，取当天或之后第一个发薪日
+            boolean paid=jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statements WHERE user_id=? AND month=? AND statement_kind IN ('monthly','termination')",Integer.class,r.userId(),r.month())>0;
+            LocalDate agreed=payDays.salaryPayDay(scheme.projectId(),month(r.month()),paid,Instant.now());
+            StaffPayrollCalculator.dueDate(agreed,r.statutoryDueDate(),calendarMap(calendar.days()));
             jdbc.update("INSERT INTO staff_payroll_period_facts(id,user_id,month,project_id,merchant_id,payer_company_id,scheme_version_id,calendar_version_id,component_facts,performance_facts,cycle_start,cycle_end,cycle_standard_minutes,rest_compensated_minutes,agreed_due_date,statutory_due_date,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?,?::jsonb,?,?,?,?)",
                 id,r.userId(),r.month(),scheme.projectId(),scheme.merchantId(),scheme.payerCompanyId(),scheme.id(),calendar.id(),
                 encode(r.componentFacts()),encode(r.performanceFacts()),r.cycleStart(),r.cycleEnd(),r.cycleStandardMinutes(),encode(r.restCompensatedMinutes()),
-                r.agreedDueDate(),r.statutoryDueDate(),r.reason().trim(),scope.actor().id());
+                agreed,r.statutoryDueDate(),r.reason().trim(),scope.actor().id());
             success("period_drafted",PERIOD,id,r.idempotencyKey());return period(id);
         },PeriodFacts.class);
     }
@@ -418,6 +423,11 @@ public class StaffPayrollConfigurationService {
                 ||p.gradeCoefficients().values().stream().anyMatch(v->v==null||v.signum()<0)
                 ||p.gradeCoefficients().get("B").compareTo(BigDecimal.ONE)!=0||p.cMissedPeriods()<1||p.assessmentPeriodMonths()<1)
                 throw invalid("须填写完整绩效基础分、上下限、三档系数和评定周期；B档倍率为1");
+            // 第 1100 条（BSM:1490、ENUM:283「须同时配置上下限」）
+            ParameterBounds.require("A档倍率",0,p.aCoefficientMin(),p.gradeCoefficients().get("A"),p.aCoefficientMax(),null);
+            ParameterBounds.require("C档倍率",0,p.cCoefficientMin(),p.gradeCoefficients().get("C"),p.cCoefficientMax(),null);
+            ParameterBounds.require("C档连续未达标周期",1,p.cMissedPeriodsMin(),p.cMissedPeriods(),p.cMissedPeriodsMax(),null);
+            ParameterBounds.require("绩效周期月数",1,p.assessmentPeriodMonthsMin(),p.assessmentPeriodMonths(),p.assessmentPeriodMonthsMax(),null);
             requireText(p.aCondition(),"a_condition");
             if(p.deductionRules()!=null&&!p.deductionRules().isEmpty())requireText(p.deductionRuleReviewId(),"deduction_rule_review_id");
         }

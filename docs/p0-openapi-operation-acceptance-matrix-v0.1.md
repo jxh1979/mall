@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.95
+# P0 OpenAPI Operation 验收矩阵 V1.96
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1562 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1568 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -47,6 +47,10 @@
 | access | `POST` | `/api/v1/access/master-key/changes` | `changeMasterKey` | 最高权限钥匙：更换、移交、登记预留信息 | `MasterKeyChangeRequest` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.key_changed` | `auth.master.key_verify_failed` |
 | access | `PUT` | `/api/v1/access/master-key/reminder` | `setMasterKeyReminder` | 最高权限钥匙：设置更新提醒 | `object` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.key_reminder_updated` | `not_applicable` |
 | access | `POST` | `/api/v1/access/master-key/reminder/acknowledge` | `acknowledgeMasterKeyReminder` | 最高权限钥匙：更新提醒点「知道了」 | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.key_reminder_acknowledged` | `not_applicable` |
+| access | `GET` | `/api/v1/access/platform-admins` | `getPlatformAdmins` | 平台管理员：人数上限、在用人数与名单 | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| access | `PUT` | `/api/v1/access/platform-admins/limit` | `setPlatformAdminLimit` | 平台管理员：填写人数上限 | `object` | `authenticated` | `staff-token` | `platform` | web | 是 | `access.platform_admin.limit_updated` | `access.platform_admin.limit_update_failed` |
+| access | `POST` | `/api/v1/access/platform-admins/{user_id}` | `appointPlatformAdmin` | 平台管理员：把在职员工设为平台管理员 | `object` | `authenticated` | `staff-token` | `platform` | web | 是 | `access.platform_admin.appointed` | `access.platform_admin.appoint_failed` |
+| access | `POST` | `/api/v1/access/platform-admins/{user_id}/disable` | `disablePlatformAdmin` | 平台管理员：停用 | `object` | `authenticated` | `staff-token` | `platform` | web | 是 | `access.platform_admin.disabled` | `access.platform_admin.disable_failed` |
 | amusement | `GET` | `/api/v1/amusement/device-statuses` | `listAmusementDeviceStatuses` | 查询游乐设备状态 | `-` | `amusement.device_status.view` | `staff-token` | `project` | web | 否 | `amusement.device_status.viewed` | `amusement.device_status.viewed_failed` |
 | amusement | `GET` | `/api/v1/amusement/group-bookings` | `listAmusementGroupBookings` | List P2 amusement group and private bookings | `-` | `amusement.group_booking.view` | `staff-token` | `project-amusement` | web | 否 | `amusement_group_booking.viewed.success` | `amusement_group_booking.viewed.failure` |
 | amusement | `POST` | `/api/v1/amusement/group-bookings` | `createAmusementGroupBooking` | Create P2 amusement group or private booking request | `AmusementGroupBookingRequest` | `amusement.group_booking.manage` | `staff-token` | `project-amusement` | web | 是 | `amusement_group_booking.created.success` | `amusement_group_booking.created.failure` |
@@ -463,6 +467,8 @@
 | ticketing | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/approve` | `approveTicketSafetyEvent` | 批准通票安全事件 | `StatusChangeRequest` | `ticket.refund.approve` | `staff-token` | `project-order` | web | 是 | `ticket_safety_event.approved` | `ticket_safety_event.approve_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/qr-refresh-config` | `getTicketQrRefreshConfig` | 读全场统一动态码刷新间隔 | `-` | `ticket.product.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `PUT` | `/api/v1/ticketing/qr-refresh-config` | `updateTicketQrRefreshConfig` | 改全场统一动态码刷新间隔 | `object` | `ticket.product.manage` | `staff-token` | `platform` | web | 是 | `ticket.qr_refresh_config.updated` | `ticket.qr_refresh_config.update_failed` |
+| ticketing | `GET` | `/api/v1/ticketing/payment-limit` | `getTicketPaymentLimit` | 读下单支付时限及上下限 | `-` | `ticket.product.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| ticketing | `PUT` | `/api/v1/ticketing/payment-limit` | `updateTicketPaymentLimit` | 改下单支付时限及上下限 | `object` | `ticket.product.manage` | `staff-token` | `platform` | web | 是 | `ticket.payment_limit_updated` | `ticket.payment_limit_update_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/pricing-scope` | `getTicketPricingScope` | 读当前账号可定价的酒吧 | `-` | `ticket.product.view` | `staff-token` | `self` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-types` | `listTicketTypes` | 票种查询 | `-` | `ticket.product.view` | `staff-token` | `merchant` | web | 否 | `ticket_product.viewed` | `ticket_product.view_failed` |
 | ticketing | `POST` | `/api/v1/ticketing/ticket-types` | `createTicketType` | 创建票种 | `TicketTypeRequest` | `ticket.product.manage` | `staff-token` | `project` | web | 是 | `ticket_product.changed` | `ticket_product.change_failed` |
@@ -1320,8 +1326,8 @@
 | settlement | `POST` | `/api/v1/settlement/invoice-rules/{id}/withdraw` | `withdrawInvoiceSubjectRule` | 撤回审批中的开票规则版本（提交人本人或最高权限；复核单一并撤掉） | `InvoiceSubjectRuleWithdrawRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `settlement.invoice_rule_withdrawn` | `settlement.invoice_rule_withdraw_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-types/{id}/price-check` | `ticketTypePriceCheck` | 票种定价核算（系统算出售价 vs 填的售价） | `-` | `ticket.product.view` | `staff-token` | `merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `PUT` | `/api/v1/ticketing/ticket-types/{id}/pricing` | `updateTicketTypePricing` | 改票种售价／折扣（凑整误差闸） | `TicketTypePricingRequest` | `ticket.product.manage` | `staff-token` | `project` | web | 是 | `ticket_product.pricing_changed` | `ticket_product.pricing_change_failed` |
-| settlement | `GET` | `/api/v1/settlement/internal-pay-days/rules` | `listInternalPayDayRules` | 查三个付账日与钱路指派规则(含待审与历史版本) | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
-| settlement | `POST` | `/api/v1/settlement/internal-pay-days/rules` | `submitInternalPayDayRule` | 提交三个付账日或钱路指派规则(待另一人审批) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.internal_pay_day_rule.submitted` | `settlement.internal_pay_day_rule.submit_failed` |
+| settlement | `GET` | `/api/v1/settlement/internal-pay-days/rules` | `listInternalPayDayRules` | 查三个付账日、钱路指派规则与发薪日(含待审与历史版本) | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `POST` | `/api/v1/settlement/internal-pay-days/rules` | `submitInternalPayDayRule` | 提交三个付账日、钱路指派规则或发薪日(待另一人审批) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.internal_pay_day_rule.submitted` | `settlement.internal_pay_day_rule.submit_failed` |
 | settlement | `POST` | `/api/v1/settlement/internal-pay-days/rules/{rule_id}/decision` | `decideInternalPayDayRule` | 审批付账日配置(提交人不得自审) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.internal_pay_day_rule.approved` | `settlement.internal_pay_day_rule.decision_failed` |
 | settlement | `GET` | `/api/v1/settlement/internal-pay-days/objection-period` | `getSettlementObjectionPeriod` | 查非积分商户账单异议期(按项目) | `-` | `settlement.config.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | settlement | `POST` | `/api/v1/settlement/internal-pay-days/objection-period` | `saveSettlementObjectionPeriod` | 配置非积分商户账单异议期及上下限(按项目) | `object` | `settlement.config.manage` | `staff-token` | `project` | web | 是 | `settlement.objection_period.configured` | `settlement.objection_period.config_failed` |

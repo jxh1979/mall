@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,7 +38,8 @@ final class PayrollApprovedFactsFixture {
         if(performance>0)components.add(new Component("performance","绩效工资","performance","performance",performance,"month","proportional","测试批准绩效公式"));
         components.addAll(extra);
         var rule=performance>0?new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),
-            Map.of("A",BigDecimal.valueOf(1.2),"B",BigDecimal.ONE,"C",BigDecimal.valueOf(.8)),"测试条件",2,1,deductions,null):null;
+            Map.of("A",BigDecimal.valueOf(1.2),"B",BigDecimal.ONE,"C",BigDecimal.valueOf(.8)),"测试条件",2,1,deductions,null,
+            BigDecimal.ONE,BigDecimal.valueOf(1.5),BigDecimal.valueOf(.5),BigDecimal.ONE,1,3,1,3):null;
         var terms=new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试依法核定制度，不作法律默认值","测试计薪依据");
         String version=StaffPayrollConfigurationService.version(jdbc.queryForObject("SELECT count(*)+1 FROM staff_payroll_scheme_versions WHERE user_id=?",Integer.class,user));
         jdbc.update("INSERT INTO staff_payroll_scheme_versions(id,user_id,project_id,merchant_id,payer_company_id,version,effective_from,position_code,components,performance_rules,worktime_terms,payment_basis,reason,status,created_by,approved_at) VALUES(?,?,?,?,?,?,?,'test_position',?::jsonb,?::jsonb,?::jsonb,'测试支付约定','测试已批原件','approved',?,now())",

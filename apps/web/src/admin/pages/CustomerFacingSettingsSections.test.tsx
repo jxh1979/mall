@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -107,6 +107,52 @@ describe("客人端相关后台配置（ROOT-03 B 段券与展示组）", () => 
     expect(typeof result).toBe("string");
     expect(String(result)).toContain("已保存最晚到店前提醒");
     expect(String(result)).not.toMatch(/action|remindMinutes/);
+  });
+
+  // 第 1101 条（ENUM:40「支付时限为业务参数，全平台统一可配，出厂默认 5 分钟，上下限出厂为 1 至 30 分钟」；BSM:521 上下限与留痕）。
+  it("票务策略页：下单支付时限打开即显示现值，越界或缺缘由先提示不发请求，改好后三个数与缘由一起 PUT", async () => {
+    const api = makeApi((url) => (url.endsWith("/ticketing/payment-limit") ? { limitMinutes: 5, minMinutes: 1, maxMinutes: 30 } : []));
+    const p = props(api);
+    render(<TicketingPoliciesPage {...p} />);
+    const value = (label: string) => (screen.queryByLabelText(label) as HTMLInputElement | null)?.value;
+    await waitFor(() => expect(value("下单支付时限（分钟）")).toBe("5"));
+    expect(value("支付时限下限（分钟）")).toBe("1");
+    expect(value("支付时限上限（分钟）")).toBe("30");
+    expect(screen.getByTestId("ticket-payment-limit").textContent).toContain("门票下单后超过这个时间没付款，系统自动关单并放回库存。");
+
+    fireEvent.change(screen.getByLabelText("支付时限修改缘由"), { target: { value: "周末排队长" } });
+    fireEvent.change(screen.getByLabelText("下单支付时限（分钟）"), { target: { value: "31" } });
+    fireEvent.click(screen.getByTestId("ticket-payment-limit-save"));
+    expect(p.setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("须在上下限之间"));
+    fireEvent.change(screen.getByLabelText("下单支付时限（分钟）"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("支付时限修改缘由"), { target: { value: " " } });
+    fireEvent.click(screen.getByTestId("ticket-payment-limit-save"));
+    expect(p.setGlobalError).toHaveBeenLastCalledWith("请填写修改缘由");
+    expect(api.put).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("支付时限修改缘由"), { target: { value: "周末排队长" } });
+    fireEvent.click(screen.getByTestId("ticket-payment-limit-save"));
+    await waitFor(() => expect(p.setActionResult).toHaveBeenCalledWith("已保存下单支付时限：10 分钟（下限 1、上限 30 分钟）"));
+    // 前两次没存成的红字不能和「已保存」同时留在页面上。
+    expect(p.setGlobalError).toHaveBeenLastCalledWith(null);
+    expect(api.put).toHaveBeenCalledWith("/api/v1/ticketing/payment-limit", { limitMinutes: 10, minMinutes: 1, maxMinutes: 30, reason: "周末排队长" });
+  });
+
+  it("票务策略页：没有管理票务产品权限时不能保存下单支付时限；后端拒绝的说明原样显示", async () => {
+    const api = makeApi((url) => (url.endsWith("/ticketing/payment-limit") ? { limitMinutes: 5, minMinutes: 1, maxMinutes: 30 } : []));
+    const p = props(api);
+    const viewOnly: EffectivePermissionsState = { status: "ready", value: { grants: ["ticket.product.view"], denies: [], wildcard: false } };
+    const { rerender } = render(<TicketingPoliciesPage {...p} effectivePermissions={viewOnly} />);
+    await waitFor(() => expect(screen.queryByTestId("ticket-payment-limit-save")).not.toBeNull());
+    expect(screen.getByTestId("ticket-payment-limit-save")).toBeDisabled();
+    await waitFor(() => expect((screen.getByLabelText("下单支付时限（分钟）") as HTMLInputElement).value).toBe("5"));
+
+    rerender(<TicketingPoliciesPage {...p} />);
+    (api.put as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new ApiError("下单支付时限全平台统一，须有全部项目范围的授权",
+      { detail: {} as never, code: "PERMISSION_DENIED", detailCode: "PLATFORM_SCOPE_REQUIRED" }));
+    fireEvent.change(screen.getByLabelText("支付时限修改缘由"), { target: { value: "试改" } });
+    fireEvent.click(screen.getByTestId("ticket-payment-limit-save"));
+    await waitFor(() => expect(p.setGlobalError).toHaveBeenLastCalledWith("下单支付时限全平台统一，须有全部项目范围的授权"));
   });
 
   it("商户专区我的合同页：发布储值卡退出公告，五项条件齐全、比例按百分比转基点", async () => {

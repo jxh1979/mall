@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -203,6 +203,60 @@ export function BarArrivalReminderSection({ api, setActionResult, setGlobalError
         <label>上限<input aria-label="到店前提醒上限" type="number" min="1" value={maxMinutes} onChange={(e) => setMaxMinutes(e.target.value)} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={["bar.reservation.manage"]}
           data-testid="bar-arrival-reminder-save" onClick={() => void save()}>保存到店前提醒</PermissionButton>
+      </div>
+    </div>
+  );
+}
+
+type PaymentLimit = { limitMinutes?: number; minMinutes?: number; maxMinutes?: number };
+const PAYMENT_LIMIT_PATH = "/api/v1/ticketing/payment-limit";
+
+/** 第 1101 条（ENUM:40「支付时限为业务参数，全平台统一可配，出厂默认 5 分钟，上下限出厂为 1 至 30 分钟」）：票务策略页内。 */
+export function TicketPaymentLimitSection({ api, setActionResult, setGlobalError, effectivePermissions }: SectionProps) {
+  const [minutes, setMinutes] = React.useState("");
+  const [minMinutes, setMinMinutes] = React.useState("");
+  const [maxMinutes, setMaxMinutes] = React.useState("");
+  const [reason, setReason] = React.useState("");
+
+  React.useEffect(() => {
+    api.get<PaymentLimit>(PAYMENT_LIMIT_PATH).then((limit) => {
+      setMinutes(String(limit?.limitMinutes ?? ""));
+      setMinMinutes(String(limit?.minMinutes ?? ""));
+      setMaxMinutes(String(limit?.maxMinutes ?? ""));
+    }).catch((err: unknown) => setGlobalError(errorText(err, "下单支付时限读取失败")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
+  async function save() {
+    setGlobalError(null);
+    const value = wholeNumber(minutes);
+    const min = wholeNumber(minMinutes);
+    const max = wholeNumber(maxMinutes);
+    if (value === null || min === null || max === null || min > value || value > max) {
+      setGlobalError("支付时限与上下限须同时填写（整数分钟，下限不小于 1），支付时限须在上下限之间");
+      return;
+    }
+    if (!reason.trim()) { setGlobalError("请填写修改缘由"); return; }
+    try {
+      await api.put(PAYMENT_LIMIT_PATH, { limitMinutes: value, minMinutes: min, maxMinutes: max, reason: reason.trim() });
+      setActionResult(`已保存下单支付时限：${value} 分钟（下限 ${min}、上限 ${max} 分钟）`);
+      setReason("");
+    } catch (err) {
+      setGlobalError(errorText(err, "下单支付时限保存失败"));
+    }
+  }
+
+  return (
+    <div className="admin-preview" data-testid="ticket-payment-limit">
+      <strong>下单支付时限（全平台统一；出厂 5 分钟，上下限 1 至 30 分钟）：</strong>
+      门票下单后超过这个时间没付款，系统自动关单并放回库存。
+      <div className="admin-form-grid" style={{ marginTop: 8 }}>
+        <label>支付时限（分钟）<input aria-label="下单支付时限（分钟）" type="number" min="1" value={minutes} onChange={(e) => setMinutes(e.target.value)} /></label>
+        <label>下限（分钟）<input aria-label="支付时限下限（分钟）" type="number" min="1" value={minMinutes} onChange={(e) => setMinMinutes(e.target.value)} /></label>
+        <label>上限（分钟）<input aria-label="支付时限上限（分钟）" type="number" min="1" value={maxMinutes} onChange={(e) => setMaxMinutes(e.target.value)} /></label>
+        <label>修改缘由<input aria-label="支付时限修改缘由" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.product.manage"]}
+          data-testid="ticket-payment-limit-save" onClick={() => void save()}>保存支付时限</PermissionButton>
       </div>
     </div>
   );

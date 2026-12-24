@@ -83,7 +83,8 @@ describe("M006-G-09 结果提示全中文", () => {
 });
 
 // 第十八批 ES 段第 750 条 750-R6（PGM:868）：换钥匙、移交、登记预留信息只有最高权限本人办。
-describe("最高权限钥匙标签只给最高权限本人", () => {
+// 第 1103 条 1103-R4（BSM:588、BSM:576）：平台管理员的人数上限、设为与停用也只有最高权限本人办。
+describe("最高权限钥匙、平台管理员两个标签只给最高权限本人", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
@@ -93,6 +94,7 @@ describe("最高权限钥匙标签只给最高权限本人", () => {
     render(<AccessGovernancePage api={makeApi()} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
     await waitFor(() => expect(screen.queryByRole("tab", { name: /角色装配/ })).not.toBeNull());
     expect(screen.queryByRole("tab", { name: "最高权限钥匙" }) !== null).toBe(visible);
+    expect(screen.queryByRole("tab", { name: "平台管理员" }) !== null).toBe(visible);
   });
 });
 

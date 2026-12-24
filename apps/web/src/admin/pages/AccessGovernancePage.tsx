@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
@@ -14,6 +14,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { groupPermissionsByMenuModule, permissionCode } from "../adminRoutes";
 import { MasterKeyPanel } from "./MasterKeyPanel";
+import { PlatformAdminPanel } from "./PlatformAdminPanel";
 import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow } from "../types";
 import { directGrantBlock, EXTERNAL_AUDIT_ROLE, MASTER_TEMPLATE_EDIT_NOTE } from "./permissionTemplateApproval";
 import { groupPrefillRows, PermissionPrefillStart, prefilledCodes } from "./permissionPrefill";
@@ -1001,6 +1002,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         </div>
           </>) }] : []),
           ...(isMaster ? [{ key: "master-key", label: "最高权限钥匙", children: <MasterKeyPanel api={api} /> }] : []),
+          ...(isMaster ? [{ key: "platform-admins", label: "平台管理员", children: <PlatformAdminPanel api={api} users={users} /> }] : []),
         ]}
       />
       </AdminDataState>

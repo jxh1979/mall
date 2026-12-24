@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { StaffPayrollCalendarForm } from "./StaffPayrollCalendarForm";
@@ -30,7 +30,10 @@ it("数量事实记录已扣事假及真实请假来源，固定月额不接受�
   const calendar = { id: "calendar", status: "approved", version: "V0.01", startDate: "2099-10-01", endDate: "2099-11-05" } as PayrollCalendar;
   render(<StaffPayrollPeriodForm api={api} open userId="employee" month="2099-10" schemes={[scheme]} calendars={[calendar]} onClose={vi.fn()} onSaved={vi.fn()} />);
   fill("已批准薪资方案", "scheme"); fill("已批准计薪日历", "calendar");
-  fill("工时周期开始日期", "2099-10-01"); fill("工时周期结束日期", "2099-10-31"); fill("周期标准分钟", "9600"); fill("约定工资支付日", "2099-11-05"); fill("期间事实申请事由", "已核实");
+  fill("工时周期开始日期", "2099-10-01"); fill("工时周期结束日期", "2099-10-31"); fill("周期标准分钟", "9600"); fill("期间事实申请事由", "已核实");
+  // 第 1102 条 1102-R3：约定工资支付日由系统按本综合体的发薪日带出，表单不再手填。
+  expect(screen.queryByLabelText("约定工资支付日")).toBeNull();
+  expect(screen.getByText("工资支付日按本综合体的发薪日自动带出，遇休息日提前；所选工资日历须盖到那一天。")).toBeTruthy();
   fill("事实1数量", "9"); fill("事实1分母", "10"); fill("事实1已扣事假", "100"); fill("事实1依据", "已按实到数量折算");
   fireEvent.click(screen.getByTestId("payroll-period-guided-next"));
   expect(screen.getByTestId("payroll-period-guided-error")).toHaveTextContent("关联实际请假单号"); expect(api.post).not.toHaveBeenCalled();
@@ -38,4 +41,5 @@ it("数量事实记录已扣事假及真实请假来源，固定月额不接受�
   expect(screen.queryByLabelText("事实2数量")).toBeNull();
   fireEvent.click(screen.getByTestId("payroll-period-guided-next")); fireEvent.click(screen.getByTestId("payroll-period-save"));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/staff/payroll/period-facts", expect.objectContaining({ userId: "employee", month: "2099-10", componentFacts: [{ componentCode: "allowance", quantity: 9, denominator: 10, embeddedLeaveCent: 10000, appliedLeaveIds: ["leave-1", "leave-2"], evidenceBasis: "已按实到数量折算" }], cycleStandardMinutes: 9600, statutoryDueDate: null })));
+  expect(vi.mocked(api.post).mock.calls[0]![1]).not.toHaveProperty("agreedDueDate");
 });

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.55
+// 文件版本：V0.56
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -3483,6 +3483,10 @@ public class AccessService {
         if (!authorizationService.canReachUser(reach, targetUser)) {
             throw ApiException.forbidden("CROSS_ORG_FORBIDDEN",
                     "不能为其他组织的用户分配权限：" + targetUser.id());
+        }
+        // 1103-R2（BSM:588、PGM:659）：同综合体的人不能动平台管理员的授权；人事单不经此处，照旧由直接上级和人力办
+        if (!reach.platformAdmin() && "platform_admin".equals(targetUser.accountType())) {
+            throw ApiException.forbidden("PLATFORM_ADMIN_REQUIRED", "平台管理员账号的授权只能由平台管理员或最高权限办理");
         }
         if (!isBlank(actor.merchantId()) && !actor.merchantId().equals(targetUser.merchantId())) {
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "不能操作其他商户的用户");

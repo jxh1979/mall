@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
@@ -17,7 +17,10 @@ public final class StaffPayrollModels {
             long amountCent, String unit, String leaveMode, String calculationBasis) {}
     public record PerformanceRules(BigDecimal basePoints, BigDecimal minPoints, BigDecimal maxPoints,
             Map<String,BigDecimal> gradeCoefficients, String aCondition, int cMissedPeriods,
-            int assessmentPeriodMonths, Map<String,BigDecimal> deductionRules, String deductionRuleReviewId) {}
+            int assessmentPeriodMonths, Map<String,BigDecimal> deductionRules, String deductionRuleReviewId,
+            BigDecimal aCoefficientMin, BigDecimal aCoefficientMax, BigDecimal cCoefficientMin, BigDecimal cCoefficientMax,
+            Integer cMissedPeriodsMin, Integer cMissedPeriodsMax,
+            Integer assessmentPeriodMonthsMin, Integer assessmentPeriodMonthsMax) {}
     public record WorkTimeTerms(String system, long standardDailyMinutes, long standardWeeklyMinutes,
             long hourlyBaseCent, int ordinaryOvertimeBps, int restDayOvertimeBps, int holidayOvertimeBps,
             String approvalBasis, String calculationBasis) {}
@@ -43,7 +46,7 @@ public final class StaffPayrollModels {
     public record PeriodDraftRequest(String idempotencyKey,String userId,String month,String schemeVersionId,
             String calendarVersionId,List<ComponentFact> componentFacts,PerformanceFact performanceFacts,
             LocalDate cycleStart,LocalDate cycleEnd,long cycleStandardMinutes,Map<LocalDate,Long> restCompensatedMinutes,
-            LocalDate agreedDueDate,LocalDate statutoryDueDate,String reason) {}
+            LocalDate statutoryDueDate,String reason) {}
     public record PeriodFacts(String id,String userId,String month,String projectId,String merchantId,
             String payerCompanyId,String schemeVersionId,String calendarVersionId,List<ComponentFact> componentFacts,
             PerformanceFact performanceFacts,LocalDate cycleStart,LocalDate cycleEnd,long cycleStandardMinutes,

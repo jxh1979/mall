@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import type { AdminApiClient } from "../types";
@@ -6,7 +6,7 @@ import type { PayrollCalendar, PayrollPeriodFacts, PayrollScheme } from "./staff
 import { payrollCents, payrollNumber } from "./StaffPayrollSchemeForm";
 
 export function StaffPayrollPeriodForm({ api, open, userId, month, schemes, calendars, onClose, onSaved }: { api: AdminApiClient; open: boolean; userId: string; month: string; schemes: PayrollScheme[]; calendars: PayrollCalendar[]; onClose: () => void; onSaved: (row: PayrollPeriodFacts) => void }) {
-  const [form, setForm] = React.useState({ schemeVersionId: "", calendarVersionId: "", cycleStart: "", cycleEnd: "", cycleStandardMinutes: "", agreedDueDate: "", statutoryDueDate: "", reason: "" });
+  const [form, setForm] = React.useState({ schemeVersionId: "", calendarVersionId: "", cycleStart: "", cycleEnd: "", cycleStandardMinutes: "", statutoryDueDate: "", reason: "" });
   const [facts, setFacts] = React.useState<{ componentCode: string; quantity: string; denominator: string; embeddedLeave: string; appliedLeaveIds: string; evidenceBasis: string }[]>([]);
   const [performance, setPerformance] = React.useState({ aConditionMet: "", targetMet: "", evidenceBasis: "" });
   const [rest, setRest] = React.useState<{ date: string; minutes: string }[]>([]);
@@ -21,7 +21,7 @@ export function StaffPayrollPeriodForm({ api, open, userId, month, schemes, cale
     setFacts((selected?.components ?? []).filter(row => row.method === "per_unit" || row.method === "attendance_ratio").map(row => ({ componentCode: row.code, quantity: "", denominator: "", embeddedLeave: "", appliedLeaveIds: "", evidenceBasis: "" })));
   }
   function body() {
-    if (!userId.trim() || !month || !scheme || !form.calendarVersionId || !form.cycleStart || !form.cycleEnd || !form.agreedDueDate || !form.reason.trim()) throw new Error("请填写员工、工资月份、已批准方案和日历、工时周期、工资支付日及事由");
+    if (!userId.trim() || !month || !scheme || !form.calendarVersionId || !form.cycleStart || !form.cycleEnd || !form.reason.trim()) throw new Error("请填写员工、工资月份、已批准方案和日历、工时周期及事由");
     if (form.cycleStart > form.cycleEnd) throw new Error("工时周期结束日不得早于开始日");
     const componentFacts = facts.map(row => {
       if (!row.evidenceBasis.trim()) throw new Error("请填写各数量或出勤项目的核实依据");
@@ -48,12 +48,13 @@ export function StaffPayrollPeriodForm({ api, open, userId, month, schemes, cale
       <p>员工：{userId}；月份：{month.replace("-", "年")}月。实际工时由已核实考勤读取，不在此手填出勤分钟。</p>
       <label>已批准薪资方案<select aria-label="已批准薪资方案" value={form.schemeVersionId} onChange={e => selectScheme(e.target.value)}><option value="">请选择</option>{schemes.filter(row => row.status === "approved").map(row => <option key={row.id} value={row.id}>{row.version} · {row.effectiveFrom} · {row.id}</option>)}</select></label>
       <label>已批准计薪日历<select aria-label="已批准计薪日历" value={form.calendarVersionId} onChange={e => setForm(old => ({ ...old, calendarVersionId: e.target.value }))}><option value="">请选择</option>{calendars.filter(row => row.status === "approved").map(row => <option key={row.id} value={row.id}>{row.version} · {row.startDate} 至 {row.endDate} · {row.id}</option>)}</select></label>
-      {(Object.entries({ cycleStart: "工时周期开始日期", cycleEnd: "工时周期结束日期", cycleStandardMinutes: "周期标准分钟", agreedDueDate: "约定工资支付日", statutoryDueDate: "法定最迟支付日（适用时填写）", reason: "期间事实申请事由" }) as [keyof typeof form, string][]).map(([key, label]) => <label key={key}>{label}<input aria-label={label} type={key === "reason" || key === "cycleStandardMinutes" ? "text" : "date"} value={form[key]} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /></label>)}
+      {(Object.entries({ cycleStart: "工时周期开始日期", cycleEnd: "工时周期结束日期", cycleStandardMinutes: "周期标准分钟", statutoryDueDate: "法定最迟支付日（适用时填写）", reason: "期间事实申请事由" }) as [keyof typeof form, string][]).map(([key, label]) => <label key={key}>{label}<input aria-label={label} type={key === "reason" || key === "cycleStandardMinutes" ? "text" : "date"} value={form[key]} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /></label>)}
+      <p>工资支付日按本综合体的发薪日自动带出，遇休息日提前；所选工资日历须盖到那一天。</p>
       {facts.map((row, i) => <fieldset key={row.componentCode}><legend>{scheme?.components.find(item => item.code === row.componentCode)?.label ?? row.componentCode}</legend>
         {(["quantity", "denominator", "embeddedLeave", "appliedLeaveIds", "evidenceBasis"] as const).map((key, j) => <label key={key}>{["已核实数量", "计算分母", "公式内已扣事假（元，未扣填0）", "对应请假单号（多个用逗号分隔）", "数量及事假核实依据"][j]}<input aria-label={`事实${i + 1}${["数量", "分母", "已扣事假", "请假单号", "依据"][j]}`} value={row[key]} onChange={e => setFacts(old => old.map((item, n) => n === i ? { ...item, [key]: e.target.value } : item))} /></label>)}
       </fieldset>)}
       {scheme?.performanceRules ? <fieldset><legend>本期绩效事实</legend>{([["aConditionMet", "是否满足A档条件"], ["targetMet", "本期是否达标"]] as const).map(([key, label]) => <label key={key}>{label}<select aria-label={label} value={performance[key]} onChange={e => setPerformance(old => ({ ...old, [key]: e.target.value }))}><option value="">请选择已核实结果</option><option value="yes">是</option><option value="no">否</option></select></label>)}<label>绩效事实依据<input aria-label="绩效事实依据" value={performance.evidenceBasis} onChange={e => setPerformance(old => ({ ...old, evidenceBasis: e.target.value }))} /></label></fieldset> : null}
       {rest.map((row, i) => <fieldset key={i}><legend>已补休记录 {i + 1}</legend><label>对应休息日<input aria-label={`补休${i + 1}日期`} type="date" value={row.date} onChange={e => setRest(old => old.map((item, n) => n === i ? { ...item, date: e.target.value } : item))} /></label><label>已补休分钟<input aria-label={`补休${i + 1}分钟`} value={row.minutes} onChange={e => setRest(old => old.map((item, n) => n === i ? { ...item, minutes: e.target.value } : item))} /></label><button type="button" onClick={() => setRest(old => old.filter((_, n) => n !== i))}>移除补休记录 {i + 1}</button></fieldset>)}
       <button type="button" onClick={() => setRest(old => [...old, { date: "", minutes: "" }])}>增加已核实补休记录</button>
-    </> }]} summary={[{ label: "员工及月份", value: `${userId} · ${month}` }, { label: "锁定方案", value: form.schemeVersionId }, { label: "锁定日历", value: form.calendarVersionId }, { label: "工资约定日", value: form.agreedDueDate }, { label: "生效条件", value: "事实原件上传凭证并审批通过后，才能用于正式计薪" }]} />;
+    </> }]} summary={[{ label: "员工及月份", value: `${userId} · ${month}` }, { label: "锁定方案", value: form.schemeVersionId }, { label: "锁定日历", value: form.calendarVersionId }, { label: "生效条件", value: "事实原件上传凭证并审批通过后，才能用于正式计薪" }]} />;
 }

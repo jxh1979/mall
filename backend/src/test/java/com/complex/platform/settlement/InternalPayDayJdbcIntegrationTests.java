@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -17,6 +17,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,7 @@ class InternalPayDayJdbcIntegrationTests {
 
     @Autowired private InternalPayDayService payDays;
     @Autowired private SettlementPostingService postingService;
+    @Autowired private SettlementConfigScheduledActivationService activation;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private com.complex.platform.access.AccessRepository access;
     @Autowired private org.springframework.test.web.servlet.MockMvc mockMvc;
@@ -455,6 +457,85 @@ class InternalPayDayJdbcIntegrationTests {
     private InternalPayDayService.ObjectionPolicyRequest objection(int cap) {
         return new InternalPayDayService.ObjectionPolicyRequest(key(), project, cap, 1, cap, "调整异议期",
                 LocalDate.now(LocalZone.ID).plusDays(1).toString());
+    }
+
+    // ─── 第 1102 条：发薪日 ───────────────────────────────────────
+
+    /** 1102-R1（BSM:1071、BSM:576）：一人提交、另一人批准后当天就取得到；工资月份次月的发薪日；三个付账日不受影响。 */
+    @Test
+    void salaryPayDayIsEffectiveOnceAnotherPersonApproves() {
+        LocalDate today = activation.scopeBusinessDate(project, null, Instant.now());
+        int[] before = payDays.currentPayDays();
+        act(financeA);
+        var draft = payDays.submit(salary(project, 10, 5, 15, today));
+        assertThatThrownBy(() -> payDays.salaryPayDay(project, YearMonth.of(2041, 7), false, Instant.now())).isInstanceOfSatisfying(
+                ApiException.class, e -> assertThat(e.code() + e.getMessage()).isEqualTo("PAY_DAY_NOT_CONFIGURED本综合体还没有已批准的发薪日，请财务先填"));
+        assertThatThrownBy(() -> payDays.decide(draft.id(), new InternalPayDayService.DecisionRequest(key(), "approve")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("SELF_APPROVAL_FORBIDDEN"));
+        act(financeB);
+        var approved = payDays.decide(draft.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+
+        assertThat(approved).extracting("kind", "status", "projectId", "statementDay", "minStatementDay", "maxStatementDay", "effectiveFrom")
+                .containsExactly("salary", "approved", project, 10, 5, 15, today);
+        assertThat(payDays.salaryPayDay(project, YearMonth.of(2041, 7), false, Instant.now())).isEqualTo(LocalDate.of(2041, 8, 10));
+        assertThat(payDays.currentPayDays()).as("三个付账日不变").isEqualTo(before);
+        assertThat(jdbc.queryForList("SELECT unnest(ARRAY[day_1, day_2, day_3]) FROM internal_settlement_pay_days WHERE scope_id='global'",
+                Integer.class)).as("全平台统一值不变").containsExactly(before[0], before[1], before[2]);
+    }
+
+    /** 1102-R1（BSM:1071「不得迟于次月 15 日」、BSM:521）：越界、缺项、早于当前营业日一律 400；别的综合体 403。 */
+    @Test
+    void salaryPayDayRejectsMissingOutOfBoundsAndOtherProjects() {
+        String other = "ipd_o_" + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','另一个综合体','active',now(),now())", other);
+        LocalDate today = activation.scopeBusinessDate(project, null, Instant.now());
+        act(financeA);
+        assertThatThrownBy(() -> payDays.submit(salary(project, 10, 5, 16, today))).hasMessageContaining("发薪日不得迟于次月 15 日");
+        for (var request : java.util.List.of(salary(project, 10, 5, 16, today), salary(project, 4, 5, 15, today), salary(project, 13, 5, 12, today),
+                salary(project, 10, 0, 15, today), salary(project, null, 5, 15, today), salary(project, 10, null, 15, today),
+                salary(project, 10, 5, null, today), salary(null, 10, 5, 15, today), salary(project, 10, 5, 15, null),
+                salary(project, 10, 5, 15, today.minusDays(1)),
+                new InternalPayDayService.RuleRequest(key(), "salary", null, 5, 15, 25, 10, null, today, "带了三个付账日", project, 5, 15))) {
+            assertThatThrownBy(() -> payDays.submit(request)).as(request.toString()).isInstanceOfSatisfying(ApiException.class,
+                    e -> assertThat(e.status().value()).isEqualTo(400));
+        }
+        assertThatThrownBy(() -> payDays.submit(salary(other, 10, 5, 15, today))).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.code()).isEqualTo("CROSS_PROJECT_FORBIDDEN"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_pay_day_rules WHERE project_id IN (?, ?)", Integer.class, project, other)).isZero();
+    }
+
+    /** 1102-R1（BSM:576）：最高权限本人提交即批准。 */
+    @Test
+    void masterSubmittedSalaryPayDayIsApprovedAtOnce() {
+        TestSecurityActors.asMasterAuthority();
+        assertThat(payDays.submit(salary(project, 8, 1, 15, activation.scopeBusinessDate(project, null, Instant.now()))).status()).isEqualTo("approved");
+    }
+
+    /** 1102-R1：发薪日不是出账日，不参与异议期与三个付账日的先后核对。 */
+    @Test
+    void salaryPayDayIsNotCountedAsAStatementDay() {
+        onlyFactoryRulesAndSixteenthSeventeenthOff();
+        InternalPayDayFixtures.salary(jdbc, project, 12, LocalDate.of(2001, 1, 1));
+        act(financeA);
+        assertThatCode(() -> payDays.saveObjectionPolicy(objection(14))).as("1 日出账、14 个工作日，25 日前届满").doesNotThrowAnyException();
+        assertThatCode(() -> payDays.submit(payDaysRequest(5, 10, 20))).as("1 日出账、10 个工作日，20 日前届满").doesNotThrowAnyException();
+    }
+
+    /** 1102-R1（BSM:1071、BSM:1490「列入下一次应发工资」）：平常取次月，登记晚了也不顺延；补发取当天或之后第一个发薪日。 */
+    @Test
+    void salaryPayDayIsNextMonthOrForSupplementTheNextOneFromToday() {
+        InternalPayDayFixtures.salary(jdbc, project, 10, LocalDate.of(2001, 1, 1));
+        YearMonth july = YearMonth.of(2041, 7);
+        Instant tenth = LocalDateTime.of(2041, 8, 10, 14, 0).atZone(LocalZone.ID).toInstant();
+        Instant eleventh = LocalDateTime.of(2041, 8, 11, 14, 0).atZone(LocalZone.ID).toInstant();
+
+        assertThat(payDays.salaryPayDay(project, july, false, eleventh)).isEqualTo(LocalDate.of(2041, 8, 10));
+        assertThat(payDays.salaryPayDay(project, july, true, tenth)).isEqualTo(LocalDate.of(2041, 8, 10));
+        assertThat(payDays.salaryPayDay(project, july, true, eleventh)).isEqualTo(LocalDate.of(2041, 9, 10));
+    }
+
+    private InternalPayDayService.RuleRequest salary(String target, Integer day, Integer min, Integer max, LocalDate from) {
+        return new InternalPayDayService.RuleRequest(key(), "salary", null, null, null, null, day, null, from, "按综合体定发薪日", target, min, max);
     }
 
     // ---- helpers ----

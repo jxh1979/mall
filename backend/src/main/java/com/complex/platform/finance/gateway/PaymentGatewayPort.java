@@ -1,6 +1,6 @@
 package com.complex.platform.finance.gateway;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 /**
  * 支付渠道端口（端口/适配器模式，用户口径：第三方/支付一律"预留接口 + 能力开关默认关"）。
@@ -22,6 +22,8 @@ package com.complex.platform.finance.gateway;
  *   <li>下单、查单、退款的网络调用移到数据库事务之外，每次 3 秒内超时。现在 FinanceService 的 createIntent、gatewayReportsPaid、
  *       confirmOnlinePaymentIntent 都在事务里调用，渠道一慢就占满数据库连接，核销和收银跟着排队。</li>
  *   <li>渠道单按 {@link PaymentGatewayRequest#expiresAt()} 设失效时间：结算作业只查 24 小时内创建的付款单，失效更晚的付成了没人查。</li>
+ *   <li>查单超时或网络不通必须抛异常（不用 ApiException），不得返回 PENDING 或 FAILED：关单作业把这两种结果和 ApiException 都当没付款，
+ *       会把客人已付成的单关掉（第 1101 条）。</li>
  * </ul>
  */
 public interface PaymentGatewayPort {

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -596,8 +596,8 @@ public class TicketOrderService {
                 if ("paid".equals(inSavepoint(() -> settleOnlinePayment(order.id(), pending.id(), null)).order().payStatus())) {
                     return true;
                 }
-            } catch (RuntimeException notPaid) {
-                // 渠道未启用、未付款或非渠道付款单：照常超时取消。
+            } catch (ApiException notPaid) {
+                // 渠道未启用、未付款或非渠道付款单：照常超时取消。查单出错（超时、网络断）往外抛：这一单本轮不关，下轮再查。
             }
         }
         return false;

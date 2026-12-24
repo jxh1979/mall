@@ -1,4 +1,4 @@
-// 文件版本：V0.35
+// 文件版本：V0.36
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -246,6 +246,7 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       merchant_id: options.user?.merchantId ?? null, projects: [{ project_id: "venue-1", project_name: "Main Venue", bar_ids: ["bar-main"] }] },
     // 第十八批 DR 段第 622 条 622-R7：配置范围的当前营业日（settlementConfigScopeBusinessDate），生效起始日期框以它作最早可选日。
     "/api/v1/settlement/config/business-date": { business_date: now.slice(0, 10) },
+    "/api/v1/ticketing/payment-limit": { limit_minutes: 5, min_minutes: 1, max_minutes: 30 },
     "/api/v1/ticketing/orders": state.ticketOrders,
     "/api/v1/ticketing/entitlement-templates": [{ id: "tpl-1", name: "Entry", entitlementType: "entry", defaultTotalTimes: 1, defaultValueAmount: 9900, status: "active" }],
     "/api/v1/ticketing/issued-entitlements": state.issuedEntitlements,
