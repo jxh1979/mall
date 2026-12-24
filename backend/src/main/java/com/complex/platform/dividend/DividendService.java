@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -191,6 +191,11 @@ public class DividendService {
     // 第十八批 FY 段 511-R5：收款通路费没挂齐的月份；为 null（单测手工构造）＝不判。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.merchantexpense.RouteFeeExpenseRepository routeFees;
+
+    // 第 1110 条：酒吧公司自己的经销货款与直接收款的通路费；@Lazy 防初始化环；为 null（单测手工构造）＝不计。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    com.complex.platform.finance.EntityIncomeService entityIncomes;
 
     // 234-R1（PGM:666「持股分红的方案配置……由最高权限审批」）：方案新版本进统一审批。@Lazy 防初始化环；手工构造的单测走非最高权限提交时须赋桩。
     @org.springframework.beans.factory.annotation.Autowired
@@ -713,13 +718,13 @@ public class DividendService {
                         + " 尚无已生效的税费申报登记，请先登记并审批通过后再出正式单"));
                 continue;
             }
-            // 第 800 条：本期合同租金、物业费没出账或没挂进费用台账就出正式单会漏扣。已登记关店的只看到关店日所在月——以后月份的计划要等退租终审才作废，而终审先等本单。
+            // 第 800、1112 条：本期合同租金、物业费、停车抵免券成本没出账或没挂进费用台账就出正式单会漏扣。已登记关店的只看到关店日所在月——以后月份的计划要等退租终审才作废，而终审先等本单。
             String feesUpTo = java.time.YearMonth.from(planDate(period, closedDay)).toString();
             List<String> unattached = "official".equals(kind) ? repository.listMonthsWithUnattachedContractFees(plan.merchantId(),
                     period.months().stream().filter(month -> month.compareTo(feesUpTo) <= 0).toList()) : List.of();
             if (!unattached.isEmpty()) {
                 skipped.add(new DividendComputeSkipRecord(plan.merchantId(), "本期 " + String.join("、", unattached)
-                        + " 的合同租金、物业费尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单"));
+                        + " 的合同租金、物业费、停车抵免券成本尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单"));
                 continue;
             }
             // 511-R5（BSM:749「计算净利润与分红时扣除」）：正式单一批准该月就关账，漏挂的手续费补不回来。
@@ -914,6 +919,13 @@ public class DividendService {
                         "游乐入场内部结算价追溯调整（所属 " + entryRetro.monthText() + "）", now);
             }
         }
+        // 第 1110 条（BSM:1246「计入销售主体自身收入和分红净利润基数」）：不设方案开关，有就计；手续费在下面费用段扣。
+        var dealer = entityIncomes == null ? null : entityIncomes.dealerForMerchant(merchantId, period.months());
+        if (dealer != null && dealer.goodsCent() != 0L) {
+            revenue += dealer.goodsCent();
+            addLine(lines, statementId, merchantId, seq, "revenue_dealer", dealer.goodsCent(),
+                    "经销货款（含经销订单运费）当月到账减退款，月份 " + String.join("、", period.months()), now);
+        }
 
         long cost = 0L;
         long noCostBasisCount = 0L;
@@ -945,6 +957,17 @@ public class DividendService {
             addLine(lines, statementId, merchantId, seq, "expense_" + typeSum.expenseType(), -typeSum.totalCent(),
                     "期间费用（V297 费用归集台账净额，月份桶 " + String.join("、", period.months()) + "）"
                             + (badDebtNotes.isEmpty() ? "" : "；其中" + String.join("；", badDebtNotes)), now);
+        }
+        // 第 1110 条（BSM:749「通路费由收款的一方承担……计算净利润与分红时扣除」）：店里收款的手续费在上面的费用台账里，这里只有公司自己直接收的。
+        if (dealer != null && dealer.routeFeeCent() != 0L) {
+            expense += dealer.routeFeeCent();
+            addLine(lines, statementId, merchantId, seq, "expense_other", -dealer.routeFeeCent(),
+                    "本公司直接收款的通路费（经销线上收款等，退款按原费率冲回），月份 " + String.join("、", period.months())
+                            // 第 1113 条（追-61「记执行当月，单列一行写来自哪几个月」）
+                            + (dealer.retroCent() == 0L ? "" : "，含费率追溯调整 " + (dealer.retroCent() < 0L ? "-" : "")
+                                    + com.complex.platform.settlement.RetroText.money(dealer.retroCent()) + "，所属 " + dealer.retroMonths().stream()
+                                    .map(m -> com.complex.platform.settlement.RetroText.month(java.time.YearMonth.parse(m)))
+                                    .collect(java.util.stream.Collectors.joining("、"))), now);
         }
 
         if (ticketServiceFee > 0) {

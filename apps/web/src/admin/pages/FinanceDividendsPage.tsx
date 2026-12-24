@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -118,6 +118,7 @@ export const DIVIDEND_LINE_LABELS: Record<string, string> = {
   revenue_ticket: "已核销门票结算收入",
   revenue_ticket_refund: "售票退款（历史单）",
   revenue_amusement: "游乐域内结算收入",   // 第十八批 BR 段 274-R1
+  revenue_dealer: "经销货款",   // 第 1110 条
   cost_inventory: "销货成本",
   expense_rent_allocation: "费用·房租分摊",
   expense_energy: "费用·能耗",

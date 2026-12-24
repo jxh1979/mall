@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -86,7 +86,7 @@ class ParkingVoucherEntityResultJdbcTests {
 
         assertThat(parking(city, JUNE)).isEqualTo(2_000L + 1_000L - 500L + 60_000L + 2_000L + 2_000L);
         assertThat(incomes.income(city, JUNE)).filteredOn(i -> "parking".equals(i.incomeType())).extracting(EntityIncomeService.IncomeItem::source)
-                .containsExactly("停车费（停车缴费、停车抵免券购买减退款、车位月租收款、停车抵免券内部结算）");
+                .containsExactly("停车费（停车缴费、停车系统自收、停车抵免券购买减退款、车位月租收款减退款、停车抵免券内部结算）");
         assertThat(pointsCost(center, JUNE)).isEqualTo(2_000L);
         assertThat(pointsCost(center, JULY)).isZero();
         assertThat(pointsCost(city, JUNE)).isZero();

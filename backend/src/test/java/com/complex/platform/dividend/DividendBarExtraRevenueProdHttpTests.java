@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -251,6 +251,8 @@ class DividendBarExtraRevenueProdHttpTests {
             soft.assertThat(statement.path("statement").path("revenue_cent").asLong()).as("经营收入").isEqualTo(FEE);
             soft.assertThat(sum(statement, "expense_labor")).as("份额不是酒吧的人工").isZero();
             soft.assertThat(sum(statement, "expense_other")).as("收款手续费").isEqualTo(-ROUTE_FEE);
+            soft.assertThat(lines(statement, "expense_other")).as("公司没有自己直接收的款，不另起通路费行").hasSize(1);
+            soft.assertThat(lines(statement, "revenue_dealer")).as("没有经销的不另起行").isEmpty();
             soft.assertThat(statement.path("statement").path("net_profit_cent").asLong()).as("分红净利润").isEqualTo(FEE - ROUTE_FEE);
             soft.assertThat(revenue(profit, "nonstd_service")).as("主体收入里的服务点单管理费").isEqualTo(FEE);
             soft.assertThat(profit.path("profit_cent").asLong()).as("主体利润").isEqualTo(FEE - ROUTE_FEE);
@@ -385,7 +387,62 @@ class DividendBarExtraRevenueProdHttpTests {
         assertThat(sum(statement(OCT), "expense_labor")).as("人工只少了服务点单份额").isEqualTo(-(BASE + 20_000));
     }
 
+    /**
+     * 第 1110 条（BSM:1246「计入销售主体自身收入和分红净利润基数」；BSM:749 通路费由收款的一方承担，分红时扣除，退掉部分一并冲回）：酒吧公司卖给经销商，10 月线上到账
+     * 5000 元、手续费 30 元，酒吧实收 10000 元。10 月净利润改前 10000 元、改后 14970 元，与公司利润页同数；11 月退成 1000 元，11 月减 1000 元、冲回手续费 6 元。
+     * 经销货款不进营业额抽成基数。
+     */
+    @Test
+    void dealerGoodsOfTheBarCompanyCountInTheDividendBase() throws Exception {
+        drinks(1_000_000L, "2026-10-10T21:00");
+        dealerSaleAndRefund();
+        YearMonth nov = OCT.plusMonths(1);
+        monthReady(OCT);
+        monthReady(nov);
+
+        JsonNode october = statement(OCT);
+        JsonNode november = statement(nov);
+        long octoberProfit = profit(OCT).path("profit_cent").asLong();
+        long novemberProfit = profit(nov).path("profit_cent").asLong();
+        long rent = send(platformAdmin, "/api/v1/finance/turnover-rent/bills", Map.of("rule_id", rule, "period_start", OCT.atDay(1).toString(),
+                "period_end", OCT.atEndOfMonth().toString(), "due_date", nov.atDay(10).toString())).path("amount_cent").asLong();
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(lines(october, "revenue_dealer")).as("10 月经销货款另起一行").anyMatch(l -> l.startsWith("500000|经销货款"));
+            soft.assertThat(lines(october, "expense_other")).as("10 月经销线上收款的通路费").anyMatch(l -> l.startsWith("-3000|本公司直接收款的通路费"));
+            soft.assertThat(october.path("statement").path("net_profit_cent").asLong()).as("10 月分红净利润").isEqualTo(1_497_000L);
+            soft.assertThat(octoberProfit).as("10 月公司利润").isEqualTo(1_497_000L);
+            soft.assertThat(sum(november, "revenue_dealer")).as("退款减在退成那个月").isEqualTo(-100_000L);
+            soft.assertThat(sum(november, "expense_other")).as("退掉部分的通路费冲回").isEqualTo(600L);
+            soft.assertThat(november.path("statement").path("net_profit_cent").asLong()).as("11 月分红净利润").isEqualTo(-99_400L);
+            soft.assertThat(novemberProfit).as("11 月公司利润").isEqualTo(-99_400L);
+            soft.assertThat(rent).as("抽成基数只有酒吧实收").isEqualTo(100_000L);
+        });
+    }
+
     // ---------- 夹具 ----------
+
+    /** 酒吧公司作销售主体的一张经销订单：10 月 12 日线上到账 5000 元已核实，11 月 5 日退成 1000 元。 */
+    private void dealerSaleAndRefund() {
+        String dealer = "dbx_dl_" + s;
+        String warehouse = "dbx_wh_" + s;
+        String contract = "dbx_dc_" + s;
+        String order = "dbx_do_" + s;
+        String payment = "dbx_dop_" + s;
+        String refund = "dbx_dor_" + s;
+        jdbc.update("INSERT INTO dealers(id, project_id, dealer_name, status) VALUES (?, ?, '经销商', 'approved')", dealer, project);
+        jdbc.update("INSERT INTO warehouses(id, project_id, warehouse_type, name, status) VALUES (?, ?, 'main', '中心仓', 'active')", warehouse, project);
+        jdbc.update("INSERT INTO dealer_contracts(id, dealer_id, contract_no, sales_entity_id, central_warehouse_id, valid_from, valid_to)"
+                + " VALUES (?, ?, ?, ?, ?, DATE '2026-01-01', DATE '2027-12-31')", contract, dealer, contract, entity, warehouse);
+        jdbc.update("INSERT INTO dealer_orders(id, order_no, dealer_id, dealer_contract_id, sales_entity_id, central_warehouse_id, status, total_amount_cent)"
+                + " VALUES (?, ?, ?, ?, ?, ?, 'pending_shipment', 500000)", order, order, dealer, contract, entity, warehouse);
+        jdbc.update("INSERT INTO dealer_order_payments(id, order_id, method, amount_cent, received_at, status) VALUES (?, ?, 'platform_online', 500000, ?, 'verified')",
+                payment, order, at("2026-10-12T15:00"));
+        jdbc.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, refund_channel, refund_direction, reason, status, project_id, source_type,"
+                + " requested_by, created_at, updated_at, succeeded_at) VALUES (?, ?, 100000, 'aggregate_pay', 'original', '原路退回', 'success', ?,"
+                + " 'dealer_order_refund', 'usr_dbx_req', now(), now(), ?)", "rf_" + refund, refund, project, at("2026-11-05T15:00"));
+        jdbc.update("INSERT INTO dealer_order_refunds(id, order_id, payment_id, amount_cent, status, finance_refund_id) VALUES (?, ?, ?, 100000, 'refunded', ?)",
+                refund, order, payment, "rf_" + refund);
+    }
 
     private String company(String tag, String name) {
         String id = "dbx_co_" + tag + "_" + s;

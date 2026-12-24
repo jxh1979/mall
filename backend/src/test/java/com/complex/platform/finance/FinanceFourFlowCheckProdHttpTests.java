@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -258,7 +258,46 @@ class FinanceFourFlowCheckProdHttpTests {
         assertThat(json.readTree(text(refused)).path("message").asText()).endsWith("不能封账：停车抵免券购买");
     }
 
+    /**
+     * 1123-R1（BSM:1804「对本期实际发生的每一类业务逐项核对」；第 1123 条）：本综合体小程序卖出一张 100.00 元的票，只有它列官方售票；没卖过票的综合体两类都不列，
+     * 配好自己发生的业务就能封账。台账行由付款确认写出，来源编号是付款单号、订单号在来源明细。修前联不上订单：两个综合体都列「渠道售票」、都没有「官方售票」。
+     */
+    @Test
+    void ticketMoneyOccursOnlyInTheComplexThatSoldIt() throws Exception {
+        RequestPostProcessor other = web.staff("u_fffc_oth_" + s, "staff", otherProject, null, EXECUTE);
+        ledger(otherProject);
+        ticketPaid("miniapp", 10_000);
+        assertThat(texts(sheet(finance, project).path("missing_config"))).containsExactlyInAnyOrder("供应链成本", "酒吧报酬月结拨付", "官方售票");
+        assertThat(texts(sheet(other, otherProject).path("missing_config"))).containsExactly("酒吧报酬月结拨付");
+
+        configure(type("bar_payroll_transfer", "拨付"));
+        data(save(other, otherProject, FEBRUARY, "bar_payroll_transfer", passed()));
+        jdbc.update("UPDATE finance_daily_closes SET status='locked', locked_at=now() WHERE scope_id=?", otherProject);
+        data(send(other, "/api/v1/finance/period-closes", Map.of("idempotency_key", key(), "project_id", otherProject, "period_month", FEBRUARY)));
+    }
+
+    /** 1123-R1：再卖一张美团 80.00 元的票，本综合体官方售票、渠道售票都要核对，另一个综合体仍都不列。修前本综合体没有「官方售票」。 */
+    @Test
+    void officialAndChannelTicketsAreBothListedWhereTheyWereSold() throws Exception {
+        RequestPostProcessor other = web.staff("u_fffc_oth_" + s, "staff", otherProject, null, EXECUTE);
+        ticketPaid("miniapp", 10_000);
+        ticketPaid("meituan", 8_000);
+        assertThat(texts(sheet(finance, project).path("missing_config")))
+                .containsExactlyInAnyOrder("供应链成本", "酒吧报酬月结拨付", "官方售票", "渠道售票");
+        assertThat(texts(sheet(other, otherProject).path("missing_config"))).isEmpty();
+    }
+
     // ───────── 造数与请求 ─────────
+
+    /** 二月在本综合体按某个销售渠道卖出并付清的一张票。 */
+    private void ticketPaid(String channel, long cent) {
+        String order = "to_" + channel + "_" + s;
+        jdbc.update("INSERT INTO ticket_types(id,ticket_name,base_calendar_price_mode,status,created_at,updated_at)"
+                + " VALUES(?,'四流核对门票','fixed','active',now(),now())", "tt_" + order);
+        jdbc.update("INSERT INTO ticket_orders(id,order_no,ticket_type_id,quantity,sales_channel,amount_cent,pay_status,issue_status,status,created_at,updated_at,"
+                + "project_id) VALUES(?,?,?,1,?,?,'paid','issued','created',now(),now(),?)", order, order, "tt_" + order, channel, cent, project);
+        paidIntent("ticket_order", order, cent);
+    }
 
     /** 二月在本综合体买成的一张停车抵免券。 */
     private void parkingVoucherPaid() {

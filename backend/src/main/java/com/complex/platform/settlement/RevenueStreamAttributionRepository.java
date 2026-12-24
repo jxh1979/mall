@@ -35,6 +35,13 @@ public class RevenueStreamAttributionRepository {
     /** 收款方类型:归某个经营主体 / 归产生该笔收入的各商户自己(与 V355 chk_rsa_beneficiary_kind 一致)。 */
     public static final Set<String> BENEFICIARY_KINDS = Set.of("entity", "per_merchant");
 
+    /** 能归「各商户自己」的收入流（1114-R2；BSM:1719～1724、ENUM:230：订台低消、二次消费、额外酒水与非散台服务费），其余每类都有一家公司。 */
+    public static final Set<String> PER_MERCHANT_STREAMS = Set.of("table_dining", "bar_service_fee");
+
+    /** 某个在用综合体的一类收入还没指定归哪家公司（1114-R3）。 */
+    public record Unattributed(String projectId, String projectName, String revenueStream) {
+    }
+
     /** 解析结果:收款方类型 + 主体 id(per_merchant 时主体 id 为 null,表示归各商户自己,不是「未配置」)。 */
     public record Attribution(String beneficiaryKind, String managementEntityId) {
     }
@@ -232,6 +239,43 @@ public class RevenueStreamAttributionRepository {
                 .addValue("archive_reason", archiveReason)
                 .addValue("updated_by", actorId)
                 .addValue("now", java.sql.Timestamp.from(now)));
+    }
+
+    /** 1114-R1：这行生效归属下线后，它管的范围是否再没有归属——全平台默认行一律是，综合体自己的行看有没有默认行兜着；草案不影响，返回 false。 */
+    public boolean leavesRevenueUnattributed(String id) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM revenue_stream_attribution a
+                                WHERE a.id = :id AND a.status = 'active' AND a.is_draft = FALSE
+                                  AND (a.project_id IS NULL OR NOT EXISTS (
+                                       SELECT 1 FROM revenue_stream_attribution d
+                                        WHERE d.project_id IS NULL AND d.revenue_stream = a.revenue_stream
+                                          AND d.status = 'active' AND d.is_draft = FALSE)))
+                """, new MapSqlParameterSource("id", id), Boolean.class));
+    }
+
+    /** 1114-R2：这份草案是不是把只能归某一家公司的收入归给了「各商户自己」。 */
+    public boolean draftLacksCompany(String id) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM revenue_stream_attribution
+                                WHERE id = :id AND is_draft = TRUE AND status = 'active'
+                                  AND beneficiary_kind = 'per_merchant' AND revenue_stream NOT IN (:per_merchant))
+                """, new MapSqlParameterSource("id", id).addValue("per_merchant", PER_MERCHANT_STREAMS), Boolean.class));
+    }
+
+    /** 1114-R3：在用综合体里要归某一家公司、却既没有本综合体也没有全平台默认归属的收入。 */
+    public List<Unattributed> listUnattributed() {
+        return jdbcTemplate.query("""
+                SELECT p.id, p.name, s.stream
+                  FROM projects p
+                 CROSS JOIN unnest(ARRAY[:streams]) AS s(stream)
+                 WHERE p.status = 'active'
+                   AND NOT EXISTS (SELECT 1 FROM revenue_stream_attribution a
+                                    WHERE a.status = 'active' AND a.is_draft = FALSE AND a.beneficiary_kind = 'entity'
+                                      AND a.revenue_stream = s.stream AND (a.project_id = p.id OR a.project_id IS NULL))
+                 ORDER BY p.name, p.id, s.stream
+                """, new MapSqlParameterSource("streams",
+                        REVENUE_STREAMS.stream().filter(stream -> !PER_MERCHANT_STREAMS.contains(stream)).toList()),
+                (rs, i) -> new Unattributed(rs.getString("id"), rs.getString("name"), rs.getString("stream")));
     }
 
     /** 草案归属起草人(供差人转正守卫;不存在/非草案返 null)。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.finance.FinanceService;
@@ -11,6 +11,8 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -77,9 +79,15 @@ public class RetroGates {
         if (r.usesPayDayRules()) {
             payDays.requireRetroRoute(scope.projectIds(), executionMonth, now);
         }
-        if (r.needsCounterpartySettlement() && !registered) {
+        if (!registered && awaitsCounterparty(r, docs, RetroDocument::impactCent, RetroDocument::collectedByOthers)) {
             throw counterpartyRequired();
         }
+    }
+
+    /** 要不要等对方结清：这类要登记，且有影响的单据不全是别家自己收的（2026-12-02 RF-Q3「游乐公司等自收那部分不等登记」）；一笔有影响的都没有的照旧要登记。 */
+    static <T> boolean awaitsCounterparty(SettlementConfigRetroRecalculator r, List<T> docs, ToLongFunction<T> impact, Predicate<T> others) {
+        List<T> affected = docs.stream().filter(d -> impact.applyAsLong(d) != 0L).toList();
+        return r.needsCounterpartySettlement() && (affected.isEmpty() || !affected.stream().allMatch(others));
     }
 
     static ApiException counterpartyRequired() {

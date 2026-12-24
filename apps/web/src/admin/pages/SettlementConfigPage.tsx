@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -150,7 +150,7 @@ const FEE_LAYER_OPTIONS: [string, string][] = [
   ["sales", "销售渠道费（按第三方销售渠道）"],
 ];
 // V355：收入流 6 → 9，名称按业务速查表「六业态收入归属」与系统地图「通票收入分账全流程」逐字对齐。
-const REVENUE_STREAM_OPTIONS: [string, string][] = [
+export const REVENUE_STREAM_OPTIONS: [string, string][] = [
   ["all_pass_ticket", "通票收入"],
   ["ticket_service_fee", "门票综合服务费"],
   ["pass_gift_cost", "通票赠送权益预估成本"],
@@ -173,7 +173,8 @@ const REVENUE_STREAM_HINT: Record<string, string> = {
   performance_ticket: "业务约定：归「传媒公司」。",
   venue_rent: "业务约定：归「长沙项目公司」（资产公司即长沙项目公司，资产业态不单设主体）。",
 };
-// 收款方类型：有些收入流没有单一收款主体，钱归产生它的各商户自己（订台低消、非散台服务费）。
+// 收款方类型：有些收入流没有单一收款主体，钱归产生它的各商户自己（订台低消、非散台服务费）；其余只能归某一家公司（1114-R2，后端保存与复核同拦）。
+const PER_MERCHANT_STREAMS = ["table_dining", "bar_service_fee"];
 const BENEFICIARY_KIND_OPTIONS: [string, string][] = [
   ["entity", "某个经营主体"],
   ["per_merchant", "各商户自己"],
@@ -405,7 +406,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     }
   }
   const setField = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((prev) => ({ ...prev, [k]: e.target.value }));
+    setForm((prev) => ({ ...prev, ...(k === "revenueStream" ? { beneficiaryKind: "entity" } : {}), [k]: e.target.value }));
 
   // 差人转正/软删失败 → 友好提示（后端 SELF_ACTIVATION_FORBIDDEN 走 detail_code）。
   function friendlyError(e: unknown, fallback: string): string {
@@ -889,7 +890,8 @@ function editSteps(
         <div style={{ fontSize: 12 }} data-testid="settlement-config-revenue-stream-hint">{REVENUE_STREAM_HINT[form.revenueStream] ?? ""}</div>
         <label>收款方类型
           <select data-testid="settlement-config-field-beneficiaryKind" value={form.beneficiaryKind} onChange={setField("beneficiaryKind")}>
-            {BENEFICIARY_KIND_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {BENEFICIARY_KIND_OPTIONS.filter(([v]) => v === "entity" || PER_MERCHANT_STREAMS.includes(form.revenueStream))
+              .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
         {form.beneficiaryKind === "per_merchant" ? (

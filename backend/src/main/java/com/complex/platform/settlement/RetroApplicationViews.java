@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -177,7 +177,8 @@ public class RetroApplicationViews {
                 executed ? changes(submitted, executedItems) : List.of(), byOriginal(affected),
                 parties(executed ? executedParties : submittedParties, text), months(h, current), items, affected.size(), pageNo, pageSize,
                 unaffected > 0 ? "另有 " + unaffected + " 笔算出来没差，不逐笔列" : null,
-                r.needsCounterpartySettlement() ? counterparty(h, current, text) : null, version == null ? List.of() : r.notes(scope, List.of()),
+                RetroGates.awaitsCounterparty(r, current, ItemRow::impactCent, ItemRow::collectedByOthers) || !repository.counterparty(h.id()).isEmpty()
+                        ? counterparty(h, current, text) : null, version == null ? List.of() : r.notes(scope, List.of()),
                 hints, dailyCloses(h.id(), text), incentives(h).stream().map(i -> new RetroIncentive(i.id(), i.ticketCount(), i.subsidyCent(),
                         i.decidedBy(), text.person(i.decidedBy()), i.decidedAt())).toList());
     }
@@ -201,12 +202,22 @@ public class RetroApplicationViews {
         return cp.directions().stream().mapToLong(RetroCounterpartyDirection::remainingCent).sum();
     }
 
-    /** 送审快照文本（全中文，已-15、追-12）：「补」「退」取各家汇总的 pay、collect 合计，不按影响正负拆。 */
+    /** 送审快照文本（全中文，已-15、追-12）：「补」「退」取各家汇总的 pay、collect 合计，不按影响正负拆；门票以外收款的手续费各收款方自己担，不算补退，另写一句（1113-R2）。 */
     String snapshot(RetroHead h, RetroVersion version, List<RetroDocument> docs, RetroParties parties, List<String> notes) {
-        long pay = parties.rows().values().stream().mapToLong(s -> s[0]).sum();
-        long collect = parties.rows().values().stream().mapToLong(s -> s[1]).sum();
+        long pay = 0L;
+        long collect = 0L;
+        long ownLess = 0L;
+        long ownMore = 0L;
+        for (Map.Entry<List<String>, long[]> row : parties.rows().entrySet()) {
+            boolean own = RouteFeeRetroRecalculator.RECEIPT_MONEY.equals(row.getKey().get(3));
+            pay += own ? 0L : row.getValue()[0];
+            collect += own ? 0L : row.getValue()[1];
+            ownLess += own ? row.getValue()[0] : 0L;
+            ownMore += own ? row.getValue()[1] : 0L;
+        }
         long count = docs.stream().filter(d -> d.impactCent() != 0L).count();
-        long partyCount = parties.rows().keySet().stream().filter(k -> !"none".equals(k.get(1))).map(k -> k.get(1) + "|" + k.get(2))
+        long partyCount = parties.rows().keySet().stream()
+                .filter(k -> !"none".equals(k.get(1)) && !RouteFeeRetroRecalculator.RECEIPT_MONEY.equals(k.get(3))).map(k -> k.get(1) + "|" + k.get(2))
                 .distinct().count();
         Set<String> originals = new LinkedHashSet<>();
         docs.stream().filter(d -> d.impactCent() != 0L && d.originalLabel() != null).forEach(d -> originals.add(d.originalLabel()));
@@ -220,6 +231,12 @@ public class RetroApplicationViews {
                 .append(h.reason()).append("；").append(count).append(" 笔，补 ").append(RetroText.money(pay)).append("、退 ")
                 .append(RetroText.money(collect)).append("；凭证 ").append(h.evidenceAttachmentIds().size()).append(" 个；共 ")
                 .append(partyCount).append(" 家");
+        if (ownLess != 0L) {
+            text.append("；各收款方自己少记手续费 ").append(RetroText.money(ownLess));
+        }
+        if (ownMore != 0L) {
+            text.append("；各收款方自己多记手续费 ").append(RetroText.money(ownMore));
+        }
         notes.forEach(n -> text.append("；").append(n));
         List<RetroIncentive> incentives = incentives(h);
         if (!incentives.isEmpty()) { // 须重新申请的，以最后批的那份为准
@@ -255,7 +272,8 @@ public class RetroApplicationViews {
         return range;
     }
 
-    private static RetroSummary summary(Integer count, Long impact, Integer unaffected, List<PartyRow> parties) {
+    private static RetroSummary summary(Integer count, Long impact, Integer unaffected, List<PartyRow> all) {
+        List<PartyRow> parties = all.stream().filter(p -> !RouteFeeRetroRecalculator.RECEIPT_MONEY.equals(p.moneyKind())).toList();
         return new RetroSummary(count == null ? 0 : count, impact == null ? 0L : impact, unaffected == null ? 0 : unaffected,
                 parties.stream().mapToLong(PartyRow::payCent).sum(), parties.stream().mapToLong(PartyRow::collectCent).sum());
     }

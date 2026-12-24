@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -223,7 +223,7 @@ public interface DividendRepository {
 
     /**
      * months 中该商户没作废的合同租金、物业费计划还没出账，或出了账还没自动挂接进费用台账的月份，升序。挂接后被红冲、费用台账里还没冲掉
-     * （冲正行没挂接，财务也没手工冲销）的也算。车位月租不进费用台账，不算。
+     * （冲正行没挂接，财务也没手工冲销）的也算。车位月租不进费用台账，不算。第 1112 条：获赠停车抵免券用掉了还没月结入账，或入了账还没挂接的月份也算。
      */
     List<String> listMonthsWithUnattachedContractFees(String merchantId, List<String> months);
 

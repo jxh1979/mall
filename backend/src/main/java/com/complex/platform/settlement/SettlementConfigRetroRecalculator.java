@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AccessActor;
 import java.time.Instant;
@@ -145,7 +145,7 @@ public interface SettlementConfigRetroRecalculator {
 
     /**
      * 范围内一笔单据。current＝现在实际有效的金额（含此前已执行的追溯），影响＝retro − current（正＝少补，负＝多退）。selfOnly＝自收、不产生补退；
-     * collectedByOthers＝钱不是娱乐平台公司收的（只有游乐、传媒自己收款的票为真）。days 为空时按 (closeScope, businessDate) 落一行。
+     * collectedByOthers＝钱不是娱乐平台公司收的（游乐、传媒自己收款的票，与酒吧、别的公司收的门票以外收款为真）。days 为空时按 (closeScope, businessDate) 落一行。
      */
     record RetroDocument(String documentType, String documentId, String documentLabel, LocalDate businessDate, String projectId,
                          String merchantId, String payeeUserId, String closeScopeType, String closeScopeId, String originalConfigId,

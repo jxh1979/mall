@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -75,6 +75,8 @@ const INCOME_LABELS: Record<string, string> = {
   // 第十八批 BU 段 374-R7：门店要货货款、停车抵免成本、派驻提成与酒吧报酬拨付开票行（同税率配置的收入类型）。
   goods: "供货货款",
   parking: "停车费",
+  dealer_goods: "经销货款",
+  card_waiver: "放弃的储值卡余额",
   staff_remuneration: "人员报酬拨付",
 };
 // 374-R7：台账来源中文名同应收应付台账页（字典 KEY_VALUE_LABELS.source_type）。

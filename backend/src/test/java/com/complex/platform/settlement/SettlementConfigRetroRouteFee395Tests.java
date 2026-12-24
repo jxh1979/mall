@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -471,7 +471,9 @@ class SettlementConfigRetroRouteFee395Tests {
         String b = f.verify(t, park2, 1, at(yesterday, 16));
         order = mixed;
 
-        String app = executed(13L);
+        // 单里只有游乐自己收的款，不用登记对方结清（2026-12-02 RF-Q3「游乐公司等自收那部分不等登记」；第 1113 条）。
+        String app = submitted(master(), v2, yesterday);
+        f.execute(master(), app).andExpect(status().isOk());
 
         assertThat(deltas(app)).containsExactlyInAnyOrderEntriesOf(Map.of("payment|" + wechat, -13L, "settlement_fact|" + a, -1L,
                 "settlement_fact|" + b, -12L)).doesNotContainKey("payment|" + stored);

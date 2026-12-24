@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroDocument;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroParties;
@@ -365,13 +365,18 @@ public class JdbcSettlementConfigRetroRepository {
 
     /** 单据现在归哪一版管：最近一次已执行追溯申请的 config_id（影响为 0 的也算；追-38、追-39）。 */
     public Map<String, String> governingConfigs(String documentType) {
+        return governingConfigs(documentType, null);
+    }
+
+    /** 同上，不看 exceptApplicationId 这份自己的（补分轮重算时，原来按的仍是它之前那版）。 */
+    public Map<String, String> governingConfigs(String documentType, String exceptApplicationId) {
         Map<String, String> configs = new HashMap<>();
         jdbc.query("""
                 SELECT DISTINCT ON (i.document_id) i.document_id, a.config_id FROM settlement_config_retro_items i
                   JOIN settlement_config_retro_applications a ON a.id = i.application_id AND a.status = 'executed'
-                 WHERE i.phase = 'executed' AND i.document_type = :type
+                 WHERE i.phase = 'executed' AND i.document_type = :type AND a.id IS DISTINCT FROM :except
                  ORDER BY i.document_id, a.executed_at DESC, a.id DESC
-                """, Map.of("type", documentType), rs -> {
+                """, new MapSqlParameterSource("type", documentType).addValue("except", exceptApplicationId, java.sql.Types.VARCHAR), rs -> {
                     configs.put(rs.getString("document_id"), rs.getString("config_id"));
                 });
         return configs;

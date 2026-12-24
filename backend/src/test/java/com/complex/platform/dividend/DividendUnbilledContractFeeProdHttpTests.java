@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 第 800 条：本期合同租金、物业费没出账或没自动挂接进费用台账时不出正式分红单；已登记关店的只等到关店日所在月，
+ * 第 800 条、第 1112 条：本期合同租金、物业费、停车抵免券成本没出账或没自动挂接进费用台账时不出正式分红单（停车成本的扣减见 ParkingCreditExpenseProdHttpTests）；已登记关店的只等到关店日所在月，
  * 免得分红等以后月份的账、关停结算又等分红。分红与自动挂接走真实接口，合同、计划与五类最终标记为夹具直插。
  */
 @AutoConfigureMockMvc
@@ -60,7 +60,7 @@ class DividendUnbilledContractFeeProdHttpTests {
 
     private static final long RENT = 50_000L;
     private static final YearMonth OCTOBER = YearMonth.of(2025, 10);
-    private static final String WAIT_OCTOBER = "本期 2025-10 的合同租金、物业费尚未出账或尚未自动挂接，"
+    private static final String WAIT_OCTOBER = "本期 2025-10 的合同租金、物业费、停车抵免券成本尚未出账或尚未自动挂接，"
             + "请出账并在「商户费用台账」自动挂接后再出正式单";
 
     @DynamicPropertySource
@@ -172,6 +172,9 @@ class DividendUnbilledContractFeeProdHttpTests {
     void monthlyPreviewDoesNotWait() throws Exception {
         dividendPlan("semiannual");
         feePlan(OCTOBER, "rent");
+        jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,"
+                + "currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id) VALUES(?,?,'receivable',?,'parking_credit_cost',?,4000,0,4000,"
+                + "'CNY',DATE '2025-12-15',?,'pending_collection',now(),now(),?,?)", "duf_pcc_" + s, "DUFPCC" + s, bar, "duf_pcc_" + s, OCTOBER.toString(), bar, project);
         markRangeFinal(jdbc, "bar", bar, OCTOBER.atEndOfMonth(), OCTOBER.atEndOfMonth());
 
         JsonNode preview = compute("preview", OCTOBER.toString());

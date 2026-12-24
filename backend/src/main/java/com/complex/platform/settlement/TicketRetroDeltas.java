@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroDocument;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroExecution;
@@ -63,7 +63,10 @@ public class TicketRetroDeltas {
         insert(exec, component, targetType, targetId, orderId, doc, deltaCent, null);
     }
 
-    /** 同上，ticket 行另记本轮执行时该票还没落账的非池未退金额 base_cent（E1C-R3 c）。 */
+    /**
+     * 同上，另记 base_cent：ticket 行是本轮执行时该票还没落账的非池未退金额（E1C-R3 c）；receipt 行（门票以外的一笔收款，order_id 也写收款编号）是执行时
+     * 扣掉已退的净额，以后的退款按比例冲回（1113-R5）。
+     */
     public void insert(RetroExecution exec, String component, String targetType, String targetId, String orderId, RetroDocument doc,
                        long deltaCent, Long baseCent) {
         if (deltaCent == 0L) {

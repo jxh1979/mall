@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -220,7 +220,8 @@ public class RetroNotices {
     /** 范围里原来的各版（「0.60%、0.30%」），按出现先后去重。 */
     private static String originals(List<RetroDocument> docs) {
         Map<String, Boolean> labels = new LinkedHashMap<>();
-        docs.stream().filter(d -> d.impactCent() != 0L && d.originalLabel() != null).forEach(d -> labels.put(d.originalLabel(), true));
+        docs.stream().filter(d -> d.impactCent() != 0L && d.originalLabel() != null
+                && !RouteFeeRetroRecalculator.RECEIPT_TYPE.equals(d.documentType())).forEach(d -> labels.put(d.originalLabel(), true));
         return labels.isEmpty() ? "原来的" : String.join("、", labels.keySet());
     }
 

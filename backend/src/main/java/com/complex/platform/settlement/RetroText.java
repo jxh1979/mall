@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.crypto.PiiCipher;
@@ -138,9 +138,9 @@ public final class RetroText {
             Map.entry("service_fee", "服务费"), Map.entry("gift_drink", "通票送酒"), Map.entry("exclusive_item", "通票指定本店的套餐"),
             Map.entry("amusement_entry", "游乐入场"), Map.entry("compensation", "补偿给客人的"), Map.entry("voucher", "客人拿券领的"),
             Map.entry("commission", "提成"), Map.entry("dispatch", "派驻、营销人员提成拨付"),
-            Map.entry("incentive_subsidy", "超池补贴（娱乐平台公司出）"));
+            Map.entry("incentive_subsidy", "超池补贴（娱乐平台公司出）"), Map.entry("receipt_fee", "门票以外收款的手续费"));
 
-    public static final Map<String, String> BUCKET_LABELS = Map.of("paid", "付给各家各公司的", "self", "归娱乐平台公司自己的",
+    public static final Map<String, String> BUCKET_LABELS = Map.of("paid", "付给各家各公司的", "self", "归各收款方自己的，不产生补退",
             "pending", "客人还没入场、先挂着的");
 
     public static final Map<String, String> STATUS_LABELS = Map.of("pending_execute", "已算好，待最高权限执行",

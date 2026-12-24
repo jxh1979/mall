@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +26,8 @@ const STATEMENT = {
 };
 const LINES = [
   { id: "divs_amu_1", statement_id: "divs_amu", seq: 1, line_type: "revenue_amusement", amount_cent: 300000, detail: "游乐公司按内部结算价与本商户结算" },
+  // 第 1110 条（BSM:1246「计入销售主体自身收入和分红净利润基数」）：公司自己的经销货款。
+  { id: "divs_amu_3", statement_id: "divs_amu", seq: 3, line_type: "revenue_dealer", amount_cent: 500000, detail: "当月到账减退款" },
   { id: "divs_amu_2", statement_id: "divs_amu", seq: 2, line_type: "rounding_residual", amount_cent: -1, detail: "由本经营主体承担" },
 ];
 
@@ -90,13 +92,15 @@ describe("FinanceDividendsPage 游乐域内结算收入域（274-R1、274-R2）"
     expect(writes[0]?.body.revenue_domains).toEqual(expect.arrayContaining(["amusement"]));
   });
 
-  it("明细抽屉 revenue_amusement 行显示「游乐域内结算收入」，尾差行显示「分配尾差（经营主体承担）」", async () => {
+  it("明细抽屉 revenue_amusement 行显示「游乐域内结算收入」，经销行显示「经销货款」，尾差行显示「分配尾差（经营主体承担）」", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("dividend-statement-row-divs_amu").textContent).toContain("游乐甲"));
     fireEvent.click(screen.getByTestId("dividend-statement-row-divs_amu"));
     await waitFor(() => expect(screen.queryByText("游乐域内结算收入")).not.toBeNull());
     expect(screen.queryByText("分配尾差（经营主体承担）")).not.toBeNull();
     expect(screen.queryByText("分配尾差（酒吧公司承担）")).toBeNull();
+    expect(screen.queryByText("经销货款")).not.toBeNull();
+    expect(screen.queryByText(/revenue_dealer/)).toBeNull();
     expect(screen.queryAllByText(/多方按比例各自四舍五入的差额，由本经营主体承担/).length).toBeGreaterThan(0);
   });
 });

@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -304,6 +304,34 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                   FROM ar_ap_items i
                  WHERE ((i.direction = 'receivable' AND i.source_type IN ('contract_rent', 'turnover_rent'))
                         OR (i.direction = 'payable' AND i.source_type = 'turnover_rent_reversal'))
+                   AND i.accounting_period = :period
+                   AND i.merchant_id IS NOT NULL
+                   AND i.amount_cent <> 0"""
+                + lockNotExists("i.merchant_id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+    }
+
+    /**
+     * 第 1112 条（BSM:1437「获赠券的成本由该卡座所属酒吧承担，按内部结算价与城市项目公司按月结算」）：月结挂给这家酒吧的停车抵免券应收记进其他类；
+     * 同月后补齐的券另有一笔应收，另记一行。漂移报告走 ar_ap_items 分支。
+     */
+    @Override
+    public int attachParkingCredit(String period, String operatorUserId, Instant now) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("period", period)
+                .addValue("operator", operatorUserId, Types.VARCHAR)
+                .addValue("created_at", timestampWithTimeZone(now));
+        addMonthBounds(params, period);
+        return jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_apk_' || i.id, i.merchant_id, :period, 'other', i.amount_cent, 'auto_parking', i.id,
+                       '停车抵免券成本自动挂接（应收单 ' || i.item_no || '）', :operator, :created_at
+                  FROM ar_ap_items i
+                 WHERE i.direction = 'receivable'
+                   AND i.source_type = 'parking_credit_cost'
                    AND i.accounting_period = :period
                    AND i.merchant_id IS NOT NULL
                    AND i.amount_cent <> 0"""

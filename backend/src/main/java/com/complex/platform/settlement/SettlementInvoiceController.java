@@ -166,6 +166,8 @@ public class SettlementInvoiceController implements ExportFileService.Source {
             // 第十八批 BU 段 374-R1：门店要货货款、停车抵免成本、派驻提成与酒吧报酬拨付开票行的收入类型（同 EntityTaxService.INCOME_LABELS）。
             case "goods" -> "供货货款";
             case "parking" -> "停车费";
+            case "dealer_goods" -> "经销货款";
+            case "card_waiver" -> "放弃的储值卡余额";
             case "staff_remuneration" -> "人员报酬拨付";
             default -> incomeType;
         };

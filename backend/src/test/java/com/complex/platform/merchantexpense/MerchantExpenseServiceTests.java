@@ -120,6 +120,11 @@ class MerchantExpenseServiceTests {
         }
 
         @Override
+        public int attachParkingCredit(String period, String operatorUserId, Instant now) {
+            return 0;
+        }
+
+        @Override
         public int attachPayrollLabor(String period, String operatorUserId, Instant now) {
             return 0;
         }

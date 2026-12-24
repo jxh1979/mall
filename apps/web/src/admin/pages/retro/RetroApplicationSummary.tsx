@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AdminPageProps } from "../../types";
 import { cnDate } from "../../components/RowDetailDrawer";
@@ -74,7 +74,7 @@ export function RetroSummaryView({ app, onTickets, onPage }: { app: RetroApplica
       {app.changes?.length ? <ul data-testid="retro-changes">{app.changes.map((c, i) => <li key={i}>{c.documentLabel}：{c.text}</li>)}</ul> : null}
       {app.byOriginal?.length ? (
         <table className="admin-table" data-testid="retro-by-original">
-          <thead><tr><th>原来按</th><th>笔数</th><th>补</th><th>退</th></tr></thead>
+          <thead><tr><th>原来按</th><th>笔数</th><th>少补</th><th>多退</th></tr></thead>
           <tbody>{app.byOriginal.map((g) => <tr key={g.originalLabel}><td>{g.originalLabel}</td><td>{g.itemCount}</td><td>{retroYuan(g.payCent)}</td><td>{retroYuan(g.collectCent)}</td></tr>)}</tbody>
         </table>
       ) : null}
@@ -127,7 +127,7 @@ export function RetroSummaryView({ app, onTickets, onPage }: { app: RetroApplica
       {(app.hints ?? []).map((h, i) => <p key={`h${i}`} className="admin-error">{h}</p>)}
       {app.dailyCloses?.length ? (
         <table className="admin-table" data-testid="retro-daily-closes">
-          <thead><tr><th>受影响的日结</th><th>营业日</th><th>笔数</th><th>补</th><th>退</th></tr></thead>
+          <thead><tr><th>受影响的日结</th><th>营业日</th><th>笔数</th><th>少补</th><th>多退</th></tr></thead>
           <tbody>{app.dailyCloses.map((d, i) => (
             <tr key={i}><td>{d.scopeName ?? "—"}{d.dailyCloseId ? "" : "（该日未做日结）"}</td><td>{cnDate(d.businessDate)}</td><td>{d.docCount}</td>
               <td>{retroYuan(d.payCent)}</td><td>{retroYuan(d.collectCent)}</td></tr>

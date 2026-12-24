@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.complex.platform.bar.BarRevenueSourceService.GoodsRefund;
+import com.complex.platform.finance.ArApRouteFeeSources.FeeReceipt;
+import com.complex.platform.merchantexpense.RouteFeeExpenseRepository;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.voucher.VoucherDefinitionRecord;
 import com.complex.platform.voucher.VoucherInstanceRecord;
@@ -16,6 +18,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +33,7 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
 
     @Autowired private BarRevenueSourceService revenues;
     @Autowired private VoucherRepository vouchers;
+    @Autowired private RouteFeeExpenseRepository routeFees;
 
     // ── 1170-R1 先减所选，不够的接着减其余在收的 ───────────────────────────────────────
 
@@ -366,6 +370,24 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(paymentStatus(original, part)).containsExactly("paid", "paid");
     }
 
+    /** 第 1113 条：同上，退出去的 800 元被客人补回来以后，两张账单计手续费的金额都回到各 500 元。 */
+    @Test
+    void bothBillsBearTheFullRouteFeeAgainOnceTheRejectedReturnIsPaidBack() throws Exception {
+        allowRefunds();
+        String order = seat(0, 8, 2).order();
+        String original = bill(order);
+        String part = split(original, 50_000L);
+        settle(original, 50_000L);
+        settle(part, 50_000L);
+        String request = voidLine(order, original, 8);
+        payRefunds();
+        assertThat(feeBases()).as("退出去以后").containsExactly(0L, 20_000L);
+
+        rejectVoid(request);
+        pay("receivable");
+        assertThat(feeBases()).as("驳回并补回来以后").containsExactly(50_000L, 50_000L);
+    }
+
     // ── 719-R2 结清后退品不拖住报酬月结 ───────────────────────────────────────────
 
     /** 1000 元拆两张、加小费 50 元都付清，退 800 元：那场的小费照常月结；退品被驳回后再结一次也通过，小费不多发。 */
@@ -444,8 +466,13 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
 
     /** 财务把本店挂出的退款全部付成。 */
     private void payRefunds() throws Exception {
-        for (Map<String, Object> item : jdbc.queryForList("SELECT id, amount_cent FROM ar_ap_items WHERE merchant_id = ? AND direction = 'payable'"
-                + " AND source_type = 'refund'", bar)) {
+        pay("payable");
+    }
+
+    /** 退款的应付（退给客人）或对冲应收（客人补回来）全部结清。 */
+    private void pay(String direction) throws Exception {
+        for (Map<String, Object> item : jdbc.queryForList("SELECT id, amount_cent FROM ar_ap_items WHERE merchant_id = ? AND direction = ?"
+                + " AND source_type = 'refund'", bar, direction)) {
             String id = (String) item.get("id");
             PaymentConfirmationFixture.approvedArAp(jdbc, id);
             Map<String, Object> body = new LinkedHashMap<>(item);
@@ -468,6 +495,11 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
 
     private List<String> paymentStatus(String... bills) {
         return Arrays.stream(bills).map(bill -> jdbc.queryForObject("SELECT payment_status FROM bar_bills WHERE id = ?", String.class, bill)).toList();
+    }
+
+    /** 本店各笔现金结账收款减去已退部分，从小到大。 */
+    private List<Long> feeBases() {
+        return routeFees.receipts("cash", Set.of(project), Instant.EPOCH, Instant.now().plusSeconds(60)).stream().map(FeeReceipt::netCent).sorted().toList();
     }
 
     /** 每张账单名下挂出的退款应付。 */
