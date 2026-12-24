@@ -1,10 +1,10 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.81
+// 文件版本：V0.82
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.ConfigDraftSaved;
 import com.complex.platform.common.Hashing;
-import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.money.MoneyRounding;
@@ -16,7 +16,6 @@ import com.complex.platform.finance.dto.ArApItemRequest;
 import com.complex.platform.finance.dto.ArApPaymentConfirmationRequest;
 import com.complex.platform.finance.dto.ArApPaymentRequest;
 import com.complex.platform.finance.dto.PropertyFeeBillRequest;
-import com.complex.platform.finance.dto.PropertyFeeRateRequest;
 import com.complex.platform.finance.dto.DailyCloseActionRequest;
 import com.complex.platform.finance.dto.DailyCloseRequest;
 import com.complex.platform.finance.dto.DepositActionRequest;
@@ -1374,41 +1373,6 @@ public class FinanceService implements TerminationSettlementPort {
     // ── P1#14 CAM 权重分摊 ───────────────────────────────────────────────────────
 
     // ── F-OPS-08 物业费固定计费（替代已废止 CAM）─────────────────────────────────
-
-    /** 维护物业费费率（项目级、可按期 upsert）。effectivePeriod 为空=设为该项目默认费率（精确期未命中时回退）。 */
-    @com.complex.platform.gate.GuardedAction(capability = "finance.property_fee.manage")
-    @Transactional
-    public PropertyFeeRateRecord createPropertyFeeRate(PropertyFeeRateRequest request) {
-        // 1100-R2：成功审计写明单价和上下限；审计元数据不收空值，停用没填上下限的不写。
-        Map<String, Object> audited = new java.util.LinkedHashMap<>();
-        return operations.executeWrite(
-                "createPropertyFeeRate",
-                request == null ? null : request.idempotencyKey(),
-                request,
-                PropertyFeeRateRecord.class,
-                AuditedOperation.of("finance_property_fee.rate_set", "finance_property_fee.rate_set_failed", "finance.property_fee.manage",
-                        "property_fee_rate"),
-                () -> {
-                    PropertyFeeRateRecord saved = createPropertyFeeRateInternal(request);
-                    audited.put("rate_per_square_meter_cent", saved.ratePerSquareMeterCent());
-                    if (saved.minRatePerSquareMeterCent() != null) {
-                        audited.put("min_rate_per_square_meter_cent", saved.minRatePerSquareMeterCent());
-                        audited.put("max_rate_per_square_meter_cent", saved.maxRatePerSquareMeterCent());
-                    }
-                    return saved;
-                },
-                this::businessId,
-                audited);
-    }
-
-    /**
-     * 列出某项目的物业费费率（含默认与各期）。第十八批 BC 段 368-R1（PGM:659「所有业务数据默认按项目隔离……数据的项目与商户隔离不提供关闭开关」；
-     * PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：项目须在 finance.property_fee.manage 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN。
-     */
-    public List<PropertyFeeRateRecord> listPropertyFeeRates(String projectId) {
-        return repository.listPropertyFeeRates(authorizationService.requireReachableProject(requireText(projectId, "project_id"),
-                "finance.property_fee.manage", "无权查看其他项目的物业费费率"));
-    }
 
     /**
      * 物业费按期计费：对 projectId 下运营提供的 merchantIds，按「每平米固定单价 × 商户面积」逐户生成应收，
@@ -3616,8 +3580,8 @@ public class FinanceService implements TerminationSettlementPort {
                     ruleId + "_t" + seq, ruleId, seq, t.upperBoundCent(), t.rateBps()));
             seq++;
         }
-        if (refundEvents != null && authorizationService.isMasterAuthority(authorizationService.currentActor())) {
-            refundEvents.publishEvent(new TurnoverRentRuleDrafted(ruleId)); // 第 600 条：最高权限本人提交即转正
+        if (refundEvents != null) {
+            refundEvents.publishEvent(new ConfigDraftSaved("turnover_rent_rule", ruleId)); // 第 600 条：最高权限本人提交即转正
         }
         return rule;
     }
@@ -4325,32 +4289,6 @@ public class FinanceService implements TerminationSettlementPort {
         return saved;
     }
 
-    private PropertyFeeRateRecord createPropertyFeeRateInternal(PropertyFeeRateRequest request) {
-        PropertyFeeRateRequest actual = requireRequest(request);
-        // 第十八批 BC 段 368-R1（PGM:659、PGM:744）：费率没有商户维度，所有账号一律按 finance.property_fee.manage 可触及的项目判；
-        // 闸在执行体内，失败同样落 rate_set_failed 留痕（同出账 349-R1 的位置）。
-        String projectId = authorizationService.requireReachableProject(requireText(actual.projectId(), "project_id"),
-                "finance.property_fee.manage", "无权设置其他项目的物业费费率");
-        Long rateBoxed = actual.ratePerSquareMeterCent();
-        if (rateBoxed == null || rateBoxed < 0) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "每平米费率必须大于等于 0");
-        }
-        String effectivePeriod = trimToNull(actual.effectivePeriod());   // null=该项目默认费率
-        String status = requireEnum(trimToDefault(actual.status(), "active"),
-                Set.of("active", "inactive"), "status");
-        Long min = actual.minRatePerSquareMeterCent();
-        Long max = actual.maxRatePerSquareMeterCent();
-        // 第 1100 条 1100-R2（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）：在用的必填；停用的可以都不填，填了照核。
-        if ("active".equals(status) || min != null || max != null) {
-            ParameterBounds.require("物业费单价（分每平方米每月）", 0, min, rateBoxed, max, null);
-        }
-        Instant now = Instant.now();
-        String id = "pfr_" + stableToken("property_fee_rate",
-                projectId + "|" + (effectivePeriod == null ? "__default__" : effectivePeriod));
-        return repository.savePropertyFeeRate(new PropertyFeeRateRecord(
-                id, projectId, effectivePeriod, rateBoxed, min, max, status, now, now));
-    }
-
     private List<PropertyFeeBillRecord> billPropertyFeeInternal(PropertyFeeBillRequest request) {
         PropertyFeeBillRequest actual = requireRequest(request);
         String projectId = requireText(actual.projectId(), "project_id");
@@ -4365,7 +4303,7 @@ public class FinanceService implements TerminationSettlementPort {
         if (merchantIds == null || merchantIds.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "merchant_ids is required");
         }
-        // 费率按 项目+期 解析一次（精确期优先、回退默认）；无生效费率直接拒绝整批。
+        // 单价按 项目+期 解析一次（当时那一版）；没有能用的直接拒绝整批。
         PropertyFeeRateRecord rate = repository.findEffectivePropertyFeeRate(projectId, period)
                 .orElseThrow(() -> ApiException.badRequest("PROPERTY_FEE_RATE_NOT_FOUND",
                         "项目 " + projectId + " 在账期 " + period + " 未配置生效的物业费率"));
@@ -4419,6 +4357,7 @@ public class FinanceService implements TerminationSettlementPort {
                     merchantId,
                     area,
                     rateCent,
+                    rate.id(),
                     amountCent,
                     item.id(),
                     now));

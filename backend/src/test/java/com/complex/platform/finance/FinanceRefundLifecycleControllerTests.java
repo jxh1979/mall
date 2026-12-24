@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
@@ -42,6 +42,7 @@ class FinanceRefundLifecycleControllerTests {
     @MockitoBean AuthorizationService authorization;
     @MockitoBean StoredValueService storedValueService;
     @MockitoBean FinanceReconciliationDifferenceService reconciliationDifferences; // 181-R1：控制器新依赖
+    @MockitoBean PropertyFeeRateService propertyFeeRates;
 
     private static final String OPERATION = """
             {"idempotency_key":"query-one","operator_note":"核查退款"}

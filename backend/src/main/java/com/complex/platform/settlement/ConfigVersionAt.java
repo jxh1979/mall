@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.ticketing.TicketingRepository;
 import java.sql.Timestamp;
@@ -33,7 +33,8 @@ public class ConfigVersionAt {
         this.ticketing = ticketing;
     }
 
-    private static String inForce(String at) {
+    /** 参数是绑定变量或外层列；会员等级、生日规则按付款时刻取版本也用它（1136-R5）。 */
+    public static String inForce(String at) {
         return """
                  is_draft = FALSE AND status IN ('active', 'inactive')
                    AND (activated_at IS NULL OR activated_at <= %1$s) AND (status = 'active' OR updated_at > %1$s)

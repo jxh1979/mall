@@ -1,4 +1,4 @@
-// 文件版本：V0.36
+// 文件版本：V0.37
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -245,7 +245,7 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/ticketing/pricing-scope": { all_bars: (options.user?.accountType ?? "platform_admin") === "platform_admin", bar_ids: [],
       merchant_id: options.user?.merchantId ?? null, projects: [{ project_id: "venue-1", project_name: "Main Venue", bar_ids: ["bar-main"] }] },
     // 第十八批 DR 段第 622 条 622-R7：配置范围的当前营业日（settlementConfigScopeBusinessDate），生效起始日期框以它作最早可选日。
-    "/api/v1/settlement/config/business-date": { business_date: now.slice(0, 10) },
+    "/api/v1/settlement/config/business-date": { business_date: now.slice(0, 10), earliest_effective_date: null, latest_effective_date: null },
     "/api/v1/ticketing/payment-limit": { limit_minutes: 5, min_minutes: 1, max_minutes: 30 },
     "/api/v1/ticketing/orders": state.ticketOrders,
     "/api/v1/ticketing/entitlement-templates": [{ id: "tpl-1", name: "Entry", entitlementType: "entry", defaultTotalTimes: 1, defaultValueAmount: 9900, status: "active" }],
@@ -257,7 +257,7 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       required_line_codes: ["finance_review", "legal_review"], confirmations: [{ confirmation_id: "pc-1", amount_cent: 9900, status: "approved", review_id: "review-pc-1",
       requested_by: "user-1", requested_at: now, decided_at: now }] },
     "/api/v1/access/payment-confirmation-flows": [{ payment_type: "purchase_inbound", payment_type_label: "采购入库", line_codes: [] }],
-    "/api/v1/finance/property-fee/rates": [{ id: "pfr-1", projectId: "venue-1", effectivePeriod: null, ratePerSquareMeterCent: 2500, status: "active", createdAt: now, updatedAt: now }],
+    "/api/v1/finance/property-fee/rates": [{ id: "pfr-1", projectId: "venue-1", ratePerSquareMeterCent: 2500, effectiveFrom: null, status: "active", isDraft: false, createdAt: now, updatedAt: now }],
     "/api/v1/finance/merchant-expenses": { items: [{ id: "mex_m_1", merchantId: "merchant-1", period: "2026-07", expenseType: "labor", amountCent: 500000, source: "manual", sourceRef: null, note: "七月人工", operatorUserId: "usr_admin", createdAt: now }, { id: "mex_ae_1", merchantId: "merchant-1", period: "2026-07", expenseType: "energy", amountCent: 88800, source: "auto_energy", sourceRef: "arap_energy_1", note: "能耗费自动挂接", operatorUserId: "usr_admin", createdAt: now }], page: 1, pageSize: 20, total: 2 },
     "/api/v1/finance/dividends/plans": [{ id: "divp_1", merchantId: "merchant-1", principalUserId: "usr_principal", principalName: "主理人甲", platformShareBps: 8000, platformShareMinBps: 5000, platformShareMaxBps: 9000, periodType: "quarterly", revenueDomains: ["bar", "ticket"], includeInventoryCost: true, expenseTypes: ["rent_allocation", "energy", "property_fee", "labor", "amortization", "other"], effectiveFrom: "2026-04-01", status: "active", versionState: "in_force", effectiveTiming: null, transitionPeriodLabel: null, reason: "首版方案", periodMinMonths: 1, periodMaxMonths: 12, otherShareholders: [], createdAt: now, updatedAt: now }],
     "/api/v1/finance/dividends/statements": { items: [{ id: "divs_q2", merchantId: "merchant-1", planId: "divp_1", kind: "official", periodLabel: "2026-Q2", periodStart: "2026-04-01", periodEnd: "2026-06-30", principalUserId: "usr_principal", platformShareBps: 8000, taxRateBps: 2000, taxRateVersionId: "dtrv_factory", loanRepaymentCent: 0, revenueCent: 1020000, costCent: 150000, expenseCent: 220000, netProfitCent: 650000, distributableCent: 650000, platformShareCent: 520000, principalGrossCent: 130000, taxCent: 26000, principalNetCent: 104000, otherShareholdersGrossCent: 0, roundingResidualCent: 0, noCostBasisCount: 0, status: "approved", createdAt: now }], page: 1, pageSize: 20, total: 1 },
@@ -739,7 +739,7 @@ async function handleWrite(route: Route, pathname: string, state: MockState, opt
   if (/^\/api\/v1\/vouchers\/instances\/[^/]+\/revoke$/.test(pathname)) return json(route, { id: pathname.split("/").at(-2), status: "revoked", revokeReason: String(bodyValue(body, "reason") ?? ""), updatedAt: now });
   if (pathname === "/api/v1/vouchers/instances") return json(route, { definitionId: String(bodyValue(body, "definitionId", "definition_id") ?? "vdef_1"), customerId: String(bodyValue(body, "customerId", "customer_id") ?? "customer-1"), quantity: Number(bodyValue(body, "quantity") ?? 1), instances: [] });
   if (pathname === "/api/v1/vouchers/redemptions") return json(route, { id: "vrr_created", voucherInstanceId: String(bodyValue(body, "voucherInstanceId", "voucher_instance_id") ?? "vi_1"), settlementMode: "none", redeemedAt: now });
-  if (pathname === "/api/v1/finance/property-fee/rates") return json(route, { id: "pfr-created", projectId: String(bodyValue(body, "projectId", "project_id") ?? "venue-1"), effectivePeriod: bodyValue(body, "effectivePeriod", "effective_period") ?? null, ratePerSquareMeterCent: Number(bodyValue(body, "ratePerSquareMeterCent", "rate_per_square_meter_cent") ?? 2500), status: "active", createdAt: now, updatedAt: now });
+  if (pathname === "/api/v1/finance/property-fee/rates") return json(route, { id: "pfr-created", projectId: String(bodyValue(body, "projectId", "project_id") ?? "venue-1"), ratePerSquareMeterCent: Number(bodyValue(body, "ratePerSquareMeterCent", "rate_per_square_meter_cent") ?? 2500), effectiveFrom: bodyValue(body, "effectiveFrom", "effective_from") ?? null, status: "active", isDraft: true, createdAt: now, updatedAt: now });
   if (pathname === "/api/v1/finance/property-fee/bills") return json(route, [{ id: "pfb-1", projectId: String(bodyValue(body, "projectId", "project_id") ?? "venue-1"), period: String(bodyValue(body, "period") ?? "2026-07"), merchantId: "merchant-1", areaSquareMeter: 120, ratePerSquareMeterCent: 2500, amountCent: 300000, arApItemId: "arap-pf-1", createdAt: now }]);
   if (pathname === "/api/v1/platform/spaces") return json(route, { id: "space-created", areaId: "space-created", name: "Created Space", areaType: "operation", pointType: "gate", status: "active" });
   if (/^\/api\/v1\/platform\/business-entity-bindings\/[^/]+\/change$/.test(pathname)) return json(route, { id: pathname.split("/").at(-2), status: "binding_changed", reason: bodyValue(body, "reason") });

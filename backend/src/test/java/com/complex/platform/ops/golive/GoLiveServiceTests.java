@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -80,6 +80,20 @@ class GoLiveServiceTests {
         assertThat(GoLiveCatalog.ITEMS.stream().filter(one -> pages.containsKey(one.key())))
                 .hasSize(5).allSatisfy(one -> assertThat(one.pageIds()).as(one.key()).containsExactlyElementsOf(pages.get(one.key())));
         assertThat(GoLiveCatalog.ITEMS.stream().filter(one -> "route_fees".equals(one.key())).findFirst().orElseThrow().name()).isEqualTo("通路费和销售渠道费");
+    }
+
+    /** 1135-R7、1136-R7、1139-R5：哪些设置要有全部项目范围的人办、哪些存完还要另一人转正，去填的人看名单就得知道。 */
+    @Test
+    void whereTextNamesTheNationwideSettingsAndTheSecondPerson() {
+        assertThat(where("approval_permissions")).contains("结算配置的全国默认与付账日", "退款额度", "节假日等经营参数", "终端开关和工作手机白名单", "「可以查看全部项目」");
+        assertThat(where("holidays")).contains("要有全部项目范围的人填");
+        assertThat(where("parameter_bounds")).contains("账单异议期、生效日期范围");
+        assertThat(List.of("member_levels", "refund_limits", "parameter_bounds")).allSatisfy(key -> assertThat(where(key))
+                .contains("提交后由另一位同事在「结算配置中心」复核转正，最高权限本人提交即生效"));
+    }
+
+    private static String where(String key) {
+        return GoLiveCatalog.ITEMS.stream().filter(one -> key.equals(one.key())).findFirst().orElseThrow().where();
     }
 
     private GoLiveService service() {

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import com.complex.platform.auth.AuthService;
 import com.complex.platform.common.api.ApiException;
@@ -975,6 +975,26 @@ public class AuthorizationService implements CallerScopeResolver {
      */
     public boolean allowsPlatformScope(AccessActor actor, String permissionCode) {
         return isPlatformAdminBridge(actor) || projectReach(actor, permissionCode).allProjects();
+    }
+
+    /**
+     * 第 1135 条 1135-R1（PGM:659「所有业务数据默认按项目隔离……只有项目之上的获授权岗位才可以跨项目汇总」）：配置写口共用的范围闸，返回操作人编号。
+     * 先核权限码与平台域（商户账号对本综合体也够得着，平台域这一步不能省）；一个综合体都不带＝全国通用的配置，须 {@link #allowsPlatformScope}，
+     * 拒绝提示由调用方给；带综合体的每个都要够得着。须在进幂等、加锁之前调用。
+     */
+    public String requireConfigScope(String permissionCode, String nationwideDenied, String... projectIds) {
+        requirePermission(permissionCode);
+        requirePlatformScope();
+        AccessActor actor = currentActor();
+        List<String> projects = java.util.Arrays.stream(projectIds).filter(id -> id != null && !id.isBlank()).map(String::trim).distinct().toList();
+        if (projects.isEmpty()) {
+            if (!allowsPlatformScope(actor, permissionCode)) {
+                throw ApiException.forbidden("PLATFORM_SCOPE_REQUIRED", nationwideDenied);
+            }
+        } else if (!projects.stream().allMatch(projectReach(actor, permissionCode)::covers)) {
+            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", PROJECT_OUT_OF_REACH);
+        }
+        return actor.id();
     }
 
     /**

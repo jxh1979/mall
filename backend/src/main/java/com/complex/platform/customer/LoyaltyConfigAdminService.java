@@ -1,23 +1,29 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.ConfigDraftSaved;
 import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.customer.dto.BirthdayRuleConfigRequest;
 import com.complex.platform.customer.dto.CheckInTierConfigRequest;
 import com.complex.platform.customer.dto.MemberLevelConfigRequest;
+import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.evidence.AuditEventService;
-import java.time.Instant;
+import com.complex.platform.evidence.ConfigVersionRow;
+import com.complex.platform.settlement.SettlementConfigScheduledActivationService;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import static com.complex.platform.common.Strings.requireText;
@@ -32,12 +38,11 @@ import static com.complex.platform.common.Strings.requireText;
  * 不带 project_id，写入须有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色，{@link AuthorizationService#allowsPlatformScope}）。</p>
  *
  * <p>连续签到阶梯：有全国范围授权的不带 project_id 就写全平台档位（签到发奖只取全平台档位）。带了的仍按综合体，与
- * {@link CustomerPointsRuleAdminService} 同口径，项目级管理员一律绑定其 token scope（覆盖请求体 project_id，写路径不信任请求体）。更新时校验目标记录 project_id 与解析出的 project_id 完全一致，
- * 防跨租户篡改（借 id 改他项目）。</p>
+ * {@link CustomerPointsRuleAdminService} 同口径，项目级管理员一律绑定其 token scope（覆盖请求体 project_id，写路径不信任请求体）。</p>
  *
- * <p>GET 列表仍仅 status='active'，停用/归档项从列表隐去；但更新路径（POST 带 id）用状态无关的列表定位，
- * 故停用/归档项仍可按 id 恢复为 active（停用可逆，非单向门）。新增同键（重复 level_code / rule_name，同 project 重复 streak_days，
- * 含已停用/归档项）在服务层预检返回 409，兜底再由全局 DuplicateKeyException 处理器归一 409，杜绝裸 uq_* 约束违例落 500。</p>
+ * <p>第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：保存只落草案，
+ * 另一人在结算配置中心转正后按生效起始日期起用，旧版本留库；最高权限本人提交即转正。范围按自然键认：等级按编码、签到按综合体与天数、生日规则全国只一份，
+ * 同范围再提交就是新版本。没有停用：会员固定六个等级（BSM:820），某一档签到不想单独送就填成和前一档一样、第一档填 0。</p>
  */
 @Service
 public class LoyaltyConfigAdminService {
@@ -48,33 +53,45 @@ public class LoyaltyConfigAdminService {
     private static final String BT_TIER = "customer_check_in_tier";
     private static final String BT_BIRTHDAY = "customer_birthday_rule";
 
+    /** BSM:820「会员共六个等级」；BSM:521「增加或删减一类必须先经批准写入三份 HTML，不得在后台自行增删」。 */
+    private static final int MEMBER_LEVELS = 6;
+
     // 允许值对齐 V089 DB CHECK，服务层前置挡下非法枚举返回 400，避免裸 DB 约束违例 500。
-    private static final Set<String> LEVEL_STATUSES = Set.of("active", "inactive", "archived");
-    private static final Set<String> TIER_STATUSES = Set.of("active", "inactive");
-    private static final Set<String> BIRTHDAY_STATUSES = Set.of("active", "inactive");
     private static final Set<String> BIRTHDAY_WINDOWS = Set.of("birthday_day", "birthday_month");
 
     private final CustomerRepository repository;
     private final AuthorizationService authorizationService;
     private final AuditEventService auditEventService;
+    private final SettlementConfigScheduledActivationService scheduledActivation;
+    private final MemberLevelMultipliers multipliers;
+    private final ApplicationEventPublisher events;
+    private final AuditDisplayNames displayNames;
 
     public LoyaltyConfigAdminService(
             CustomerRepository repository,
             AuthorizationService authorizationService,
-            AuditEventService auditEventService) {
+            AuditEventService auditEventService,
+            SettlementConfigScheduledActivationService scheduledActivation,
+            MemberLevelMultipliers multipliers,
+            ApplicationEventPublisher events,
+            AuditDisplayNames displayNames) {
         this.repository = repository;
         this.authorizationService = authorizationService;
         this.auditEventService = auditEventService;
+        this.scheduledActivation = scheduledActivation;
+        this.multipliers = multipliers;
+        this.events = events;
+        this.displayNames = displayNames;
     }
 
     // ---- 会员等级 ----
 
-    public PageResponse<CustomerMemberLevelRecord> listMemberLevels() {
+    public PageResponse<ConfigVersionRow<CustomerMemberLevelRecord>> listMemberLevels() {
         authorizationService.requirePermission(VIEW);
-        List<CustomerMemberLevelRecord> items = repository.listMemberLevels();
+        List<CustomerMemberLevelRecord> items = repository.listAllMemberLevels();
         auditEventService.recordSuccess("customer.member_level.listed", VIEW, BT_LEVEL, "list",
                 null, null, Map.of("count", items.size()));
-        return page(items);
+        return page(items, row -> row.isDraft() ? row.updatedBy() : null);
     }
 
     @Transactional
@@ -84,14 +101,12 @@ public class LoyaltyConfigAdminService {
             requireNationwide("会员等级全平台统一，须有全国范围授权");
             MemberLevelConfigRequest r = require(request);
             String levelCode = requireText(r.levelCode(), "level_code");
-            List<CustomerMemberLevelRecord> all = repository.listAllMemberLevels();
-            if (isCreate(r.id()) && all.stream().anyMatch(x -> levelCode.equals(x.levelCode()))) {
-                throw ApiException.conflict("LOYALTY_CONFIG_DUPLICATE", "该会员等级编码已存在");
+            Set<String> codes = repository.listAllMemberLevels().stream().map(CustomerMemberLevelRecord::levelCode).collect(Collectors.toSet());
+            if (codes.size() >= MEMBER_LEVELS && !codes.contains(levelCode)) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "会员固定六个等级，不能再加");
             }
-            Instant now = Instant.now();
-            String id = resolveId(r.id(), "member_level_", x -> all.stream().anyMatch(level -> x.equals(level.id())));
             CustomerMemberLevelRecord level = new CustomerMemberLevelRecord(
-                    id,
+                    "member_level_" + UUID.randomUUID(),
                     levelCode,
                     requireText(r.levelName(), "level_name"),
                     (int) requireMin(r.levelRank(), 0, "level_rank"),
@@ -101,35 +116,41 @@ public class LoyaltyConfigAdminService {
                     (int) requireMin(r.pointMultiplierBasisPoints(), 1, "point_multiplier_basis_points"),
                     r.minPointMultiplierBasisPoints(),
                     r.maxPointMultiplierBasisPoints(),
-                    normalizeStatus(r.status(), LEVEL_STATUSES),
-                    now,
-                    now);
-            requireBounds(level.status(), "升级门槛（成长值）", 0, level.minUpgradeThreshold(), level.upgradeThreshold(), level.maxUpgradeThreshold());
-            requireBounds(level.status(), "积分倍率（万分比）", 1, level.minPointMultiplierBasisPoints(), level.pointMultiplierBasisPoints(),
-                    level.maxPointMultiplierBasisPoints());
+                    scheduledActivation.requireNotBeforeToday(r.effectiveFrom(), null, null),
+                    "active",
+                    true,
+                    authorizationService.currentActor().id(),
+                    null,
+                    null);
+            ParameterBounds.require("升级门槛（成长值）", 0, level.minUpgradeThreshold(), level.upgradeThreshold(), level.maxUpgradeThreshold(), null);
+            ParameterBounds.require("积分倍率（万分比）", 1, level.minPointMultiplierBasisPoints(), level.pointMultiplierBasisPoints(),
+                    level.maxPointMultiplierBasisPoints(), null);
+            multipliers.requireAscendingOnSubmit(levelCode, level.levelName(), level.levelRank(), level.pointMultiplierBasisPoints(), level.effectiveFrom());
             CustomerMemberLevelRecord saved = repository.saveMemberLevel(level);
             auditEventService.recordSuccess("customer.member_level.saved", MANAGE, BT_LEVEL, saved.id(),
                     null, null, trail("level_code", saved.levelCode(), "upgrade_threshold", saved.upgradeThreshold(),
                             "min_upgrade_threshold", saved.minUpgradeThreshold(), "max_upgrade_threshold", saved.maxUpgradeThreshold(),
                             "point_multiplier_basis_points", saved.pointMultiplierBasisPoints(),
                             "min_point_multiplier_basis_points", saved.minPointMultiplierBasisPoints(),
-                            "max_point_multiplier_basis_points", saved.maxPointMultiplierBasisPoints()));
-            return saved;
+                            "max_point_multiplier_basis_points", saved.maxPointMultiplierBasisPoints(),
+                            "effective_from", saved.effectiveFrom().toString()));
+            events.publishEvent(new ConfigDraftSaved("member_level", saved.id()));
+            return repository.listAllMemberLevels().stream().filter(row -> row.id().equals(saved.id())).findFirst().orElseThrow();
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.member_level.save_failed", MANAGE, BT_LEVEL,
-                    request == null ? "unknown" : String.valueOf(request.id()), null, null, e.code());
+                    request == null ? "unknown" : String.valueOf(request.levelCode()), null, null, e.code());
             throw e;
         }
     }
 
     // ---- 连续签到阶梯 ----
 
-    public PageResponse<CustomerCheckInTierRecord> listCheckInTiers(String requestedProjectId) {
+    public PageResponse<ConfigVersionRow<CustomerCheckInTierRecord>> listCheckInTiers(String requestedProjectId) {
         authorizationService.requirePermission(VIEW);
-        List<CustomerCheckInTierRecord> items = repository.listCheckInTiers(resolveReadProjectId(requestedProjectId));
+        List<CustomerCheckInTierRecord> items = repository.listCheckInTiersByProject(resolveReadProjectId(requestedProjectId));
         auditEventService.recordSuccess("customer.check_in_tier.listed", VIEW, BT_TIER, "list",
                 null, null, Map.of("count", items.size()));
-        return page(items);
+        return page(items, row -> row.isDraft() ? row.updatedBy() : null);
     }
 
     @Transactional
@@ -138,46 +159,42 @@ public class LoyaltyConfigAdminService {
         try {
             CheckInTierConfigRequest r = require(request);
             String projectId = resolveWriteProjectId(r.projectId());
-            int streakDays = (int) requireMin(r.streakDays(), 1, "streak_days");
-            if (isCreate(r.id())
-                    && repository.listCheckInTiersByProject(projectId).stream()
-                            .anyMatch(x -> x.streakDays() == streakDays)) {
-                throw ApiException.conflict("LOYALTY_CONFIG_DUPLICATE",
-                        "这个天数的连续签到档位已存在");
-            }
-            Instant now = Instant.now();
-            String id = resolveId(r.id(), "check_in_tier_", x -> findTierInProject(x, projectId));
             CustomerCheckInTierRecord tier = new CustomerCheckInTierRecord(
-                    id,
+                    "check_in_tier_" + UUID.randomUUID(),
                     projectId,
-                    streakDays,
+                    (int) requireMin(r.streakDays(), 1, "streak_days"),
                     requireMinLong(r.awardPoints(), 0, "award_points"),
                     r.minAwardPoints(),
                     r.maxAwardPoints(),
-                    normalizeStatus(r.status(), TIER_STATUSES),
-                    now,
-                    now);
-            requireBounds(tier.status(), "签到奖励（积分）", 0, tier.minAwardPoints(), tier.awardPoints(), tier.maxAwardPoints());
+                    scheduledActivation.requireNotBeforeToday(r.effectiveFrom(), projectId, null),
+                    "active",
+                    true,
+                    authorizationService.currentActor().id(),
+                    null,
+                    null);
+            ParameterBounds.require("签到奖励（积分）", 0, tier.minAwardPoints(), tier.awardPoints(), tier.maxAwardPoints(), null);
             CustomerCheckInTierRecord saved = repository.saveCheckInTier(tier);
             auditEventService.recordSuccess("customer.check_in_tier.saved", MANAGE, BT_TIER, saved.id(),
                     null, null, trail("project_id", projectId, "streak_days", saved.streakDays(), "award_points", saved.awardPoints(),
-                            "min_award_points", saved.minAwardPoints(), "max_award_points", saved.maxAwardPoints()));
-            return saved;
+                            "min_award_points", saved.minAwardPoints(), "max_award_points", saved.maxAwardPoints(),
+                            "effective_from", saved.effectiveFrom().toString()));
+            events.publishEvent(new ConfigDraftSaved("check_in_tier", saved.id()));
+            return repository.listCheckInTiersByProject(projectId).stream().filter(row -> row.id().equals(saved.id())).findFirst().orElseThrow();
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.check_in_tier.save_failed", MANAGE, BT_TIER,
-                    request == null ? "unknown" : String.valueOf(request.id()), null, null, e.code());
+                    request == null ? "unknown" : String.valueOf(request.streakDays()), null, null, e.code());
             throw e;
         }
     }
 
     // ---- 生日加倍规则 ----
 
-    public PageResponse<CustomerBirthdayRuleRecord> listBirthdayRules() {
+    public PageResponse<ConfigVersionRow<CustomerBirthdayRuleRecord>> listBirthdayRules() {
         authorizationService.requirePermission(VIEW);
-        List<CustomerBirthdayRuleRecord> items = repository.listActiveBirthdayRules();
+        List<CustomerBirthdayRuleRecord> items = repository.listAllBirthdayRules();
         auditEventService.recordSuccess("customer.birthday_rule.listed", VIEW, BT_BIRTHDAY, "list",
                 null, null, Map.of("count", items.size()));
-        return page(items);
+        return page(items, row -> row.isDraft() ? row.updatedBy() : null);
     }
 
     @Transactional
@@ -186,32 +203,30 @@ public class LoyaltyConfigAdminService {
         try {
             requireNationwide("生日加倍规则全平台统一，须有全国范围授权");
             BirthdayRuleConfigRequest r = require(request);
-            String ruleName = requireText(r.ruleName(), "rule_name");
-            List<CustomerBirthdayRuleRecord> all = repository.listAllBirthdayRules();
-            if (isCreate(r.id()) && all.stream().anyMatch(x -> ruleName.equals(x.ruleName()))) {
-                throw ApiException.conflict("LOYALTY_CONFIG_DUPLICATE", "该生日规则名称已存在");
-            }
-            Instant now = Instant.now();
-            String id = resolveId(r.id(), "birthday_rule_", x -> all.stream().anyMatch(rule -> x.equals(rule.id())));
             CustomerBirthdayRuleRecord rule = new CustomerBirthdayRuleRecord(
-                    id,
-                    ruleName,
+                    "birthday_rule_" + UUID.randomUUID(),
+                    requireText(r.ruleName(), "rule_name"),
                     requireEnum(r.windowType(), BIRTHDAY_WINDOWS, "window_type"),
                     (int) requireMin(r.multiplierBasisPoints(), 10001, "multiplier_basis_points"),
                     r.minMultiplierBasisPoints(),
                     r.maxMultiplierBasisPoints(),
-                    normalizeStatus(r.status(), BIRTHDAY_STATUSES),
-                    now,
-                    now);
-            requireBounds(rule.status(), "生日倍率（万分比）", 10001, rule.minMultiplierBasisPoints(), rule.multiplierBasisPoints(), rule.maxMultiplierBasisPoints());
+                    scheduledActivation.requireNotBeforeToday(r.effectiveFrom(), null, null),
+                    "active",
+                    true,
+                    authorizationService.currentActor().id(),
+                    null,
+                    null);
+            ParameterBounds.require("生日倍率（万分比）", 10001, rule.minMultiplierBasisPoints(), rule.multiplierBasisPoints(), rule.maxMultiplierBasisPoints(), null);
             CustomerBirthdayRuleRecord saved = repository.saveBirthdayRule(rule);
             auditEventService.recordSuccess("customer.birthday_rule.saved", MANAGE, BT_BIRTHDAY, saved.id(),
                     null, null, trail("window_type", saved.windowType(), "multiplier_basis_points", saved.multiplierBasisPoints(),
-                            "min_multiplier_basis_points", saved.minMultiplierBasisPoints(), "max_multiplier_basis_points", saved.maxMultiplierBasisPoints()));
-            return saved;
+                            "min_multiplier_basis_points", saved.minMultiplierBasisPoints(), "max_multiplier_basis_points", saved.maxMultiplierBasisPoints(),
+                            "effective_from", saved.effectiveFrom().toString()));
+            events.publishEvent(new ConfigDraftSaved("birthday_rule", saved.id()));
+            return repository.listAllBirthdayRules().stream().filter(row -> row.id().equals(saved.id())).findFirst().orElseThrow();
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.birthday_rule.save_failed", MANAGE, BT_BIRTHDAY,
-                    request == null ? "unknown" : String.valueOf(request.id()), null, null, e.code());
+                    request == null ? "unknown" : String.valueOf(request.ruleName()), null, null, e.code());
             throw e;
         }
     }
@@ -259,33 +274,8 @@ public class LoyaltyConfigAdminService {
                 .orElseGet(() -> requireText(requestedProjectId, "project_id"));
     }
 
-    /** id 空=新增；非空=更新。 */
-    private boolean isCreate(String requestedId) {
-        return requestedId == null || requestedId.isBlank();
-    }
-
-    /**
-     * 解析写入 id：空=新增（生成）；非空=更新，须目标记录在当前范围内存在（签到阶梯须归属同一 project_id，防借 id 篡改他项目）。
-     * 用状态无关的列表定位，故 inactive/archived 记录仍可被更新（改回 active），停用不再是单向门。
-     */
-    private String resolveId(String requestedId, String prefix, java.util.function.Predicate<String> exists) {
-        if (requestedId == null || requestedId.isBlank()) {
-            return prefix + UUID.randomUUID();
-        }
-        String id = requestedId.trim();
-        if (!exists.test(id)) {
-            throw ApiException.notFound("LOYALTY_CONFIG_NOT_FOUND", "当前范围内未找到该配置记录");
-        }
-        return id;
-    }
-
-    private boolean findTierInProject(String id, String projectId) {
-        return repository.listCheckInTiersByProject(projectId).stream()
-                .anyMatch(x -> id.equals(x.id()) && Objects.equals(projectId, x.projectId()));
-    }
-
-    private static <T> PageResponse<T> page(List<T> items) {
-        return new PageResponse<>(items, 1, Math.max(items.size(), 1), items.size());
+    private <T> PageResponse<ConfigVersionRow<T>> page(List<T> items, Function<T, String> drafter) {
+        return new PageResponse<>(ConfigVersionRow.of(items, drafter, displayNames), 1, Math.max(items.size(), 1), items.size());
     }
 
     private <T> T require(T request) {
@@ -295,14 +285,7 @@ public class LoyaltyConfigAdminService {
         return request;
     }
 
-    /** 1100-R7（BSM:521「未填写上下限的参数不得上线」；规矩 112）：在用的连同上下限一起核；停用的可以都不填，填了照核。 */
-    private static void requireBounds(String status, String name, int floor, Number min, Number value, Number max) {
-        if ("active".equals(status) || min != null || max != null) {
-            ParameterBounds.require(name, floor, min, value, max, null);
-        }
-    }
-
-    /** 操作记录的键值，空的不记（停用的可以没有上下限，全平台档位没有综合体）。 */
+    /** 操作记录的键值，空的不记（全平台档位没有综合体）。 */
     private static Map<String, Object> trail(Object... pairs) {
         Map<String, Object> trail = new LinkedHashMap<>();
         for (int i = 0; i < pairs.length; i += 2) {
@@ -325,13 +308,6 @@ public class LoyaltyConfigAdminService {
             throw ApiException.badRequest("VALIDATION_FAILED", field + " 必须大于等于 " + min);
         }
         return value;
-    }
-
-    private String normalizeStatus(String status, Set<String> allowed) {
-        if (status == null || status.isBlank()) {
-            return "active";
-        }
-        return requireEnum(status, allowed, "status");
     }
 
     private String requireEnum(String value, Set<String> allowed, String field) {

@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1534,5 +1534,104 @@ describe("SettlementConfigPage 草案撤回（第 729 条）", () => {
     fireEvent.click(screen.getByTestId("distribution-scheme-withdraw-tdsv_d2"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/distribution_scheme/tdsv_d2/withdraw",
       { idempotencyKey: expect.any(String) }));
+  });
+});
+
+// 第 1135 条 1135-R8（PGM:659「逐个勾选的只能查看被选中的项目」；规矩 36 事先知道必被拒的先变灰）、第 1139 条 1139-R4（PGM:743；「超出就拒并写明最晚能填到哪天」）、
+// 第 1136 条 1136-R8（规矩 19 界面写中文）。
+describe("SettlementConfigPage 按范围办草案、日期两头与生效日期范围", () => {
+  const draft = (id: string, configGroup: string, extra: Record<string, unknown> = {}) => ({ id, configGroup, summary: id, ...extra });
+  const overviewOf = (pendingDrafts: unknown[], extra: Record<string, unknown> = {}) =>
+    ({ platformDefaults: DEFAULTS, pendingDraftCount: pendingDrafts.length, pendingDrafts, ...extra });
+  const button = (id: string) => screen.getByTestId(id) as HTMLButtonElement;
+  const field = (name: string) => screen.getByTestId(`settlement-config-field-${name}`);
+  const fillField = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+
+  it("1135-R8：办不了的草案，转正和下线变灰并写明要谁来办；办得了的照常", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue(overviewOf([
+      draft("all", "pass_gift_cost", { projectId: null, canHandle: false }),
+      draft("other", "channel_fee", { projectId: "prj_2", canHandle: false }),
+      draft("price", "internal_price_item", { projectId: null, canHandle: false }),
+      draft("mine", "pass_gift_cost", { projectId: "prj_1", canHandle: true }),
+    ]))));
+    const hint = "这份是全国通用的，要由有全部项目范围的人办";
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-handle-hint-all")?.textContent).toBe(hint));
+    for (const action of ["activate", "archive"]) {
+      expect(button(`settlement-config-${action}-all`).disabled).toBe(true);
+      expect(button(`settlement-config-${action}-all`).title).toBe(hint);
+      expect(button(`settlement-config-${action}-mine`).disabled).toBe(false);
+    }
+    expect(button("settlement-config-activate-other").disabled).toBe(true);
+    expect(screen.getByTestId("settlement-config-handle-hint-other").textContent).toBe("这份所属的综合体不在你能办的范围内");
+    expect(screen.getByTestId("settlement-config-handle-hint-price").textContent).toBe("内部结算价由对应的域主管公司审批");
+    expect(screen.queryByTestId("settlement-config-handle-hint-mine")).toBeNull();
+  });
+
+  const NO_RANGE = { businessDate: "2026-12-24", earliestEffectiveDate: null, latestEffectiveDate: null };
+  const RANGE = { businessDate: "2026-12-24", earliestEffectiveDate: "2026-12-27", latestEffectiveDate: "2027-01-23" };
+  function rangeApi(post = vi.fn().mockResolvedValue(null)) {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(
+      url.startsWith("/api/v1/settlement/config/business-date") ? (url.includes("project_id=prj_1") ? RANGE : NO_RANGE)
+        : url === "/api/v1/platform/projects" ? [{ id: "prj_1", name: "一号综合体" }]
+          : url.endsWith("/distribution-scheme") ? { noticePeriod: { periodValue: 1, periodUnit: "month", minValue: null, maxValue: null }, versions: [], missingRows: [] }
+            : url.endsWith("/rules") ? []
+              : overviewOf([], { effectiveDateRanges: [{ projectId: "prj_1", projectName: "一号综合体", earliestDays: 3, latestDays: 30, effectiveFrom: "2026-12-01" }] })));
+    return { get, post, api: makeApi(get, post) };
+  }
+
+  it("1139-R4：日期框两头等于接口给的两个日期，换综合体重取；没配范围时只限不早于今天，照样能提交", async () => {
+    const { api, post } = rangeApi();
+    renderPage(api);
+    fireEvent.click(await screen.findByTestId("settlement-config-edit-distribution_method"));
+    fillField("projectId", "prj_1");
+    await waitFor(() => expect(field("effectiveFrom").getAttribute("max")).toBe("2027-01-23"));
+    expect(field("effectiveFrom").getAttribute("min")).toBe("2026-12-27");
+    fillField("projectId", "");
+    await waitFor(() => expect(field("effectiveFrom").getAttribute("min")).toBe("2026-12-24"));
+    expect(field("effectiveFrom").getAttribute("max")).toBeNull();
+    fillField("specialApprovalTermMinValue", "1");
+    fillField("specialApprovalTermMaxValue", "6");
+    fillEffectiveFrom("2027-06-01");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(await screen.findByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/distribution-method", expect.objectContaining({ effectiveFrom: "2027-06-01" })));
+  });
+
+  it("1139-R4：通票分账通告期的日期框同样两头都限", async () => {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url === "/api/v1/settlement/config/business-date" ? RANGE
+      : url.endsWith("/distribution-scheme") ? { noticePeriod: { periodValue: 1, periodUnit: "month", minValue: null, maxValue: null }, versions: [], missingRows: [] }
+        : url.endsWith("/rules") ? [] : OVERVIEW_NO_DRAFT));
+    renderPage(makeApi(get));
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-notice-effective-from")?.getAttribute("max")).toBe("2027-01-23"));
+    expect(screen.getByTestId("distribution-scheme-notice-effective-from").getAttribute("min")).toBe("2026-12-27");
+  });
+
+  it("1139-R4：生效日期范围按综合体填最早、最晚天数，填反当场报错，自己的日期框只限不早于今天", async () => {
+    const { api, post } = rangeApi();
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-effective-date-range-prj_1")?.textContent ?? "").toContain("一号综合体：最早距今 3 天，最晚距今 30 天"));
+    fireEvent.click(screen.getByTestId("settlement-config-edit-effective_date_range"));
+    await waitFor(() => expect(Array.from((field("projectId") as HTMLSelectElement).options ?? []).map((o) => o.textContent)).toContain("一号综合体"));
+    fillField("projectId", "prj_1");
+    await waitFor(() => expect(field("effectiveFrom").getAttribute("min")).toBe("2026-12-24"));
+    expect(field("effectiveFrom").getAttribute("max")).toBeNull();
+    fillEffectiveFrom("2026-12-24");
+    fillField("earliestDays", "5");
+    fillField("latestDays", "3");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    expect(screen.getByTestId("settlement-config-guided-error").textContent).toContain("最早不大于最晚");
+    fillField("latestDays", "60");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(await screen.findByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/effective-date-range",
+      { idempotencyKey: expect.any(String), projectId: "prj_1", earliestDays: 5, latestDays: 60, effectiveFrom: "2026-12-24" }));
+  });
+
+  it("1136-R8、1139-R4：待复核队列里业务页的六类和生效日期范围写中文名，都不给下线", async () => {
+    const groups = { property_fee_rate: "物业费单价", refund_authority_limit: "退款额度", refund_auto_rule: "退款自动放行规则", member_level: "会员等级",
+      check_in_tier: "签到奖励", birthday_rule: "生日加倍规则", effective_date_range: "生效日期范围" };
+    renderPage(makeApi(vi.fn().mockResolvedValue(overviewOf(Object.keys(groups).map((group) => draft(`d_${group}`, group, { projectId: null, canHandle: true }))))));
+    await waitFor(() => expect(Object.keys(groups).map((group) => screen.queryByTestId(`settlement-config-draft-d_${group}`)?.firstElementChild?.textContent)).toEqual(Object.values(groups)));
+    expect(screen.queryAllByTestId(/^settlement-config-archive-/)).toHaveLength(0);
   });
 });

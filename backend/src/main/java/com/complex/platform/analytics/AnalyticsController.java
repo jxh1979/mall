@@ -18,6 +18,7 @@ import com.complex.platform.analytics.AnalyticsRecords.RiskAlertRecord;
 import com.complex.platform.analytics.AnalyticsRecords.RiskRuleRecord;
 import com.complex.platform.analytics.AnalyticsRecords.RobotMetricRecord;
 import com.complex.platform.analytics.AnalyticsRecords.StaffServiceScoreRecord;
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -41,18 +42,20 @@ public class AnalyticsController implements com.complex.platform.security.Export
     private final com.complex.platform.security.ExportFileService exportFiles;
     private final AuditedOperationExecutor operations;
     private final ProjectDashboards dashboards;
+    private final BusinessDayResolver businessDays;
 
     // 第十八批 N 段第 124 条 124-R5（PGM L738「访问被拒绝也要留痕，便于排查是权限问题还是开关问题。」）：写口任一步失败（权限、范围、校验、
     // 状态冲突）经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出。
     public AnalyticsController(AnalyticsService service, AuthorizationService authorizationService,
             OperatingParamsService operatingParamsService, com.complex.platform.security.ExportFileService exportFiles,
-            AuditedOperationExecutor operations, ProjectDashboards dashboards) {
+            AuditedOperationExecutor operations, ProjectDashboards dashboards, BusinessDayResolver businessDays) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.operatingParamsService = operatingParamsService;
         this.exportFiles = exportFiles;
         this.operations = operations;
         this.dashboards = dashboards;
+        this.businessDays = businessDays;
     }
 
     /** M737 全平台口径：商户、外包照旧由 requirePlatformScope 拒绝；其余须是平台管理员或经勾了「可以查看全部项目」的角色持有该码。 */
@@ -62,6 +65,11 @@ public class AnalyticsController implements com.complex.platform.security.Export
             throw ApiException.forbidden("PLATFORM_SCOPE_REQUIRED",
                     "该数据为全平台口径，只有平台管理员和勾选了「可以查看全部项目」的人可以查看、处理");
         }
+    }
+
+    /** 1135-R6（PGM:659「所有业务数据默认按项目隔离」）：经营参数各写口的范围闸，全国一份的不带综合体；在幂等键校验之前。 */
+    private void requireParamsScope(String... projectIds) {
+        authorizationService.requireConfigScope("analytics.operating_params.manage", "这项设置全国通用，要有全部项目范围的授权", projectIds);
     }
 
     /** M737 平台口径看板的范围：不带商户归属且能看全平台合计 → 空（平台口径）；否则照旧 currentMerchantScope()。 */
@@ -384,8 +392,7 @@ public class AnalyticsController implements com.complex.platform.security.Export
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("analytics.holiday_calendar.update_failed", "analytics.operating_params.manage", "holiday_calendar", "new", key,
                 () -> {
-                    authorizationService.requirePermission("analytics.operating_params.manage");
-                    authorizationService.requirePlatformScope();
+                    requireParamsScope();
                     requireIdempotencyKey(key);
                     return operatingParamsService.upsertHolidayPeriod(request);
                 }));
@@ -397,8 +404,7 @@ public class AnalyticsController implements com.complex.platform.security.Export
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("analytics.holiday_calendar.fetch_failed", "analytics.operating_params.manage", "holiday_calendar", "new", key,
                 () -> {
-                    authorizationService.requirePermission("analytics.operating_params.manage");
-                    authorizationService.requirePlatformScope();
+                    requireParamsScope();
                     requireIdempotencyKey(key);
                     return operatingParamsService.fetchHolidayCalendar(request);
                 }));
@@ -426,8 +432,7 @@ public class AnalyticsController implements com.complex.platform.security.Export
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("analytics.anomaly_config.update_failed", "analytics.operating_params.manage", "analytics_anomaly_config", "default", key,
                 () -> {
-                    authorizationService.requirePermission("analytics.operating_params.manage");
-                    authorizationService.requirePlatformScope();
+                    requireParamsScope();
                     requireIdempotencyKey(key);
                     return operatingParamsService.updateAnomalyConfig(request);
                 }));
@@ -466,8 +471,7 @@ public class AnalyticsController implements com.complex.platform.security.Export
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("analytics.ai_thresholds.update_failed", "analytics.operating_params.manage", "analytics_ai_thresholds", "default", key,
                 () -> {
-                    authorizationService.requirePermission("analytics.operating_params.manage");
-                    authorizationService.requirePlatformScope();
+                    requireParamsScope();
                     requireIdempotencyKey(key);
                     return operatingParamsService.updateAiThresholds(request);
                 }));
@@ -486,8 +490,7 @@ public class AnalyticsController implements com.complex.platform.security.Export
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("analytics.revenue_attribution_rule.update_failed",
                 "analytics.operating_params.manage", "merchant_revenue_attribution_rules", "new", key, () -> {
-                    authorizationService.requirePermission("analytics.operating_params.manage");
-                    authorizationService.requirePlatformScope();
+                    requireParamsScope("merchant".equals(request.ruleScope()) ? businessDays.projectOfMerchant(request.merchantId()) : null);
                     requireIdempotencyKey(key);
                     var actor = authorizationService.currentActor();
                     return operatingParamsService.upsertRevenueAttributionRule(request, actor.id(), authorizationService.isMasterAuthority(actor));
@@ -508,9 +511,8 @@ public class AnalyticsController implements com.complex.platform.security.Export
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("operating_params.change_failed", "analytics.operating_params.manage",
                 "complex_operating_params", "new", key, () -> {
-                    authorizationService.requirePermission("analytics.operating_params.manage");
+                    requireParamsScope(request == null ? null : request.projectId());
                     requireIdempotencyKey(key);
-                    authorizationService.requirePlatformScope();
                     return operatingParamsService.upsertOperatingParams(request);
                 }));
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -76,6 +76,8 @@ class SettlementConfigMasterSelfApproval394Tests {
                 + " VALUES (?, ?, 'bar', 'active', ?, now(), now())", bar, "最高权限本人转正酒吧" + s, project);
         staff = new StaffRequestFixture(jdbc).staff("usr_c394_" + s, "staff", project, null,
                 "settlement.config.manage", "settlement.config.view");
+        // 1135-R3：通票分账钱路全国通用，起草要有全部项目范围，角色勾「可以查看全部项目」。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_usr_c394_" + s);
     }
 
     /** ① 最高权限本人提交渠道费用（通路费）草案即批准、待生效，各留一条转正痕迹。第 600 条修复前仍是待复核草案，断言红。 */

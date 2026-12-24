@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -208,6 +208,17 @@ class InternalPricePrefillProdHttpTests {
         assertThat(statuses(retried)).containsExactly("none", "suggested", "suggested", "suggested", "suggested", "suggested", "suggested", "suggested",
                 "suggested", "suggested");
         assertThat(field(retried.path("rows").get(0), "price_cent").path("value").asLong()).as("人可以自己填 0 元").isZero();
+    }
+
+    /** 第 1139 条（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期超出本综合体范围的，发起时就 400，与原录入接口同一句。 */
+    @Test
+    void dateOutsideTheProjectRangeIsRefused() throws Exception {
+        String item = item(bar, "烈酒一", "spirit", 900L);
+        jdbc.update("INSERT INTO settlement_effective_date_ranges (id, project_id, earliest_days, latest_days, effective_from, is_draft)"
+                + " VALUES (?, ?, 0, 10, DATE '2020-01-01', FALSE)", "sedr_aip_" + s, project);
+        createRaw(clerk(VIEW, SUBMIT), target, List.of(item), List.of()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("生效起始日期只能填 ")));
     }
 
     /** 一次多于两条就超时的慢模型：自动减半，最后每条都有建议。 */

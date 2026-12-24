@@ -7,6 +7,8 @@ import { useAdminAction } from "../hooks/useAdminAction";
 import { PermissionButton } from "../security/Can";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
+import { EFFECTIVE_FROM_REQUIRED, SavedNotice, VersionCells, VersionHeads, WithdrawDraft, isInUse, savedText, versionFields, type ConfigVersion } from "./configVersions";
 import type {
   AdminPageProps,
   GovernanceProjectRow,
@@ -60,7 +62,7 @@ function merchantLabel(merchant: MerchantAdmissionRow): string {
   return merchant.merchantName ?? merchant.displayName ?? merchant.companyName ?? merchant.id;
 }
 
-export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [projects, setProjects] = React.useState<GovernanceProjectRow[]>([]);
   const [merchants, setMerchants] = React.useState<MerchantAdmissionRow[]>([]);
   const [merchantNotice, setMerchantNotice] = React.useState<string | null>(null);
@@ -69,7 +71,8 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
   const [bills, setBills] = React.useState<PropertyFeeBillRow[]>([]);
 
   const [projectId, setProjectId] = React.useState("");
-  const [effectivePeriod, setEffectivePeriod] = React.useState(""); // 空=该项目默认费率
+  const [effectiveFrom, setEffectiveFrom] = React.useState("");
+  const [notice, setNotice] = React.useState("");
   const [rateYuan, setRateYuan] = React.useState(""); // 每平米单价（元）
   const [bounds, setBounds] = React.useState({ min: "", max: "" }); // 单价的下限、上限（元）
   const [billPeriod, setBillPeriod] = React.useState("");
@@ -78,6 +81,7 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
   // 引导式流程 phase-8：新增物业费率收起为主按钮 + 分步引导弹窗（账单生成是动作，不改）。
   const [rateOpen, setRateOpen] = React.useState(false);
+  const businessDate = useScopeBusinessDate(api, projectId || null, null, rateOpen && Boolean(projectId));
 
   // 项目 + 商户名单（下拉/勾选用）——一次拉齐；费率随所选项目按需刷新。
   const { loading, error, reload } = useAdminResource(
@@ -121,13 +125,26 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
     setActionResult,
     makeResult,
     fallbackMessage: TEXT.rateFailed,
+    onSuccess: (result) => setNotice(savedText(result as ConfigVersion | null)),
   });
+
+  // 第 1136 条 1136-R8：「修改」带出在用那一版的值，提交的是新的一版。
+  function openRate(row?: PropertyFeeRateRow) {
+    const yuan = (cent?: number | null) => (cent == null ? "" : String(cent / 100));
+    setRateYuan(yuan(row?.ratePerSquareMeterCent));
+    setBounds({ min: yuan(row?.minRatePerSquareMeterCent), max: yuan(row?.maxRatePerSquareMeterCent) });
+    setEffectiveFrom("");
+    setNotice("");
+    setFormError("");
+    setRateOpen(true);
+  }
 
   function rateProblem(): string | null {
     if (!projectId) return TEXT.projectRequired;
     const numericRate = Number(rateYuan);
     if (!Number.isFinite(numericRate) || numericRate < 0) return TEXT.rateRequired;
-    return inBounds(rateYuan, bounds.min, bounds.max) ? null : TEXT.boundsRequired;
+    if (!inBounds(rateYuan, bounds.min, bounds.max)) return TEXT.boundsRequired;
+    return effectiveFrom ? null : EFFECTIVE_FROM_REQUIRED;
   }
 
   async function saveRate() {
@@ -139,20 +156,15 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
     const request = {
       idempotencyKey: nextKey("property-fee-rate"),
       projectId,
-      effectivePeriod: effectivePeriod.trim() || null,
       ratePerSquareMeterCent: Math.round(Number(rateYuan) * 100),
       minRatePerSquareMeterCent: Math.round(Number(bounds.min) * 100),
       maxRatePerSquareMeterCent: Math.round(Number(bounds.max) * 100),
-      status: "active",
+      effectiveFrom,
     };
     const ok = await runAction("property_fee_rate_saved", request,
       () => api.post("/api/v1/finance/property-fee/rates", request));
-    // 成功才关弹窗并清单价；失败留弹窗内显错（formError 已由 runAction 置）。
-    if (ok) {
-      setRateYuan("");
-      setBounds({ min: "", max: "" });
-      setRateOpen(false);
-    }
+    // 成功才关弹窗；失败留弹窗内显错（formError 已由 runAction 置）。
+    if (ok) setRateOpen(false);
   }
 
   async function runBill() {
@@ -193,10 +205,9 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
       title: `物业费费率明细 · ${row.id}`,
       fields: [
         { label: "项目公司", value: projects.find((p) => p.id === row.projectId) ? projectLabel(projects.find((p) => p.id === row.projectId)!) : row.projectId ?? "—" },
-        { label: "生效期", value: row.effectivePeriod ? row.effectivePeriod : "默认费率（未命中期时回退）" },
         { label: "每平米单价", value: `¥${centToYuan(row.ratePerSquareMeterCent)} / ㎡ / 期` },
         { label: "单价上下限（元）", value: boundsText(row) },
-        { label: "状态", value: row.status === "active" ? "生效" : (row.status ?? "—") },
+        ...versionFields(row),
         { label: "创建时间", value: cnDate(row.createdAt) },
         { label: "费率编号", value: row.id },
       ],
@@ -236,26 +247,32 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
           permissionsState={effectivePermissions}
           permissions={MANAGE_PERMS}
           data-testid="property-fee-rate-create-open"
-          onClick={() => { setFormError(""); setRateOpen(true); }}
+          onClick={() => openRate()}
         >＋ 新增物业费率</PermissionButton>
       </div>
+
+      <SavedNotice text={notice} />
 
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="property-fee-rates-table">
-            <thead><tr><th>生效期</th><th>每平米单价（元）</th><th>上下限（元）</th><th>状态</th><th>创建时间</th><th>详情</th></tr></thead>
+            <thead><tr><th>每平米单价（元）</th><th>上下限（元）</th><VersionHeads /><th>创建时间</th><th>操作</th><th>详情</th></tr></thead>
             <tbody>
               {rates.length === 0 ? (
-                <tr data-testid="property-fee-rates-empty"><td colSpan={6} className="admin-muted-action">该项目暂无物业费费率，请先在上方设置。</td></tr>
+                <tr data-testid="property-fee-rates-empty"><td colSpan={8} className="admin-muted-action">该项目暂无物业费费率，请先在上方设置。</td></tr>
               ) : rates.map((row) => (
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`property-fee-rate-row-${row.id}`}
                   onClick={() => openRateDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openRateDetail(row); } }}>
-                  <td>{row.effectivePeriod ? row.effectivePeriod : "默认"}</td>
                   <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(row.ratePerSquareMeterCent)}</td>
                   <td className="admin-num" style={{ textAlign: "right" }}>{boundsText(row)}</td>
-                  <td>{row.status === "active" ? "生效" : (row.status ?? "—")}</td>
+                  <VersionCells row={row} />
                   <td>{cnDate(row.createdAt)}</td>
+                  <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                    {isInUse(row) ? <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS} data-testid={`property-fee-rate-edit-${row.id}`} onClick={() => openRate(row)}>修改</PermissionButton> : null}
+                    <WithdrawDraft api={api} user={user} effectivePermissions={effectivePermissions} setGlobalError={setGlobalError} permissions={MANAGE_PERMS}
+                      configType="property_fee_rate" row={row} onDone={() => { setNotice(""); void loadRates(projectId); }} />
+                  </td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看物业费费率详情" onClick={(event) => { event.stopPropagation(); openRateDetail(row); }}>查看详情</button></td></tr>
               ))}
             </tbody>
@@ -340,22 +357,22 @@ export function FinancePropertyFeePage({ api, setActionResult, setGlobalError, e
         steps={[
           {
             title: "费率信息",
-            description: `归属项目：${projects.find((p) => p.id === projectId) ? projectLabel(projects.find((p) => p.id === projectId)!) : "请先在页面选择项目公司"}。生效期留空=该项目默认费率；单价按每平米元填写（不小于 0）。`,
+            description: `归属项目：${projects.find((p) => p.id === projectId) ? projectLabel(projects.find((p) => p.id === projectId)!) : "请先在页面选择项目公司"}。单价按每平米元填写（不小于 0）。1 号或之前起用的，当月账单就用；月中起用的从下个月账单开始用，第一次设单价除外。`,
             validate: rateProblem,
             content: (
               <>
-                <label>生效期（空=默认费率）<input data-testid="property-fee-rate-period" type="month" value={effectivePeriod} onChange={(event) => setEffectivePeriod(event.target.value)} /></label>
                 <label>每平米单价（元/㎡/期）<input data-testid="property-fee-rate-amount" type="number" min={0} step="0.01" value={rateYuan} onChange={(event) => setRateYuan(event.target.value)} placeholder="如 25.00" /></label>
                 <BoundsInputs name="单价" unit="元" min={bounds.min} max={bounds.max} testId="property-fee-rate" onChange={(min, max) => setBounds({ min, max })} />
+                <label>生效起始日期<input data-testid="property-fee-rate-effective-from" type="date" min={businessDate} value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></label>
               </>
             ),
           },
         ]}
         summary={[
           { label: "归属项目", value: projects.find((p) => p.id === projectId) ? projectLabel(projects.find((p) => p.id === projectId)!) : (projectId || "未选择") },
-          { label: "生效期", value: effectivePeriod.trim() || "默认费率" },
           { label: "每平米单价", value: rateYuan.trim() ? `¥${rateYuan.trim()} / ㎡ / 期` : "未填写" },
           { label: "单价上下限", value: `¥${bounds.min}～${bounds.max}` },
+          { label: "生效起始日期", value: cnDate(effectiveFrom) },
         ]}
       />
     </section>

@@ -56,7 +56,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 
 <!-- DATA_ISOLATION_SPEC_AUTO_START -->
 ### 3A. 自动迁移隔离基线（由 `npm run docs:data-isolation-spec` 生成）
-> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V1003**，发现 **307** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
+> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V1007**，发现 **308** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
 | 表 | scope 字段 | scope 类型 | 首次出现迁移 | 证据文件 |
 |---|---|---|---|---|
 | `access_grant_requests` | `merchant_id` + `project_id` | direct | V170 | `V170__access_grant_requests.sql` |
@@ -295,6 +295,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 | `settlement_bill_retro_lines` | `merchant_id` | direct | V772 | `V772__retro_application_common.sql` |
 | `settlement_bills` | `project_id` | direct | V224 | `V224__settlement_bills_batch2.sql` |
 | `settlement_config_retro_items` | `merchant_id` + `project_id` | direct | V772 | `V772__retro_application_common.sql` |
+| `settlement_effective_date_ranges` | `project_id` | direct | V1004 | `V1004__settlement_effective_date_range.sql` |
 | `settlement_invoice_corrections` | `project_id` | direct | V860 | `V860__invoice_actual_amounts.sql` |
 | `settlement_invoice_items` | `project_id` | direct | V362 | `V362__settlement_invoice_list.sql` |
 | `settlement_items` | `merchant_id` | direct | V224 | `V224__settlement_bills_batch2.sql` |

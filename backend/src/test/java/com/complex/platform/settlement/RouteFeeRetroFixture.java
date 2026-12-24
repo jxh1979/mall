@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -90,6 +90,8 @@ final class RouteFeeRetroFixture {
                 VALUES (?, ?, NULL, ?, 0, NULL, 'active', FALSE)""", "csfc_rf395_" + s, project, type);
         staffs = new StaffRequestFixture(jdbc);
         staff = staffs.staff("usr_rf395_cfg_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
+        // 1135-R2：全国通用的配置要有全部项目范围，角色勾「可以查看全部项目」。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_usr_rf395_cfg_" + s);
         finance = staffs.staff("usr_rf395_fin_" + s, "staff", project, null, "finance.ar_ap.manage");
         today = businessDays.businessDate(project, null, Instant.now());
         if (mvc != null) {

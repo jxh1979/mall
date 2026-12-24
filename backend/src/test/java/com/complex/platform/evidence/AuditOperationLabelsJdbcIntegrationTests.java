@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -299,10 +299,10 @@ class AuditOperationLabelsJdbcIntegrationTests {
         return map;
     }
 
-    /** 平台公司员工经一个普通角色持有给定权限（后台 Web 终端）。 */
+    /** 平台公司员工经一个勾了「可以查看全部项目」的普通角色持有给定权限（后台 Web 终端）。 */
     private RequestPostProcessor staffWith(String user, String suffix, List<String> codes) {
         String role = "role_audit_labels_" + suffix;
-        jdbcTemplate.update("INSERT INTO roles(id,role_name,description,data_scope,status,created_at) VALUES(?,?,'第227条','project','active',now())",
+        jdbcTemplate.update("INSERT INTO roles(id,role_name,description,data_scope,view_all_projects,status,created_at) VALUES(?,?,'第227条','project',TRUE,'active',now())",
                 role, "审计标签" + suffix);
         for (String code : codes) {
             jdbcTemplate.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,?)", role, code);

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -332,10 +332,10 @@ public class MerchantConsumptionRewardService {
         CustomerRecord customer = customers.findCustomerById(f.member()).orElse(null);
         if (customer == null) return;
         CustomerPointsAccountRecord account = loyalty.loadOrCreateForUpdate(f.member(), f.completedAt());
-        long levelBp = loyalty.levelMultiplierBasisPoints(account.level());
-        long birthdayBp = loyalty.birthdayMultiplierBasisPoints(customer, f.paidAt());
+        LoyaltyService.Multiplier level = loyalty.levelMultiplier(account.level(), f.paidAt());
+        LoyaltyService.Multiplier birthday = loyalty.birthdayMultiplier(customer, f.paidAt());
         long base = pointsOn ? f.effective() / pointsRule.get().values().fixedValue() : 0;
-        long points = base * levelBp / 10_000 * birthdayBp / 10_000;
+        long points = base * level.basisPoints() / 10_000 * birthday.basisPoints() / 10_000;
         long growth = growthRule.map(g -> f.effective() / g.values().fixedValue()).orElse(0L);
         if (points + growth == 0) return;
         String id = "mcr_" + UUID.randomUUID().toString().replace("-", "");
@@ -344,12 +344,13 @@ public class MerchantConsumptionRewardService {
         int inserted = jdbc.update("""
             INSERT INTO merchant_consumption_rewards(id, source_type, source_id, customer_id, merchant_id, project_id, business_format,
               effective_amount_cent, points_rule_id, growth_rule_id, wait_rule_id, level_code, level_multiplier_bp, birthday_multiplier_bp,
-              paid_at, base_points, points, growth, waiting_hours, completed_at, available_at, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+              level_id, birthday_rule_id, paid_at, base_points, points, growth, waiting_hours, completed_at, available_at, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
             ON CONFLICT (source_type, source_id) DO NOTHING
             """, id, sourceType, sourceId, f.member(), f.merchantId(), f.projectId(), f.format(), f.effective(),
                 pointsOn ? pointsRule.get().id() : null, growthRule.map(TicketRewardConfig::id).orElse(null),
-                hours == null ? null : wait.get().id(), account.level(), levelBp, birthdayBp, ts(f.paidAt()), base, points, growth,
+                hours == null ? null : wait.get().id(), account.level(), level.basisPoints(), birthday.basisPoints(),
+                level.versionId(), birthday.versionId(), ts(f.paidAt()), base, points, growth,
                 hours, ts(f.completedAt()), available == null ? null : ts(available), points > 0 ? "pending" : "confirmed");
         if (inserted == 0) return;
         if (growth > 0) {

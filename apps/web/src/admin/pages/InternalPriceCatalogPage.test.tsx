@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -226,6 +226,14 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
     await waitFor(() => expect(screen.getByTestId("ipc-form-effective-from").getAttribute("min") ?? "").toBe("2026-12-15"));
   });
 
+  // 第 1139 条 1139-R4（PGM:743）：配了生效日期范围的，日期框两头都限。
+  it("1139-R4：生效起始日期框两头等于该提供方的日期范围", async () => {
+    renderPage(makeApi(vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith("/api/v1/settlement/config/business-date")
+      ? { businessDate: "2026-12-15", earliestEffectiveDate: "2026-12-18", latestEffectiveDate: "2027-01-14" } : []))));
+    await waitFor(() => expect(screen.queryByTestId("ipc-form-effective-from")?.getAttribute("max")).toBe("2027-01-14"));
+    expect(screen.getByTestId("ipc-form-effective-from").getAttribute("min")).toBe("2026-12-18");
+  });
+
   it("草案复核转正走泛化端点 internal_price_item/{id}/activate", async () => {
     const post = vi.fn().mockResolvedValue({});
     renderPage(makeApi(vi.fn().mockResolvedValue(ROWS), post));
@@ -366,7 +374,7 @@ describe("InternalPriceCatalogPage AI 预填（第 888 条 888-R4）", () => {
     const copy = () => JSON.parse(JSON.stringify(batch)) as unknown;
     const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(`${PREFILL}/current`)
       ? { aiEnabled: true, canStart: true, cannotStartReason: null, batch: null }
-      : url.startsWith("/api/v1/settlement/config/business-date") ? { businessDate: "2026-12-15" }
+      : url.startsWith("/api/v1/settlement/config/business-date") ? { businessDate: "2026-12-15", earliestEffectiveDate: null, latestEffectiveDate: "2026-12-20" }
         : url.startsWith("/api/v1/settlement/config/internal-price-items") ? ITEMS : []));
     const post = vi.fn().mockImplementation((url: string, body: Record<string, unknown>) => {
       if (url === SAVE) return Promise.resolve({ itemCode: body.itemCode ?? "sku_new_9", draftId: `d_${String(body.itemName)}`, poolOverflow: body.itemName === "金酒" ? [line] : [] });
@@ -401,6 +409,7 @@ describe("InternalPriceCatalogPage AI 预填（第 888 条 888-R4）", () => {
     fireEvent.click(screen.getByTestId("ipc-prefill-start"));
     await waitFor(() => expect(screen.queryByTestId("ipc-prefill-problem")?.textContent).toBe("请填生效起始日期，会带到每一条，之后可以逐条改"));
     fireEvent.click(screen.getByTestId("ipc-prefill-from"));
+    expect((screen.getByRole("button", { name: "21" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "20" }));
     fireEvent.click(screen.getByTestId("ipc-prefill-start"));
     await waitFor(() => expect(post).toHaveBeenCalledWith(PREFILL, { scene: "internal_price", target: "merchant:m_bar_1", input: { effectiveFrom: "2026-12-20" },

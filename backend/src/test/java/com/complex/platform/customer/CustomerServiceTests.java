@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1129,14 +1129,17 @@ class CustomerServiceTests {
         }
 
         @Override
-        public List<CustomerBirthdayRuleRecord> listActiveBirthdayRules() {
-            return birthdayRules.values().stream()
-                    .filter(r -> "active".equals(r.status()))
-                    .toList();
+        public Optional<CustomerMemberLevelRecord> findMemberLevelAt(String levelCode, Instant at) {
+            return listMemberLevels().stream().filter(level -> level.levelCode().equals(levelCode)).findFirst();
         }
 
         @Override
-        public CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn) {
+        public Optional<CustomerBirthdayRuleRecord> findBirthdayRuleAt(Instant at) {
+            return birthdayRules.values().stream().findFirst();
+        }
+
+        @Override
+        public CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn, String tierId) {
             checkIns.put(checkIn.customerId() + ":" + checkIn.checkInDate(), checkIn);
             return checkIn;
         }

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarReservationRecord;
@@ -96,6 +96,7 @@ public interface CustomerRepository {
                 .toList();
     }
 
+    /** 存进该等级编码的待审草案（已有草案就覆盖），返回实际落的那一行；在用的不动（1136-R4）。 */
     default CustomerMemberLevelRecord saveMemberLevel(CustomerMemberLevelRecord level) {
         throw new UnsupportedOperationException("saveMemberLevel not supported by this repository");
     }
@@ -105,6 +106,7 @@ public interface CustomerRepository {
         return List.of();
     }
 
+    /** 存进该综合体（空＝全国）该天数的待审草案，同上。 */
     default CustomerCheckInTierRecord saveCheckInTier(CustomerCheckInTierRecord tier) {
         throw new UnsupportedOperationException("saveCheckInTier not supported by this repository");
     }
@@ -113,31 +115,47 @@ public interface CustomerRepository {
         return List.of();
     }
 
+    /** 存进生日加倍规则的待审草案（全国只一份），同上。 */
     default CustomerBirthdayRuleRecord saveBirthdayRule(CustomerBirthdayRuleRecord rule) {
         throw new UnsupportedOperationException("saveBirthdayRule not supported by this repository");
     }
 
-    /** 生效的生日加倍规则（全平台一套，BSM L831）。 */
-    default List<CustomerBirthdayRuleRecord> listActiveBirthdayRules() {
+    /** 某一时刻在用的那一版等级（1136-R5）；那一刻没有版本为空。 */
+    default Optional<CustomerMemberLevelRecord> findMemberLevelAt(String levelCode, Instant at) {
+        return Optional.empty();
+    }
+
+    /** 某一时刻在用的那一版生日加倍规则（全平台一套，BSM L831；1136-R5）；那一刻没有版本为空。 */
+    default Optional<CustomerBirthdayRuleRecord> findBirthdayRuleAt(Instant at) {
+        return Optional.empty();
+    }
+
+    /** 一版等级和它在用的时段；until 为空＝现在仍在用。 */
+    record MemberLevelVersion(CustomerMemberLevelRecord level, Instant from, Instant until) {
+    }
+
+    /** 各等级用过和在用的全部版本（1136-R6）。 */
+    default List<MemberLevelVersion> listMemberLevelVersions() {
         return List.of();
     }
 
-    /** 状态无关列出全部等级配置（含 inactive/archived）；供写路径 resolveId 与唯一性预检用。 */
+    /** 各等级的全部版本（在用、待生效、已被替换、在审草案），不含撤回的草案；起用日晚的在前。 */
     default List<CustomerMemberLevelRecord> listAllMemberLevels() {
         return List.of();
     }
 
-    /** 状态无关、按 project 严格过滤列出签到阶梯（含 inactive），为空＝只列全平台档位；供写路径 resolveId 与唯一性预检用。 */
+    /** 该综合体与全国的签到档位全部版本，为空＝只列全国的；口径同上。 */
     default List<CustomerCheckInTierRecord> listCheckInTiersByProject(String projectId) {
         return List.of();
     }
 
-    /** 状态无关列出全部生日规则（含 inactive）；供写路径 resolveId 与唯一性预检用。 */
+    /** 生日加倍规则的全部版本；口径同上。 */
     default List<CustomerBirthdayRuleRecord> listAllBirthdayRules() {
         return List.of();
     }
 
-    default CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn) {
+    /** tierId 为奖励取自哪一版档位，没够上任何一档为空。 */
+    default CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn, String tierId) {
         throw new UnsupportedOperationException("saveCheckIn not supported by this repository");
     }
 

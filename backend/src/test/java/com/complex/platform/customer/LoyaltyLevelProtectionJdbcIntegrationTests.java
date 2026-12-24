@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -10,9 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.access.AccessActor;
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.governance.review.SupervisorReviewApprovalRequest;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
+import com.complex.platform.settlement.SettlementConfigScheduledActivationService;
 import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
@@ -55,6 +58,8 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
     @Autowired CustomerRepository customers;
     @Autowired ObjectMapper json;
     @Autowired SupervisorReviewService reviews;
+    @Autowired BusinessDayResolver businessDays;
+    @Autowired SettlementConfigScheduledActivationService activation;
 
     private final String key = UUID.randomUUID().toString().replace("-", "");
     /** 本轮保护期截止（北京时间正午），各例按它前后推算。 */
@@ -106,7 +111,7 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
         String c = customer();
         Instant now = Instant.now();
         account(c, "base", now.minus(1, ChronoUnit.DAYS), null);
-        customers.saveCheckInTier(new CustomerCheckInTierRecord("tier_" + key, null, 1, 500, null, null, "active", now, now));
+        jdbc.update("INSERT INTO customer_check_in_tiers(id,streak_days,award_points) VALUES(?,1,500)", "tier_" + key);
         loyalty.checkIn(c, "app");
         loyalty.evaluateLevels(now);
         assertThat(level(c)).as("签到奖励的是积分，不是成长值").isEqualTo("base");
@@ -390,35 +395,119 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
         RequestPostProcessor who = staff(actor(platform, List.of("customer.loyalty.manage", "customer.loyalty.view")), platform);
         String body = "{\"level_code\":\"diamond\",\"level_name\":\"钻石\",\"level_rank\":4,\"upgrade_threshold\":1000,\"min_upgrade_threshold\":0,"
                 + "\"max_upgrade_threshold\":9000,\"point_multiplier_basis_points\":20000,\"min_point_multiplier_basis_points\":10000,"
-                + "\"max_point_multiplier_basis_points\":30000,\"status\":\"active\"}";
-
-        loyaltyConfig(who, "member-levels", body).andExpect(status().isOk()).andExpect(jsonPath("$.data.level_code").value("diamond"));
-        loyaltyConfig(who, "member-levels", body).andExpect(status().isConflict());
-        loyaltyConfig(projectStaff(), "member-levels", body.replace("diamond", "black")).andExpect(status().isForbidden());
+                + "\"max_point_multiplier_basis_points\":30000}";
+        loyaltyConfig(projectStaff(), "member-levels", body).andExpect(status().isForbidden());
 
         String c = customer();
         account(c, "base", end.minus(10, ChronoUnit.DAYS), null);
         growth(c, 1000, end.minus(1, ChronoUnit.DAYS));
+        String draft = JsonPath.read(loyaltyConfig(who, "member-levels", body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.level_code").value("diamond")).andReturn().getResponse().getContentAsString(), "$.data.id");
+        loyalty.evaluateLevels(end.minus(1, ChronoUnit.HOURS));
+        assertThat(level(c)).as("待复核的草案不参与定级").isEqualTo("platinum");
+        approveConfig(platform, "member_level", draft);
         loyalty.evaluateLevels(end);
         assertThat(level(c)).as("后台录入的全平台等级用于定级").isEqualTo("diamond");
     }
 
     /** 第 12 条同根（BSM L831 / ENUM L87「生日倍率与生日窗口全国平台统一规定，不按项目分别配置」；DEC-R8-97-13）：生日加倍规则全平台一套，
-     *  平台账号不带综合体录入即生效，同名重复 409，只到本人项目的账号不能写。 */
+     *  平台账号不带综合体录入、另一人转正后生效（1136-R4），只到本人项目的账号不能写。 */
     @Test
     void adminConfiguredBirthdayRuleApplies() throws Exception {
         String platform = entity("platform");
         RequestPostProcessor who = staff(actor(platform, List.of("customer.loyalty.manage", "customer.loyalty.view")), platform);
         String body = "{\"rule_name\":\"生日三倍_" + key + "\",\"window_type\":\"birthday_day\",\"multiplier_basis_points\":30000,"
-                + "\"min_multiplier_basis_points\":15000,\"max_multiplier_basis_points\":40000,\"status\":\"active\"}";
-
-        loyaltyConfig(who, "birthday-rules", body).andExpect(status().isOk());
-        loyaltyConfig(who, "birthday-rules", body).andExpect(status().isConflict());
-        loyaltyConfig(projectStaff(), "birthday-rules", body.replace("三倍", "四倍")).andExpect(status().isForbidden());
+                + "\"min_multiplier_basis_points\":15000,\"max_multiplier_basis_points\":40000}";
+        loyaltyConfig(projectStaff(), "birthday-rules", body).andExpect(status().isForbidden());
 
         LocalDate today = LocalDate.now(LocalZone.ID);
         CustomerRecord birthdayToday = new CustomerRecord("c_" + key, "13700000000", "***", "active", today, null, null, null);
-        assertThat(loyalty.birthdayMultiplierBasisPoints(birthdayToday, Instant.now())).isGreaterThanOrEqualTo(30_000L);
+        String draft = JsonPath.read(loyaltyConfig(who, "birthday-rules", body).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.data.id");
+        assertThat(loyalty.birthdayMultiplier(birthdayToday, Instant.now()).basisPoints()).as("待复核的草案不生效").isEqualTo(10_000L);
+        approveConfig(platform, "birthday_rule", draft);
+        assertThat(loyalty.birthdayMultiplier(birthdayToday, Instant.now()).basisPoints()).isEqualTo(30_000L);
+    }
+
+    /**
+     * 1136-R6（BSM:820「只对后续周期生效，不追溯已确认的等级」；操作员第十四批第 5 条「不因此当天整批降级，仍按各自最近一次定级时的参数算」）：不在保护期的会员，
+     * 门槛上调后每日作业跑过仍是原等级，成长值滚到旧门槛以下才降；降也只降到旧门槛定出的那级。
+     */
+    @Test
+    void raisedThresholdsDoNotDowngradeMembersGradedBefore() {
+        String silver = customer(), gold = customer(), goldBelow = customer();
+        Instant graded = end.minus(400, ChronoUnit.DAYS);
+        account(silver, "silver", graded, null);
+        growth(silver, 40, months(end, -11));
+        growth(silver, 80, end.minus(1, ChronoUnit.DAYS));
+        account(gold, "gold", graded, null);
+        growth(gold, 350, end.minus(1, ChronoUnit.DAYS));
+        account(goldBelow, "gold", graded, null);
+        growth(goldBelow, 150, end.minus(1, ChronoUnit.DAYS));
+        changeThreshold("silver", 400, end);
+        changeThreshold("gold", 500, end);
+
+        loyalty.evaluateLevels(end.plus(1, ChronoUnit.DAYS));
+        assertThat(List.of(level(silver), level(gold), level(goldBelow))).containsExactly("silver", "gold", "silver");
+        assertThat(notices(silver)).isEmpty();
+        assertThat(notices(goldBelow)).containsExactly("downgraded:silver");
+
+        loyalty.evaluateLevels(months(end, 1).plus(1, ChronoUnit.DAYS));
+        assertThat(level(silver)).as("40 滚出窗口，剩 80 低于旧门槛 100").isEqualTo("base");
+        assertThat(notices(silver)).containsExactly("downgraded:base");
+        assertThat(level(goldBelow)).as("降级是一次新的定级，此后只按现行门槛 400").isEqualTo("base");
+    }
+
+    /** 1136-R6：门槛下调当天就按现行门槛，够得上高一级的立即升，够得上现级的不降。 */
+    @Test
+    void loweredThresholdsApplyAtOnce() {
+        String upgraded = customer(), kept = customer();
+        Instant graded = end.minus(400, ChronoUnit.DAYS);
+        account(upgraded, "silver", graded, null);
+        growth(upgraded, 250, end.minus(1, ChronoUnit.DAYS));
+        account(kept, "silver", graded, null);
+        growth(kept, 90, end.minus(1, ChronoUnit.DAYS));
+        changeThreshold("gold", 200, end);
+        changeThreshold("silver", 80, end);
+
+        loyalty.evaluateLevels(end.plus(1, ChronoUnit.HOURS));
+        assertThat(level(upgraded)).isEqualTo("gold");
+        assertThat(level(kept)).isEqualTo("silver");
+        assertThat(notices(kept)).isEmpty();
+    }
+
+    /** 1136-R6：保护期内上调门槛，预警、「已保级」、期末定级都按升级时那一版。 */
+    @Test
+    void protectionEndUsesTheThresholdsOfTheUpgrade() {
+        String enough = customer(), warned = customer();
+        account(enough, "silver", months(end, -12), end);
+        growth(enough, 120, months(end, -6));
+        account(warned, "silver", months(end, -12), end);
+        growth(warned, 90, months(end, -6));
+        changeThreshold("silver", 150, end.minus(60, ChronoUnit.DAYS));
+
+        loyalty.evaluateLevels(end.minus(29, ChronoUnit.DAYS));
+        assertThat(notices(enough)).isEmpty();
+        assertThat(notices(warned)).containsExactly("downgrade_warning:base");
+        growth(warned, 30, end.minus(28, ChronoUnit.DAYS));
+        loyalty.evaluateLevels(end.minus(28, ChronoUnit.DAYS));
+        assertThat(notices(warned)).containsExactly("downgrade_warning:base", "level_kept:silver");
+
+        loyalty.evaluateLevels(end.plus(1, ChronoUnit.HOURS));
+        assertThat(level(enough)).isEqualTo("silver");
+        assertThat(level(warned)).isEqualTo("silver");
+        assertThat(protection(enough)).isNull();
+    }
+
+    /** 1136-R6：先注册、后首次配等级的会员，定级那刻没有任何版本，只按现行门槛判。 */
+    @Test
+    void memberGradedBeforeTheFirstVersionFollowsCurrentThresholds() {
+        String c = customer();
+        account(c, "silver", Instant.parse("2020-01-01T04:00:00Z"), null);
+        growth(c, 120, end.minus(1, ChronoUnit.DAYS));
+        changeThreshold("silver", 150, end);
+        loyalty.evaluateLevels(end.plus(1, ChronoUnit.HOURS));
+        assertThat(level(c)).isEqualTo("base");
     }
 
     private org.springframework.test.web.servlet.ResultActions bonus(RequestPostProcessor who, String n, String kind, String scope, String values,
@@ -432,7 +521,15 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
     private org.springframework.test.web.servlet.ResultActions loyaltyConfig(RequestPostProcessor who, String path, String body) throws Exception {
         return mockMvc.perform(post("/api/v1/loyalty/config/" + path).header("X-Terminal-Type", "web").with(who)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body.replaceFirst("\\{", "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",")));
+                .content(body.replaceFirst("\\{", "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"effective_from\":\""
+                        + businessDays.businessDate(null, null, Instant.now()) + "\",")));
+    }
+
+    /** 另一人在结算配置中心把草案转正。 */
+    private void approveConfig(String platform, String type, String draft) throws Exception {
+        mockMvc.perform(post("/api/v1/settlement/config/" + type + "/" + draft + "/activate").header("X-Terminal-Type", "web")
+                .with(staff(actor(platform, List.of("settlement.config.manage")), platform)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\"}")).andExpect(status().isOk());
     }
 
     /** 只到本人项目的员工账号（普通角色，没有勾「可以查看全部项目」）。 */
@@ -470,6 +567,15 @@ class LoyaltyLevelProtectionJdbcIntegrationTests {
     private void level(String code, String name, int rank, long threshold) {
         jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,upgrade_threshold,point_multiplier_basis_points,status,created_at,updated_at) "
                 + "VALUES(?,?,?,?,?,10000,'active',now(),now())", "lv_" + code + "_" + key, code, name, rank, threshold);
+    }
+
+    /** 某一级在 at 那一刻换上门槛为 threshold 的新版。 */
+    private void changeThreshold(String code, long threshold, Instant at) {
+        String draft = "lv2_" + code + "_" + key;
+        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,upgrade_threshold,point_multiplier_basis_points,effective_from,is_draft,updated_by) "
+                + "SELECT ?,level_code,level_name,level_rank,?,point_multiplier_basis_points,?,TRUE,'usr_drafter' FROM customer_member_levels WHERE id=?",
+                draft, threshold, businessDays.businessDate(null, null, at), "lv_" + code + "_" + key);
+        activation.schedule(SingleRowConfig.MEMBER_LEVEL, draft, "usr_reviewer", at);
     }
 
     private String customer() {

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -8,6 +8,7 @@ import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarPayrollRuleService;
 import com.complex.platform.bar.BarReservationRecord;
 import com.complex.platform.bar.BarTableRecord;
+import com.complex.platform.settlement.ConfigVersionAt;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +30,9 @@ class JdbcCustomerRepository implements CustomerRepository {
 
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
     };
+
+    /** 用过或在用的版本；停用又没有启用时刻的，是批了没到起用日就被顶掉的，从没用过。 */
+    private static final String EVER_USED = " NOT is_draft AND (status = 'active' OR status = 'inactive' AND activated_at IS NOT NULL) ";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -858,19 +862,18 @@ class JdbcCustomerRepository implements CustomerRepository {
 
     @Override
     public CustomerMemberLevelRecord saveMemberLevel(CustomerMemberLevelRecord level) {
-        jdbcTemplate.update("""
+        return jdbcTemplate.queryForObject("""
                 INSERT INTO customer_member_levels (
                     id, level_code, level_name, level_rank, upgrade_threshold, min_upgrade_threshold, max_upgrade_threshold,
                     point_multiplier_basis_points, min_point_multiplier_basis_points, max_point_multiplier_basis_points,
-                    status, created_at, updated_at
+                    effective_from, status, is_draft, updated_by, created_at, updated_at
                 )
                 VALUES (
                     :id, :level_code, :level_name, :level_rank, :upgrade_threshold, :min_upgrade_threshold, :max_upgrade_threshold,
                     :point_multiplier_basis_points, :min_point_multiplier_basis_points, :max_point_multiplier_basis_points,
-                    :status, :created_at, :updated_at
+                    :effective_from, 'active', TRUE, :updated_by, now(), now()
                 )
-                ON CONFLICT (id) DO UPDATE SET
-                    level_code = EXCLUDED.level_code,
+                ON CONFLICT (level_code, is_draft) WHERE status = 'active' DO UPDATE SET
                     level_name = EXCLUDED.level_name,
                     level_rank = EXCLUDED.level_rank,
                     upgrade_threshold = EXCLUDED.upgrade_threshold,
@@ -879,8 +882,10 @@ class JdbcCustomerRepository implements CustomerRepository {
                     point_multiplier_basis_points = EXCLUDED.point_multiplier_basis_points,
                     min_point_multiplier_basis_points = EXCLUDED.min_point_multiplier_basis_points,
                     max_point_multiplier_basis_points = EXCLUDED.max_point_multiplier_basis_points,
-                    status = EXCLUDED.status,
-                    updated_at = EXCLUDED.updated_at
+                    effective_from = EXCLUDED.effective_from,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = now()
+                RETURNING *
                 """, new MapSqlParameterSource()
                 .addValue("id", level.id())
                 .addValue("level_code", level.levelCode())
@@ -892,36 +897,36 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("point_multiplier_basis_points", level.pointMultiplierBasisPoints())
                 .addValue("min_point_multiplier_basis_points", level.minPointMultiplierBasisPoints())
                 .addValue("max_point_multiplier_basis_points", level.maxPointMultiplierBasisPoints())
-                .addValue("status", level.status())
-                .addValue("created_at", timestampWithTimeZone(level.createdAt()))
-                .addValue("updated_at", timestampWithTimeZone(level.updatedAt())));
-        return level;
+                .addValue("effective_from", level.effectiveFrom())
+                .addValue("updated_by", level.updatedBy()), this::mapMemberLevel);
     }
 
     @Override
     public List<CustomerMemberLevelRecord> listMemberLevels() {
         return jdbcTemplate.query("""
                 SELECT * FROM customer_member_levels
-                 WHERE status = 'active'
+                 WHERE status = 'active' AND NOT is_draft
                  ORDER BY level_rank ASC, id ASC
                 """, this::mapMemberLevel);
     }
 
     @Override
     public CustomerCheckInTierRecord saveCheckInTier(CustomerCheckInTierRecord tier) {
-        jdbcTemplate.update("""
+        return jdbcTemplate.queryForObject("""
                 INSERT INTO customer_check_in_tiers (
-                    id, project_id, streak_days, award_points, min_award_points, max_award_points, status, created_at, updated_at
+                    id, project_id, streak_days, award_points, min_award_points, max_award_points, effective_from, status, is_draft, updated_by,
+                    created_at, updated_at
                 )
-                VALUES (:id, :project_id, :streak_days, :award_points, :min_award_points, :max_award_points, :status, :created_at, :updated_at)
-                ON CONFLICT (id) DO UPDATE SET
-                    project_id = EXCLUDED.project_id,
-                    streak_days = EXCLUDED.streak_days,
+                VALUES (:id, :project_id, :streak_days, :award_points, :min_award_points, :max_award_points, :effective_from, 'active', TRUE, :updated_by,
+                    now(), now())
+                ON CONFLICT (COALESCE(project_id, '__global__'), streak_days, is_draft) WHERE status = 'active' DO UPDATE SET
                     award_points = EXCLUDED.award_points,
                     min_award_points = EXCLUDED.min_award_points,
                     max_award_points = EXCLUDED.max_award_points,
-                    status = EXCLUDED.status,
-                    updated_at = EXCLUDED.updated_at
+                    effective_from = EXCLUDED.effective_from,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = now()
+                RETURNING *
                 """, new MapSqlParameterSource()
                 .addValue("id", tier.id())
                 .addValue("project_id", tier.projectId())
@@ -929,17 +934,15 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("award_points", tier.awardPoints())
                 .addValue("min_award_points", tier.minAwardPoints())
                 .addValue("max_award_points", tier.maxAwardPoints())
-                .addValue("status", tier.status())
-                .addValue("created_at", timestampWithTimeZone(tier.createdAt()))
-                .addValue("updated_at", timestampWithTimeZone(tier.updatedAt())));
-        return tier;
+                .addValue("effective_from", tier.effectiveFrom())
+                .addValue("updated_by", tier.updatedBy()), this::mapCheckInTier);
     }
 
     @Override
     public List<CustomerCheckInTierRecord> listCheckInTiers(String projectId) {
         return jdbcTemplate.query("""
                 SELECT * FROM customer_check_in_tiers
-                 WHERE status = 'active'
+                 WHERE status = 'active' AND NOT is_draft
                    AND (project_id IS NOT DISTINCT FROM :project_id OR project_id IS NULL)
                  ORDER BY streak_days ASC, id ASC
                 """, new MapSqlParameterSource("project_id", projectId), this::mapCheckInTier);
@@ -947,21 +950,23 @@ class JdbcCustomerRepository implements CustomerRepository {
 
     @Override
     public CustomerBirthdayRuleRecord saveBirthdayRule(CustomerBirthdayRuleRecord rule) {
-        jdbcTemplate.update("""
+        return jdbcTemplate.queryForObject("""
                 INSERT INTO customer_birthday_rules (
                     id, rule_name, window_type, multiplier_basis_points, min_multiplier_basis_points, max_multiplier_basis_points,
-                    status, created_at, updated_at
+                    effective_from, status, is_draft, updated_by, created_at, updated_at
                 )
                 VALUES (:id, :rule_name, :window_type, :multiplier_basis_points, :min_multiplier_basis_points, :max_multiplier_basis_points,
-                    :status, :created_at, :updated_at)
-                ON CONFLICT (id) DO UPDATE SET
+                    :effective_from, 'active', TRUE, :updated_by, now(), now())
+                ON CONFLICT (is_draft) WHERE status = 'active' DO UPDATE SET
                     rule_name = EXCLUDED.rule_name,
                     window_type = EXCLUDED.window_type,
                     multiplier_basis_points = EXCLUDED.multiplier_basis_points,
                     min_multiplier_basis_points = EXCLUDED.min_multiplier_basis_points,
                     max_multiplier_basis_points = EXCLUDED.max_multiplier_basis_points,
-                    status = EXCLUDED.status,
-                    updated_at = EXCLUDED.updated_at
+                    effective_from = EXCLUDED.effective_from,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = now()
+                RETURNING *
                 """, new MapSqlParameterSource()
                 .addValue("id", rule.id())
                 .addValue("rule_name", rule.ruleName())
@@ -969,28 +974,39 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("multiplier_basis_points", rule.multiplierBasisPoints())
                 .addValue("min_multiplier_basis_points", rule.minMultiplierBasisPoints())
                 .addValue("max_multiplier_basis_points", rule.maxMultiplierBasisPoints())
-                .addValue("status", rule.status())
-                .addValue("created_at", timestampWithTimeZone(rule.createdAt()))
-                .addValue("updated_at", timestampWithTimeZone(rule.updatedAt())));
-        return rule;
+                .addValue("effective_from", rule.effectiveFrom())
+                .addValue("updated_by", rule.updatedBy()), this::mapBirthdayRule);
     }
 
     @Override
-    public List<CustomerBirthdayRuleRecord> listActiveBirthdayRules() {
-        return jdbcTemplate.query("""
-                SELECT * FROM customer_birthday_rules
-                 WHERE status = 'active'
-                 ORDER BY multiplier_basis_points DESC, id ASC
-                """, this::mapBirthdayRule);
+    public Optional<CustomerMemberLevelRecord> findMemberLevelAt(String levelCode, Instant at) {
+        return jdbcTemplate.query("SELECT * FROM customer_member_levels WHERE level_code = :level_code AND" + EVER_USED + "AND" + ConfigVersionAt.inForce(":at")
+                        + " ORDER BY activated_at DESC NULLS LAST LIMIT 1",
+                new MapSqlParameterSource("level_code", levelCode).addValue("at", timestampWithTimeZone(at)), this::mapMemberLevel).stream().findFirst();
     }
 
     @Override
-    public CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn) {
+    public Optional<CustomerBirthdayRuleRecord> findBirthdayRuleAt(Instant at) {
+        return jdbcTemplate.query("SELECT * FROM customer_birthday_rules WHERE" + EVER_USED + "AND" + ConfigVersionAt.inForce(":at")
+                        + " ORDER BY activated_at DESC NULLS LAST LIMIT 1",
+                new MapSqlParameterSource("at", timestampWithTimeZone(at)), this::mapBirthdayRule).stream().findFirst();
+    }
+
+    @Override
+    public List<MemberLevelVersion> listMemberLevelVersions() {
+        return jdbcTemplate.query("SELECT * FROM customer_member_levels WHERE" + EVER_USED, (rs, rowNum) -> {
+            CustomerMemberLevelRecord level = mapMemberLevel(rs, rowNum);
+            return new MemberLevelVersion(level, nullableInstant(rs, "activated_at"), "active".equals(level.status()) ? null : level.updatedAt());
+        });
+    }
+
+    @Override
+    public CustomerCheckInRecord saveCheckIn(CustomerCheckInRecord checkIn, String tierId) {
         jdbcTemplate.update("""
                 INSERT INTO customer_check_ins (
-                    id, customer_id, check_in_date, streak, awarded_points, source_terminal, created_at
+                    id, customer_id, check_in_date, streak, awarded_points, tier_id, source_terminal, created_at
                 )
-                VALUES (:id, :customer_id, :check_in_date, :streak, :awarded_points, :source_terminal, :created_at)
+                VALUES (:id, :customer_id, :check_in_date, :streak, :awarded_points, :tier_id, :source_terminal, :created_at)
                 ON CONFLICT (customer_id, check_in_date) DO NOTHING
                 """, new MapSqlParameterSource()
                 .addValue("id", checkIn.id())
@@ -998,6 +1014,7 @@ class JdbcCustomerRepository implements CustomerRepository {
                 .addValue("check_in_date", sqlDate(checkIn.checkInDate()))
                 .addValue("streak", checkIn.streak())
                 .addValue("awarded_points", checkIn.awardedPoints())
+                .addValue("tier_id", tierId)
                 .addValue("source_terminal", checkIn.sourceTerminal())
                 .addValue("created_at", timestampWithTimeZone(checkIn.createdAt())));
         return checkIn;
@@ -1031,15 +1048,16 @@ class JdbcCustomerRepository implements CustomerRepository {
     public List<CustomerMemberLevelRecord> listAllMemberLevels() {
         return jdbcTemplate.query("""
                 SELECT * FROM customer_member_levels
-                 ORDER BY level_rank ASC, id ASC
+                 WHERE NOT (is_draft AND status = 'inactive')
+                 ORDER BY level_rank, level_code, effective_from DESC NULLS LAST, COALESCE(activated_at, updated_at) DESC, id
                 """, this::mapMemberLevel);
     }
 
     public List<CustomerCheckInTierRecord> listCheckInTiersByProject(String projectId) {
         return jdbcTemplate.query("""
                 SELECT * FROM customer_check_in_tiers
-                 WHERE project_id = :project_id OR (CAST(:project_id AS VARCHAR) IS NULL AND project_id IS NULL)
-                 ORDER BY streak_days ASC, id ASC
+                 WHERE (project_id = :project_id OR project_id IS NULL) AND NOT (is_draft AND status = 'inactive')
+                 ORDER BY streak_days, project_id NULLS FIRST, effective_from DESC NULLS LAST, COALESCE(activated_at, updated_at) DESC, id
                 """, new MapSqlParameterSource("project_id", projectId), this::mapCheckInTier);
     }
 
@@ -1047,7 +1065,8 @@ class JdbcCustomerRepository implements CustomerRepository {
     public List<CustomerBirthdayRuleRecord> listAllBirthdayRules() {
         return jdbcTemplate.query("""
                 SELECT * FROM customer_birthday_rules
-                 ORDER BY multiplier_basis_points DESC, id ASC
+                 WHERE NOT (is_draft AND status = 'inactive')
+                 ORDER BY effective_from DESC NULLS LAST, COALESCE(activated_at, updated_at) DESC, id
                 """, this::mapBirthdayRule);
     }
 
@@ -1063,7 +1082,10 @@ class JdbcCustomerRepository implements CustomerRepository {
                 rs.getInt("point_multiplier_basis_points"),
                 rs.getObject("min_point_multiplier_basis_points", Integer.class),
                 rs.getObject("max_point_multiplier_basis_points", Integer.class),
+                rs.getObject("effective_from", java.time.LocalDate.class),
                 rs.getString("status"),
+                rs.getBoolean("is_draft"),
+                rs.getString("updated_by"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
     }
@@ -1076,7 +1098,10 @@ class JdbcCustomerRepository implements CustomerRepository {
                 rs.getLong("award_points"),
                 rs.getObject("min_award_points", Long.class),
                 rs.getObject("max_award_points", Long.class),
+                rs.getObject("effective_from", java.time.LocalDate.class),
                 rs.getString("status"),
+                rs.getBoolean("is_draft"),
+                rs.getString("updated_by"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
     }
@@ -1089,7 +1114,10 @@ class JdbcCustomerRepository implements CustomerRepository {
                 rs.getInt("multiplier_basis_points"),
                 rs.getObject("min_multiplier_basis_points", Integer.class),
                 rs.getObject("max_multiplier_basis_points", Integer.class),
+                rs.getObject("effective_from", java.time.LocalDate.class),
                 rs.getString("status"),
+                rs.getBoolean("is_draft"),
+                rs.getString("updated_by"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"));
     }

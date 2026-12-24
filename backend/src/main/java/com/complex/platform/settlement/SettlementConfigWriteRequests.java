@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import java.util.List;
 
@@ -104,6 +104,10 @@ public final class SettlementConfigWriteRequests {
      */
     public record CommissionRateRequest(String idempotencyKey, String projectId, String merchantId,
                                         String roleType, Integer rateBp, Integer minRateBp, Integer maxRateBp, String effectiveFrom) {
+    }
+
+    /** 第 1139 条 1139-R1：某综合体结算规则生效起始日期的可选范围，最早、最晚各距今天多少天（按营业日，两头都含）。 */
+    public record EffectiveDateRangeRequest(String idempotencyKey, String projectId, Integer earliestDays, Integer latestDays, String effectiveFrom) {
     }
 
     /**

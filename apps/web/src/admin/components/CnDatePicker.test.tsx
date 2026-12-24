@@ -75,6 +75,13 @@ describe("CnDatePicker", () => {
   });
 
   // 第十八批 FS 段第 731 条（规矩 36「系统事先知道必被拒的先变灰」）：早于最早可选日的日子灰显、点了不取值。
+  it("max 之后的日子不可选，当天仍可选", () => {
+    render(<CnDatePicker value="" today="2026-12-15" min="2026-12-15" max="2026-12-20" onChange={() => {}} data-testid="d" />);
+    fireEvent.click(screen.getByTestId("d"));
+    expect((screen.getByRole("button", { name: "20" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "21" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("min 之前的日子不可选，当天起可选", () => {
     const onChange = vi.fn();
     render(<CnDatePicker value="" today="2026-12-15" min="2026-12-15" onChange={onChange} data-testid="d" />);

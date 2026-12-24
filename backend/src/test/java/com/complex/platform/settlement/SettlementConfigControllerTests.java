@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -54,16 +54,19 @@ class SettlementConfigControllerTests {
     @Autowired
     private SettlementConfigService settlementConfigService;
 
+    @Autowired
+    private SettlementConfigWriteService writeService;
+
     @BeforeEach
     void reset() {
-        Mockito.reset(authorizationService, settlementConfigService);
+        Mockito.reset(authorizationService, settlementConfigService, writeService);
     }
 
     /** 概览:校 settlement.config.view + 平台域,返回总览。 */
     @Test
     void overviewRequiresViewPermissionAndPlatformScope() throws Exception {
         when(settlementConfigService.overview()).thenReturn(
-                new SettlementConfigService.SettlementConfigOverview(List.of(), 0, List.of(), List.of()));
+                new SettlementConfigService.SettlementConfigOverview(List.of(), 0, List.of(), List.of(), List.of()));
 
         mockMvc.perform(get("/api/v1/settlement/config/overview").with(user("admin").roles("P0_SMOKE")))
                 .andExpect(status().isOk())
@@ -88,14 +91,14 @@ class SettlementConfigControllerTests {
     /** 转正:缺 settlement.config.manage → 403(高敏动作 fail-closed)。 */
     @Test
     void activateForbiddenWithoutManagePermission() throws Exception {
-        doThrow(ApiException.forbidden("PERMISSION_DENIED", "missing settlement.config.manage"))
-                .when(authorizationService).requirePermission("settlement.config.manage");
+        when(writeService.requireManageRow("attribution_rule", "mrar_1"))
+                .thenThrow(ApiException.forbidden("PERMISSION_DENIED", "missing settlement.config.manage"));
 
         mockMvc.perform(post("/api/v1/settlement/config/attribution-rules/mrar_1/activate")
                         .with(user("admin").roles("P0_SMOKE")))
                 .andExpect(status().isForbidden());
 
-        verify(authorizationService).requirePermission("settlement.config.manage");
+        verify(writeService, Mockito.never()).activateDraft(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
     @TestConfiguration

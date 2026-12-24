@@ -3,19 +3,26 @@ package com.complex.platform.finance;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import com.complex.platform.access.AccessActor;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.finance.dto.RefundAuthorityLimitRequest;
 import com.complex.platform.finance.dto.RefundAutoRuleRequest;
 
+import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * B1d② 退款分级授权按综合体(project)隔离的 JDBC 验证（V174 唯一键含 project_id）：
  * 验 ON CONFLICT 表达式与唯一索引匹配（saveLimit/saveRule 可幂等 upsert）、不同综合体（及全局）同自然键互不覆盖、
- * listLimits/listRules 按 project 过滤（该综合体 + 全局）。@Transactional 回滚隔离，不污染共享库。
+ * listLimits/listRules 按 project 过滤（该综合体 + 全局）。第 1136 条起保存只落草案，运行时读取的用例先把草案改成在用。@Transactional 回滚隔离，不污染共享库。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/complex_test",
@@ -30,6 +37,22 @@ class RefundAuthorizationJdbcIntegrationTests {
 
     @Autowired
     private RefundAuthorizationConfigService configService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void inUse(RefundAuthorityLimitRecord limit) {
+        jdbc.update("UPDATE refund_authority_limits SET is_draft = FALSE WHERE id = ?", repository.saveLimit(limit).id());
+    }
+
+    private void inUse(RefundAutoRuleRecord rule) {
+        jdbc.update("UPDATE refund_auto_rules SET is_draft = FALSE WHERE id = ?", repository.saveRule(rule).id());
+    }
 
     private RefundAuthorityLimitRecord limit(String subjectId, String projectId, long amount) {
         return new RefundAuthorityLimitRecord(
@@ -68,14 +91,32 @@ class RefundAuthorizationJdbcIntegrationTests {
                 .containsExactlyInAnyOrder("proj_p1", null);
     }
 
+    /** 第 1136 条：同一起用日先后批了两版，旧版停用和新版起用记同一时刻，两个列表照样先列后批的那一版。 */
+    @Test
+    void versionsOfTheSameDayListTheLaterApprovedFirst() {
+        for (String[] row : List.of(new String[] {"a_old_1136", "inactive", "2026-06-01T10:00:00Z"}, new String[] {"z_new_1136", "active", "2026-06-01T16:00:00Z"})) {
+            jdbc.update("INSERT INTO refund_authority_limits(id, subject_type, subject_id, refund_domain, limit_amount_cent, effective_from, status, activated_at, updated_at)"
+                    + " VALUES (?, 'staff', 'subject_1136', 'ticket', 100, DATE '2026-06-01', ?, CAST(? AS TIMESTAMPTZ), TIMESTAMPTZ '2026-06-01T16:00:00Z')", (Object[]) row);
+            jdbc.update("INSERT INTO refund_auto_rules(id, refund_domain, rule_type, enabled, effective_from, status, activated_at, updated_at)"
+                    + " VALUES (?, 'ticket', 'rule_1136', TRUE, DATE '2026-06-01', ?, CAST(? AS TIMESTAMPTZ), TIMESTAMPTZ '2026-06-01T16:00:00Z')", (Object[]) row);
+        }
+        assertThat(repository.listLimits(null)).filteredOn(l -> "subject_1136".equals(l.subjectId()))
+                .extracting(RefundAuthorityLimitRecord::id).containsExactly("z_new_1136", "a_old_1136");
+        assertThat(repository.listRules(null)).filteredOn(r -> "rule_1136".equals(r.ruleType()))
+                .extracting(RefundAutoRuleRecord::id).containsExactly("z_new_1136", "a_old_1136");
+    }
+
     /** 第十八批 ED 段第 893 条（PGM:303）：员工号、综合体号按平台真实格式，编号超过主键列宽时照样能存，两个综合体各落各行。 */
     @Test
     void realLengthKeysKeepOneRowPerProject() {
         String user = "usr_" + java.util.UUID.randomUUID();
         List<String> projects = List.of("project_admin_web_1794000000123_k3f9x2ab", "project_admin_web_1794000050456_p7q1z8cd");
+        AccessActor actor = new AccessActor("usr_893", "usr_893", "staff", null, null, "active");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor, "token", List.of()));
+        String today = LocalDate.now(LocalZone.ID).toString();
         assertThatCode(() -> projects.forEach(project -> {
-            configService.upsertLimit(new RefundAuthorityLimitRequest("limit-893", "staff", user, "ticket", 10_000L, 0L, 10_000L, project, "active"));
-            configService.upsertRule(new RefundAutoRuleRequest("rule-893", "ticket", "expired_unused", true, project, "active"));
+            configService.upsertLimit(new RefundAuthorityLimitRequest("limit-893", "staff", user, "ticket", 10_000L, 0L, 10_000L, project, today), actor.id());
+            configService.upsertRule(new RefundAutoRuleRequest("rule-893", "ticket", "expired_unused", true, project, today), actor.id());
         })).doesNotThrowAnyException();
         for (String project : projects) {
             assertThat(repository.listLimits(project)).filteredOn(l -> user.equals(l.subjectId()))
@@ -107,9 +148,9 @@ class RefundAuthorizationJdbcIntegrationTests {
     @Test
     void runtimeFindActiveLimitPicksExactProjectThenGlobalNeverAnotherProject() {
         String subjectId = "aud008_rt_subject";
-        repository.saveLimit(limit(subjectId, "proj_rt_p1", 10_000L));
-        repository.saveLimit(limit(subjectId, "proj_rt_p2", 100L));
-        repository.saveLimit(limit(subjectId, null, 5_000L));   // 全局
+        inUse(limit(subjectId, "proj_rt_p1", 10_000L));
+        inUse(limit(subjectId, "proj_rt_p2", 100L));
+        inUse(limit(subjectId, null, 5_000L));   // 全局
         // 精确综合体各自命中，绝不跨到另一综合体（AUD-008 对抗核心）。
         assertThat(repository.findActiveLimit("staff", subjectId, "ticket", "proj_rt_p2")
                 .orElseThrow().limitAmountCent()).isEqualTo(100L);
@@ -125,7 +166,7 @@ class RefundAuthorizationJdbcIntegrationTests {
     @Test
     void runtimeFindActiveLimitWithoutGlobalReturnsEmptyForUnknownProject() {
         String subjectId = "aud008_rt_noglobal";
-        repository.saveLimit(limit(subjectId, "proj_only_p1", 10_000L));
+        inUse(limit(subjectId, "proj_only_p1", 10_000L));
         // 无全局行、目标综合体无行 → 空（默认落复核，最安全）；null 上下文亦空，绝不误命中 proj_only_p1。
         assertThat(repository.findActiveLimit("staff", subjectId, "ticket", "proj_other")).isEmpty();
         assertThat(repository.findActiveLimit("staff", subjectId, "ticket", null)).isEmpty();
@@ -134,9 +175,9 @@ class RefundAuthorizationJdbcIntegrationTests {
     @Test
     void runtimeIsAutoRuleEnabledIsPerProjectWithGlobalFallback() {
         String ruleType = "aud008_rt_rule";
-        repository.saveRule(rule(ruleType, "proj_rr_p1", true));
-        repository.saveRule(rule(ruleType, "proj_rr_p2", false));
-        repository.saveRule(rule(ruleType, null, true));   // 全局启用
+        inUse(rule(ruleType, "proj_rr_p1", true));
+        inUse(rule(ruleType, "proj_rr_p2", false));
+        inUse(rule(ruleType, null, true));   // 全局启用
         assertThat(repository.isAutoRuleEnabled("ticket", ruleType, "proj_rr_p1")).isTrue();
         assertThat(repository.isAutoRuleEnabled("ticket", ruleType, "proj_rr_p2")).isFalse();   // 同规则相反开关
         assertThat(repository.isAutoRuleEnabled("ticket", ruleType, "proj_rr_absent")).isTrue(); // 回退全局

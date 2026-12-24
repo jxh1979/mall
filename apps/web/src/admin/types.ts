@@ -1,4 +1,4 @@
-// 文件版本：V0.59
+// 文件版本：V0.60
 export type AdminUser = {
   id: string;
   username: string;
@@ -1104,15 +1104,18 @@ export type MerchantZoneFeeRecipientRow = {
   updatedAt?: string;
 };
 
-// F-OPS-08 物业费费率（项目级、可按期）。effectivePeriod 空=该项目默认费率。
+// F-OPS-08 物业费单价的一版（项目级，第 1136 条起按版本留存；effectiveFrom 空＝自始有效）。
 export type PropertyFeeRateRow = {
   id: string;
   projectId?: string;
-  effectivePeriod?: string | null;
   ratePerSquareMeterCent?: number;
   minRatePerSquareMeterCent?: number | null;
   maxRatePerSquareMeterCent?: number | null;
+  effectiveFrom?: string | null;
   status?: string;
+  isDraft?: boolean;
+  updatedBy?: string | null;
+  updatedByName?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };

@@ -1,7 +1,8 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.finance;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -63,8 +64,8 @@ class RefundAuthorizationControllerTests {
     void listLimitsUsesViewPermissionAndPageShape() throws Exception {
         Instant now = Instant.parse("2026-06-14T00:00:00Z");
         when(service.listLimits(org.mockito.ArgumentMatchers.any())).thenReturn(new PageResponse<>(
-                List.of(new RefundAuthorityLimitRecord(
-                        "refund_limit_staff_op1_ticket", "staff", "op1", "ticket", 50000L, null, "active", now, now)),
+                List.of(new com.complex.platform.evidence.ConfigVersionRow<>(new RefundAuthorityLimitRecord(
+                        "refund_limit_staff_op1_ticket", "staff", "op1", "ticket", 50000L, null, "active", now, now), null)),
                 1, 50, 1));
 
         mockMvc.perform(get("/api/v1/finance/refund-authority/limits")
@@ -80,7 +81,7 @@ class RefundAuthorizationControllerTests {
     @Test
     void upsertLimitUsesManagePermission() throws Exception {
         Instant now = Instant.parse("2026-06-14T00:00:00Z");
-        when(service.upsertLimit(any(RefundAuthorityLimitRequest.class))).thenReturn(new RefundAuthorityLimitRecord(
+        when(service.upsertLimit(any(RefundAuthorityLimitRequest.class), any())).thenReturn(new RefundAuthorityLimitRecord(
                 "refund_limit_staff_op1_ticket", "staff", "op1", "ticket", 50000L, null, "active", now, now));
 
         mockMvc.perform(post("/api/v1/finance/refund-authority/limits")
@@ -93,14 +94,15 @@ class RefundAuthorizationControllerTests {
                                   "subject_id": "op1",
                                   "refund_domain": "ticket",
                                   "limit_amount_cent": 50000,
-                                  "status": "active"
+                                  "project_id": "venue-1",
+                                  "effective_from": "2026-06-15"
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value("refund_limit_staff_op1_ticket"))
                 .andExpect(jsonPath("$.data.limit_amount_cent").value(50000));
 
-        verify(authorizationService).requirePermission("refund.authority.manage");
+        verify(authorizationService).requireConfigScope(eq("refund.authority.manage"), any(), eq("venue-1"));
     }
 
     @Test
@@ -136,7 +138,7 @@ class RefundAuthorizationControllerTests {
     @Test
     void upsertRuleUsesManagePermission() throws Exception {
         Instant now = Instant.parse("2026-06-14T00:00:00Z");
-        when(service.upsertRule(any(RefundAutoRuleRequest.class))).thenReturn(new RefundAutoRuleRecord(
+        when(service.upsertRule(any(RefundAutoRuleRequest.class), any())).thenReturn(new RefundAutoRuleRecord(
                 "refund_rule_ticket_expired_unused", "ticket", "expired_unused", true, null, "active", now, now));
 
         mockMvc.perform(post("/api/v1/finance/refund-authority/rules")
@@ -148,14 +150,15 @@ class RefundAuthorizationControllerTests {
                                   "refund_domain": "ticket",
                                   "rule_type": "expired_unused",
                                   "enabled": true,
-                                  "status": "active"
+                                  "project_id": "venue-1",
+                                  "effective_from": "2026-06-15"
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value("refund_rule_ticket_expired_unused"))
                 .andExpect(jsonPath("$.data.enabled").value(true));
 
-        verify(authorizationService).requirePermission("refund.authority.manage");
+        verify(authorizationService).requireConfigScope(eq("refund.authority.manage"), any(), eq("venue-1"));
     }
 
     @Test

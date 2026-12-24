@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -107,7 +107,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveDistributionMethod(@RequestBody DistributionMethodRequest request) {
         auditFailure("settlement.config.ticket_distribution_configs.update_failed", "settlement.config.manage", "ticket_distribution_configs",
                 null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveDistributionMethod(request, requireManageActor());
+                    writeService.saveDistributionMethod(request, requireManage(request, DistributionMethodRequest::projectId, r -> null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -117,7 +117,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveMerchantRate(@RequestBody MerchantRateRequest request) {
         auditFailure("settlement.config.ticket_distribution_merchant_rates.update_failed", "settlement.config.manage", "ticket_distribution_merchant_rates",
                 null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveMerchantRate(request, requireManageActor());
+                    writeService.saveMerchantRate(request, requireManage(request, MerchantRateRequest::projectId, MerchantRateRequest::merchantId));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -130,14 +130,15 @@ public class SettlementConfigController {
         return ApiResponse.ok(auditFailure(
                 "settlement.config.comprehensive_service_fee_configs.update_failed", "settlement.config.manage", "comprehensive_service_fee_configs",
                 null, request == null ? null : request.idempotencyKey(),
-                () -> writeService.saveComprehensiveServiceFee(request, requireManageActor())));
+                () -> writeService.saveComprehensiveServiceFee(request,
+                        requireManage(request, ComprehensiveServiceFeeRequest::projectId, ComprehensiveServiceFeeRequest::merchantId))));
     }
 
     @PostMapping("/combo-discount")
     public ApiResponse<Void> saveComboDiscount(@RequestBody ComboDiscountRequest request) {
         auditFailure("settlement.config.ticket_combo_discount_configs.update_failed", "settlement.config.manage", "ticket_combo_discount_configs",
                 null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveComboDiscount(request, requireManageActor());
+                    writeService.saveComboDiscount(request, requireManage(request, r -> null, r -> null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -148,7 +149,8 @@ public class SettlementConfigController {
     public ApiResponse<SettlementConfigWriteService.PoolOverflowResult> saveChannelFee(@RequestBody ChannelFeeRequest request) {
         return ApiResponse.ok(auditFailure(
                 "settlement.config.channel_fee_configs.update_failed", "settlement.config.manage", "channel_fee_configs",
-                null, request == null ? null : request.idempotencyKey(), () -> writeService.saveChannelFee(request, requireManageActor())));
+                null, request == null ? null : request.idempotencyKey(),
+                () -> writeService.saveChannelFee(request, requireManage(request, ChannelFeeRequest::projectId, r -> null))));
     }
 
     /** V340(P0-D/CFG-01):卡座销售提成费率(项目 × 商户 × 角色档)落草案。 */
@@ -156,7 +158,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveCommissionRate(@RequestBody CommissionRateRequest request) {
         auditFailure("settlement.config.bar_commission_rate_configs.update_failed", "settlement.config.manage", "bar_commission_rate_configs",
                 null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveCommissionRate(request, requireManageActor());
+                    writeService.saveCommissionRate(request, requireManage(request, CommissionRateRequest::projectId, CommissionRateRequest::merchantId));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -170,7 +172,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveHighValueThreshold(@RequestBody HighValueThresholdRequest request) {
         auditFailure("settlement.config.high_value_thresholds.update_failed", "settlement.config.manage", "high_value_thresholds", null,
                 request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveHighValueThreshold(request, requireManageActor());
+                    writeService.saveHighValueThreshold(request, requireManage(request, r -> null, r -> null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -180,7 +182,22 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveCommissionNoticePeriod(@RequestBody SettlementConfigWriteRequests.CommissionNoticePeriodRequest request) {
         auditFailure("settlement.config.bar_commission_notice_periods.update_failed", "settlement.config.manage",
                 "bar_commission_notice_periods", null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveCommissionNoticePeriod(request, requireManageActor());
+                    writeService.saveCommissionNoticePeriod(request,
+                            requireManage(request, r -> null, SettlementConfigWriteRequests.CommissionNoticePeriodRequest::merchantId));
+                    return null;
+                });
+        return ApiResponse.ok(null);
+    }
+
+    /**
+     * 第 1139 条 1139-R1：某综合体结算规则生效日期范围落草案（最早、最晚距今天多少天）。没带综合体的由服务报 400，不当全国通用的配置。
+     */
+    @PostMapping("/effective-date-range")
+    public ApiResponse<Void> saveEffectiveDateRange(@RequestBody SettlementConfigWriteRequests.EffectiveDateRangeRequest request) {
+        auditFailure("settlement.config.effective_date_range.update_failed", "settlement.config.manage", "settlement_effective_date_ranges",
+                null, request == null ? null : request.idempotencyKey(), () -> {
+                    boolean unscoped = request == null || com.complex.platform.common.Strings.trimToNull(request.projectId()) == null;
+                    writeService.saveEffectiveDateRange(request, unscoped ? requireManageActor() : writeService.requireManage(request.projectId(), null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -191,7 +208,8 @@ public class SettlementConfigController {
     public ApiResponse<SettlementConfigWriteService.PoolOverflowResult> savePassGiftCost(@RequestBody PassGiftCostRequest request) {
         return ApiResponse.ok(auditFailure(
                 "settlement.config.pass_gift_cost_configs.update_failed", "settlement.config.manage", "pass_gift_cost_configs",
-                null, request == null ? null : request.idempotencyKey(), () -> writeService.savePassGiftCost(request, requireManageActor())));
+                null, request == null ? null : request.idempotencyKey(),
+                () -> writeService.savePassGiftCost(request, requireManage(request, PassGiftCostRequest::projectId, r -> null))));
     }
 
     /**
@@ -246,7 +264,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveRankTiers(@RequestBody RankTiersRequest request) {
         auditFailure("settlement.config.ticket_distribution_rank_tiers.update_failed", "settlement.config.manage", "ticket_distribution_rank_tiers",
                 null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveRankTiers(request, requireManageActor());
+                    writeService.saveRankTiers(request, requireManage(request, RankTiersRequest::projectId, r -> null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -267,7 +285,8 @@ public class SettlementConfigController {
     @PostMapping("/distribution-scheme")
     public ApiResponse<String> saveDistributionScheme(@RequestBody DistributionSchemeRequest request) {
         return ApiResponse.ok(auditFailure("settlement.config.distribution_scheme.update_failed", null,
-                request == null ? null : request.idempotencyKey(), () -> schemeService.saveDraft(request, requireManageActor())));
+                request == null ? null : request.idempotencyKey(),
+                () -> schemeService.saveDraft(request, requireManage(request, DistributionSchemeRequest::projectId, r -> null))));
     }
 
     /**
@@ -277,14 +296,14 @@ public class SettlementConfigController {
     @PostMapping("/distribution-scheme/{id}/activate")
     public ApiResponse<DistributionSchemeService.SchemeVersion> activateDistributionScheme(@PathVariable("id") String id) {
         return ApiResponse.ok(auditFailure("settlement.config.draft.activate_failed", id, null,
-                () -> schemeService.activate(id, requireManageActor())));
+                () -> schemeService.activate(id, writeService.requireManageRow("distribution_scheme", id))));
     }
 
     /** 档位表与第一段变更共用的通告期：数值、单位与上下限同时必填。 */
     @PostMapping("/distribution-scheme/notice-period")
     public ApiResponse<DistributionSchemeService.NoticePeriod> saveDistributionNoticePeriod(@RequestBody NoticePeriodRequest request) {
         return ApiResponse.ok(auditFailure("settlement.config.distribution_notice_period.update_failed", "default",
-                request == null ? null : request.idempotencyKey(), () -> schemeService.saveNoticePeriod(request, requireManageActor())));
+                request == null ? null : request.idempotencyKey(), () -> schemeService.saveNoticePeriod(request, requireManage(request, r -> null, r -> null))));
     }
 
     /**
@@ -348,7 +367,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> saveRevenueStreamAttribution(@RequestBody RevenueStreamAttributionRequest request) {
         auditFailure("settlement.config.revenue_stream_attribution.update_failed", "settlement.config.manage", "revenue_stream_attribution",
                 null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveRevenueStreamAttribution(request, requireManageActor());
+                    writeService.saveRevenueStreamAttribution(request, requireManage(request, RevenueStreamAttributionRequest::projectId, r -> null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -528,7 +547,7 @@ public class SettlementConfigController {
         String projectId = request == null ? null : request.projectId();
         auditFailure("settlement.config.draft.activate_failed", "settlement.config.manage", "ticket_distribution_rank_tiers",
                 projectId, null, () -> {
-                    writeService.activateRankTiers(projectId, requireManageActor());
+                    writeService.activateRankTiers(projectId, writeService.requireManage(projectId, null));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -540,7 +559,7 @@ public class SettlementConfigController {
                                            @PathVariable("id") String id) {
         auditFailure("settlement.config.draft.activate_failed", "settlement.config.manage", configType,
                 id, null, () -> {
-                    writeService.activateDraft(configType, id, requireManageActor());
+                    writeService.activateDraft(configType, id, writeService.requireManageRow(configType, id));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -553,7 +572,7 @@ public class SettlementConfigController {
                                            @RequestBody ArchiveRequest request) {
         auditFailure("settlement.config.archive_failed", "settlement.config.manage", configType,
                 id, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.archive(configType, id, request, requireManageActor());
+                    writeService.archive(configType, id, request, writeService.requireManageRow(configType, id));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -561,7 +580,8 @@ public class SettlementConfigController {
 
     /**
      * 第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48；2026-12-15 18DS 控制席判定第 3、4 点）：撤回没批的草案——起草人本人或最高权限，不填理由；
-     * configType 同转正泛化，另收 distribution_scheme。内部结算价草案由提供方提交，按提交权限放行，其余按结算配置管理＋平台域；是否本人由撤回服务判。
+     * configType 同转正泛化，另收 distribution_scheme。内部结算价草案由提供方提交，按提交权限放行，其余按该类保存口的权限码＋该行所属综合体（1135-R2）；
+     * 是否本人由撤回服务判。
      */
     @PostMapping("/{configType}/{id}/withdraw")
     public ApiResponse<Void> withdrawDraft(@PathVariable("configType") String configType,
@@ -570,7 +590,7 @@ public class SettlementConfigController {
         auditFailure("settlement.config.draft.withdraw_failed", "settlement.config.manage", configType,
                 id, request == null ? null : request.idempotencyKey(), () -> {
                     draftWithdrawals.withdraw(configType, id, request, "internal_price_item".equals(configType)
-                            ? requireInternalPriceSubmitter() : requireManageActor());
+                            ? requireInternalPriceSubmitter() : writeService.requireWithdrawRow(configType, id));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -585,7 +605,7 @@ public class SettlementConfigController {
     public ApiResponse<Void> activateAttributionRuleDraft(@PathVariable("id") String id) {
         auditFailure("settlement.config.draft.activate_failed", "settlement.config.manage", "attribution_rule",
                 id, null, () -> {
-                    writeService.activateDraft("attribution_rule", id, requireManageActor());
+                    writeService.activateDraft("attribution_rule", id, writeService.requireManageRow("attribution_rule", id));
                     return null;
                 });
         return ApiResponse.ok(null);
@@ -605,13 +625,20 @@ public class SettlementConfigController {
         return authorizationService.currentActor().id();
     }
 
-    /** 编辑/转正/软删统一闸:settlement.config.manage(高敏)+ 平台 scope;返回操作者 id 供 updated_by/审计。 */
     /** 第 729 条：内部结算价草案的起草人是提供方（商户或经营主体人员），撤回按提交权限放行。 */
     private String requireInternalPriceSubmitter() {
         authorizationService.requirePermission(InternalPriceScope.SUBMIT);
         return authorizationService.currentActor().id();
     }
 
+    /**
+     * 第 1135 条 1135-R2：各草案写口按请求里的综合体与商户核范围，都没填的按全国通用；请求体为空的只核权限码与平台域，由服务报 400。
+     */
+    private <R> String requireManage(R request, java.util.function.Function<R, String> project, java.util.function.Function<R, String> merchant) {
+        return request == null ? requireManageActor() : writeService.requireManage(project.apply(request), merchant.apply(request));
+    }
+
+    /** 只核 settlement.config.manage(高敏)+ 平台 scope;返回操作者 id 供 updated_by/审计。 */
     private String requireManageActor() {
         authorizationService.requirePermission("settlement.config.manage");
         authorizationService.requirePlatformScope();

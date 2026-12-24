@@ -1,6 +1,6 @@
-# 应收应付台账开发设计 V0.24
+# 应收应付台账开发设计 V0.25
 
-> 版本：V0.24 ｜ 最后更新：2026-12-22（第十八批 FH 段写明通票送酒、内部价券出账日前到期日为空。第十八批 FK 段：§6.4 客人在线到账的内部核算行来源编号记付款单号。第十八批 FG 段更新盘点差异落地列：加清点时刻、去掉批次号。第十八批 ED 段补 `bar_deposit_refund` 来源与收银台当场退的例外。第十八批 FF 段第 889 条：加 `former_payer_transfer` 来源。第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.25 ｜ 最后更新：2026-12-24（第十八批 GD 段：§14.4 物业费单价改按版本取，账单记所用版本。第十八批 FH 段写明通票送酒、内部价券出账日前到期日为空。第十八批 FK 段：§6.4 客人在线到账的内部核算行来源编号记付款单号。第十八批 FG 段更新盘点差异落地列：加清点时刻、去掉批次号。第十八批 ED 段补 `bar_deposit_refund` 来源与收银台当场退的例外。第十八批 FF 段第 889 条：加 `former_payer_transfer` 来源。第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -382,9 +382,9 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 
 > 修订说明（2026-06-22，F-OPS-08）：用户 2026-06 裁决——CAM「按权重分摊 + 年度 true-up 多退少补」**整体废止**，改为物业费「每平米固定单价 × 商户面积」按期计费、**不退不补**。下为现行口径；旧 CAM 口径（§14.1.3 表）仅作历史保留，`cam_allocations`/`cam_trueup_*` 只读不再新写，应用层 `allocateCam`/`runCamTrueUp` 改抛 `CAM_ALLOCATION_ABOLISHED`/`CAM_TRUEUP_ABOLISHED`。
 
-- **费率（`property_fee_rates`，项目级可按期）**：`rate_per_square_meter_cent`（分/㎡/期）；`effective_period` 精确期命中优先，NULL=该项目默认费率（未命中回退）。维护端点 `POST /finance/property-fee/rates`、列出 `GET /finance/property-fee/rates?project_id=`。
-- **计费（`property_fee_bills` + 应收）**：端点 `POST /finance/property-fee/bills`，对运营提供的 `merchant_ids` 逐户 `amount_cent = round(单价 × merchants.area_square_meter)` 生成 `ar_ap_items`，`source_type=property_fee`、`direction=receivable`、`counterparty_id=merchant_id`；`UNIQUE(project_id,period,merchant_id)` 幂等，**一经计费即固定、不退不补**（费率事后调整不影响已计费行）。面积缺失/非正的商户跳过。
-- **取数**：`merchants` 无 `project_id`，商户名单由运营显式提供（类比旧 CAM shares）；费率按请求 `project_id` 解析。无生效费率整批拒绝 `PROPERTY_FEE_RATE_NOT_FOUND`。
+- **费率（`property_fee_rates`，项目级、按版本留存）**：`rate_per_square_meter_cent`（分/㎡/期）。每版带生效起始日期 `effective_from`、草案标志 `is_draft` 和状态（在用、待生效、已替换或撤回），草案由另一人在结算配置中心转正。按账期取版：当月 1 号及之前起用的最晚一版，没有的取当月内起用的最早一版，同一天起用的取后批准的；草案不算（第十八批 GD 段第 1136 条，2026-12-24；原 `effective_period` 精确期与默认费率两级取法已撤）。维护端点 `POST /finance/property-fee/rates`、列出 `GET /finance/property-fee/rates?project_id=`。
+- **计费（`property_fee_bills` + 应收）**：端点 `POST /finance/property-fee/bills`，对运营提供的 `merchant_ids` 逐户 `amount_cent = round(单价 × merchants.area_square_meter)` 生成 `ar_ap_items`，`source_type=property_fee`、`direction=receivable`、`counterparty_id=merchant_id`；同一（项目、期、商户）只计一笔、幂等，**一经计费即固定、不退不补**（费率事后调整不影响已计费行，所用版本记在 `property_fee_bills.rate_id`）。面积缺失/非正的商户跳过。
+- **取数**：`merchants` 无 `project_id`，商户名单由运营显式提供（类比旧 CAM shares）；费率按请求 `project_id` 和账期解析。无生效费率整批拒绝 `PROPERTY_FEE_RATE_NOT_FOUND`。
 - **不退不补的含义**：取消「实际 vs 预收」差额对账（true-up），三层口径矛盾随之消解；后续费率变化只影响**未来期**计费，不回溯已计费期。
 
 ### 14.5 存酒"已售未取"→ 预收负债登记口径收口（承接 §6D.7 / F5）
@@ -409,7 +409,7 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 ```
 营业额回流(开关on) → 抽成试算(草稿) → 财务确认(应收, source_type=turnover_rent) → 周期锁定
 押金: charge → 终止结算多级审批通过 → offset 联动欠费与违约金应收 → refund(余额→0)
-物业费(V150): 项目费率(property_fee_rates) → 按期计费 round(单价×面积) → 应收(source_type=property_fee, 不退不补)  [旧 CAM 分摊/true-up 已废止]
+物业费(V150): 项目费率各版(property_fee_rates) → 按账期取版计费 round(单价×面积) → 应收(source_type=property_fee, 不退不补)  [旧 CAM 分摊/true-up 已废止]
 存酒负债: 售出→预收负债登记 → 取酒/核销→负债冲减(R6-D08 方向)
 ```
 

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -59,6 +59,8 @@ class ComboToleranceBounds339Tests {
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         drafter = staffs.staff("usr_c339_a_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
         reviewer = staffs.staff("usr_c339_b_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
+        // 1135-R2：全国通用的配置要有全部项目范围，两人的角色勾「可以查看全部项目」。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id IN (?, ?)", "role_usr_c339_a_" + s, "role_usr_c339_b_" + s);
     }
 
     @Test

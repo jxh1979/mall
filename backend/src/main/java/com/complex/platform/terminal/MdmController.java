@@ -49,8 +49,6 @@ public class MdmController {
             @RequestBody @jakarta.validation.Valid MdmAppWhitelistRequest request
     ) {
         authorizationService.requirePermission("mdm.policy.manage");
-        // F-CROSS-02 最小收口：白名单平台级，fail-closed 拒绝 merchant-scoped 主体写入，防跨商户篡改/覆盖。
-        authorizationService.requirePlatformScope();
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.upsertAppWhitelist(id, request));
     }
@@ -69,8 +67,6 @@ public class MdmController {
             @RequestBody @jakarta.validation.Valid MdmSiteWhitelistRequest request
     ) {
         authorizationService.requirePermission("mdm.policy.manage");
-        // F-CROSS-02 最小收口：白名单平台级，fail-closed 拒绝 merchant-scoped 主体写入，防跨商户篡改/覆盖。
-        authorizationService.requirePlatformScope();
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.upsertSiteWhitelist(id, request));
     }

@@ -1,4 +1,4 @@
-# 会员忠诚度 · 储值开发设计 V0.10（付费会员已废止）
+# 会员忠诚度 · 储值开发设计 V0.11（付费会员已废止）
 
 > 生成日期：2026-06-24。性质：**据当前实现回填（source-driven）**——`LoyaltyService` 与 `StoredValueService` 已有部分后端能力，但与现行 HTML 仍有明确差距；`MembershipService` 已不存在，付费会员表已由 V290 删除。本文只记录当前代码事实和待改造差距，业务口径以三份 HTML 和现行会员、积分、储值 PRD 为准。
 
@@ -28,7 +28,9 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 
 落 `customer_member_levels`（V089）：`level_code`/`level_rank`/`upgrade_threshold`（升级门槛）/`keep_threshold`（保级门槛）/`keep_period_days`（保级周期）/`grace_days`（宽限）/`point_multiplier_basis_points`（积分倍率，10000=1x）。
 
-> **实现现状（2026-10-27 第十八批第 12 条，V558）**：`customer_member_levels` 去掉 `project_id`、`level_code` 全局唯一，等级档位全平台一套（BSM L820/L821，DEC-R3-2026-08-04-35）；后台 `POST /api/v1/loyalty/config/member-levels` 仅全国范围账号（平台管理员或勾了「可以查看全部项目」的角色）可写，录入即用于全国定级与倍率。
+> **实现现状（2026-10-27 第十八批第 12 条，V558）**：`customer_member_levels` 去掉 `project_id`、`level_code` 全局唯一，等级档位全平台一套（BSM L820/L821，DEC-R3-2026-08-04-35）；后台 `POST /api/v1/loyalty/config/member-levels` 仅全国范围账号（平台管理员或勾了「可以查看全部项目」的角色）可写，录入后用于全国定级与倍率。
+>
+> **实现现状（第十八批 GD 段第 1136 条，2026-12-24；BSM:521）**：`customer_member_levels`、`customer_check_in_tiers`、`customer_birthday_rules` 三张表按版本留存，各加生效起始日期 `effective_from`、草案标志 `is_draft`、起草人或批准人 `updated_by`、启用时刻 `activated_at`。同一范围同时只有一版在用、一份在审草案：等级按编码，签到按综合体（空＝全国）加连续天数，生日规则全国只一份。保存只落草案，由另一位有 `settlement.config.manage` 的同事在结算配置中心转正，最高权限本人提交即转正，到日起用。取值处只认在用的那一版。等级倍率逐级递增由 `MemberLevelMultipliers` 在提交和转正时各核一次；降级、冲回重定、预警、已保级和保护期结束时的定级按最近一次定级时的门槛（`LoyaltyService.grade`），升级按现行门槛。
 
 `LoyaltyService.evaluateLevels(now)`（`LoyaltyScheduledJob` 定时调）逐账户评估：
 1. **升级**：保级进度 `keep_threshold_progress` 达更高等级 `upgrade_threshold` 即时升级（不等周期末）。
@@ -39,7 +41,7 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
    "会员可直接降至实际符合的等级，不要求逐级下降"相反。单测 `LoyaltyServiceTests.periodEndDowngradesDirectlyToQualifiedLevelAcrossTiers` 守这条。
 3. 单账户手动评估 `evaluateLevel(customerId)` 过权限闸 `customer.loyalty.evaluate`。
 
-### 2.1 待办：成长值口径尚未全部落地（HTML-05 未闭合；表中标「已闭合」的三行除外，其余勿视为已完成）
+### 2.1 待办：成长值口径尚未全部落地（HTML-05 未闭合；表中标「已闭合」的四行除外，其余勿视为已完成）
 
 上面的降级落点修正只是**止血**，等级体系与业务 HTML 的口径差距仍在，本批**未做**，如实登记为待办：
 
@@ -51,7 +53,7 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 | **票务积分确认与成长值确认未拆开** | 票务积分在退款期结束且对应票款未退款时确认，未使用或到期未用仍有积分；票务成长值只按实际核销人次确认 | 支付成功只写 `pending`；`LoyaltyPointsConsumer` 仍在核销事件上按 `verifiedUnits/totalUnits` 确认积分并同步增加 `keep_threshold_progress`；到期作废任务不终结未核销订单的 `pending` 积分 | 已支付未退款但未核销的票无法按期获得可用积分，核销又把积分值混入成长进度 |
 | **签到奖励错误进入保级进度**（**已由第十四批 OBS-13-01（V543）闭合**：等级只读成长值流水，签到不再推动等级） | 签到按连续天数阶梯奖励积分，不产生成长值 | `LoyaltyService.checkIn` 同时增加 `balance` 与 `keep_threshold_progress` | 签到会错误推动等级 |
 | **生日月仍可配置** | 生日加倍只限生日当天 | `birthdayMultiplierBasisPoints` 和后台配置仍接受 `birthday_month` | 非生日当天也可能命中生日倍率 |
-| **生日规则锁定缺失** | 生日倍率按支付成功时点锁定适用时点和规则版本 | 积分入账时读取当前生日规则，积分流水没有支付时点、适用时点和生日规则版本快照 | 后续配置变化可能改写订单应适用的倍率 |
+| **生日规则锁定缺失**（**已由第十八批 GD 段第 1136 条闭合**：商户消费奖励按付款时刻取等级与生日规则版本，`merchant_consumption_rewards` 记 `level_id`、`birthday_rule_id`） | 生日倍率按支付成功时点锁定适用时点和规则版本 | 积分入账时读取当前生日规则，积分流水没有支付时点、适用时点和生日规则版本快照 | 后续配置变化可能改写订单应适用的倍率 |
 | **降级提前三十天通知未实现**（**已由第十四批 OBS-13-01（V543）闭合**：降级预警、「已保级」与降级补发通知已有） | 速查表§二"降级前提前三十天通知"、PRD §8.3 | 只有 `grace_until` 宽限期，无通知触发点 | 会员被静默降级 |
 
 修这几条要动成长值独立账本（新表/新列 + 明细带发生时间做滚动窗口）与票务规则读取，属独立批次，不在本次止血范围内。
@@ -85,15 +87,15 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 
 落 `customer_check_ins`（V089，`customer_id`+`check_in_date` 唯一）+ 账户 `last_check_in_date`/`check_in_streak`：
 - `LoyaltyService.checkIn(customerId, sourceTerminal)`：每日签到记连续天数，断签重置。
-- 阶梯奖励 `tierAwardForStreak(streak)`：按 `customer_check_in_tiers`（streak_days→award_points 升序，取命中最高阶梯）发积分。
+- 阶梯奖励 `tierForStreak(streak)`：按在用的 `customer_check_in_tiers`（streak_days→award_points 升序，取命中最高阶梯）发积分，签到记录用 `tier_id` 记下所用的那一版（第十八批 GD 段第 1136 条）。
 
 ## 5. 生日加倍
 
 落 `customers.birth_date`（V089）+ `customer_birthday_rules`（当前代码仍允许窗口 `birthday_day`/`birthday_month` + `multiplier_basis_points`）：
 
-> **实现现状（2026-10-27 第十八批第 12 条同根，V558）**：`customer_birthday_rules` 去掉 `project_id`、`rule_name` 全局唯一，生日加倍规则全平台一套（BSM L831「不按项目分别配置」）；后台仅全国范围账号可写。
+> **实现现状（2026-10-27 第十八批第 12 条同根，V558）**：`customer_birthday_rules` 去掉 `project_id`，生日加倍规则全平台一套（BSM L831「不按项目分别配置」）；第十八批 GD 段第 1136 条起全国只一份、按版本留存，改规则名称也是新的一版；后台仅全国范围账号可写。
 
-- 获取积分时 `birthdayMultiplier` 命中当前窗口后取最高倍率并乘算。`birthday_month` 与 HTML 只限生日当天冲突；支付时点、适用时点和规则版本快照也未落地，均见 §2.1 待办。
+- 商户消费积分按客人付款那一刻取当时在用的生日规则（`birthdayMultiplier`），命中窗口才乘；那一刻没有规则按 1 倍。奖励单记下所用版本（第十八批 GD 段第 1136 条）。`birthday_month` 与 HTML 只限生日当天冲突，见 §2.1 待办。
 
 ## 6. 储值预付卡
 

@@ -1,8 +1,9 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
-import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
+import { useScopeDates } from "../hooks/useScopeBusinessDate";
+import { cannotHandleHint } from "./configVersions";
 import type { AdminPageProps } from "../types";
 
 // FS-021-R3（BSM L1673「三个付账日为业务参数（全平台统一可配，初始为每月 5 日、15 日、25 日），各笔普通内部结算应付只在配置的付账日
@@ -42,6 +43,8 @@ type Rule = {
   id: string; kind: string; route?: string | null; firstPayDay?: number | null; secondPayDay?: number | null; thirdPayDay?: number | null;
   projectId?: string; minStatementDay?: number; maxStatementDay?: number;
   statementDay?: number | null; paySlot?: number | null; effectiveFrom?: string; status: string; reason?: string; submittedBy?: string;
+  // 第 1135 条 1135-R8：本人能不能批准、驳回。
+  canHandle?: boolean;
 };
 
 function sharesPassStatement(route?: string | null) {
@@ -71,16 +74,19 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
   const dayName = salary ? "发薪日" : "出账日";
   const dayMax = salary ? 15 : 28;
   const scoped = salary || (kind === "route" && (route === "merchant_fee" || route === "turnover_rent"));
-  const routeDate = useScopeBusinessDate(api, scoped ? project.trim() || null : null, null, scoped && !!project.trim());
+  const routeDates = useScopeDates(api, scoped ? project.trim() || null : null, null, scoped && !!project.trim());
   const [slot, setSlot] = React.useState("1");
   const [effectiveFrom, setEffectiveFrom] = React.useState("");
   const [days, setDays] = React.useState(["", "", ""]);
   const [reason, setReason] = React.useState("");
   const [policy, setPolicy] = React.useState({ projectId: "", workingDays: "", minDays: "", maxDays: "", effectiveFrom: "" });
-  // 第十八批 DR 段第 622 条 622-R7：异议期日期框最早可选所填项目的当前营业日（项目留空取平台默认）。
-  const businessDate = useScopeBusinessDate(api, null, null, true);
-  const projectDate = useScopeBusinessDate(api, policy.projectId.trim() || null, null, !!policy.projectId.trim());
-  const objectionMinDate = policy.projectId.trim() ? projectDate : businessDate;
+  // 第十八批 DR 段第 622 条 622-R7、第 1139 条 1139-R4：日期框两头取所填项目的，全国通用的钱路取各综合体都允许的。
+  const nationwideDates = useScopeDates(api, null, null, true);
+  const businessDate = nationwideDates.businessDate;
+  const projectDates = useScopeDates(api, policy.projectId.trim() || null, null, !!policy.projectId.trim());
+  const ruleDates = scoped ? routeDates : nationwideDates;
+  // 异议期项目留空＝账号自己的项目，页面不知道是哪家，只限不早于今天，超出范围由后端拒绝。
+  const objectionDates = policy.projectId.trim() ? projectDates : { min: businessDate, max: undefined };
   const expired = (rule: Rule) => rule.kind !== "pay_days" && rule.status === "pending"
     && !!businessDate && !!rule.effectiveFrom && rule.effectiveFrom < businessDate;
   const [busy, setBusy] = React.useState(false);
@@ -152,9 +158,10 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
               <td>{rule.reason ?? "—"}</td>
               <td>{rule.status === "pending" ? (<>
                 <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`internal-pay-day-approve-${rule.id}`}
-                  disabled={busy || expired(rule)} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "approve" }))}>批准</PermissionButton>
+                  disabled={busy || expired(rule) || rule.canHandle === false} disabledHint={rule.canHandle === false ? cannotHandleHint(rule.projectId) : undefined} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "approve" }))}>批准</PermissionButton>
                 <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`internal-pay-day-reject-${rule.id}`}
-                  disabled={busy} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "reject" }))}>驳回</PermissionButton>
+                  disabled={busy || rule.canHandle === false} disabledHint={rule.canHandle === false ? cannotHandleHint(rule.projectId) : undefined} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "reject" }))}>驳回</PermissionButton>
+                {rule.canHandle === false ? <span className="admin-muted-action" data-testid={`internal-pay-day-handle-hint-${rule.id}`}>{cannotHandleHint(rule.projectId)}</span> : null}
               </>) : "—"}</td>
             </tr>
           ))}</tbody>
@@ -183,7 +190,7 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
           {salary ? null : <label>指定付账日<select data-testid="internal-pay-day-slot" value={slot} onChange={(e) => setSlot(e.target.value)}>
             <option value="1">第 1 个</option><option value="2">第 2 个</option><option value="3">第 3 个</option>
           </select></label>}
-          <label>生效起始日<input data-testid="internal-pay-day-effective-from" type="date" min={scoped ? routeDate : businessDate} value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></label>
+          <label>生效起始日<input data-testid="internal-pay-day-effective-from" type="date" min={ruleDates.min} max={ruleDates.max} value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></label>
         </>) : days.map((day, index) => (
           <label key={index}>第 {index + 1} 个付账日<input data-testid={`internal-pay-day-day-${index + 1}`} type="number" min={1} max={28} value={day}
             onChange={(e) => setDays((prev) => prev.map((v, i) => (i === index ? e.target.value : v)))} /></label>
@@ -198,7 +205,7 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
         <label>工作日数<input data-testid="internal-pay-day-objection-days" type="number" min={0} value={policy.workingDays} onChange={(e) => setPolicy({ ...policy, workingDays: e.target.value })} /></label>
         <label>下限<input data-testid="internal-pay-day-objection-min" type="number" min={0} value={policy.minDays} onChange={(e) => setPolicy({ ...policy, minDays: e.target.value })} /></label>
         <label>上限<input data-testid="internal-pay-day-objection-max" type="number" min={0} value={policy.maxDays} onChange={(e) => setPolicy({ ...policy, maxDays: e.target.value })} /></label>
-        <label>生效起始日期<input data-testid="internal-pay-day-objection-effective-from" type="date" min={objectionMinDate} value={policy.effectiveFrom} onChange={(e) => setPolicy({ ...policy, effectiveFrom: e.target.value })} /></label>
+        <label>生效起始日期<input data-testid="internal-pay-day-objection-effective-from" type="date" min={objectionDates.min} max={objectionDates.max} value={policy.effectiveFrom} onChange={(e) => setPolicy({ ...policy, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="internal-pay-day-objection-save" disabled={busy} onClick={savePolicy}>保存异议期草案</PermissionButton>
       </div>
       {error ? <div className="admin-inline-error" data-testid="internal-pay-day-error">{error}</div> : null}

@@ -6,6 +6,7 @@ import java.time.Instant;
 /**
  * F-OPS-08 物业费逐户计费留痕（不退不补；UNIQUE(projectId,period,merchantId) 幂等）。
  * amountCent = round(ratePerSquareMeterCent × areaSquareMeter)，并联动生成 source_type='property_fee' 应收 ar_ap_items。
+ * rateId 为出账时所用的单价版本编号。
  */
 public record PropertyFeeBillRecord(
         String id,
@@ -14,6 +15,7 @@ public record PropertyFeeBillRecord(
         String merchantId,
         BigDecimal areaSquareMeter,
         long ratePerSquareMeterCent,
+        String rateId,
         long amountCent,
         String arApItemId,
         Instant createdAt

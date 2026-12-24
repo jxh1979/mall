@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.96",
+    "version": "V1.97",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -23024,7 +23024,10 @@
         ],
         "operationId": "upsertTerminalCanaryRollout",
         "summary": "开启或结束灰度试点",
-        "description": "开启后该「端 × 能力」进入试点期：白名单内的对象照常，白名单外一律关闭；上面任一层开关关闭仍然压倒灰度白名单。按 (terminal_type, capability_code) 唯一，重复提交即覆盖（天然幂等，不需幂等键）。写口限平台级主体。第十八批 BA 段第 270 条 270-R1（PGM:739）：terminal_canary.rollout_changed 元数据另记 previous_active（变更前是否在试点，该端×能力首次建行时记 false）。",
+        "description": "开启后该「端 × 能力」进入试点期：白名单内的对象照常，白名单外一律关闭；上面任一层开关关闭仍然压倒灰度白名单。按 (terminal_type, capability_code) 唯一，重复提交即覆盖（天然幂等，不需幂等键）。灰度一开，没列进试点的综合体全部关掉，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED（第十八批 GD 段第 1135 条 1135-R6，PGM:736、PGM:740）。第十八批 BA 段第 270 条 270-R1（PGM:739）：terminal_canary.rollout_changed 元数据另记 previous_active（变更前是否在试点，该端×能力首次建行时记 false）。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "terminal.switch.manage",
         "x-data-scope": "project-device",
         "x-terminal-allowed": [
@@ -23060,7 +23063,10 @@
         ],
         "operationId": "addTerminalCanaryTarget",
         "summary": "加入灰度白名单",
-        "description": "把一个试点对象（综合体项目/商户/业务系统/模块/端版本/设备）加进该灰度试点的白名单；按 (试点, 维度, 对象) 唯一，重复提交即覆盖。",
+        "description": "把一个试点对象（综合体项目/商户/业务系统/模块/端版本/设备）加进该灰度试点的白名单；按 (试点, 维度, 对象) 唯一，重复提交即覆盖。 没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED（第十八批 GD 段第 1135 条 1135-R6，PGM:736、PGM:740）。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "terminal.switch.manage",
         "x-data-scope": "project-device",
         "x-terminal-allowed": [
@@ -23104,7 +23110,10 @@
         ],
         "operationId": "archiveTerminalCanaryTarget",
         "summary": "移出灰度白名单（软删除）",
-        "description": "把一个试点对象移出白名单。删除=软删除铁律：行保留、填存档理由、可恢复（重新加回即复活）。注意方向：移出白名单是收紧，该对象随即被灰度关闭。",
+        "description": "把一个试点对象移出白名单。删除=软删除铁律：行保留、填存档理由、可恢复（重新加回即复活）。注意方向：移出白名单是收紧，该对象随即被灰度关闭。 没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED（第十八批 GD 段第 1135 条 1135-R6，PGM:736、PGM:740）。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "terminal.switch.manage",
         "x-data-scope": "project-device",
         "x-terminal-allowed": [
@@ -23357,7 +23366,10 @@
         ],
         "operationId": "updateCapabilitySwitch",
         "summary": "修改端能力开关",
-        "description": "后台修改终端能力开关（terminal_capability_switches）。capability_code 为自由取值，覆盖第三方/支付类预留开关，例如 payment.gateway.enabled（支付真实渠道总开关，默认关；关→收款/退款/会员自动续费走内部/占位结算 reserved，不调渠道、不阻塞；开→路由到渠道适配器，当前无真实厂商=占位 NOT_CONFIGURED，留接缝）。支付渠道开关/适配器的管理另受 finance.payment_gateway.manage 权限约束。第十四批 OBS-13-04（BSM 第 1598 行「下列三类不在可关闭范围内，不得按类或按条关闭」）：把不可关闭的短信事件开关（sms.notify.stored_value.topup/consume、sms.notify.stored_wine.expiring、sms.notify.bar_reservation.deposit_forfeited/deposit_refunded、sms.notify.merchant_fee.rent/utilities/property、sms.notify.points.bill）置为关闭一律 409 SMS_NOTIFICATION_NOT_CLOSABLE「该短信提醒属于不可关闭的通知，不能关闭」，记失败审计，开关保持原值；这些事件发送时不看总开关、域开关、事件开关。商户费用催缴另用 sms.notify.merchant_fee.*_dunning 事件开关，仍可关闭。第十八批 BA 段第 270 条 270-R1（PGM:739「开关配置的每一次变更——包括模块级开关——都必须记录变更人、变更时间、变更前后的取值与影响范围。」；PGM:742）：成功事件 terminal_switch.changed 的元数据记 previous_enabled（变更前取值；该号开关行不存在而新建时记 false）、enabled，以及保存后该行的 terminal_type、capability_code、scope_type、scope_id（影响范围）；同一幂等键重放不重复落事件。",
+        "description": "后台修改终端能力开关（terminal_capability_switches）。capability_code 为自由取值，覆盖第三方/支付类预留开关，例如 payment.gateway.enabled（支付真实渠道总开关，默认关；关→收款/退款/会员自动续费走内部/占位结算 reserved，不调渠道、不阻塞；开→路由到渠道适配器，当前无真实厂商=占位 NOT_CONFIGURED，留接缝）。支付渠道开关/适配器的管理另受 finance.payment_gateway.manage 权限约束。第十四批 OBS-13-04（BSM 第 1598 行「下列三类不在可关闭范围内，不得按类或按条关闭」）：把不可关闭的短信事件开关（sms.notify.stored_value.topup/consume、sms.notify.stored_wine.expiring、sms.notify.bar_reservation.deposit_forfeited/deposit_refunded、sms.notify.merchant_fee.rent/utilities/property、sms.notify.points.bill）置为关闭一律 409 SMS_NOTIFICATION_NOT_CLOSABLE「该短信提醒属于不可关闭的通知，不能关闭」，记失败审计，开关保持原值；这些事件发送时不看总开关、域开关、事件开关。商户费用催缴另用 sms.notify.merchant_fee.*_dunning 事件开关，仍可关闭。第十八批 BA 段第 270 条 270-R1（PGM:739「开关配置的每一次变更——包括模块级开关——都必须记录变更人、变更时间、变更前后的取值与影响范围。」；PGM:742）：成功事件 terminal_switch.changed 的元数据记 previous_enabled（变更前取值；该号开关行不存在而新建时记 false）、enabled，以及保存后该行的 terminal_type、capability_code、scope_type、scope_id（影响范围）；同一幂等键重放不重复落事件。 第十八批 GD 段第 1135 条 1135-R6（PGM:659；PGM:740）：端能力开关全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "terminal.switch.manage",
         "x-data-scope": "project-device",
         "x-terminal-allowed": [
@@ -25530,7 +25542,7 @@
         ],
         "operationId": "updateTicketQrRefreshConfig",
         "summary": "改全场统一动态码刷新间隔",
-        "description": "#172:刷新间隔全场统一,取值须能被 5 整除且 5≤x≤60;审计留痕,下一张凭证即用新窗口。 第十八批 BP 段第 354 条 354-R1（BSM:741「二维码按后台统一设置的刷新间隔自动刷新」）：商户账号（含派驻期内人员，即有商户号的）不能修改全场统一设置，403 TICKET_TYPE_SCOPE_FORBIDDEN「商户账号不能修改全场统一设置」；平台管理员与最高权限不受限。",
+        "description": "#172:刷新间隔全场统一,取值须能被 5 整除且 5≤x≤60;审计留痕,下一张凭证即用新窗口。 第十八批 GD 段第 1135 条 1135-R4（BSM:741「二维码按后台统一设置的刷新间隔自动刷新」；PGM:659）：全国通用，商户账号和没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED；平台管理员与最高权限不受限。",
         "x-permission": "ticket.product.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -25540,7 +25552,7 @@
         "x-audit-event-success": "ticket.qr_refresh_config.updated",
         "x-audit-event-failure": "ticket.qr_refresh_config.update_failed",
         "x-failure-codes": [
-          "TICKET_TYPE_SCOPE_FORBIDDEN"
+          "PLATFORM_SCOPE_REQUIRED"
         ],
         "requestBody": {
           "required": true,
@@ -31080,6 +31092,11 @@
         ],
         "operationId": "upsertMdmAppWhitelist",
         "summary": "新增或更新 MDM 应用白名单",
+        "description": "第十八批 GD 段第 1135 条 1135-R6（PGM:625；PGM:659）：适用某个综合体的条目须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；适用全国或某机型的，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。改已有条目时，原适用范围和新填的范围都核；重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "mdm.policy.manage",
         "x-data-scope": "project-device",
         "x-terminal-allowed": [
@@ -31175,6 +31192,11 @@
         ],
         "operationId": "upsertMdmSiteWhitelist",
         "summary": "新增或更新 MDM 网站白名单",
+        "description": "第十八批 GD 段第 1135 条 1135-R6（PGM:625；PGM:659）：适用某个综合体的条目须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；适用全国或某机型的，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。改已有条目时，原适用范围和新填的范围都核；重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "mdm.policy.manage",
         "x-data-scope": "project-device",
         "x-terminal-allowed": [
@@ -31471,8 +31493,8 @@
           "customer"
         ],
         "operationId": "listMemberLevels",
-        "summary": "会员等级配置列表",
-        "description": "第十八批 GB 段第 1100 条 1100-R7：每行带 min_upgrade_threshold、max_upgrade_threshold、min_point_multiplier_basis_points、max_point_multiplier_basis_points，没填过为空。",
+        "summary": "在用的会员等级列表",
+        "description": "第十八批 GB 段第 1100 条 1100-R7：每行带 min_upgrade_threshold、max_upgrade_threshold、min_point_multiplier_basis_points、max_point_multiplier_basis_points，没填过为空。 第十八批 GD 段第 1136 条 1136-R4：只列在用的一版（草案、待生效与已被替换的不列），每行另带 effective_from（改版前的旧行可能为空）、is_draft、updated_by。",
         "x-permission": "customer.loyalty.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -31505,7 +31527,7 @@
         ],
         "operationId": "listLoyaltyConfigMemberLevels",
         "summary": "会员等级档位配置列表（全平台）",
-        "description": "第十八批第 12 条（BSM 第 820 行「客人在全国任一项目的消费均计入该周期内的成长值计算」；第 821 行「积分获取倍率按等级递增（全国平台统一规定，门票积分不适用等级倍率）」）：会员等级档位全平台一套，不带 project_id。只列启用（status 为 active）的档位，按 level_rank 升序；data 为分页 items（id、level_code、level_name、level_rank、upgrade_threshold、point_multiplier_basis_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_upgrade_threshold、max_upgrade_threshold、min_point_multiplier_basis_points、max_point_multiplier_basis_points，没填过为空。",
+        "description": "第十八批第 12 条（BSM 第 820 行「客人在全国任一项目的消费均计入该周期内的成长值计算」；第 821 行「积分获取倍率按等级递增（全国平台统一规定，门票积分不适用等级倍率）」）：会员等级档位全平台一套，不带 project_id。按 level_rank 升序；data 为分页 items（id、level_code、level_name、level_rank、upgrade_threshold、point_multiplier_basis_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_upgrade_threshold、max_upgrade_threshold、min_point_multiplier_basis_points、max_point_multiplier_basis_points，没填过为空。 第十八批 GD 段第 1136 条 1136-R4、1136-R8：列出全部版本（撤回的草案除外），每行另带 effective_from（改版前的旧行可能为空）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名），status 为 active 在用或待复核、scheduled 已批准待生效、inactive 已被替换。",
         "x-permission": "customer.loyalty.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -31535,8 +31557,8 @@
           "customer"
         ],
         "operationId": "saveLoyaltyConfigMemberLevel",
-        "summary": "新增或更新会员等级档位（全平台，仅全国范围账号）",
-        "description": "第十八批第 12 条（BSM 第 820、821 行，同列表接口）：请求体 id 为空即新增，非空即按 id 更新（已停用、已归档的档位也可按 id 改回 active）。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：level_code 或 level_name 为空、level_rank 小于 0、upgrade_threshold 小于 0、point_multiplier_basis_points 小于 1、status 不在 active、inactive、archived 之内，400 VALIDATION_FAILED（status 不填按 active）；新增时 level_code 已存在（含已停用、已归档的档位）409 LOYALTY_CONFIG_DUPLICATE；更新的 id 不存在 404 LOYALTY_CONFIG_NOT_FOUND。成功时 data 为保存后的档位（字段同列表项；按 id 更新时 created_at 为本次请求时间，以列表为准），留痕 customer.member_level.saved（含 level_code）；权限码通过后的各项拒绝留痕 customer.member_level.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：升级门槛带 min_upgrade_threshold、max_upgrade_threshold（下限不小于 0），积分倍率带 min_point_multiplier_basis_points、max_point_multiplier_basis_points（下限至少 1）；status 为 active 时两对都必填，其他状态可不填、填了照核；缺一个或越界返回 400 VALIDATION_FAILED。返回带这四项；成功留痕另写门槛、倍率与上下限。",
+        "summary": "提交会员等级档位（草案，全平台，仅全国范围账号）",
+        "description": "第十八批第 12 条（BSM 第 820、821 行，同列表接口）：同一 level_code 再提交就是新的一版。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：level_code 或 level_name 为空、level_rank 小于 0、upgrade_threshold 小于 0、point_multiplier_basis_points 小于 1，400 VALIDATION_FAILED。成功时 data 为保存后的档位（字段同列表项，不带 updated_by_name），留痕 customer.member_level.saved（含 level_code）；权限码通过后的各项拒绝留痕 customer.member_level.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：升级门槛带 min_upgrade_threshold、max_upgrade_threshold（下限不小于 0），积分倍率带 min_point_multiplier_basis_points、max_point_multiplier_basis_points（下限至少 1），两对都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这四项；成功留痕另写门槛、倍率与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一等级编码只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=member_level）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。会员固定六个等级（BSM:820），再提第七个编码 400 VALIDATION_FAILED「会员固定六个等级，不能再加」。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：保存时把别的等级待复核的草案当作已批准一起比，在这一版会用到的日子里，倍率须高于前一级、低于后一级，相同或排序重复也不行，否则 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级；转正时只和已批准的比。成功留痕另写 effective_from。",
         "x-permission": "customer.loyalty.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -31556,20 +31578,18 @@
                   "level_name",
                   "level_rank",
                   "upgrade_threshold",
-                  "point_multiplier_basis_points"
+                  "point_multiplier_basis_points",
+                  "min_upgrade_threshold",
+                  "max_upgrade_threshold",
+                  "min_point_multiplier_basis_points",
+                  "max_point_multiplier_basis_points",
+                  "effective_from"
                 ],
                 "properties": {
-                  "id": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "为空即新增；非空即按 id 更新已有档位。"
-                  },
                   "level_code": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "等级编码，全平台唯一。"
+                    "description": "等级编码；已有的编码再提交就是新的一版。"
                   },
                   "level_name": {
                     "type": "string",
@@ -31587,22 +31607,16 @@
                     "description": "升级门槛，即滚动统计周期内的成长值。"
                   },
                   "min_upgrade_threshold": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int64",
                     "minimum": 0,
-                    "description": "升级门槛的下限（成长值），与上限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "升级门槛的下限（成长值），与上限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
                   "max_upgrade_threshold": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int64",
                     "minimum": 0,
-                    "description": "升级门槛的上限（成长值），与下限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "升级门槛的上限（成长值），与下限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
                   "point_multiplier_basis_points": {
                     "type": "integer",
@@ -31610,31 +31624,21 @@
                     "description": "该等级积分倍率（万分比，10000 即 1.0 倍）。"
                   },
                   "min_point_multiplier_basis_points": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int32",
                     "minimum": 1,
-                    "description": "积分倍率的下限（万分比），与上限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "积分倍率的下限（万分比），与上限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
                   "max_point_multiplier_basis_points": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int32",
                     "minimum": 1,
-                    "description": "积分倍率的上限（万分比），与下限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "积分倍率的上限（万分比），与下限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
-                  "status": {
+                  "effective_from": {
                     "type": "string",
-                    "enum": [
-                      "active",
-                      "inactive",
-                      "archived"
-                    ],
-                    "description": "不填按 active。"
+                    "format": "date",
+                    "description": "生效起始日期，不早于该范围当前营业日。"
                   }
                 }
               }
@@ -31654,9 +31658,6 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -31668,8 +31669,7 @@
         "x-failure-codes": [
           "FORBIDDEN",
           "VALIDATION_FAILED",
-          "LOYALTY_CONFIG_DUPLICATE",
-          "LOYALTY_CONFIG_NOT_FOUND"
+          "MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING"
         ]
       }
     },
@@ -31680,7 +31680,7 @@
         ],
         "operationId": "listLoyaltyConfigCheckInTiers",
         "summary": "连续签到阶梯配置列表（全平台与综合体）",
-        "description": "连续签到阶梯分全平台档位（project_id 为空，签到发奖只取这一类）和综合体档位。平台管理员按 project_id 参数查；其他账号带了 project_id 且该项目在 customer.loyalty.view 可触及范围内的按它查，否则按本人所属项目查（第十八批 E 段第 19 条）；本人项目也不在该码可触及范围内（该码只经逐个勾选别的项目的角色持有）的 403 PROJECT_SCOPE_MISMATCH，不回退本人项目；账号未归属项目 403 PROJECT_SCOPE_REQUIRED。返回该项目与全平台缺省（project_id 为空）的启用档位，按 streak_days 升序；平台管理员不带 project_id 时只出全平台缺省档位。data 为分页 items（id、project_id、streak_days、award_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_award_points、max_award_points，没填过为空。",
+        "description": "连续签到阶梯分全平台档位（project_id 为空，签到发奖只取这一类）和综合体档位。平台管理员按 project_id 参数查；其他账号带了 project_id 且该项目在 customer.loyalty.view 可触及范围内的按它查，否则按本人所属项目查（第十八批 E 段第 19 条）；本人项目也不在该码可触及范围内（该码只经逐个勾选别的项目的角色持有）的 403 PROJECT_SCOPE_MISMATCH，不回退本人项目；账号未归属项目 403 PROJECT_SCOPE_REQUIRED。返回该项目与全平台缺省（project_id 为空）的档位，按 streak_days 升序；平台管理员不带 project_id 时只出全平台缺省档位。data 为分页 items（id、project_id、streak_days、award_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_award_points、max_award_points，没填过为空。 第十八批 GD 段第 1136 条 1136-R4、1136-R8：列出全部版本（撤回的草案除外），每行另带 effective_from（改版前的旧行可能为空）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名），status 为 active 在用或待复核、scheduled 已批准待生效、inactive 已被替换。",
         "x-permission": "customer.loyalty.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -31725,8 +31725,8 @@
           "customer"
         ],
         "operationId": "saveLoyaltyConfigCheckInTier",
-        "summary": "新增或更新连续签到阶梯",
-        "description": "请求体 id 为空即新增，非空即按 id 更新（目标档位须属于解析出的项目，解析为全平台的只能改全平台档位，已停用的档位也可按 id 改回 active）。缺 customer.loyalty.manage 403 PERMISSION_DENIED。项目：不带 project_id 且账号有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色持有 customer.loyalty.manage）的写成全平台档位（第十八批 FY 段第 1091 条 1091-R5）；平台管理员带了的写到该项目；其他账号带了 project_id 且该项目在 customer.loyalty.manage 可触及范围内的写到该项目，否则写入本人所属项目（第十八批 E 段第 19 条）；本人项目也不在该码可触及范围内（该码只经逐个勾选别的项目的角色持有）的 403 PROJECT_SCOPE_MISMATCH，不回退本人项目；账号未归属项目 403 PROJECT_SCOPE_REQUIRED。streak_days 小于 1、award_points 小于 0、status 不在 active、inactive 之内，400 VALIDATION_FAILED（status 不填按 active）；新增时该项目（或全平台）已有同一 streak_days 的档位（含已停用的）409 LOYALTY_CONFIG_DUPLICATE；更新的 id 不在该项目（或全平台）档位内 404 LOYALTY_CONFIG_NOT_FOUND。成功时 data 为保存后的档位（字段同列表项；按 id 更新时 created_at 为本次请求时间，以列表为准），留痕 customer.check_in_tier.saved（含 streak_days，综合体档位另含 project_id）；权限码通过后的各项拒绝留痕 customer.check_in_tier.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：奖励积分带 min_award_points、max_award_points（下限不小于 0），status 为 active 时必填，为 inactive 时可不填、填了照核；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写奖励积分与上下限。",
+        "summary": "提交连续签到阶梯（草案）",
+        "description": "同一项目（或全平台）同一 streak_days 再提交就是新的一版。缺 customer.loyalty.manage 403 PERMISSION_DENIED。项目：不带 project_id 且账号有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色持有 customer.loyalty.manage）的写成全平台档位（第十八批 FY 段第 1091 条 1091-R5）；平台管理员带了的写到该项目；其他账号带了 project_id 且该项目在 customer.loyalty.manage 可触及范围内的写到该项目，否则写入本人所属项目（第十八批 E 段第 19 条）；本人项目也不在该码可触及范围内（该码只经逐个勾选别的项目的角色持有）的 403 PROJECT_SCOPE_MISMATCH，不回退本人项目；账号未归属项目 403 PROJECT_SCOPE_REQUIRED。streak_days 小于 1、award_points 小于 0，400 VALIDATION_FAILED。成功时 data 为保存后的档位（字段同列表项，不带 updated_by_name），留痕 customer.check_in_tier.saved（含 streak_days，综合体档位另含 project_id）；权限码通过后的各项拒绝留痕 customer.check_in_tier.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：奖励积分带 min_award_points、max_award_points（下限不小于 0），都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写奖励积分与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一项目（或全平台）同一天数只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=check_in_tier）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。某一档不想单独送，就填成和前一档一样，第一档填 0。成功留痕另写 effective_from。",
         "x-permission": "customer.loyalty.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -31743,16 +31743,12 @@
                 "type": "object",
                 "required": [
                   "streak_days",
-                  "award_points"
+                  "award_points",
+                  "min_award_points",
+                  "max_award_points",
+                  "effective_from"
                 ],
                 "properties": {
-                  "id": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "为空即新增；非空即按 id 更新已有档位。"
-                  },
                   "project_id": {
                     "type": [
                       "string",
@@ -31763,7 +31759,7 @@
                   "streak_days": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "连续签到天数，同一项目内唯一，全平台档位之间也唯一。"
+                    "description": "连续签到天数；同一项目（或全平台）同一天数再提交就是新的一版。"
                   },
                   "award_points": {
                     "type": "integer",
@@ -31771,30 +31767,21 @@
                     "description": "达到该连续天数时奖励的积分。"
                   },
                   "min_award_points": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int64",
                     "minimum": 0,
-                    "description": "奖励积分的下限（积分），与上限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "奖励积分的下限（积分），与上限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
                   "max_award_points": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int64",
                     "minimum": 0,
-                    "description": "奖励积分的上限（积分），与下限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "奖励积分的上限（积分），与下限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
-                  "status": {
+                  "effective_from": {
                     "type": "string",
-                    "enum": [
-                      "active",
-                      "inactive"
-                    ],
-                    "description": "不填按 active。"
+                    "format": "date",
+                    "description": "生效起始日期，不早于该范围当前营业日。"
                   }
                 }
               }
@@ -31814,9 +31801,6 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -31828,9 +31812,7 @@
         "x-failure-codes": [
           "PROJECT_SCOPE_REQUIRED",
           "PROJECT_SCOPE_MISMATCH",
-          "VALIDATION_FAILED",
-          "LOYALTY_CONFIG_DUPLICATE",
-          "LOYALTY_CONFIG_NOT_FOUND"
+          "VALIDATION_FAILED"
         ]
       }
     },
@@ -31841,7 +31823,7 @@
         ],
         "operationId": "listLoyaltyConfigBirthdayRules",
         "summary": "生日加倍规则配置列表（全平台）",
-        "description": "第十八批第 12 条同根（BSM 第 831 行与 ENUM 第 87 行「生日倍率与生日窗口全国平台统一规定，不按项目分别配置」）：生日加倍规则全平台一套，不带 project_id。只列启用（status 为 active）的规则，按 multiplier_basis_points 降序；data 为分页 items（id、rule_name、window_type、multiplier_basis_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_multiplier_basis_points、max_multiplier_basis_points，没填过为空。",
+        "description": "第十八批第 12 条同根（BSM 第 831 行与 ENUM 第 87 行「生日倍率与生日窗口全国平台统一规定，不按项目分别配置」）：生日加倍规则全平台一套，不带 project_id。data 为分页 items（id、rule_name、window_type、multiplier_basis_points、status、created_at、updated_at）与 page、page_size、total。缺 customer.loyalty.view 时 403 PERMISSION_DENIED。 第十八批 GB 段第 1100 条 1100-R7：每行另带 min_multiplier_basis_points、max_multiplier_basis_points，没填过为空。 第十八批 GD 段第 1136 条 1136-R4、1136-R8：列出全部版本（撤回的草案除外），每行另带 effective_from（改版前的旧行可能为空）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名），status 为 active 在用或待复核、scheduled 已批准待生效、inactive 已被替换。",
         "x-permission": "customer.loyalty.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -31871,8 +31853,8 @@
           "customer"
         ],
         "operationId": "saveLoyaltyConfigBirthdayRule",
-        "summary": "新增或更新生日加倍规则（全平台，仅全国范围账号）",
-        "description": "第十八批第 12 条同根（BSM 第 831 行与 ENUM 第 87 行，同列表接口）：请求体 id 为空即新增，非空即按 id 更新（已停用的规则也可按 id 改回 active）。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：rule_name 为空、window_type 不在 birthday_day（仅生日当天）、birthday_month（生日当月）之内、multiplier_basis_points 小于 10001、status 不在 active、inactive 之内，400 VALIDATION_FAILED（status 不填按 active）；新增时 rule_name 已存在（含已停用的规则）409 LOYALTY_CONFIG_DUPLICATE；更新的 id 不存在 404 LOYALTY_CONFIG_NOT_FOUND。成功时 data 为保存后的规则（字段同列表项；按 id 更新时 created_at 为本次请求时间，以列表为准），留痕 customer.birthday_rule.saved（含 window_type）；权限码通过后的各项拒绝留痕 customer.birthday_rule.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：生日倍率带 min_multiplier_basis_points、max_multiplier_basis_points（下限至少 10001，即高于 1 倍），status 为 active 时必填，为 inactive 时可不填、填了照核；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写倍率与上下限。",
+        "summary": "提交生日加倍规则（草案，全平台，仅全国范围账号）",
+        "description": "第十八批第 12 条同根（BSM 第 831 行与 ENUM 第 87 行，同列表接口）：全平台只有一份规则，再提交就是新的一版，改名也是。先校验权限与范围：缺 customer.loyalty.manage 403 PERMISSION_DENIED；账号没有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色才有）403 FORBIDDEN。再校验请求内容：rule_name 为空、window_type 不在 birthday_day（仅生日当天）、birthday_month（生日当月）之内、multiplier_basis_points 小于 10001，400 VALIDATION_FAILED。成功时 data 为保存后的规则（字段同列表项，不带 updated_by_name），留痕 customer.birthday_rule.saved（含 window_type）；权限码通过后的各项拒绝留痕 customer.birthday_rule.save_failed（含错误码）。 第十八批 GB 段第 1100 条 1100-R7（BSM:521；规矩 112）：生日倍率带 min_multiplier_basis_points、max_multiplier_basis_points（下限至少 10001，即高于 1 倍），都必填；缺一个或越界返回 400 VALIDATION_FAILED。返回带这两项；成功留痕另写倍率与上下限。 第十八批 GD 段第 1136 条 1136-R4（BSM:521「每次改动生成新版本，必须填写生效起始日期」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=birthday_rule）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。成功留痕另写 effective_from。",
         "x-permission": "customer.loyalty.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -31890,20 +31872,16 @@
                 "required": [
                   "rule_name",
                   "window_type",
-                  "multiplier_basis_points"
+                  "multiplier_basis_points",
+                  "min_multiplier_basis_points",
+                  "max_multiplier_basis_points",
+                  "effective_from"
                 ],
                 "properties": {
-                  "id": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "为空即新增；非空即按 id 更新已有规则。"
-                  },
                   "rule_name": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "规则名称，全平台唯一。"
+                    "description": "规则名称。"
                   },
                   "window_type": {
                     "type": "string",
@@ -31919,30 +31897,21 @@
                     "description": "生日倍率（万分比，须大于 10000，如 20000 即 2.0 倍）。"
                   },
                   "min_multiplier_basis_points": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int32",
                     "minimum": 10001,
-                    "description": "生日倍率的下限（万分比，须大于 10000），与上限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "生日倍率的下限（万分比，须大于 10000），与上限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
                   "max_multiplier_basis_points": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
+                    "type": "integer",
                     "format": "int32",
                     "minimum": 10001,
-                    "description": "生日倍率的上限（万分比，须大于 10000），与下限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；其他状态可都不填，填了照核。"
+                    "description": "生日倍率的上限（万分比，须大于 10000），与下限同时填写，下限不大于取值、取值不大于上限。必填。"
                   },
-                  "status": {
+                  "effective_from": {
                     "type": "string",
-                    "enum": [
-                      "active",
-                      "inactive"
-                    ],
-                    "description": "不填按 active。"
+                    "format": "date",
+                    "description": "生效起始日期，不早于该范围当前营业日。"
                   }
                 }
               }
@@ -31962,9 +31931,6 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -31975,9 +31941,7 @@
         "x-auth-context": "staff-token",
         "x-failure-codes": [
           "FORBIDDEN",
-          "VALIDATION_FAILED",
-          "LOYALTY_CONFIG_DUPLICATE",
-          "LOYALTY_CONFIG_NOT_FOUND"
+          "VALIDATION_FAILED"
         ]
       }
     },
@@ -45716,8 +45680,8 @@
           "finance"
         ],
         "operationId": "createPropertyFeeRate",
-        "summary": "维护物业费费率（项目级、可按期）",
-        "description": "第十八批 BC 段第 368 条 368-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：费率没有商户维度，project_id 须在 finance.property_fee.manage 可触及范围内（平台管理员、最高权限全部；可跨项目角色按勾选），否则 403 CROSS_PROJECT_FORBIDDEN，失败留痕 finance_property_fee.rate_set_failed。 第十八批 GB 段第 1100 条 1100-R2（BSM:521；规矩 112）：单价连同 min_rate_per_square_meter_cent、max_rate_per_square_meter_cent 一起填，须 0 ≤ 下限 ≤ 单价 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED，单价为 0 也要填；status=inactive 时两项可都不填，填了照核。返回与列表带这两项；成功留痕写明单价与上下限。",
+        "summary": "提交物业费单价（按综合体，按生效起始日期起用）",
+        "description": "第十八批 BC 段第 368 条 368-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：费率没有商户维度，project_id 须在 finance.property_fee.manage 可触及范围内（平台管理员、最高权限全部；可跨项目角色按勾选），否则 403 CROSS_PROJECT_FORBIDDEN，失败留痕 finance_property_fee.rate_set_failed。 第十八批 GB 段第 1100 条 1100-R2（BSM:521；规矩 112）：单价连同 min_rate_per_square_meter_cent、max_rate_per_square_meter_cent 一起填，须 0 ≤ 下限 ≤ 单价 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED，单价为 0 也要填。返回与列表带这两项；成功留痕写明单价与上下限。 第十八批 GD 段第 1136 条 1136-R1、1136-R2（BSM:521；BSM:1759「按项目公司设物业费单价（每平米单价，可设生效起始期）」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=property_fee_rate）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。请求不再有 effective_period、status。成功留痕另写 effective_from。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.property_fee.manage",
         "x-data-scope": "project",
@@ -45756,8 +45720,8 @@
           "finance"
         ],
         "operationId": "listPropertyFeeRates",
-        "summary": "列出某项目的物业费费率",
-        "description": "第十八批 BC 段第 368 条 368-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：费率没有商户维度，project_id 须在 finance.property_fee.manage 可触及范围内（平台管理员、最高权限全部；可跨项目角色按勾选），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 GB 段第 1100 条 1100-R2：每行另带 min_rate_per_square_meter_cent、max_rate_per_square_meter_cent（分），没填过为空。",
+        "summary": "列出某综合体的物业费单价各版",
+        "description": "第十八批 BC 段第 368 条 368-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：费率没有商户维度，project_id 须在 finance.property_fee.manage 可触及范围内（平台管理员、最高权限全部；可跨项目角色按勾选），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 GB 段第 1100 条 1100-R2：每行另带 min_rate_per_square_meter_cent、max_rate_per_square_meter_cent（分），没填过为空。 第十八批 GD 段第 1136 条 1136-R2、1136-R8：列出全部版本（撤回的草案除外），生效起始日期晚的在前，同一天的后启用的在前；每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.property_fee.manage",
         "x-data-scope": "project",
@@ -45805,7 +45769,7 @@
         ],
         "operationId": "billPropertyFee",
         "summary": "物业费按期计费（每平米固定单价 × 面积，不退不补）",
-        "description": "第十八批 AZ 段第 349 条 349-R1（PGM:420 城市项目公司「只负责资产、场地、物业、租赁、直接管理的第三方商户」；PGM:664「商户费用账单出账……由该酒吧对应的财务 BP 负责」；BSM:1758「生成的物业费账单在应收应付台账按「来源＝物业费」查询」）：商户账号只能为本商户出账，他商户 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须按 finance.property_fee.manage 可触及的项目覆盖所出账项目（平台管理员不限），否则 403 CROSS_PROJECT_FORBIDDEN「无权为其他项目出物业费账单」，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。物业费应收带所出账项目，项目财务在应收应付台账按来源＝物业费（property_fee）查看与登记收款。",
+        "description": "第十八批 AZ 段第 349 条 349-R1（PGM:420 城市项目公司「只负责资产、场地、物业、租赁、直接管理的第三方商户」；PGM:664「商户费用账单出账……由该酒吧对应的财务 BP 负责」；BSM:1758「生成的物业费账单在应收应付台账按「来源＝物业费」查询」）：商户账号只能为本商户出账，他商户 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须按 finance.property_fee.manage 可触及的项目覆盖所出账项目（平台管理员不限），否则 403 CROSS_PROJECT_FORBIDDEN「无权为其他项目出物业费账单」，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。物业费应收带所出账项目，项目财务在应收应付台账按来源＝物业费（property_fee）查看与登记收款。 第十八批 GD 段第 1136 条 1136-R2（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算；每一笔单据在生成时就把所用配置版本固化在单上」）：单价取账期 1 号及之前起用的最晚一版，一版都没有的取当月内最早起用的一版，同一天起用的取后批准的；草案、批了但没用过就被替换的不算，没有可用的一版照旧拒绝。返回每行另带 rate_id（所用单价版本），已出过的账单不重算。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.property_fee.manage",
         "x-data-scope": "project-merchant",
@@ -46784,7 +46748,10 @@
         ],
         "operationId": "listRefundAuthorityLimits",
         "summary": "查询退款自助额度配置",
-        "description": "第十八批 GB 段第 1100 条 1100-R6：每行另带 min_limit_amount_cent、max_limit_amount_cent（分），没填过为空。",
+        "description": "第十八批 GB 段第 1100 条 1100-R6：每行另带 min_limit_amount_cent、max_limit_amount_cent（分），没填过为空。 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。",
+        "x-failure-codes": [
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "refund.authority.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -46801,7 +46768,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "综合体项目隔离键（传则按该综合体+全局过滤，不传为平台全量）"
+            "description": "综合体编号；传了列该综合体与全国通用的，不传列全国通用的和本人够得着的各综合体的"
           }
         ],
         "responses": {
@@ -46822,8 +46789,12 @@
           "finance"
         ],
         "operationId": "upsertRefundAuthorityLimit",
-        "summary": "新增或更新退款自助额度",
-        "description": "第十八批 GB 段第 1100 条 1100-R6（BSM:521；规矩 112）：额度连同 min_limit_amount_cent、max_limit_amount_cent 一起填，须 0 ≤ 下限 ≤ 额度 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED；status=inactive 时两项可都不填，填了照核。返回与成功留痕带这两项。",
+        "summary": "提交退款自助额度（草案）",
+        "description": "第十八批 GB 段第 1100 条 1100-R6（BSM:521；规矩 112）：额度连同 min_limit_amount_cent、max_limit_amount_cent 一起填，须 0 ≤ 下限 ≤ 额度 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED。返回与成功留痕带这两项。 第十八批 GD 段第 1135 条 1135-R5（PGM:659）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。第 1136 条 1136-R3（BSM:521「各种费率（物业费、租金、分摊）、退款与授权的额度上限」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一授权主体、退款域、综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=refund_authority_limit）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。要收回额度就提交额度为 0 的一版。请求不再有 status。成功留痕另写 effective_from。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "refund.authority.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -46840,6 +46811,9 @@
             "$ref": "#/components/responses/Success"
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -46859,6 +46833,10 @@
         ],
         "operationId": "listRefundAutoRules",
         "summary": "查询退款自动放行规则配置",
+        "description": "第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。",
+        "x-failure-codes": [
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "refund.authority.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -46875,7 +46853,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "综合体项目隔离键（传则按该综合体+全局过滤，不传为平台全量）"
+            "description": "综合体编号；传了列该综合体与全国通用的，不传列全国通用的和本人够得着的各综合体的"
           }
         ],
         "responses": {
@@ -46896,7 +46874,12 @@
           "finance"
         ],
         "operationId": "upsertRefundAutoRule",
-        "summary": "新增或更新退款自动放行规则",
+        "summary": "提交退款自动放行规则（草案）",
+        "description": "第十八批 GD 段第 1135 条 1135-R5（PGM:659）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。第 1136 条 1136-R3（BSM:521「各种费率（物业费、租金、分摊）、退款与授权的额度上限」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一退款域、规则类型、综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=refund_auto_rule）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。要停用规则就提交 enabled 为 false 的一版。请求不再有 status。成功留痕另写 effective_from。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "refund.authority.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -46913,6 +46896,9 @@
             "$ref": "#/components/responses/Success"
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -47384,7 +47370,10 @@
         ],
         "operationId": "upsertOperatingParams",
         "summary": "新增或更新综合体经营参数（坪效面积）",
-        "description": "T4.2：按 project_id upsert 可经营面积（高敏：决定坪效口径分母），落审计 operating_params.changed。",
+        "description": "T4.2：按 project_id upsert 可经营面积（高敏：决定坪效口径分母），落审计 operating_params.changed。 第十八批 GD 段第 1135 条 1135-R6（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：须够得着所填综合体，否则 403 CROSS_PROJECT_FORBIDDEN。",
+        "x-failure-codes": [
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "analytics.operating_params.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -47401,6 +47390,9 @@
             "$ref": "#/components/responses/Success"
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -47607,7 +47599,10 @@
         ],
         "operationId": "updateAiThresholds",
         "summary": "维护 AI/对标阈值",
-        "description": "V218:更新 AI采纳置信度 + 对标偏离线(均∈[0,1]);阈值变更改配置不改代码。",
+        "description": "V218:更新 AI采纳置信度 + 对标偏离线(均∈[0,1]);阈值变更改配置不改代码。 第十八批 GD 段第 1135 条 1135-R6（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "analytics.operating_params.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -47792,7 +47787,11 @@
         ],
         "operationId": "upsertRevenueAttributionRule",
         "summary": "维护商户收入归因口径规则",
-        "description": "V221:upsert 一条归因口径(attribution_mode gross|share_bps|exclude / refund_attribution net_deduct|ignore);口径变更改配置不改代码。规则落草案，经 settlementConfigActivateDraft（config_type=attribution_rule）他人复核转正后才生效。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的 status=active 规则在同一事务里即转正，响应 is_draft=false；status=inactive 的只存草案。",
+        "description": "V221:upsert 一条归因口径(attribution_mode gross|share_bps|exclude / refund_attribution net_deduct|ignore);口径变更改配置不改代码。规则落草案，经 settlementConfigActivateDraft（config_type=attribution_rule）他人复核转正后才生效。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的 status=active 规则在同一事务里即转正，响应 is_draft=false；status=inactive 的只存草案。 第十八批 GD 段第 1135 条 1135-R6（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：默认规则全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED；商户特例须够得着商户所属综合体，否则 403 CROSS_PROJECT_FORBIDDEN。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "analytics.operating_params.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -58880,7 +58879,10 @@
         ],
         "operationId": "updateAnomalyConfig",
         "summary": "改指标异常检测阈值",
-        "description": "校验 0<下限<=可疑线<=高风险线<=上限,否则 400 VALIDATION_FAILED(第十八批 FY 段第 1091 条 1091-R9,BSM:521、BSM:1834);审计留痕;ETL 下一轮检测即用新阈值。",
+        "description": "校验 0<下限<=可疑线<=高风险线<=上限,否则 400 VALIDATION_FAILED(第十八批 FY 段第 1091 条 1091-R9,BSM:521、BSM:1834);审计留痕;ETL 下一轮检测即用新阈值。 第十八批 GD 段第 1135 条 1135-R6（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "analytics.operating_params.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -59004,7 +59006,10 @@
         ],
         "operationId": "upsertHolidayPeriod",
         "summary": "手动录入节假日区间",
-        "description": "同名同年幂等覆盖;审计留痕。",
+        "description": "同名同年幂等覆盖;审计留痕。 第十八批 GD 段第 1135 条 1135-R6（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "analytics.operating_params.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -59083,7 +59088,10 @@
         ],
         "operationId": "fetchHolidayCalendar",
         "summary": "从 URL 抓取节假日日历",
-        "description": "H1(2026-07-02 拍板):支持 holiday-cn JSON 格式({days:[{name,date,isOffDay}]}); 抓取失败(内网不通/格式不符)不动既有日历,提示手动录入兜底;审计记录 URL 与导入数。",
+        "description": "H1(2026-07-02 拍板):支持 holiday-cn JSON 格式({days:[{name,date,isOffDay}]}); 抓取失败(内网不通/格式不符)不动既有日历,提示手动录入兜底;审计记录 URL 与导入数。 第十八批 GD 段第 1135 条 1135-R6（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-permission": "analytics.operating_params.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -75561,7 +75569,7 @@
         ],
         "operationId": "settlementConfigOverview",
         "summary": "结算配置中心总览",
-        "description": "平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。 第十八批 DZ 段第 727 条。commission_notice_periods 列出正常营业酒吧的 merchant_id、merchant_name、notice_days、min_days、max_days，未配置时天数及上下限为空。待复核通告期草案的 config_group 为 commission_notice_period。 第十八批 FY 段第 1091 条 1091-R8：platform_defaults 里 key 为 commission_rate_sales、commission_rate_non_sales 的两项，value 写成「提成率（下限 a，上限 b）」，没填过的写「提成率（上下限未配置）」，数都是万分比；草案队列 config_group 为 commission_rate 的 summary 同样带「（下限 a，上限 b）」。 第十八批 GB 段第 1100 条 1100-R4、1100-R5：platform_defaults 里 key 为 comprehensive_service_fee 的一项，value 带单位和上下限，如「700 万分比（下限 a 万分比～上限 b 万分比）」「固定额 N 分（下限 a 分～上限 b 分）」，没填过的写「（上下限未配置）」；草案队列 config_group 为 comprehensive_service_fee、channel_fee 的 summary 带「（下限 a，上限 b）」。",
+        "description": "平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。 第十八批 DZ 段第 727 条。commission_notice_periods 列出正常营业酒吧的 merchant_id、merchant_name、notice_days、min_days、max_days，未配置时天数及上下限为空。待复核通告期草案的 config_group 为 commission_notice_period。 第十八批 FY 段第 1091 条 1091-R8：platform_defaults 里 key 为 commission_rate_sales、commission_rate_non_sales 的两项，value 写成「提成率（下限 a，上限 b）」，没填过的写「提成率（上下限未配置）」，数都是万分比；草案队列 config_group 为 commission_rate 的 summary 同样带「（下限 a，上限 b）」。 第十八批 GB 段第 1100 条 1100-R4、1100-R5：platform_defaults 里 key 为 comprehensive_service_fee 的一项，value 带单位和上下限，如「700 万分比（下限 a 万分比～上限 b 万分比）」「固定额 N 分（下限 a 分～上限 b 分）」，没填过的写「（上下限未配置）」；草案队列 config_group 为 comprehensive_service_fee、channel_fee 的 summary 带「（下限 a，上限 b）」。 第十八批 GD 段第 1139 条 1139-R1：新增 effective_date_ranges，列出在用的各综合体生效日期范围，每条 project_id、project_name、earliest_days、latest_days、effective_from。第 1135 条 1135-R8（PGM:659）：effective_date_ranges、commission_notice_periods 与 pending_drafts 都只列 settlement.config.view 够得着的综合体，全国通用的草案有查看权限就列出；pending_drafts 每条另带 project_id（空为全国通用）与 can_handle（本人能否转正，与转正接口同一判断，内部结算价按域主管公司判、能办的就列出），pending_draft_count 为过滤后的条数。第 1136 条 1136-R1：草案队列的 config_group 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、refund_auto_rule（退款自动放行规则）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），都给生效时机四键。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.view",
         "x-data-scope": "platform",
@@ -75593,7 +75601,7 @@
         ],
         "operationId": "settlementConfigScopeBusinessDate",
         "summary": "配置范围的当前营业日（生效起始日期最早可选日）",
-        "description": "第十八批 DR 段第 622 条 622-R7（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；ENUM:187 营业日；2026-12-15 18DR 控制席判定第 3、4 点）：返回该配置范围的当前营业日 data.business_date（年-月-日），供结算配置中心各类、内部结算价、通票分账通告期、非积分商户账单异议期、分红方案与服务目录管理费草案（第十八批 FS 段第 731 条）的生效起始日期框作最早可选日。口径：带 merchant_id 的按该商户营业日（酒吧按该酒吧，其他商户按所属综合体）；不带商户、带 project_id 的按该综合体营业日；都不带为平台默认营业日；与各落草案接口的 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」是同一判断。范围（PGM:528 红线④，按保存口同一判法）：最高权限不受限；其余账号中，商户账号只能查本商户、只核本商户（同 settlementConfigUpsertInternalPriceItem 的提交人范围；挂在已批准经营项目上的商户员工、挂在经营主体公司的自营商户员工查本商户同样可查），merchant_id 是别家商户的 403 CROSS_MERCHANT_FORBIDDEN「无权操作其他商户的数据」；所带 project_id，以及非商户账号所带商户的所属项目，须在本人持有的 settlement.config.manage、settlement.internal_price.submit、finance.dividend.manage 任一权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN「所选项目不在本权限可触及的项目范围内」；不带参数给平台默认营业日、不核范围。登录即可，不另设权限码；只读，不记审计。",
+        "description": "第十八批 DR 段第 622 条 622-R7（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；ENUM:187 营业日；2026-12-15 18DR 控制席判定第 3、4 点）：返回该配置范围的当前营业日 data.business_date（年-月-日），供结算配置中心各类、内部结算价、通票分账通告期、非积分商户账单异议期、分红方案与服务目录管理费草案（第十八批 FS 段第 731 条）的生效起始日期框作最早可选日。口径：带 merchant_id 的按该商户营业日（酒吧按该酒吧，其他商户按所属综合体）；不带商户、带 project_id 的按该综合体营业日；都不带为平台默认营业日；与各落草案接口的 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」是同一判断。范围（PGM:528 红线④，按保存口同一判法）：最高权限不受限；其余账号中，商户账号只能查本商户、只核本商户（同 settlementConfigUpsertInternalPriceItem 的提交人范围；挂在已批准经营项目上的商户员工、挂在经营主体公司的自营商户员工查本商户同样可查），merchant_id 是别家商户的 403 CROSS_MERCHANT_FORBIDDEN「无权操作其他商户的数据」；所带 project_id（没带的取非商户账号所带商户的所属项目）须在本人持有的 settlement.config.manage、settlement.internal_price.submit、finance.dividend.manage、finance.property_fee.manage、refund.authority.manage、customer.loyalty.manage 任一权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN「所选项目不在本权限可触及的项目范围内」；不带参数给平台默认营业日、不核范围。登录即可，不另设权限码；只读，不记审计。 第十八批 GD 段第 1139 条 1139-R4（PGM:743）：另返回 earliest_effective_date、latest_effective_date，即结算规则生效起始日期能填的最早、最晚日（都含）；全国通用的取各综合体的共同部分，没配生效日期范围的两项都为空。分红、内部应付、点单，以及物业费、退款额度、会员三类不受这个范围限制，只用营业日。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "project-merchant",
@@ -75645,7 +75653,23 @@
                             "business_date": {
                               "type": "string",
                               "format": "date",
-                              "description": "该范围当前营业日（年-月-日），即生效起始日期最早可填的日子。"
+                              "description": "该范围当前营业日（年-月-日），没有生效日期范围时即生效起始日期最早可填的日子。"
+                            },
+                            "earliest_effective_date": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "date",
+                              "description": "结算规则生效起始日期最早能填的日子（含），没配生效日期范围为空。"
+                            },
+                            "latest_effective_date": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "date",
+                              "description": "结算规则生效起始日期最晚能填的日子（含），没配生效日期范围为空。"
                             }
                           }
                         }
@@ -75660,7 +75684,9 @@
                   "request_id": "req_20261215_000001",
                   "server_time": "2026-12-15T02:00:00Z",
                   "data": {
-                    "business_date": "2026-12-15"
+                    "business_date": "2026-12-15",
+                    "earliest_effective_date": "2026-12-15",
+                    "latest_effective_date": "2027-03-15"
                   }
                 }
               }
@@ -75688,7 +75714,11 @@
         ],
         "operationId": "settlementConfigUpsertDistributionMethod",
         "summary": "维护通票分配方式(草案)",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第 75 条(ENUM:52「初始有效期不超过后台配置的上限（业务参数，按项目可配，出厂默认三个月，须同时配置上下限）」):短期经营激励单次有效期上限=special_approval_term_value+special_approval_term_unit(day/month),连同该参数的下限 special_approval_term_min_value、上限 special_approval_term_max_value(同一单位)四项同时必填,1≤下限≤数值≤上限,否则 400 VALIDATION_FAILED;项目特例优先、否则全局默认(出厂 3 个月)。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第 75 条(ENUM:52「初始有效期不超过后台配置的上限（业务参数，按项目可配，出厂默认三个月，须同时配置上下限）」):短期经营激励单次有效期上限=special_approval_term_value+special_approval_term_unit(day/month),连同该参数的下限 special_approval_term_min_value、上限 special_approval_term_max_value(同一单位)四项同时必填,1≤下限≤数值≤上限,否则 400 VALIDATION_FAILED;项目特例优先、否则全局默认(出厂 3 个月)。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」；全国通用的取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -75777,7 +75807,11 @@
         ],
         "operationId": "settlementConfigUpsertMerchantRate",
         "summary": "维护每客单价/固定额(草案)",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。业态为其他且档案未指定主管公司的商户 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。业态为其他且档案未指定主管公司的商户 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，只带 merchant_id 的须够得着商户所属综合体，否则 403 CROSS_PROJECT_FORBIDDEN；两样都不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -75845,7 +75879,11 @@
         ],
         "operationId": "settlementConfigUpsertComprehensiveServiceFee",
         "summary": "维护门票综合服务费(草案)",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。带商户的草案不试（通票取服务费时商户为空）。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组；带商户的草案不试，为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=comprehensive_service_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。 第十八批 GB 段第 1100 条 1100-R5（BSM:521；BSM:755「按比例与按固定金额两种逐票计费方式互斥」；规矩 112）：min_fee_value、max_fee_value 必填，须 0 ≤ 下限 ≤ 取值 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED；填了 fixed_amount_cent 的按分比，否则按万分比、上限不超过 10000。草案摘要与留痕写明上下限。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。带商户的草案不试（通票取服务费时商户为空）。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组；带商户的草案不试，为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=comprehensive_service_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。 第十八批 GB 段第 1100 条 1100-R5（BSM:521；BSM:755「按比例与按固定金额两种逐票计费方式互斥」；规矩 112）：min_fee_value、max_fee_value 必填，须 0 ≤ 下限 ≤ 取值 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED；填了 fixed_amount_cent 的按分比，否则按万分比、上限不超过 10000。草案摘要与留痕写明上下限。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，只带 merchant_id 的须够得着商户所属综合体，否则 403 CROSS_PROJECT_FORBIDDEN；两样都不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」；全国通用的取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -75962,7 +76000,10 @@
         ],
         "operationId": "settlementConfigUpsertComboDiscount",
         "summary": "维护通票凑整参数（全平台，草案）",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 AT 段第 292 条 292-R1：成功留痕元数据另带 rounding_allowed_endings（升序去重的尾数数字串，如 089）。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：不再有套票折扣归属（discount_bearer、split_platform_bps 已删，折扣与凑整差额按各业态价格比例由各域承担）；只配全平台一行，project_id 须空、非空 400 VALIDATION_FAILED；rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent 三项必填（分），须 0 ≤ 下限 ≤ 允许误差 ≤ 上限，缺一或不满足 400 VALIDATION_FAILED。成功留痕元数据为 project_scope、rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent、rounding_allowed_endings。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日（全平台一行） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（全平台一行，按平台默认营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 AT 段第 292 条 292-R1：成功留痕元数据另带 rounding_allowed_endings（升序去重的尾数数字串，如 089）。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：不再有套票折扣归属（discount_bearer、split_platform_bps 已删，折扣与凑整差额按各业态价格比例由各域承担）；只配全平台一行，project_id 须空、非空 400 VALIDATION_FAILED；rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent 三项必填（分），须 0 ≤ 下限 ≤ 允许误差 ≤ 上限，缺一或不满足 400 VALIDATION_FAILED。成功留痕元数据为 project_scope、rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent、rounding_allowed_endings。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日（全平台一行） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（全平台一行，按平台默认营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全平台一份，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在各综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」；超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -76058,7 +76099,11 @@
         ],
         "operationId": "settlementConfigUpsertChannelFee",
         "summary": "维护渠道费用(通路费/销售渠道费,草案)",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批第 3 条(V555):fee_layer 必填——route=通路费(channel 必填支付通路码,只按比例 fee_bps,所有付款都扣、官方渠道同样扣);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用,仅第三方渠道售出的票扣)。销售渠道费可按比例(fee_bps)或每张票固定金额(fixed_amount_cent,分)二选一,配固定金额则 fee_bps 必须为 0。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=channel_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第 623 条 623-R1（看-3 操作员原话「以设置的时间作为生效时间」）：新销售渠道、新支付通路的第一版费率同样可填当天、批准即生效，生效前取值照旧回退（回退顺序不变）。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。第十八批 FY 段第 511 条 511-R8（BSM:749「不得减免」；规矩 111）：fee_layer=route 时 fee_bps 须为 1 到 10000，填 0 返回 400 VALIDATION_FAILED「通路费比例(fee_bps)必须大于 0」；fee_layer=sales 且填了 channel 的，fee_bps 与 fixed_amount_cent 至少一个大于 0，否则 400 VALIDATION_FAILED；不填 channel 的第三方通用行可以为 0。 第十八批 GB 段第 1100 条 1100-R4（BSM:521；规矩 112）：min_fee_value、max_fee_value 必填，须 下限 ≤ 取值 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED；填了 fixed_amount_cent 的按分比，否则按万分比、上限不超过 10000。fee_layer=route 与填了 channel 的 sales，下限至少为 1；不填 channel 的第三方通用行下限可以为 0。草案摘要与留痕写明上下限。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批第 3 条(V555):fee_layer 必填——route=通路费(channel 必填支付通路码,只按比例 fee_bps,所有付款都扣、官方渠道同样扣);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用,仅第三方渠道售出的票扣)。销售渠道费可按比例(fee_bps)或每张票固定金额(fixed_amount_cent,分)二选一,配固定金额则 fee_bps 必须为 0。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=channel_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第 623 条 623-R1（看-3 操作员原话「以设置的时间作为生效时间」）：新销售渠道、新支付通路的第一版费率同样可填当天、批准即生效，生效前取值照旧回退（回退顺序不变）。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。第十八批 FY 段第 511 条 511-R8（BSM:749「不得减免」；规矩 111）：fee_layer=route 时 fee_bps 须为 1 到 10000，填 0 返回 400 VALIDATION_FAILED「通路费比例(fee_bps)必须大于 0」；fee_layer=sales 且填了 channel 的，fee_bps 与 fixed_amount_cent 至少一个大于 0，否则 400 VALIDATION_FAILED；不填 channel 的第三方通用行可以为 0。 第十八批 GB 段第 1100 条 1100-R4（BSM:521；规矩 112）：min_fee_value、max_fee_value 必填，须 下限 ≤ 取值 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED；填了 fixed_amount_cent 的按分比，否则按万分比、上限不超过 10000。fee_layer=route 与填了 channel 的 sales，下限至少为 1；不填 channel 的第三方通用行下限可以为 0。草案摘要与留痕写明上下限。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」；全国通用的取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -76172,7 +76217,10 @@
         ],
         "operationId": "settlementConfigSaveCommissionNoticePeriod",
         "summary": "保存酒吧销售提成费率变更通告期草案",
-        "description": "通告期按酒吧维护。提交只保存草案，起草人不能自行转正，最高权限本人提交的，落草案后在同一事务里即转正，不用再调转正接口（第十八批 FS 段第 600 条，BSM:576）。用 settlementConfigActivateDraft 批准，configType 填 commission_notice_period。草案可由 settlementConfigWithdrawDraft 撤回。有效期按该酒吧营业日判断，批准时日期已过须重新提交。调整天数不改变已经发出的费率通告。成功响应 data 为 null。",
+        "description": "通告期按酒吧维护。提交只保存草案，起草人不能自行转正，最高权限本人提交的，落草案后在同一事务里即转正，不用再调转正接口（第十八批 FS 段第 600 条，BSM:576）。用 settlementConfigActivateDraft 批准，configType 填 commission_notice_period。草案可由 settlementConfigWithdrawDraft 撤回。有效期按该酒吧营业日判断，批准时日期已过须重新提交。调整天数不改变已经发出的费率通告。成功响应 data 为 null。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：须够得着该酒吧所属综合体，否则 403 CROSS_PROJECT_FORBIDDEN。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -76250,6 +76298,92 @@
         }
       }
     },
+    "/api/v1/settlement/config/effective-date-range": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "operationId": "settlementConfigSaveEffectiveDateRange",
+        "summary": "维护某综合体的结算规则生效日期范围(草案)",
+        "description": "第十八批 GD 段第 1139 条 1139-R1（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」；BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」）：填结算规则的生效起始日期时，最早、最晚能填到距今天多少天，一个综合体一份。earliest_days、latest_days 同时填写，满足 0 ≤ 最早 ≤ 最晚，否则 400 VALIDATION_FAILED；综合体不存在 400 VALIDATION_FAILED「综合体不存在，请从下拉中选择」。这份范围自己的 effective_from 只要求不早于该综合体当前营业日，否则 400 VALIDATION_FAILED。保存只落草案，同一综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=effective_date_range）转正后按生效起始日期起用，旧版留库；起草人可用 settlementConfigWithdrawDraft 撤回；最高权限本人提交的在同一事务里即转正。没有出厂值，没配的综合体不限最晚日期。受它限制的是通票分配方式、门票综合服务费、凑整允许误差、渠道费、销售提成费率与其通告期、赠送权益预估成本、高价值判定阈值、内部结算价、通票分账通告期、钱路指派、发薪日与账单异议期；改了范围不影响已提交的草案。须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN。成功响应 data 为 null。",
+        "x-auth-context": "staff-token",
+        "x-permission": "settlement.config.manage",
+        "x-data-scope": "project",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "settlement.config.effective_date_range.updated",
+        "x-audit-event-failure": "settlement.config.effective_date_range.update_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "PERMISSION_DENIED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "操作幂等键。"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "综合体编号。"
+                  },
+                  "earliest_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "生效起始日期最早距今天多少天，0 即当天。"
+                  },
+                  "latest_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "生效起始日期最晚距今天多少天，不小于 earliest_days。"
+                  },
+                  "effective_from": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "这份范围自己的生效起始日期，不早于该综合体当前营业日。"
+                  }
+                },
+                "required": [
+                  "idempotency_key",
+                  "project_id",
+                  "earliest_days",
+                  "latest_days",
+                  "effective_from"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/settlement/config/commission-rate": {
       "post": {
         "tags": [
@@ -76257,7 +76391,7 @@
         ],
         "operationId": "settlementConfigUpsertCommissionRate",
         "summary": "维护卡座销售提成费率(草案)",
-        "description": "结算配置中心 V340(P0-D/CFG-01):按 项目公司 × 商户 × 角色档 配置提成率万分比;落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。经 settlementConfigActivateDraft 批准，已过生效起始日的草案返回 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 FF 段第 818 条。同一范围连续批准两版的，后批准的取代先批准、还没轮到的，被取消的店另发取消通知，口径见 settlementConfigActivateDraft。 第十八批 FY 段第 1091 条 1091-R8（BSM:1071、ENUM:108「须同时配置上下限」；BSM:521）：min_rate_bp、max_rate_bp 必填，须 0 ≤ 下限 ≤ 提成率 ≤ 上限 ≤ 10000，缺了或越界 400 VALIDATION_FAILED。提成率不变、只补上下限的不要求先有通告期。",
+        "description": "结算配置中心 V340(P0-D/CFG-01):按 项目公司 × 商户 × 角色档 配置提成率万分比;落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。经 settlementConfigActivateDraft 批准，已过生效起始日的草案返回 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 FF 段第 818 条。同一范围连续批准两版的，后批准的取代先批准、还没轮到的，被取消的店另发取消通知，口径见 settlementConfigActivateDraft。 第十八批 FY 段第 1091 条 1091-R8（BSM:1071、ENUM:108「须同时配置上下限」；BSM:521）：min_rate_bp、max_rate_bp 必填，须 0 ≤ 下限 ≤ 提成率 ≤ 上限 ≤ 10000，缺了或越界 400 VALIDATION_FAILED。提成率不变、只补上下限的不要求先有通告期。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，只带 merchant_id 的须够得着商户所属综合体，否则 403 CROSS_PROJECT_FORBIDDEN；两样都不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」；全国通用的取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -76336,7 +76470,9 @@
           }
         },
         "x-failure-codes": [
-          "COMMISSION_NOTICE_PERIOD_REQUIRED"
+          "COMMISSION_NOTICE_PERIOD_REQUIRED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
         ]
       }
     },
@@ -76347,7 +76483,11 @@
         ],
         "operationId": "settlementConfigUpsertRankTiers",
         "summary": "维护排名档位梯子(草案·整套替换)",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateRankTiers（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateRankTiers（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -76421,7 +76561,11 @@
         ],
         "operationId": "settlementConfigUpsertRevenueStreamAttribution",
         "summary": "维护业态收入归属(草案)",
-        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。V355:收入流扩到 9 类;beneficiary_kind=entity 时须填 management_entity_id,=per_merchant(归各商户自己)时不得填。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。",
+        "description": "结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。V355:收入流扩到 9 类;beneficiary_kind=entity 时须填 management_entity_id,=per_merchant(归各商户自己)时不得填。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -77705,7 +77849,7 @@
         ],
         "operationId": "settlementConfigSubmitPoolOverflowApplication",
         "summary": "提交超池审批申请(逐票试算超出额·平台审批)",
-        "description": "第十八批 DP 段第 512 条 512-R2（规矩 62「方案生效后改配置会让通票第一段超池：照追溯激励开审批——改佣金、支付通路费、门票综合服务费、预估成本、内部结算价、票价、上架票种、恢复在售、改权益组成会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；GC-Q2；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 2 点）：为一笔挂起的改动提交超池审批申请，请求为 PoolOverflowApplicationRequest（change_type、change_id、reason 必填，没有金额字段）。change_type 闭集——channel_fee 渠道费、comprehensive_service_fee 门票综合服务费、pass_gift_cost 赠送权益预估成本（change_id 为待复核草案编号）；pass_gift_cost_archive 下线赠送权益预估成本（change_id 为生效行编号）；internal_price_item 内部结算价（change_id 为目录草案编号）；ticket_rule_version 票种规则版本（票价、活动价、动态价、上架、权益组成；change_id 为待审版本编号）；ticket_type_unarchive 票种恢复在售（change_id 为票种编号）；ticket_price_rule_unarchive 价格规则恢复在售（change_id 为价格规则编号）。分账方案本身超池须在转正前提交短期经营激励申请，change_type=distribution_scheme 与闭集外的值 400 VALIDATION_FAILED。谁能提（按原改动发起那一步或生效那一步的权限，有其一即可，最高权限都能提）：三类配置及下线须 settlement.config.manage 且平台域，起草人也能提（缺权限 403 PERMISSION_DENIED，商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED）；内部结算价须平台域，条目起草人本人可提，其余须 settlement.config.manage 且在该条目的审批范围内（同 settlementConfigActivateDraft——403 INTERNAL_PRICE_APPROVER_SCOPE，定不出域主管公司 409 CITY_PROJECT_COMPANY_MISSING、REVENUE_STREAM_ATTRIBUTION_MISSING 或 MERCHANT_SUPERVISING_COMPANY_MISSING；商户人员起草的由平台的转正审批人提）；票种规则版本须是该版本的提交人或该复核单当前节点的审批人、被转发人，否则 403 SUPERVISOR_NOT_CURRENT_APPROVER；票种恢复在售须 ticket.product.manage、价格规则恢复在售须 ticket.price_variant.manage，域闸同 unarchiveTicketType、unarchiveTicketPriceRule（403 TICKET_TYPE_SCOPE_FORBIDDEN，409 REVENUE_STREAM_ATTRIBUTION_MISSING、CITY_PROJECT_COMPANY_MISSING）。改动已不在待生效状态（草案已转正或不存在、版本不再待审、生效行已下线、票种或价格规则未存档）400 VALIDATION_FAILED「这项改动已不在待生效状态」。权限、范围与校验都在幂等之前。系统在保存点里重放这项改动、按生效档同口径逐日试算（口径同 settlementConfigActivateDraft）后回滚，列出超池且超过当前批准额的票（PoolOverflowApplicationLine——方案版本、票种、综合体、自哪天起、最低实付价、最不利一份池、第一段应分合计、每份超出额），头上记最大超出额 max_excess_cent；一张都不超 409 POOL_OVERFLOW_APPLICATION_NOT_NEEDED「这项改动不会让任何通票超池，不用申请」；会让池变负的 409 PASS_POOL_NEGATIVE。status=pending，持授权 U 盘密钥的最高权限本人提交的直接 approved（BSM:576）。发起人 initiated_by 记改动发起人（配置与内部结算价为草案起草人，规则版本为提交人，下线与恢复在售为申请人本人）。同一改动可再提交（已驳回、已撤回，或批准后重做仍超过批准额的）。批准额挂在「方案版本×票种×综合体」上、不设期限；批准后不自动生效，须由被拦的人重做原动作（复核转正、终审批准、下线、取消存档），在批准额内放行。成功留痕 settlement.config.pool_overflow.submitted（元数据 change_type、change_id、max_excess_cent、status）。同一幂等键重放返回原申请；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。",
+        "description": "第十八批 DP 段第 512 条 512-R2（规矩 62「方案生效后改配置会让通票第一段超池：照追溯激励开审批——改佣金、支付通路费、门票综合服务费、预估成本、内部结算价、票价、上架票种、恢复在售、改权益组成会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；GC-Q2；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 2 点）：为一笔挂起的改动提交超池审批申请，请求为 PoolOverflowApplicationRequest（change_type、change_id、reason 必填，没有金额字段）。change_type 闭集——channel_fee 渠道费、comprehensive_service_fee 门票综合服务费、pass_gift_cost 赠送权益预估成本（change_id 为待复核草案编号）；pass_gift_cost_archive 下线赠送权益预估成本（change_id 为生效行编号）；internal_price_item 内部结算价（change_id 为目录草案编号）；ticket_rule_version 票种规则版本（票价、活动价、动态价、上架、权益组成；change_id 为待审版本编号）；ticket_type_unarchive 票种恢复在售（change_id 为票种编号）；ticket_price_rule_unarchive 价格规则恢复在售（change_id 为价格规则编号）。分账方案本身超池须在转正前提交短期经营激励申请，change_type=distribution_scheme 与闭集外的值 400 VALIDATION_FAILED。谁能提（按原改动发起那一步或生效那一步的权限，有其一即可，最高权限都能提）：三类配置及下线须 settlement.config.manage、平台域，且够得着这份配置所属的综合体（全国通用的须有全部项目范围，第十八批 GD 段第 1135 条 1135-R2），起草人也能提（缺权限 403 PERMISSION_DENIED，商户账号、外包供应商或全国通用而没有全部项目范围 403 PLATFORM_SCOPE_REQUIRED，够不着综合体 403 CROSS_PROJECT_FORBIDDEN）；内部结算价须平台域，条目起草人本人可提，其余须 settlement.config.manage 且在该条目的审批范围内（同 settlementConfigActivateDraft——403 INTERNAL_PRICE_APPROVER_SCOPE，定不出域主管公司 409 CITY_PROJECT_COMPANY_MISSING、REVENUE_STREAM_ATTRIBUTION_MISSING 或 MERCHANT_SUPERVISING_COMPANY_MISSING；商户人员起草的由平台的转正审批人提）；票种规则版本须是该版本的提交人或该复核单当前节点的审批人、被转发人，否则 403 SUPERVISOR_NOT_CURRENT_APPROVER；票种恢复在售须 ticket.product.manage、价格规则恢复在售须 ticket.price_variant.manage，域闸同 unarchiveTicketType、unarchiveTicketPriceRule（403 TICKET_TYPE_SCOPE_FORBIDDEN，409 REVENUE_STREAM_ATTRIBUTION_MISSING、CITY_PROJECT_COMPANY_MISSING）。改动已不在待生效状态（草案已转正或不存在、版本不再待审、生效行已下线、票种或价格规则未存档）400 VALIDATION_FAILED「这项改动已不在待生效状态」。权限、范围与校验都在幂等之前。系统在保存点里重放这项改动、按生效档同口径逐日试算（口径同 settlementConfigActivateDraft）后回滚，列出超池且超过当前批准额的票（PoolOverflowApplicationLine——方案版本、票种、综合体、自哪天起、最低实付价、最不利一份池、第一段应分合计、每份超出额），头上记最大超出额 max_excess_cent；一张都不超 409 POOL_OVERFLOW_APPLICATION_NOT_NEEDED「这项改动不会让任何通票超池，不用申请」；会让池变负的 409 PASS_POOL_NEGATIVE。status=pending，持授权 U 盘密钥的最高权限本人提交的直接 approved（BSM:576）。发起人 initiated_by 记改动发起人（配置与内部结算价为草案起草人，规则版本为提交人，下线与恢复在售为申请人本人）。同一改动可再提交（已驳回、已撤回，或批准后重做仍超过批准额的）。批准额挂在「方案版本×票种×综合体」上、不设期限；批准后不自动生效，须由被拦的人重做原动作（复核转正、终审批准、下线、取消存档），在批准额内放行。成功留痕 settlement.config.pool_overflow.submitted（元数据 change_type、change_id、max_excess_cent、status）。同一幂等键重放返回原申请；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -77727,7 +77871,8 @@
           "POOL_OVERFLOW_APPLICATION_NOT_NEEDED",
           "PASS_POOL_NEGATIVE",
           "IDEMPOTENCY_CONFLICT",
-          "MERCHANT_SUPERVISING_COMPANY_MISSING"
+          "MERCHANT_SUPERVISING_COMPANY_MISSING",
+          "CROSS_PROJECT_FORBIDDEN"
         ],
         "requestBody": {
           "required": true,
@@ -78035,7 +78180,11 @@
         ],
         "operationId": "settlementConfigActivateRankTiers",
         "summary": "复核转正:排名档位梯子整体换梯",
-        "description": "差人复核(执行人≠起草人否则403)+转正前区间覆盖复校。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外，可本人转正。",
+        "description": "差人复核(执行人≠起草人否则403)+转正前区间覆盖复校。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外，可本人转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；全国通用的那套，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78115,7 +78264,11 @@
         ],
         "operationId": "settlementConfigSaveDistributionScheme",
         "summary": "通票分账方案整套落草案(参与家数档位表+第一段名单)",
-        "description": "第十八批第 2 条(ENUM:52):按第二段参与家数分行,每行第 1 至第 N 名各一格、比例(万分比)合计必须等于 10000,每格须同时配置上下限且下限≤比例≤上限,可新增任意家数行;第一段名单每家一行,固定金额(fixed_amount_cent)与每客单价(per_guest_cent)二选一,均按每份票计。落草案,经差人复核转正后通告生效。返回草案 id。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交且第一段试算通过的，同一事务即转正并发通告，不用再调 settlementConfigActivateDistributionScheme；试算不过（POOL_TRIAL_FAILED）、某天超池（PASS_POOL_OVERFLOW）或变负（PASS_POOL_NEGATIVE）的不报错、照存为草案（512-R3 方案本身超池最高权限也拦），改低第一段或提交短期经营激励申请获批后再转正。两种情形都返回 200 与草案 id。",
+        "description": "第十八批第 2 条(ENUM:52):按第二段参与家数分行,每行第 1 至第 N 名各一格、比例(万分比)合计必须等于 10000,每格须同时配置上下限且下限≤比例≤上限,可新增任意家数行;第一段名单每家一行,固定金额(fixed_amount_cent)与每客单价(per_guest_cent)二选一,均按每份票计。落草案,经差人复核转正后通告生效。返回草案 id。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交且第一段试算通过的，同一事务即转正并发通告，不用再调 settlementConfigActivateDistributionScheme；试算不过（POOL_TRIAL_FAILED）、某天超池（PASS_POOL_OVERFLOW）或变负（PASS_POOL_NEGATIVE）的不报错、照存为草案（512-R3 方案本身超池最高权限也拦），改低第一段或提交短期经营激励申请获批后再转正。两种情形都返回 200 与草案 id。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78224,7 +78377,7 @@
         ],
         "operationId": "settlementConfigActivateDistributionScheme",
         "summary": "复核转正:通票分账方案草案通告",
-        "description": "差人复核(执行人≠起草人否则 403 SELF_ACTIVATION_FORBIDDEN)+转正前复校每行合计 10000。操作员裁决第十八批第 1 条:复核转正当日系统在受影响酒吧的商户专区逐家挂出通告即视为送达(18B 复核后裁决第 10 条;短信只是提醒,发不发、成不成功都不影响送达与生效),生效日=转正日+通告期;已售出的票按售出时生效的方案结算。第 75 条(ENUM:52「第一段的固定金额或固定单价在配置生效之前，必须先按该票种在当前各项配置下的最低可能可分配池金额试算……试算不通过的配置无效、不得生效」):转正前对本版第一段名单覆盖的每个可售通票按最不利的一张票试算(当前最低实付价、费率最高的支付通路、扣点最高的第三方销售渠道、综合服务费足额不套封顶、当前赠送权益预估成本),第一段每份应分合计超过最不利一份可分配池且本版没有已批准的首次短期经营激励申请 → 409 POOL_TRIAL_FAILED(消息逐票种写最低实付价、最不利一份池、第一段合计与超出额),状态不变、不发通告;凭已批准激励放行的,该申请有效期自本版生效营业日起算,转正当天挂进商户专区的通告一并写明激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」(18C 核对后操作员裁决补充第 12 条,不另发通告与短信)。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；BSM:752「期限届满须重新提交审批，不得自动续期」）：凭已批首次短期经营激励转正时（有多笔取最近批准的一笔），今天逐票的每份超出额大于该笔激励试算的该票每份超出额的，按试算不通过 409 POOL_TRIAL_FAILED（消息逐票写「票种「票名」：每份超出 X 元，超过已批激励 Y 元」），状态不变、不发通告，可再提交激励、获批后取最近一笔转正。通过后在保存点里先置已通告、定激励有效期，连同已排期的渠道费、门票综合服务费、赠送权益预估成本、内部结算价，在今天、各排期生效日、本版生效日、已通告方案的生效日、每期激励到期日逐日再试——第一段超过最不利一份可分配池、且超过该日在用版本该票该综合体的批准额（当期已批短期经营激励与已批超池审批取大）的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」），变负的 409 PASS_POOL_NEGATIVE，状态不变、不发通告；方案本身超池须带激励期限，最高权限也拦、不自动记超池审批，也不收超池审批申请（走短期经营激励）。第十八批 DP 段第 619 条 619-R2：返回的版本同 settlementConfigDistributionScheme 的 versions[]，含 incentive_submittable（按转正人取）。 第十八批 DS 段第 729 条 729-R3：起草人已撤回的版本（status=withdrawn，见 settlementConfigWithdrawDraft）与不存在、不是草案的同样 400 DRAFT_NOT_ACTIVATABLE（「草案不存在或非草案态,无法转正」）。",
+        "description": "差人复核(执行人≠起草人否则 403 SELF_ACTIVATION_FORBIDDEN)+转正前复校每行合计 10000。操作员裁决第十八批第 1 条:复核转正当日系统在受影响酒吧的商户专区逐家挂出通告即视为送达(18B 复核后裁决第 10 条;短信只是提醒,发不发、成不成功都不影响送达与生效),生效日=转正日+通告期;已售出的票按售出时生效的方案结算。第 75 条(ENUM:52「第一段的固定金额或固定单价在配置生效之前，必须先按该票种在当前各项配置下的最低可能可分配池金额试算……试算不通过的配置无效、不得生效」):转正前对本版第一段名单覆盖的每个可售通票按最不利的一张票试算(当前最低实付价、费率最高的支付通路、扣点最高的第三方销售渠道、综合服务费足额不套封顶、当前赠送权益预估成本),第一段每份应分合计超过最不利一份可分配池且本版没有已批准的首次短期经营激励申请 → 409 POOL_TRIAL_FAILED(消息逐票种写最低实付价、最不利一份池、第一段合计与超出额),状态不变、不发通告;凭已批准激励放行的,该申请有效期自本版生效营业日起算,转正当天挂进商户专区的通告一并写明激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」(18C 核对后操作员裁决补充第 12 条,不另发通告与短信)。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；BSM:752「期限届满须重新提交审批，不得自动续期」）：凭已批首次短期经营激励转正时（有多笔取最近批准的一笔），今天逐票的每份超出额大于该笔激励试算的该票每份超出额的，按试算不通过 409 POOL_TRIAL_FAILED（消息逐票写「票种「票名」：每份超出 X 元，超过已批激励 Y 元」），状态不变、不发通告，可再提交激励、获批后取最近一笔转正。通过后在保存点里先置已通告、定激励有效期，连同已排期的渠道费、门票综合服务费、赠送权益预估成本、内部结算价，在今天、各排期生效日、本版生效日、已通告方案的生效日、每期激励到期日逐日再试——第一段超过最不利一份可分配池、且超过该日在用版本该票该综合体的批准额（当期已批短期经营激励与已批超池审批取大）的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」），变负的 409 PASS_POOL_NEGATIVE，状态不变、不发通告；方案本身超池须带激励期限，最高权限也拦、不自动记超池审批，也不收超池审批申请（走短期经营激励）。第十八批 DP 段第 619 条 619-R2：返回的版本同 settlementConfigDistributionScheme 的 versions[]，含 incentive_submittable（按转正人取）。 第十八批 DS 段第 729 条 729-R3：起草人已撤回的版本（status=withdrawn，见 settlementConfigWithdrawDraft）与不存在、不是草案的同样 400 DRAFT_NOT_ACTIVATABLE（「草案不存在或非草案态,无法转正」）。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按方案所属的综合体核，够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的方案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78242,7 +78395,8 @@
           "VALIDATION_FAILED",
           "POOL_TRIAL_FAILED",
           "PASS_POOL_OVERFLOW",
-          "PASS_POOL_NEGATIVE"
+          "PASS_POOL_NEGATIVE",
+          "CROSS_PROJECT_FORBIDDEN"
         ],
         "responses": {
           "200": {
@@ -78582,7 +78736,10 @@
         ],
         "operationId": "settlementConfigSaveDistributionNoticePeriod",
         "summary": "维护通票分账方案通告期",
-        "description": "第十八批第 2 条(ENUM:52):档位表与第一段名单变更共用的通告期,出厂一个月;period_value、period_unit(day/month)与上下限 min_value/max_value 须同时填写,1≤下限≤通告期≤上限。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行通告期，改动只落全平台一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=distribution_notice_period）他人复核批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按平台默认营业日）由系统转正、原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；返回现行生效的通告期（period_value、period_unit、min_value、max_value），不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕 business_id 为草案 id，元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；2026-12-15 18DR 控制席判定第 9 点）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；这里的生效起始日期是通告期这个配置自己的生效日，档位表与第一段名单、金额的变更仍须提前通告、经通告期后生效，不受影响；批准时已过的 409 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，不用再调 settlementConfigActivateDraft：生效起始日期等于当天的当场生效、返回的就是新通告期，晚于当天的待生效、返回的仍是现行值；其余账号照旧须他人复核转正。",
+        "description": "第十八批第 2 条(ENUM:52):档位表与第一段名单变更共用的通告期,出厂一个月;period_value、period_unit(day/month)与上下限 min_value/max_value 须同时填写,1≤下限≤通告期≤上限。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行通告期，改动只落全平台一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=distribution_notice_period）他人复核批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按平台默认营业日）由系统转正、原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；返回现行生效的通告期（period_value、period_unit、min_value、max_value），不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕 business_id 为草案 id，元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；2026-12-15 18DR 控制席判定第 9 点）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；这里的生效起始日期是通告期这个配置自己的生效日，档位表与第一段名单、金额的变更仍须提前通告、经通告期后生效，不受影响；批准时已过的 409 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，不用再调 settlementConfigActivateDraft：生效起始日期等于当天的当场生效、返回的就是新通告期，晚于当天的待生效、返回的仍是现行值；其余账号照旧须他人复核转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全平台一份，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在各综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」；超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78661,7 +78818,7 @@
         ],
         "operationId": "settlementConfigActivateDraft",
         "summary": "复核转正:单行/归属/归因规则草案转正",
-        "description": "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，原规则起日更晚、还没起用的，从原规则起日起（第十八批 FF 段第 824 条），当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司的，收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，业态为其他而商户档案没有主管公司 409 MERCHANT_SUPERVISING_COMPANY_MISSING（第十八批 EN 段第 762 条）。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准时生效起始日期等于提供方当前营业日的在批准事务内当场转正（旧生效行软替换 inactive、本行生效、同步四处业务快照，留痕 settlement.config.internal_price_catalog.effective），晚于的批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于提供方当前营业日（已过）409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准时生效起始日期等于该范围当前营业日的当场生效（本操作在批准事务内转正），晚于的批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（生效日晚于当天的由系统作业留痕、无对应接口操作，等于当天的由本操作在批准事务内留痕；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：等于当天的批准即生效，晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已过 409 时一并回滚）。 第十八批 DR 段第 622 条 622-R1、622-R2、622-R8（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席自定「当天批准前已发生的单不回算」）：上列带生效起始日期的各类，生效起始日期等于该范围当前营业日的批准后状态即为生效（active），不再待生效，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（卡座提成费率实际有变化的按各店通告日期生效）；早于当天（已过）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 或 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，message 为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。是否已过与 settlementConfigOverview 草案队列、settlementConfigListInternalPriceItems 的 effective_timing=passed 同一判断，页面据此先把复核转正置灰。 第十八批 DU 段第 728 条（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187）：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。 第十八批 FF 段第 818 条。同一范围后批准的提成费率取代先批准的。先批准的那版申请日期不晚于新版、在某家店还没到期、到期日又不早于新版申请日期的，这家店的变更取消，并给商户专区和相关员工发取消通知。先批准的一家店都没换过的当场停用，已有店换过的留到新版生效时停用。费率比较计入还在等待生效的版本。通告里的原费率按这家店实际换版那天的取。那天已归店级特例或申请日更晚的同范围版本管，或费率本来就一样的店，只记生效日、不发通告。店级特例与上层版本同一天起用的，上层那份通告一并取消。没发过通告或通告已取消的版本，到期时因为管着这家店的版本后来取消、真会换费率的，先发通告，重新计通告期。后面还会轮到的版本因此才有变化的，一并按通告期补发通告。 commission_notice_period 按酒吧维护，批准当日已到生效日起点的即时生效，未来日期到日转正。",
+        "description": "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，原规则起日更晚、还没起用的，从原规则起日起（第十八批 FF 段第 824 条），当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司的，收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，业态为其他而商户档案没有主管公司 409 MERCHANT_SUPERVISING_COMPANY_MISSING（第十八批 EN 段第 762 条）。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准时生效起始日期等于提供方当前营业日的在批准事务内当场转正（旧生效行软替换 inactive、本行生效、同步四处业务快照，留痕 settlement.config.internal_price_catalog.effective），晚于的批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于提供方当前营业日（已过）409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准时生效起始日期等于该范围当前营业日的当场生效（本操作在批准事务内转正），晚于的批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（生效日晚于当天的由系统作业留痕、无对应接口操作，等于当天的由本操作在批准事务内留痕；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：等于当天的批准即生效，晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已过 409 时一并回滚）。 第十八批 DR 段第 622 条 622-R1、622-R2、622-R8（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席自定「当天批准前已发生的单不回算」）：上列带生效起始日期的各类，生效起始日期等于该范围当前营业日的批准后状态即为生效（active），不再待生效，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（卡座提成费率实际有变化的按各店通告日期生效）；早于当天（已过）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 或 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，message 为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。是否已过与 settlementConfigOverview 草案队列、settlementConfigListInternalPriceItems 的 effective_timing=passed 同一判断，页面据此先把复核转正置灰。 第十八批 DU 段第 728 条（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187）：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。 第十八批 FF 段第 818 条。同一范围后批准的提成费率取代先批准的。先批准的那版申请日期不晚于新版、在某家店还没到期、到期日又不早于新版申请日期的，这家店的变更取消，并给商户专区和相关员工发取消通知。先批准的一家店都没换过的当场停用，已有店换过的留到新版生效时停用。费率比较计入还在等待生效的版本。通告里的原费率按这家店实际换版那天的取。那天已归店级特例或申请日更晚的同范围版本管，或费率本来就一样的店，只记生效日、不发通告。店级特例与上层版本同一天起用的，上层那份通告一并取消。没发过通告或通告已取消的版本，到期时因为管着这家店的版本后来取消、真会换费率的，先发通告，重新计通告期。后面还会轮到的版本因此才有变化的，一并按通告期补发通告。 commission_notice_period 按酒吧维护，批准当日已到生效日起点的即时生效，未来日期到日转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。内部结算价仍按域主管公司判。第 1136 条 1136-R1、第 1139 条 1139-R1（BSM:521）：configType 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、refund_auto_rule（退款自动放行规则）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），转正同样要 settlement.config.manage，生效起始日期等于当天的当场生效，晚于当天的批准后待生效、到日由系统转正，旧版留库；批准时已过的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：member_level 转正时只和已批准的各级比，倍率没有高于前一级、低于后一级，或两级排序相同的 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级，草案仍待复核。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78681,7 +78838,10 @@
           "PASS_POOL_NEGATIVE",
           "PASS_POOL_OVERFLOW",
           "COMMISSION_NOTICE_PERIOD_REQUIRED",
-          "MERCHANT_SUPERVISING_COMPANY_MISSING"
+          "MERCHANT_SUPERVISING_COMPANY_MISSING",
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING"
         ],
         "responses": {
           "200": {
@@ -78727,7 +78887,7 @@
         ],
         "operationId": "settlementConfigArchive",
         "summary": "软删结算配置(status→inactive)",
-        "description": "configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。 酒吧提成特例下线导致实际费率回落时，先逐店通告，期限届满才切换。未配通告期返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED。 第十八批 FF 段第 818 条。下线后还会轮到的待生效版本，与回落后的费率不同而没发过通告的，一并按通告期补发通告。",
+        "description": "configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。 酒吧提成特例下线导致实际费率回落时，先逐店通告，期限届满才切换。未配通告期返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED。 第十八批 FF 段第 818 条。下线后还会轮到的待生效版本，与回落后的费率不同而没发过通告的，一并按通告期补发通告。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份配置所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的配置，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。internal_price_item 只能由对应域主管公司的人下线（ENUM:54），否则 403 INTERNAL_PRICE_APPROVER_SCOPE。生效日期范围、物业费单价、退款额度与规则、会员三类不能下线，400 UNSUPPORTED_ARCHIVE，要改就再提一版。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78747,7 +78907,9 @@
           "CONFIG_NOT_ARCHIVABLE",
           "PASS_POOL_NEGATIVE",
           "PASS_POOL_OVERFLOW",
-          "COMMISSION_NOTICE_PERIOD_REQUIRED"
+          "COMMISSION_NOTICE_PERIOD_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN",
+          "INTERNAL_PRICE_APPROVER_SCOPE"
         ],
         "parameters": [
           {
@@ -78813,7 +78975,7 @@
         ],
         "operationId": "settlementConfigWithdrawDraft",
         "summary": "撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉）",
-        "description": "第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、commission_notice_period、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；其余须 settlement.config.manage 且平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。 第 727 条所设的 commission_notice_period 草案可由起草人或最高权限在批准前撤回。",
+        "description": "第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、commission_notice_period、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers、effective_date_range、property_fee_rate、refund_authority_limit、refund_auto_rule、member_level、check_in_tier、birthday_rule，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；property_fee_rate 须 finance.property_fee.manage，refund_authority_limit、refund_auto_rule 须 refund.authority.manage，member_level、check_in_tier、birthday_rule 须 customer.loyalty.manage，其余须 settlement.config.manage，都须平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。 第 727 条所设的 commission_notice_period 草案可由起草人或最高权限在批准前撤回。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78829,7 +78991,8 @@
           "PLATFORM_SCOPE_REQUIRED",
           "UNKNOWN_CONFIG_TYPE",
           "DRAFT_NOT_WITHDRAWABLE",
-          "DRAFT_DRAFTER_ONLY"
+          "DRAFT_DRAFTER_ONLY",
+          "CROSS_PROJECT_FORBIDDEN"
         ],
         "parameters": [
           {
@@ -78877,7 +79040,11 @@
         ],
         "operationId": "settlementConfigActivateAttributionRuleAlias",
         "summary": "复核转正:归因规则草案(弃用薄别名)",
-        "description": "弃用别名,内部转调 {configType}/{id}/activate(configType=attribution_rule)。差人复核。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正。",
+        "description": "弃用别名,内部转调 {configType}/{id}/activate(configType=attribution_rule)。差人复核。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：商户特例按商户所属综合体核，够不着 403 CROSS_PROJECT_FORBIDDEN；默认规则全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -79216,7 +79383,10 @@
         ],
         "operationId": "settlementConfigUpsertHighValueThreshold",
         "summary": "提交高价值判定阈值调整(最高权限审批)",
-        "description": "第十八批第 24 条（ENUM:164「与后台配置的固定金额阈值比较（安全阈值，全平台统一可配，调整须最高权限审批并留痕，出厂默认 5000 元，须同时配置上下限），大于或等于阈值即高价值」）：全平台统一一个「高价值判定阈值(分)」——物品最近一次实际到货价大于或等于本值即为高价值，退酒/报损/盘点差异/存酒作废共用同一判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。请求不带项目、商户；阈值、下限、上限与理由同时必填，满足 0 ≤ 下限 ≤ 阈值 ≤ 上限（否则 400 VALIDATION_FAILED）。提交只落全平台一行草案并进统一审批的最高权限策略（settlement.high_value_threshold.configure，top_authority），草案回写审批单号 review_id；已有一条在审草案时再提交 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。最高权限批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行（含出厂 hvt_default）软替换下线留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，判定仍读原阈值），到生效起始日期（按平台默认营业日）由系统转正、原生效行（含出厂 hvt_default）软替换下线留库（留痕 settlement.config.version.effective），这两种都记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from）；批准时生效起始日期已过（早于平台默认当前营业日）则草案下线（archive_reason「审批通过时生效起始日期已过，未生效（审批单号）」），审批单仍记批准，须改期重报；驳回则草案下线、判定仍读原值。不经「复核转正」生效。阈值未配置时判定侧一律按高价值拦下走审批。 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。审批原件 proposed_config 与成功留痕元数据另带 effective_from。 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准——不进最高权限复核单、不回写 review_id，同一事务批准（生效起始日期等于当天的当场生效，晚于当天的置待生效（status=scheduled）、到生效起始日期由系统转正）；提交留痕 settlement.config.high_value_thresholds.updated 元数据不带 review_id，另记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from、master_self_initiated=true）。已有一条在审草案时仍 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。 第十八批 DR 段第 622 条 622-R1、622-R6（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；填当天的自最高权限批准（或最高权限本人提交）那一刻起生效，之前已做的判定不回算。在审草案在审批处（readSupervisorReviewOriginal、listPendingSupervisorReviews）带 effective_from、effective_timing；已过的批准照常成立，但草案下线、不生效。",
+        "description": "第十八批第 24 条（ENUM:164「与后台配置的固定金额阈值比较（安全阈值，全平台统一可配，调整须最高权限审批并留痕，出厂默认 5000 元，须同时配置上下限），大于或等于阈值即高价值」）：全平台统一一个「高价值判定阈值(分)」——物品最近一次实际到货价大于或等于本值即为高价值，退酒/报损/盘点差异/存酒作废共用同一判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。请求不带项目、商户；阈值、下限、上限与理由同时必填，满足 0 ≤ 下限 ≤ 阈值 ≤ 上限（否则 400 VALIDATION_FAILED）。提交只落全平台一行草案并进统一审批的最高权限策略（settlement.high_value_threshold.configure，top_authority），草案回写审批单号 review_id；已有一条在审草案时再提交 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。最高权限批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行（含出厂 hvt_default）软替换下线留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，判定仍读原阈值），到生效起始日期（按平台默认营业日）由系统转正、原生效行（含出厂 hvt_default）软替换下线留库（留痕 settlement.config.version.effective），这两种都记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from）；批准时生效起始日期已过（早于平台默认当前营业日）则草案下线（archive_reason「审批通过时生效起始日期已过，未生效（审批单号）」），审批单仍记批准，须改期重报；驳回则草案下线、判定仍读原值。不经「复核转正」生效。阈值未配置时判定侧一律按高价值拦下走审批。 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。审批原件 proposed_config 与成功留痕元数据另带 effective_from。 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准——不进最高权限复核单、不回写 review_id，同一事务批准（生效起始日期等于当天的当场生效，晚于当天的置待生效（status=scheduled）、到生效起始日期由系统转正）；提交留痕 settlement.config.high_value_thresholds.updated 元数据不带 review_id，另记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from、master_self_initiated=true）。已有一条在审草案时仍 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。 第十八批 DR 段第 622 条 622-R1、622-R6（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；填当天的自最高权限批准（或最高权限本人提交）那一刻起生效，之前已做的判定不回算。在审草案在审批处（readSupervisorReviewOriginal、listPendingSupervisorReviews）带 effective_from、effective_timing；已过的批准照常成立，但草案下线、不生效。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全平台一份，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在各综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」；超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -79299,7 +79469,11 @@
         ],
         "operationId": "settlementConfigUpsertPassGiftCost",
         "summary": "维护赠送权益预估成本预扣规则(草案)",
-        "description": "结算配置中心 S6(V373)：按 项目公司 × 票种 配置通票分账池前预扣的「赠送权益预估成本」(归娱乐平台公司)。两模式二选一：by_item 按件计＝票面各权益数量 × 可用次数 × 提供方内部结算价之和(金额由票面推导,不接受手填整额)；by_ticket_amount 按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=pass_gift_cost，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。",
+        "description": "结算配置中心 S6(V373)：按 项目公司 × 票种 配置通票分账池前预扣的「赠送权益预估成本」(归娱乐平台公司)。两模式二选一：by_item 按件计＝票面各权益数量 × 可用次数 × 提供方内部结算价之和(金额由票面推导,不接受手填整额)；by_ticket_amount 按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=pass_gift_cost，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的是全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」；全国通用的取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -80671,7 +80845,7 @@
         ],
         "operationId": "listInternalPayDayRules",
         "summary": "查三个付账日、钱路指派规则与发薪日(含待审与历史版本)",
-        "description": "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的即批准（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 GC 段第 1102 条 1102-R1（BSM:1071）。kind=salary 为一个综合体的发薪日，project_id 为综合体编号，statement_day 为次月几日发薪，min_statement_day、max_statement_day 为上下限，钱路、付账顺位和三个付账日都为空；待审的发薪日过了生效起始日同样不能批准。",
+        "description": "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的即批准（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 GC 段第 1102 条 1102-R1（BSM:1071）。kind=salary 为一个综合体的发薪日，project_id 为综合体编号，statement_day 为次月几日发薪，min_statement_day、max_statement_day 为上下限，钱路、付账顺位和三个付账日都为空；待审的发薪日过了生效起始日同样不能批准。 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：按综合体设的规则只列 settlement.config.view 够得着的综合体，全国通用的都列出；每条另带 can_handle（本人能否审批，全国通用的须有全部项目范围，按综合体的须够得着）。",
         "x-permission": "settlement.config.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -80702,7 +80876,11 @@
         ],
         "operationId": "submitInternalPayDayRule",
         "summary": "提交三个付账日、钱路指派规则或发薪日(待另一人审批)",
-        "description": "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批；最高权限本人提交的，同一事务即批准，返回 status=approved（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 FH 段第 845 条。提交和批准三个付账日时，全公司出账日按各项目最长的异议期上限核对，项目自己的出账日只按本项目的上限核对。第十八批 GC 段第 1102 条 1102-R1（BSM:1071「薪资发放日由后台配置（业务参数，按项目可配，须同时配置上下限），不得迟于次月 15 日」）。kind=salary 填 project_id、statement_day、min_statement_day、max_statement_day 和 effective_from，按综合体各设一份。须满足 1 ≤ 下限 ≤ 发薪日 ≤ 上限 ≤ 15，缺项或越界 400 VALIDATION_FAILED，上限超过 15 提示「发薪日不得迟于次月 15 日」。填了钱路、付账顺位或三个付账日，或生效起始日为空、早于该综合体当前营业日，400 PAY_DAY_CONFIG_INVALID。发薪日不核对异议期与付账日的先后，不影响三个付账日和各钱路的出账日。新的发薪日只管生效后新登记的计薪依据（见 staffPayrollPeriodDraft）。",
+        "description": "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批；最高权限本人提交的，同一事务即批准，返回 status=approved（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。通票赠饮、内部价券和发生时入账的商户费用到出账日才定付款时点，按出账当天生效的规则（第十八批 FH 段第 839 条）。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 FH 段第 845 条。提交和批准三个付账日时，全公司出账日按各项目最长的异议期上限核对，项目自己的出账日只按本项目的上限核对。第十八批 GC 段第 1102 条 1102-R1（BSM:1071「薪资发放日由后台配置（业务参数，按项目可配，须同时配置上下限），不得迟于次月 15 日」）。kind=salary 填 project_id、statement_day、min_statement_day、max_statement_day 和 effective_from，按综合体各设一份。须满足 1 ≤ 下限 ≤ 发薪日 ≤ 上限 ≤ 15，缺项或越界 400 VALIDATION_FAILED，上限超过 15 提示「发薪日不得迟于次月 15 日」。填了钱路、付账顺位或三个付账日，400 PAY_DAY_CONFIG_INVALID。发薪日不核对异议期与付账日的先后，不影响三个付账日和各钱路的出账日。新的发薪日只管生效后新登记的计薪依据（见 staffPayrollPeriodDraft）。 第十八批 GD 段第 1135 条 1135-R3（PGM:659）：三个付账日与不带综合体的钱路全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED；按综合体的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN。核对在幂等之前，重放同样核。第 1139 条 1139-R3（PGM:743）：钱路指派与发薪日的生效起始日为空、不是有效日期或早于该范围当前营业日的 400 VALIDATION_FAILED；还须落在该综合体的生效日期范围内，全国通用的取各综合体的共同部分（见 settlementConfigSaveEffectiveDateRange），超出同样 400 VALIDATION_FAILED。三个付账日批准当日生效，不受范围限制。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -80851,7 +81029,11 @@
         ],
         "operationId": "decideInternalPayDayRule",
         "summary": "审批付账日配置(提交人不得自审)",
-        "description": "提交人审批自己的配置 403 SELF_APPROVAL_FORBIDDEN；已审批 409 PAY_DAY_RULE_ALREADY_DECIDED；通过时复核付账顺序、通票共用出账日和生效日期，已经早于当前营业日的规则不可批准；三个付账日自审批之日生效并同步全平台统一值。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人提交的除外，可本人审批，不报 SELF_APPROVAL_FORBIDDEN。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 GC 段第 1102 条 1102-R1。发薪日只复核生效起始日，已经早于该综合体当前营业日的不可批准，按填写的生效起始日生效，不改三个付账日。",
+        "description": "提交人审批自己的配置 403 SELF_APPROVAL_FORBIDDEN；已审批 409 PAY_DAY_RULE_ALREADY_DECIDED；通过时复核付账顺序、通票共用出账日和生效日期，已经早于当前营业日的规则不可批准；三个付账日自审批之日生效并同步全平台统一值。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人提交的除外，可本人审批，不报 SELF_APPROVAL_FORBIDDEN。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。第十八批 GC 段第 1102 条 1102-R1。发薪日只复核生效起始日，已经早于该综合体当前营业日的不可批准，按填写的生效起始日生效，不改三个付账日。 第十八批 GD 段第 1135 条 1135-R3（PGM:659）：通过、驳回都按规则所属综合体核，够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "CROSS_PROJECT_FORBIDDEN"
+        ],
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -80974,7 +81156,7 @@
         ],
         "operationId": "saveSettlementObjectionPeriod",
         "summary": "配置非积分商户账单异议期及上下限(按项目)",
-        "description": "BSM L1597「须同时配置上下限」：工作日数与上下限同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限，否则 400 VALIDATION_FAILED；保存时以上限复核付账日顺序(400 PAY_DAY_ORDER_UNSATISFIABLE)；不带 project_id 取本人项目，项目须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行异议期，改动只落本项目一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=objection_period）他人复核批准时生效起始日期等于本项目当前营业日的当场生效（同一事务转正、本项目原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按本项目营业日）由系统转正、本项目原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；以上限复核付账日顺序改为自生效起始日期起算；返回现行生效的异议期，不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于本项目当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按本项目营业日，与 settlementConfigScopeBusinessDate 带 project_id 返回的营业日同一判断）；批准时已过的 409 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，不用再调 settlementConfigActivateDraft：生效起始日期等于当天的当场生效、返回的就是新异议期，晚于当天的待生效、返回的仍是现行值；其余账号照旧须他人复核转正。第十八批 FH 段第 845 条。付账日顺序只核全公司出账日与本项目自己的出账日，不核别的项目的出账日。",
+        "description": "BSM L1597「须同时配置上下限」：工作日数与上下限同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限，否则 400 VALIDATION_FAILED；保存时以上限复核付账日顺序(400 PAY_DAY_ORDER_UNSATISFIABLE)；不带 project_id 取本人项目，项目须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行异议期，改动只落本项目一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=objection_period）他人复核批准时生效起始日期等于本项目当前营业日的当场生效（同一事务转正、本项目原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按本项目营业日）由系统转正、本项目原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；以上限复核付账日顺序改为自生效起始日期起算；返回现行生效的异议期，不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于本项目当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按本项目营业日，与 settlementConfigScopeBusinessDate 带 project_id 返回的营业日同一判断）；批准时已过的 409 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，不用再调 settlementConfigActivateDraft：生效起始日期等于当天的当场生效、返回的就是新异议期，晚于当天的待生效、返回的仍是现行值；其余账号照旧须他人复核转正。第十八批 FH 段第 845 条。付账日顺序只核全公司出账日与本项目自己的出账日，不核别的项目的出账日。 第十八批 GD 段第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在该综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -81063,7 +81245,7 @@
         ],
         "operationId": "settlementConfigUpsertInternalPriceItem",
         "summary": "维护内部结算SKU目录条目(草案)",
-        "description": "批10/E(V379/V380)：内部结算价唯一可编辑处。条目硬绑提供商家(业态随商家带出)并归入品类；item_code 留空=新建(返回 data.item_code 条目编码,业务页「就地新建」拿它建立引用)、非空=对既有条目改价/改名/改类(绑定商户不可改)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效并同步四处业务快照(酒吧商品/套餐/权益模板/券)。价格 0 为商户让利型合法价。提供商家业态为其他且档案未指定主管公司 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。HP-P01：提供方可为经营主体（城市项目公司经营停车，品类 parking_credit「停车抵免（每小时）」），provider_entity_id 与 merchant_id 恰填其一，绑定的提供方不可改。 第十八批 AW 段第 291 条 291-R2（ENUM:54；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：权限码为 settlement.internal_price.submit（内部结算价提交，高敏、授出前审批），只能由实际提供方提交——商户账号只能报本商户（merchant_id＝本人商户，不填 provider_entity_id），非商户账号只能报本人所属公司（provider_entity_id＝本人所属公司，merchant_id 为空），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE；最高权限不受此限。最高权限本人提交免他人复核：落草案后在同一事务里批准（同 settlementConfigActivateDraft，生效起始日期等于提供方当前营业日的当场生效，晚于的待生效、到生效起始日期由系统转正），0 价且有券引用仍 400 CATALOG_PRICE_ZERO_VOUCHER_REF 且不留草案，另记 settlement.config.draft.activated（元数据 config_group=internal_price_catalog、effective_from、master_self_initiated=true）。其余账号落的草案须由对应域主管公司的人经 settlementConfigActivateDraft 批准。第十八批 BA 段第 355 条 355-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于提供方当前营业日（商户按该商户营业日，经营主体按平台默认营业日）400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功事件 settlement.config.internal_price_catalog.updated 元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：落草案后先试算（范围不限），本草案批准为待生效后连同已批待生效的配置按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落；最高权限本人提交只在当场批准时试一次，不过同样 409、目录不变。第十八批 DH 段第 395 条 E1P-R3（追-172）：可带 pack_quantity（每份件数）；条目批过后件数不能改，400 CATALOG_ITEM_PACK_IMMUTABLE，件数不同请新建条目。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池（口径同 settlementConfigActivateDraft），超池的照样落草案、照样送审；data 由条目编码字符串改为 InternalPriceItemSaved——item_code（条目编码）、draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（change_type=internal_price_item，change_id=draft_id）入口——须由条目起草人或审批范围内的转正审批人在平台域提交，商户人员起草的由平台的转正审批人提；转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。持授权 U 盘密钥的最高权限本人提交在当场批准时按生效档试：变负照旧 409 PASS_POOL_NEGATIVE，超池的直接生效并在同一事务里自动记一份已批准的超池审批申请（不报 PASS_POOL_OVERFLOW），pool_overflow 为空数组。 第十八批 DR 段第 622 条 622-R2（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:1671「指定生效时间并只影响后续业务」）：effective_from 可填当天（按提供方营业日，与 settlementConfigScopeBusinessDate 带 merchant_id 返回的营业日同一判断，经营主体提供的不带参数）；填当天的批准即在同一事务转正并同步四处业务快照，自批准那一刻起对之后的核销与结算生效，之前已发生的不回算；批准时已过的 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。 第十八批 FR 段第 888 条 888-R2（PGM:303「同一次操作重复提交时，返回第一次的结果」）：同一 idempotency_key 上次已保存、且那一版已批准的（最高权限本人提交即批准），直接返回第一次的 item_code 与 draft_id，pool_overflow 为空数组，不再另存、不重复留痕，也不再核生效起始日期。888-R4：category 填酒吧商品品类中文名（烈酒、葡萄酒、啤酒、鸡尾酒、软饮、调饮、茶饮、小吃）的按对应品类码保存，别的照原样保存。",
+        "description": "批10/E(V379/V380)：内部结算价唯一可编辑处。条目硬绑提供商家(业态随商家带出)并归入品类；item_code 留空=新建(返回 data.item_code 条目编码,业务页「就地新建」拿它建立引用)、非空=对既有条目改价/改名/改类(绑定商户不可改)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效并同步四处业务快照(酒吧商品/套餐/权益模板/券)。价格 0 为商户让利型合法价。提供商家业态为其他且档案未指定主管公司 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。HP-P01：提供方可为经营主体（城市项目公司经营停车，品类 parking_credit「停车抵免（每小时）」），provider_entity_id 与 merchant_id 恰填其一，绑定的提供方不可改。 第十八批 AW 段第 291 条 291-R2（ENUM:54；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：权限码为 settlement.internal_price.submit（内部结算价提交，高敏、授出前审批），只能由实际提供方提交——商户账号只能报本商户（merchant_id＝本人商户，不填 provider_entity_id），非商户账号只能报本人所属公司（provider_entity_id＝本人所属公司，merchant_id 为空），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE；最高权限不受此限。最高权限本人提交免他人复核：落草案后在同一事务里批准（同 settlementConfigActivateDraft，生效起始日期等于提供方当前营业日的当场生效，晚于的待生效、到生效起始日期由系统转正），0 价且有券引用仍 400 CATALOG_PRICE_ZERO_VOUCHER_REF 且不留草案，另记 settlement.config.draft.activated（元数据 config_group=internal_price_catalog、effective_from、master_self_initiated=true）。其余账号落的草案须由对应域主管公司的人经 settlementConfigActivateDraft 批准。第十八批 BA 段第 355 条 355-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于提供方当前营业日（商户按该商户营业日，经营主体按平台默认营业日）400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功事件 settlement.config.internal_price_catalog.updated 元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：落草案后先试算（范围不限），本草案批准为待生效后连同已批待生效的配置按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落；最高权限本人提交只在当场批准时试一次，不过同样 409、目录不变。第十八批 DH 段第 395 条 E1P-R3（追-172）：可带 pack_quantity（每份件数）；条目批过后件数不能改，400 CATALOG_ITEM_PACK_IMMUTABLE，件数不同请新建条目。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池（口径同 settlementConfigActivateDraft），超池的照样落草案、照样送审；data 由条目编码字符串改为 InternalPriceItemSaved——item_code（条目编码）、draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（change_type=internal_price_item，change_id=draft_id）入口——须由条目起草人或审批范围内的转正审批人在平台域提交，商户人员起草的由平台的转正审批人提；转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。持授权 U 盘密钥的最高权限本人提交在当场批准时按生效档试：变负照旧 409 PASS_POOL_NEGATIVE，超池的直接生效并在同一事务里自动记一份已批准的超池审批申请（不报 PASS_POOL_OVERFLOW），pool_overflow 为空数组。 第十八批 DR 段第 622 条 622-R2（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:1671「指定生效时间并只影响后续业务」）：effective_from 可填当天（按提供方营业日，与 settlementConfigScopeBusinessDate 带 merchant_id 返回的营业日同一判断，经营主体提供的不带参数）；填当天的批准即在同一事务转正并同步四处业务快照，自批准那一刻起对之后的核销与结算生效，之前已发生的不回算；批准时已过的 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。 第十八批 FR 段第 888 条 888-R2（PGM:303「同一次操作重复提交时，返回第一次的结果」）：同一 idempotency_key 上次已保存、且那一版已批准的（最高权限本人提交即批准），直接返回第一次的 item_code 与 draft_id，pool_overflow 为空数组，不再另存、不重复留痕，也不再核生效起始日期。888-R4：category 填酒吧商品品类中文名（烈酒、葡萄酒、啤酒、鸡尾酒、软饮、调饮、茶饮、小吃）的按对应品类码保存，别的照原样保存。 第十八批 GD 段第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在商户所属综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」；提供方是经营主体的取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。本接口的提交人范围不变。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.internal_price.submit",
         "x-data-scope": "provider-self",
@@ -121204,11 +121386,14 @@
       },
       "PropertyFeeRateRequest": {
         "type": "object",
-        "description": "请求载荷 `PropertyFeeRateRequest`（F-OPS-08 物业费费率维护，upsert）；effective_period 为空=设为该项目默认费率（精确期未命中时回退）。rate_per_square_meter_cent 为每平米单价（分/㎡/期，>=0）。替代已废止的 CAM 权重分摊。",
+        "description": "请求载荷 `PropertyFeeRateRequest`（F-OPS-08 物业费单价，落草案，另一人转正后按 effective_from 起用）。rate_per_square_meter_cent 为每平米单价（分/㎡/期，>=0）。替代已废止的 CAM 权重分摊。",
         "additionalProperties": false,
         "required": [
           "project_id",
-          "rate_per_square_meter_cent"
+          "rate_per_square_meter_cent",
+          "min_rate_per_square_meter_cent",
+          "max_rate_per_square_meter_cent",
+          "effective_from"
         ],
         "properties": {
           "idempotency_key": {
@@ -121221,11 +121406,6 @@
             "description": "项目 ID。",
             "maxLength": 64
           },
-          "effective_period": {
-            "type": "string",
-            "description": "计费期（如 2026-06）；为空=该项目默认费率。",
-            "maxLength": 32
-          },
           "rate_per_square_meter_cent": {
             "type": "integer",
             "description": "每平米单价。（单位：分，禁止浮点）",
@@ -121236,21 +121416,18 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 999999999999,
-            "description": "每平米单价的下限（分），与上限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；为 inactive 时可都不填，填了照核。"
+            "description": "每平米单价的下限（分），与上限同时填写，下限不大于取值、取值不大于上限。必填。"
           },
           "max_rate_per_square_meter_cent": {
             "type": "integer",
             "minimum": 0,
             "maximum": 999999999999,
-            "description": "每平米单价的上限（分），与下限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；为 inactive 时可都不填，填了照核。"
+            "description": "每平米单价的上限（分），与下限同时填写，下限不大于取值、取值不大于上限。必填。"
           },
-          "status": {
+          "effective_from": {
             "type": "string",
-            "description": "费率状态。",
-            "enum": [
-              "active",
-              "inactive"
-            ]
+            "format": "date",
+            "description": "生效起始日期，不早于该范围当前营业日。"
           }
         }
       },
@@ -121271,7 +121448,7 @@
           },
           "project_id": {
             "type": "string",
-            "description": "项目 ID（费率按此 + period 解析）。",
+            "description": "项目 ID（单价按它与 period 取当时在用的一版）。",
             "maxLength": 64
           },
           "period": {
@@ -121772,13 +121949,16 @@
       },
       "RefundAuthorityLimitRequest": {
         "type": "object",
-        "description": "请求载荷 RefundAuthorityLimitRequest；员工退款自助额度配置（upsert，自然键 subject_type+subject_id+refund_domain 幂等）。",
+        "description": "请求载荷 RefundAuthorityLimitRequest；员工退款自助额度配置，保存为草案，另一人转正后按 effective_from 起用。",
         "additionalProperties": false,
         "required": [
           "subject_type",
           "subject_id",
           "refund_domain",
-          "limit_amount_cent"
+          "limit_amount_cent",
+          "min_limit_amount_cent",
+          "max_limit_amount_cent",
+          "effective_from"
         ],
         "properties": {
           "idempotency_key": {
@@ -121819,36 +121999,34 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 999999999999,
-            "description": "单笔自助退款额度的下限（分），与上限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；为 inactive 时可都不填，填了照核。"
+            "description": "单笔自助退款额度的下限（分），与上限同时填写，下限不大于取值、取值不大于上限。必填。"
           },
           "max_limit_amount_cent": {
             "type": "integer",
             "minimum": 0,
             "maximum": 999999999999,
-            "description": "单笔自助退款额度的上限（分），与下限同时填写，下限不大于取值、取值不大于上限。status 为 active（不填按 active）时必填；为 inactive 时可都不填，填了照核。"
+            "description": "单笔自助退款额度的上限（分），与下限同时填写，下限不大于取值、取值不大于上限。必填。"
           },
           "project_id": {
             "type": "string",
             "description": "综合体级；留空为全局。",
             "maxLength": 64
           },
-          "status": {
+          "effective_from": {
             "type": "string",
-            "description": "配置状态，缺省 active。",
-            "enum": [
-              "active",
-              "inactive"
-            ]
+            "format": "date",
+            "description": "生效起始日期，不早于该范围当前营业日。"
           }
         }
       },
       "RefundAutoRuleRequest": {
         "type": "object",
-        "description": "请求载荷 RefundAutoRuleRequest；退款自动放行规则配置（upsert，自然键 refund_domain+rule_type 幂等）。",
+        "description": "请求载荷 RefundAutoRuleRequest；退款自动放行规则配置，保存为草案，另一人转正后按 effective_from 起用。",
         "additionalProperties": false,
         "required": [
           "refund_domain",
-          "rule_type"
+          "rule_type",
+          "effective_from"
         ],
         "properties": {
           "idempotency_key": {
@@ -121880,13 +122058,10 @@
             "description": "综合体级；留空为全局。",
             "maxLength": 64
           },
-          "status": {
+          "effective_from": {
             "type": "string",
-            "description": "配置状态，缺省 active。",
-            "enum": [
-              "active",
-              "inactive"
-            ]
+            "format": "date",
+            "description": "生效起始日期，不早于该范围当前营业日。"
           }
         }
       },

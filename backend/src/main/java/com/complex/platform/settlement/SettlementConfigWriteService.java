@@ -1,19 +1,20 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.ConfigDraftSaved;
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.contract.ContractScopeGuard;
+import com.complex.platform.customer.MemberLevelMultipliers;
 import com.complex.platform.evidence.AuditEventService;
-import com.complex.platform.finance.TurnoverRentRuleDrafted;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewRepository;
@@ -68,6 +69,10 @@ public class SettlementConfigWriteService {
     /** V340 全局默认种子行 id(禁止软删;见 {@link #rejectDefaultSeedArchive})。V373:pgc_default(G 预扣全局默认)。 */
     private static final Set<String> DEFAULT_SEED_IDS =
             Set.of("bcrc_default_sales", "bcrc_default_non_sales", "pgc_default");
+    /** 1135-R2：在别的页面保存、并进同一条草案队列的配置，撤回按各自保存口的权限码；没列的都是 {@link #PERM}。 */
+    private static final Map<String, String> DRAFT_PERMISSIONS = Map.of("property_fee_rate", "finance.property_fee.manage",
+            "refund_authority_limit", "refund.authority.manage", "refund_auto_rule", "refund.authority.manage",
+            "member_level", "customer.loyalty.manage", "check_in_tier", "customer.loyalty.manage", "birthday_rule", "customer.loyalty.manage");
     /** 第十八批第 24 条:高价值判定阈值调整的统一审批策略(SupervisorReviewService 同名策略,最高权限)。 */
     public static final String HIGH_VALUE_THRESHOLD_ACTION = "settlement.high_value_threshold.configure";
     public static final String HIGH_VALUE_THRESHOLD_OBJECT = "high_value_threshold";
@@ -89,6 +94,7 @@ public class SettlementConfigWriteService {
     // 第十八批 DR 段第 622 条 622-R2：内部结算价生效起始日期等于提供方当天的，批准时当场转正。
     private final InternalPriceScheduledActivationService internalPriceActivation;
     private final CommissionRateNotices commissionNotices;
+    private final MemberLevelMultipliers levelMultipliers;
 
     public SettlementConfigWriteService(JdbcSettlementConfigWriteRepository writeRepository,
                                         RevenueStreamAttributionRepository attributionRepository,
@@ -104,7 +110,8 @@ public class SettlementConfigWriteService {
                                         SettlementConfigScheduledActivationService scheduledActivation,
                                         PassPoolFloorGuard poolFloor,
                                         InternalPriceScheduledActivationService internalPriceActivation,
-                                        CommissionRateNotices commissionNotices) {
+                                        CommissionRateNotices commissionNotices,
+                                        MemberLevelMultipliers levelMultipliers) {
         this.writeRepository = writeRepository;
         this.attributionRepository = attributionRepository;
         this.operatingParamsService = operatingParamsService;
@@ -120,6 +127,40 @@ public class SettlementConfigWriteService {
         this.poolFloor = poolFloor;
         this.internalPriceActivation = internalPriceActivation;
         this.commissionNotices = commissionNotices;
+        this.levelMultipliers = levelMultipliers;
+    }
+
+    /**
+     * 第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按综合体核范围，没写综合体的
+     * 按商户所属综合体，两样都没有的是全国通用的配置。返回操作人编号。
+     */
+    public String requireManage(String projectId, String merchantId) {
+        return requireScope(PERM, projectId, merchantId);
+    }
+
+    /** 1135-R2：转正、下线按这一行所属的综合体核；取不到行的只核权限码与平台域，让原来的 400 照旧报。 */
+    public String requireManageRow(String configType, String id) {
+        return requireRowScope(PERM, configType, id);
+    }
+
+    /** 1135-R2：撤回按这一类草案保存口的权限码核，范围同样按行取。 */
+    public String requireWithdrawRow(String configType, String id) {
+        return requireRowScope(DRAFT_PERMISSIONS.getOrDefault(configType, PERM), configType, id);
+    }
+
+    private String requireRowScope(String permission, String configType, String id) {
+        auth.requirePermission(permission);
+        auth.requirePlatformScope();
+        // 内部结算价由域主管公司的人审批（ENUM:54），公司人员不挂综合体，范围由 InternalPriceScope 核。
+        var row = "internal_price_item".equals(configType) ? null : writeRepository.findConfigScope(configType, id);
+        return row == null ? auth.currentActor().id() : requireScope(permission, row.projectId(), row.merchantId());
+    }
+
+    /** 写了综合体就只核它：商户可以在几个综合体经营（PGM:659），不能再要求够得着它的主项目。 */
+    private String requireScope(String permission, String projectId, String merchantId) {
+        String project = trimToNull(projectId);
+        return auth.requireConfigScope(permission, "这份配置全国通用，要有全部项目范围的授权",
+                project != null ? project : businessDays.projectOfMerchant(trimToNull(merchantId)));
     }
 
     /** 第 600 条：提交人就是已登录的最高权限本人。先比编号——直调服务时没有登录人。 */
@@ -134,11 +175,11 @@ public class SettlementConfigWriteService {
         }
     }
 
-    /** 第 600 条：最高权限本人提交的营业额抽成规则草案，在财务落草案的同一事务里转正。 */
+    /** 第 600 条、第 1136 条：在别的页面保存的草案（营业额抽成规则、物业费单价、退款额度与规则），最高权限本人提交的在落草案的同一事务里转正。 */
     @EventListener
     @Transactional
-    public void turnoverRentRuleDrafted(TurnoverRentRuleDrafted event) {
-        activateOwn("turnover_rent_rule", event.ruleId(), auth.currentActor().id());
+    public void configDraftSaved(ConfigDraftSaved event) {
+        activateOwn(event.configType(), event.draftId(), auth.currentActor().id());
     }
 
     // ================= §2 落草案(audit business_id 用仓储 RETURNING 的真实落地 id)=================
@@ -363,6 +404,31 @@ public class SettlementConfigWriteService {
                 Map.of("merchant_id", bar, "notice_days", req.noticeDays().toString(), "min_days", req.minDays().toString(),
                         "max_days", req.maxDays().toString(), "effective_from", date.toString()));
         activateOwn("commission_notice_period", id, actorId);
+    }
+
+    /**
+     * 第 1139 条 1139-R1（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：某综合体的生效日期范围落草案，换人转正后按生效起始日期
+     * 生效。这份范围自己的生效起始日期只要求不早于今天，不套它自己。
+     */
+    @Transactional
+    public void saveEffectiveDateRange(SettlementConfigWriteRequests.EffectiveDateRangeRequest request, String actorId) {
+        var req = requireRequest(request);
+        String idem = requireText(req.idempotencyKey(), "idempotency_key");
+        String project = requireText(req.projectId(), "project_id");
+        Integer earliest = req.earliestDays();
+        Integer latest = req.latestDays();
+        if (earliest == null || latest == null || earliest < 0 || earliest > latest) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "最早、最晚距今天数须同时填写，满足 0 ≤ 最早 ≤ 最晚");
+        }
+        if (!writeRepository.projectExists(project)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "综合体不存在，请从下拉中选择");
+        }
+        LocalDate effectiveFrom = scheduledActivation.requireNotBeforeToday(req.effectiveFrom(), project, null);
+        String id = writeRepository.upsertEffectiveDateRangeDraft(draftId("sedr_d_", project, idem), project, earliest, latest, effectiveFrom, actorId);
+        audit("settlement.config.effective_date_range.updated", "settlement_effective_date_ranges", id, idem,
+                Map.of("project_scope", project, "earliest_days", earliest.toString(), "latest_days", latest.toString(),
+                        "effective_from", effectiveFrom.toString()));
+        activateOwn("effective_date_range", id, actorId);
     }
 
     /**
@@ -675,16 +741,8 @@ public class SettlementConfigWriteService {
         }
         // 第十八批 BA 段第 355 条 355-R1（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」；BSM:1671「指定生效时间并只影响后续业务」；
         // ENUM:187 按营业日）：生效起始日期必填，不得早于提供方当前营业日（照 234-R1 分红方案同句；
-        // 第十八批 DR 段第 622 条 622-R2：等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正）。
-        java.time.LocalDate effectiveFrom;
-        try {
-            effectiveFrom = java.time.LocalDate.parse(requireText(req.effectiveFrom(), "effective_from"));
-        } catch (java.time.format.DateTimeParseException error) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须为有效日期");
-        }
-        if (effectiveFrom.isBefore(InternalPriceScheduledActivationService.providerBusinessDate(businessDays, merchantId, Instant.now()))) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期不得早于今天（按营业日）");
-        }
+        // 第十八批 DR 段第 622 条 622-R2：等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正）。第 1139 条：另按商户所属综合体的生效日期范围核。
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), null, merchantId);
         // 第十八批 DH 段第 395 条 E1P-R3（追-172、追-145）：每份件数填了须大于 0；批过的条目件数不能改（同绑定商户不可改），草案可改，不填＝沿用（新建为 1）。
         Integer pack = req.packQuantity();
         if (pack != null && pack <= 0) {
@@ -805,6 +863,9 @@ public class SettlementConfigWriteService {
             default -> {
                 SingleRowConfig cfg = SingleRowConfig.fromConfigType(type);
                 requireDifferentActor(writeRepository.singleRowDraftUpdatedBy(cfg, draftId), actorId);
+                if (cfg == SingleRowConfig.MEMBER_LEVEL) {
+                    levelMultipliers.requireAscendingOnApproval(draftId);
+                }
                 if (SettlementConfigScheduledActivationService.DATED.contains(cfg)) {
                     // 第十八批 BQ 段第 371 条 371-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准后待生效，
                     //   生效起始日期已过 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（改期重报）；第十八批 DR 段第 622 条 622-R1：等于当天的批准即生效，
@@ -886,6 +947,13 @@ public class SettlementConfigWriteService {
                 table = cfg.table();
                 rejectDefaultSeedArchive(targetId);
                 requireDifferentActor(writeRepository.singleRowActiveUpdatedBy(cfg, targetId), actorId);
+                if (cfg == SingleRowConfig.INTERNAL_PRICE_ITEM) {
+                    // 1135-R2：内部结算价下线与转正是同一批人（对应域主管公司）。
+                    var item = writeRepository.findActiveCatalogRow(targetId);
+                    if (item != null) {
+                        internalPriceScope.requireApprover(item, actorId);
+                    }
+                }
                 // 第十八批 DH 段第 395 条 E1-GC-R5（追-136「配置时就拦」）：下线预估成本特例会回落到更粗的版本，先试算（别的配置直接放过）。
                 // 第十八批 DP 段第 512 条 512-R1：下线即生效点，另试超池（改动类型 pass_gift_cost_archive）。
                 poolFloor.archiveConfigRow(cfg, targetId, () -> writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now));

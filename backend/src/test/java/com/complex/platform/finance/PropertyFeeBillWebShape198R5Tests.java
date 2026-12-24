@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -52,8 +52,8 @@ class PropertyFeeBillWebShape198R5Tests {
                 project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,area_square_meter,status,created_at,updated_at)"
                 + " VALUES(?,'物业费形状商户','retail',?,12.50,'active',now(),now())", merchant, project);
-        jdbc.update("INSERT INTO property_fee_rates(id,project_id,effective_period,rate_per_square_meter_cent,status,created_at,updated_at)"
-                + " VALUES(?,?,NULL,800,'active',now(),now())", "pfr_b52ws_" + digits, project);
+        jdbc.update("INSERT INTO property_fee_rates(id,project_id,rate_per_square_meter_cent,status,created_at,updated_at)"
+                + " VALUES(?,?,800,'active',now(),now())", "pfr_b52ws_" + digits, project);
         // 平台侧财务出账（不挂商户的项目财务按项目范围放行，见第十八批 AZ 段 349-R1 用例）。
         RequestPostProcessor finance = new StaffRequestFixture(jdbc)
                 .staff("usr_b52ws_fin_" + digits, "platform_admin", null, null, "finance.property_fee.manage");
@@ -95,8 +95,8 @@ class PropertyFeeBillWebShape198R5Tests {
         for (String p : List.of(project, other)) {
             jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','物业费范围综合体','active',now(),now())",
                     p);
-            jdbc.update("INSERT INTO property_fee_rates(id,project_id,effective_period,rate_per_square_meter_cent,status,created_at,updated_at)"
-                    + " VALUES(?,?,NULL,800,'active',now(),now())", "pfr_" + p, p);
+            jdbc.update("INSERT INTO property_fee_rates(id,project_id,rate_per_square_meter_cent,status,created_at,updated_at)"
+                    + " VALUES(?,?,800,'active',now(),now())", "pfr_" + p, p);
         }
         for (String[] m : List.of(new String[] {merchant, project}, new String[] {neighbour, project}, new String[] {otherMerchant, other})) {
             jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,area_square_meter,status,created_at,updated_at)"

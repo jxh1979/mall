@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -177,14 +178,15 @@ class PeopleGoLiveChecksProdHttpTests {
         codes.forEach(code -> override(boss, code, "grant", "explicit"));
         missing = missing("approval_permissions");
         assertThat(missing).hasSize(3);
-        assertThat(missing.get(1)).contains(nameOf("inventory.quarantine.approve")).doesNotContain(nameOf("settlement.config.manage"));
+        assertThat(missing.get(1)).contains(nameOf("inventory.quarantine.approve")).doesNotContain(nameOf("parking.config.manage"));
         assertThat(missing.get(2)).contains(nameOf("energy.reading.approve")).doesNotContain(nameOf("finance.period_close.execute"));
 
-        // 会员等级、积分和四流配置全国一份，办理时要全国范围授权：岗位只管本综合体的，持有了也办不了
+        // 有全国那一份的设置，办理时要全国范围授权（1135-R7）：岗位只管本综合体的，持有了也办不了
         String job = role(Map.of(), codes.toArray(String[]::new));
         position(boss, job);
-        assertThat(missing("approval_permissions")).containsExactly("开业要用的这些权限，除最高权限本人外还没有人能办：「" + nameOf("customer.loyalty.manage")
-                + "」、「" + nameOf("ticket.reward.config.manage") + "」", "月底要用的这些权限，除最高权限本人外还没有人能办：「"
+        assertThat(missing("approval_permissions")).containsExactly("开业要用的这些权限，除最高权限本人外还没有人能办：" + Stream.of("settlement.config.manage",
+                "refund.authority.manage", "customer.loyalty.manage", "analytics.operating_params.manage", "terminal.switch.manage", "mdm.policy.manage",
+                "ticket.reward.config.manage").map(code -> "「" + nameOf(code) + "」").collect(Collectors.joining("、")), "月底要用的这些权限，除最高权限本人外还没有人能办：「"
                 + nameOf("finance.four_flow_config.manage") + "」、「" + nameOf("ticket.points.billing.manage") + "」");
         jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", job);
         assertThat(missing("approval_permissions")).isEmpty();
@@ -192,12 +194,12 @@ class PeopleGoLiveChecksProdHttpTests {
         assertThat(missing("approval_permissions")).as("岗位里已含酒吧的权限").isEmpty();
         jdbc.update("UPDATE roles SET view_all_projects = FALSE WHERE id = ?", job);
 
-        // 换成别的综合体的人：按综合体办的够不着；按公司核的审批、平台只有一份的设置不看综合体
+        // 换成别的综合体的人：按综合体办的够不着，配综合体和公司资料的那两种也是（1135-R7）；按公司核的审批、学生证审核不看综合体
         jdbc.update("UPDATE access_users SET organization_id = ? WHERE id = ?", other, boss);
         missing = missing("approval_permissions");
         assertThat(missing).hasSize(2);
-        assertThat(missing.get(0)).contains(nameOf("parking.config.manage"), nameOf("bar.payroll.approve"))
-                .doesNotContain(nameOf("ticket.reward.national.approve"), nameOf("settlement.config.manage"));
+        assertThat(missing.get(0)).contains(nameOf("parking.config.manage"), nameOf("bar.payroll.approve"), nameOf("governance.project.manage"),
+                nameOf("entity.binding.manage")).doesNotContain(nameOf("ticket.reward.national.approve"), nameOf("ticket.student_cert.review"));
     }
 
     @Test

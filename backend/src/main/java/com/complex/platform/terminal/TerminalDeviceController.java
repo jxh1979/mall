@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -231,14 +231,13 @@ public class TerminalDeviceController {
             @PathVariable String id,
             @RequestBody @jakarta.validation.Valid CapabilitySwitchRequest request
     ) {
-        authorizationService.requirePermission("terminal.switch.manage");
         // F-CROSS-01 最小收口：终端能力开关是平台级能力（terminal_capability_switches 仅 global/device scope，
         // 无 merchant 维度；权限 terminal.switch.manage domain=terminal 仅授 platform_admin）。fail-closed 拒绝
         // merchant-scoped 主体修改平台级开关，防"权限被错误下放给商户角色即可开关他域（财务 payment.gateway/
-        // 风控 wecom.ai_qc）能力"的跨域提权。
+        // 风控 wecom.ai_qc）能力"的跨域提权。1135-R6（PGM:740 全局开关优先）：只管一个综合体的人同样不能改。
         // 注：按"目标能力 capability_code → 调用者授权域"逐能力校验属 BLOCKED——代码库无能力分域映射，需产品给定
         //     capability→domain 清单后方可实现（不臆造分域）。
-        authorizationService.requirePlatformScope();
+        authorizationService.requireConfigScope("terminal.switch.manage", "终端能力开关全国通用，要有全部项目范围的授权");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.updateCapabilitySwitch(id, request));
     }

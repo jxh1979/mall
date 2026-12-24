@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -30,7 +30,6 @@ import com.complex.platform.finance.dto.DailyCloseRequest;
 import com.complex.platform.finance.dto.OfflinePaymentConfirmRequest;
 import com.complex.platform.finance.dto.PaymentIntentRequest;
 import com.complex.platform.finance.dto.PropertyFeeBillRequest;
-import com.complex.platform.finance.dto.PropertyFeeRateRequest;
 import com.complex.platform.finance.dto.ReconciliationDifferenceRequest;
 import com.complex.platform.finance.dto.RefundRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -2032,8 +2031,7 @@ class FinanceServiceTests {
     @Test
     void propertyFeeBilledAtFixedRatePerSquareMeter() {
         // 费率 1000 分/㎡（10 元）；商户面积 120.50 ㎡ → 应收 = 1000 × 120.50 = 120500 分。
-        service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-1", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
+        propertyFeeRate(1000L);
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("120.50"));
 
         List<PropertyFeeBillRecord> bills = service.billPropertyFee(new PropertyFeeBillRequest(
@@ -2043,6 +2041,7 @@ class FinanceServiceTests {
         PropertyFeeBillRecord bill = bills.get(0);
         assertThat(bill.amountCent()).isEqualTo(120500L);
         assertThat(bill.ratePerSquareMeterCent()).isEqualTo(1000L);
+        assertThat(bill.rateId()).isEqualTo("pfr_1000");
         assertThat(bill.arApItemId()).isNotNull();
         ArApItemRecord ar = financeRepository.findArApItemById(bill.arApItemId()).orElseThrow();
         assertThat(ar.direction()).isEqualTo("receivable");
@@ -2053,8 +2052,7 @@ class FinanceServiceTests {
 
     @Test
     void propertyFeeBillingIsIdempotentAndNoRefundNoTopUp() {
-        service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-2", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
+        propertyFeeRate(1000L);
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("100.00"));
 
         List<PropertyFeeBillRecord> first = service.billPropertyFee(new PropertyFeeBillRequest(
@@ -2063,8 +2061,7 @@ class FinanceServiceTests {
         assertThat(first.get(0).amountCent()).isEqualTo(100000L);
 
         // 费率事后上调，再以不同幂等键对同 (项目,期,商户) 计费 → 已计费跳过，不补不退、不二次挂账。
-        service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-2b", "project_1", "2026-06", 5000L, 0L, 10000L, "active"));
+        propertyFeeRate(5000L);
         List<PropertyFeeBillRecord> second = service.billPropertyFee(new PropertyFeeBillRequest(
                 "pf-bill-2b", "note", List.of(), "project_1", "2026-06", List.of("merchant_1")));
         assertThat(second).isEmpty();                                       // 已计费跳过
@@ -2073,8 +2070,7 @@ class FinanceServiceTests {
 
     @Test
     void propertyFeeSkipsMerchantWithMissingArea() {
-        service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-3", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
+        propertyFeeRate(1000L);
         // merchant_no_area 未登记面积 → 跳过；merchant_1 有面积 → 计费。
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("80.00"));
 
@@ -2097,25 +2093,10 @@ class FinanceServiceTests {
                 .isEqualTo("PROPERTY_FEE_RATE_NOT_FOUND");
     }
 
-    @Test
-    void propertyFeeExactPeriodRateOverridesProjectDefault() {
-        // 默认费率 800 分/㎡（effectivePeriod=null）+ 2026-06 精确费率 1000 分/㎡。
-        service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-def", "project_1", null, 800L, 0L, 10000L, "active"));
-        service.createPropertyFeeRate(new PropertyFeeRateRequest(
-                "pfr-jun", "project_1", "2026-06", 1000L, 0L, 10000L, "active"));
-        financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("10.00"));
-        financeRepository.seedMerchantArea("merchant_2", new java.math.BigDecimal("10.00"));
-
-        // 2026-06 命中精确费率 → 1000 × 10 = 10000。
-        List<PropertyFeeBillRecord> jun = service.billPropertyFee(new PropertyFeeBillRequest(
-                "pf-bill-jun", "note", List.of(), "project_1", "2026-06", List.of("merchant_1")));
-        assertThat(jun.get(0).amountCent()).isEqualTo(10000L);
-
-        // 2026-07 无精确费率 → 回退默认 800 × 10 = 8000。
-        List<PropertyFeeBillRecord> jul = service.billPropertyFee(new PropertyFeeBillRequest(
-                "pf-bill-jul", "note", List.of(), "project_1", "2026-07", List.of("merchant_2")));
-        assertThat(jul.get(0).amountCent()).isEqualTo(8000L);
+    /** project_1 在用的一版物业费单价（分/㎡，自始有效）；单价的保存与按账期取哪一版见 BusinessConfigVersionProdHttpTests。 */
+    private void propertyFeeRate(long cent) {
+        financeRepository.savePropertyFeeRate(new PropertyFeeRateRecord("pfr_" + cent, "project_1", cent, 0L, 10000L, null, "active", false, null,
+                Instant.now(), Instant.now()));
     }
 
     // ─── P1#15 日结两源非空 ───────────────────────────────────────────────────
@@ -2744,35 +2725,13 @@ class FinanceServiceTests {
 
         @Override
         public PropertyFeeRateRecord savePropertyFeeRate(PropertyFeeRateRecord rate) {
-            // 以 (项目, 期或默认) 为键 upsert，模拟唯一索引 / ON CONFLICT。
-            propertyFeeRates.put(rate.projectId() + "|"
-                    + (rate.effectivePeriod() == null ? "__default__" : rate.effectivePeriod()), rate);
+            propertyFeeRates.put(rate.projectId(), rate);
             return rate;
         }
 
         @Override
         public Optional<PropertyFeeRateRecord> findEffectivePropertyFeeRate(String projectId, String period) {
-            // 精确期命中优先，否则回退该项目默认费率；仅取 active。
-            PropertyFeeRateRecord exact = propertyFeeRates.get(projectId + "|" + period);
-            if (exact != null && "active".equals(exact.status())) {
-                return Optional.of(exact);
-            }
-            PropertyFeeRateRecord dft = propertyFeeRates.get(projectId + "|__default__");
-            if (dft != null && "active".equals(dft.status())) {
-                return Optional.of(dft);
-            }
-            return Optional.empty();
-        }
-
-        @Override
-        public List<PropertyFeeRateRecord> listPropertyFeeRates(String projectId) {
-            List<PropertyFeeRateRecord> out = new ArrayList<>();
-            for (PropertyFeeRateRecord r : propertyFeeRates.values()) {
-                if (projectId.equals(r.projectId())) {
-                    out.add(r);
-                }
-            }
-            return out;
+            return Optional.ofNullable(propertyFeeRates.get(projectId));
         }
 
         @Override

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -9,7 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.support.WebLoginFixture;
+import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,8 +29,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 第 1100 条 1100-R2、1100-R6（BSM:521「还必须写明取值的上限与下限，超出该区间的配置一律拒绝生效」；规矩 112）：物业费单价、退款额度在用时须连同上下限一起填、
- * 数值须在界内，停用的不要求。prod 档真实网页登录的财务账号、真实接口（蛇形键）。
+ * 第 1100 条 1100-R2、1100-R6（BSM:521「还必须写明取值的上限与下限，超出该区间的配置一律拒绝生效」；规矩 112）：物业费单价、退款额度须连同上下限一起填、
+ * 数值须在界内。prod 档真实网页登录的财务账号、真实接口（蛇形键）。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -69,7 +71,7 @@ class FinanceParameterBoundsProdHttpTests {
                 "finance.property_fee.manage", "refund.authority.view", "refund.authority.manage");
     }
 
-    /** 1100-R2：在用的单价漏送上限、低于下限、高于上限都 400 且不落行；齐全 200，列表与成功审计带上下限；停用不带上下限 200，只送一边 400。 */
+    /** 1100-R2：单价漏送上限、低于下限、高于上限都 400 且不落行；齐全 200，列表与成功审计带上下限。 */
     @Test
     void activePropertyFeeRateNeedsBounds() throws Exception {
         rate("a", 2850, ",\"min_rate_per_square_meter_cent\":2000").andExpect(status().isBadRequest())
@@ -87,10 +89,6 @@ class FinanceParameterBoundsProdHttpTests {
                 .andExpect(jsonPath("$.data[0].max_rate_per_square_meter_cent").value(4000));
         assertThat(audited("finance_property_fee.rate_set", "rate_per_square_meter_cent", "min_rate_per_square_meter_cent", "max_rate_per_square_meter_cent"))
                 .containsExactly("2850|2000|4000");
-
-        rate("e", 2850, ",\"status\":\"inactive\"").andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("inactive"));
-        rate("f", 2850, ",\"status\":\"inactive\",\"min_rate_per_square_meter_cent\":2000").andExpect(status().isBadRequest());
     }
 
     /** 1100-R2（JCF-04）：单价 0 也要填上下限，可以都填 0。 */
@@ -100,7 +98,7 @@ class FinanceParameterBoundsProdHttpTests {
         rate("z2", 0, propertyBounds(0, 0)).andExpect(status().isOk());
     }
 
-    /** 1100-R6：在用的退款额度漏送上限、高于上限都 400 且不落行；齐全 200，列表与成功审计带上下限；停用不带上下限 200，只送一边 400。 */
+    /** 1100-R6：退款额度漏送上限、高于上限都 400 且不落行；齐全 200，列表与成功审计带上下限。 */
     @Test
     void activeRefundLimitNeedsBounds() throws Exception {
         limit("a", 50000, ",\"min_limit_amount_cent\":0").andExpect(status().isBadRequest())
@@ -116,10 +114,6 @@ class FinanceParameterBoundsProdHttpTests {
                 .andExpect(jsonPath("$.data.items[?(@.project_id == '" + project + "')].max_limit_amount_cent").value(50000));
         assertThat(audited("refund_authority.changed", "limit_amount_cent", "min_limit_amount_cent", "max_limit_amount_cent"))
                 .containsExactly("50000|10000|50000");
-
-        limit("d", 50000, ",\"status\":\"inactive\"").andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("inactive"));
-        limit("e", 50000, ",\"status\":\"inactive\",\"max_limit_amount_cent\":50000").andExpect(status().isBadRequest());
     }
 
     private static String propertyBounds(long min, long max) {
@@ -148,6 +142,7 @@ class FinanceParameterBoundsProdHttpTests {
     }
 
     private ResultActions send(String path, String fields) throws Exception {
-        return mockMvc.perform(post(path).with(finance).contentType(MediaType.APPLICATION_JSON).content("{" + fields + "}"));
+        return mockMvc.perform(post(path).with(finance).contentType(MediaType.APPLICATION_JSON)
+                .content("{" + fields + ",\"effective_from\":\"" + LocalDate.now(LocalZone.ID) + "\"}"));
     }
 }

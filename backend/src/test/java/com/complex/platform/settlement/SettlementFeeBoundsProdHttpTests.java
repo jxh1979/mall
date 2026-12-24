@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -82,6 +82,8 @@ class SettlementFeeBoundsProdHttpTests {
         WebLoginFixture web = new WebLoginFixture(mockMvc, jdbc);
         drafter = web.staff("usr_1100_a_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
         reviewer = web.staff("usr_1100_b_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
+        // 1135-R2：全国通用的配置要有全部项目范围，两人的角色勾「可以查看全部项目」。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id IN (?, ?)", "role_usr_1100_a_" + s, "role_usr_1100_b_" + s);
     }
 
     /** 漏填、越界都 400；通路费与指明渠道的销售渠道费下限不能是 0。修前不看上下限、一律 200：状态断言即红。 */

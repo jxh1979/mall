@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1397,6 +1397,68 @@ class AuthorizationServiceTests {
         assertThatThrownBy(() -> service.projectReach(actor, XP_ASSIGN))
                 .isInstanceOfSatisfying(ApiException.class, exception -> assertThat(exception.code()).isEqualTo("PERMISSION_DENIED"));
         assertThat(repository.effectsReads).isEqualTo(reads);
+    }
+
+    // 1135-R1（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：配置写口的范围闸。全国行只有平台管理员、最高权限
+    // 和勾了「可以查看全部项目」的能办；带综合体的每个都要够得着（空的、重复的不算）；商户账号、外包账号两类行都拒；没有权限码的一律拒。
+    // 修前全国配置的写口只核权限码加平台域，本综合体员工放行：第一条断言即红。
+    @Test
+    void configScopeNeedsAllProjectsForNationwideRowsAndEveryProjectForProjectRows() {
+        repository.addKnownPermission(XP_ASSIGN);
+        repository.projectIds.addAll(List.of("org_a", "org_b", "org_c"));
+        xpRole("role_xp_plain", "active", false);
+        xpRole("role_xp_all", "active", true);
+        xpRole("role_xp_b", "active", false, "org_b");
+        AccessActor own = xpActor("usr_xp_own");
+        xpGrant("usr_xp_own", XP_ASSIGN, AccessRepository.Source.ROLE, "role_xp_plain");
+        assertConfigScopeDenied("PLATFORM_SCOPE_REQUIRED", "全国通用");
+        assertConfigScopeDenied("PLATFORM_SCOPE_REQUIRED", "全国通用", null, " ");
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用", "org_a", null, "org_a")).isEqualTo(own.id());
+        assertConfigScopeDenied("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH, "org_b");
+        assertConfigScopeDenied("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH, "org_a", "org_b");
+
+        xpActor("usr_xp_ticked");
+        xpGrant("usr_xp_ticked", XP_ASSIGN, AccessRepository.Source.ROLE, "role_xp_b");
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用", "org_b")).isEqualTo("usr_xp_ticked");
+        assertConfigScopeDenied("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH, "org_c");
+        assertConfigScopeDenied("PLATFORM_SCOPE_REQUIRED", "全国通用");
+
+        xpActor("usr_xp_all");
+        xpGrant("usr_xp_all", XP_ASSIGN, AccessRepository.Source.ROLE, "role_xp_all");
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用")).isEqualTo("usr_xp_all");
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用", "org_b", "org_c")).isEqualTo("usr_xp_all");
+
+        authenticateActor(new AccessActor("usr_admin", "usr_admin", "platform_admin", "org", null, "active"));
+        xpGrant("usr_admin", XP_ASSIGN, AccessRepository.Source.USER_OVERRIDE, "override_admin");
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用")).isEqualTo("usr_admin");
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用", "org_c")).isEqualTo("usr_admin");
+
+        authenticateActor(new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME, SessionIssuer.MASTER_ACCOUNT_TYPE,
+                "platform-company", null, "active"));
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用")).isEqualTo(SessionIssuer.MASTER_USER_ID);
+        assertThat(service.requireConfigScope(XP_ASSIGN, "全国通用", "org_c")).isEqualTo(SessionIssuer.MASTER_USER_ID);
+
+        for (AccessActor outsider : List.of(new AccessActor("usr_xp_mstaff", "usr_xp_mstaff", "staff", "org_a", "merchant_a", "active"),
+                new AccessActor("usr_xp_vendor", "usr_xp_vendor", "outsourced_vendor", "org_a", null, "active"))) {
+            authenticateActor(outsider);
+            xpGrant(outsider.id(), XP_ASSIGN, AccessRepository.Source.ROLE, "role_xp_all");
+            assertConfigScopeDenied("PLATFORM_SCOPE_REQUIRED", null);
+            assertConfigScopeDenied("PLATFORM_SCOPE_REQUIRED", null, "org_a");
+        }
+
+        xpActor("usr_xp_none");
+        assertConfigScopeDenied("PERMISSION_DENIED", null, "org_a");
+    }
+
+    private void assertConfigScopeDenied(String code, String message, String... projects) {
+        assertThatThrownBy(() -> service.requireConfigScope(XP_ASSIGN, "全国通用", projects))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.status().value()).isEqualTo(403);
+                    assertThat(exception.code()).isEqualTo(code);
+                    if (message != null) {
+                        assertThat(exception.getMessage()).isEqualTo(message);
+                    }
+                });
     }
 
     // ── M736 第二步（操作员 2026-10-03 所选选项原文：「直接在原角色上勾 C；但张三等所有持有人要各自重新审批通过，才能看 C。」）：

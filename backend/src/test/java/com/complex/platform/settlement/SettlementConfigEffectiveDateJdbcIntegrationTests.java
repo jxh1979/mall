@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -80,6 +80,8 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         drafter = staffs.staff(drafterId, "staff", project, null, "settlement.config.manage", "settlement.config.view");
         reviewer = staffs.staff("usr_c371_b_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
+        // 1135-R2：全国通用的配置要有全部项目范围，两人的角色勾「可以查看全部项目」。
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id IN (?, ?)", "role_" + drafterId, "role_usr_c371_b_" + s);
     }
 
     /**

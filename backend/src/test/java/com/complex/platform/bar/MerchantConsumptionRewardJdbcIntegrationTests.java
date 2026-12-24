@@ -1,11 +1,12 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.complex.platform.access.AccessActor;
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.CustomerRecord;
 import com.complex.platform.customer.CustomerRepository;
@@ -13,6 +14,8 @@ import com.complex.platform.customer.MerchantConsumptionRewardService;
 import com.complex.platform.customer.TicketRewardConfig;
 import com.complex.platform.serviceorder.ServiceOrderRecord;
 import com.complex.platform.serviceorder.ServiceOrderService;
+import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
+import com.complex.platform.settlement.SettlementConfigScheduledActivationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.math.BigDecimal;
@@ -54,6 +57,8 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
     @Autowired private MerchantConsumptionRewardService rewards;
     @Autowired private ServiceOrderService serviceOrders;
     @Autowired private CustomerRepository customers;
+    @Autowired private SettlementConfigScheduledActivationService activation;
+    @Autowired private BusinessDayResolver businessDays;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
 
@@ -215,6 +220,53 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         assertThat(((Number) miss.get("points")).longValue()).isEqualTo(45L);
     }
 
+    /** 1136-R5（BSM:831「以支付成功时点判定并随订单锁定，同时保存适用时点和规则版本」；BSM:521「已发生的业务一律按当时生效的版本计算」）：生日当天付款，次日等级倍率、
+     *  生日倍率各转正一版新的，后天履约完成，仍按付款时那两版算、行上记着它们；再退一半，按原倍率冲回。 */
+    @Test
+    void multipliersFollowTheVersionsInUseWhenPaid() {
+        rules(base.minus(1, ChronoUnit.DAYS), 1_000L, null);
+        String member = levelledMember(LocalDate.ofInstant(base, com.complex.platform.common.LocalZone.ID));
+        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,point_multiplier_basis_points,status) VALUES(?,?,'测试等级',900,12000,'active')",
+                "lv1_" + s, "lvl_mcr_" + s);
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status) VALUES(?,'生日双倍','birthday_day',20000,'active')", "br1_" + s);
+        Instant nextDay = base.plus(1, ChronoUnit.DAYS);
+        LocalDate from = businessDays.businessDate(null, null, nextDay);
+        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,point_multiplier_basis_points,status,is_draft,effective_from,updated_by)"
+                + " VALUES(?,?,'测试等级',900,15000,'active',TRUE,?,'usr_drafter')", "lv2_" + s, "lvl_mcr_" + s, from);
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status,is_draft,effective_from,updated_by)"
+                + " VALUES(?,'生日三倍','birthday_day',30000,'active',TRUE,?,'usr_drafter')", "br2_" + s, from);
+        String bill = bill(member, 30_000L, true, base, base.plus(2, ChronoUnit.DAYS));
+        activation.schedule(SingleRowConfig.MEMBER_LEVEL, "lv2_" + s, "usr_reviewer", nextDay);
+        activation.schedule(SingleRowConfig.BIRTHDAY_RULE, "br2_" + s, "usr_reviewer", nextDay);
+
+        rewards.tryCreateForBarBill(bill);
+
+        assertThat(versions(bill)).isEqualTo("等级 12000 lv1_" + s + "，生日 20000 br1_" + s + "，积分 72");
+        barRepository.saveBillAdjustment(new BarBillAdjustmentRecord("adj_mcr_half_" + s, bill, "refund", 15_000L, 30_000L, 15_000L,
+                "客人退一瓶", "usr_admin", true, "applied", "mcr-half-" + s, List.of(), null, "{}", Instant.now(), Instant.now()));
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=15000 WHERE id=?", bill);
+        rewards.reconcileBarBill(bill);
+        assertThat(((Number) reward(bill).get("reversed_points")).longValue()).as("退一半按原倍率冲回").isEqualTo(36L);
+    }
+
+    /** 付款那一刻还没有任何版本的按 1 倍，不拿后来启用的倒算；批了没到起用日就被顶掉的那版从没用过，不算。 */
+    @Test
+    void paymentBeforeTheFirstVersionCountsOnce() {
+        rules(base.minus(1, ChronoUnit.DAYS), 1_000L, null);
+        String member = levelledMember(LocalDate.ofInstant(base, com.complex.platform.common.LocalZone.ID));
+        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,point_multiplier_basis_points,status,activated_at,updated_at)"
+                + " VALUES(?,?,'测试等级',900,15000,'active',?,?),(?,?,'测试等级',900,18000,'inactive',NULL,?)",
+                "lv1_" + s, "lvl_mcr_" + s, Timestamp.from(base.plus(1, ChronoUnit.HOURS)), Timestamp.from(base.plus(1, ChronoUnit.HOURS)),
+                "lv0_" + s, "lvl_mcr_" + s, Timestamp.from(base.plus(1, ChronoUnit.HOURS)));
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status,activated_at) VALUES(?,'生日双倍','birthday_day',20000,'active',?)",
+                "br1_" + s, Timestamp.from(base.plus(1, ChronoUnit.HOURS)));
+        String bill = bill(member, 30_000L, true, base, base.plus(2, ChronoUnit.HOURS));
+
+        rewards.tryCreateForBarBill(bill);
+
+        assertThat(versions(bill)).isEqualTo("等级 10000 null，生日 10000 null，积分 30");
+    }
+
     @Test
     void missingGrowthRuleDoesNotFallBackToPointsRule() {
         rules(base.minus(1, ChronoUnit.DAYS), 1_000L, null);
@@ -310,6 +362,21 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         Instant now = Instant.now();
         customers.saveCustomer(new CustomerRecord(id, phone, "***", "active", birthDate, now, now, now));
         return id;
+    }
+
+    /** 生日为 birthday、等级编码为 lvl_mcr_* 的会员。 */
+    private String levelledMember(LocalDate birthday) {
+        String member = customer("133" + digits(), birthday.withYear(1990));
+        jdbc.update("INSERT INTO customer_points_accounts(id,customer_id,balance,level,recent_summary,frozen_points,account_status,keep_threshold_progress,check_in_streak,created_at,updated_at) VALUES(?,?,0,?,'{}',0,'active',0,0,now(),now())",
+                "points_" + member, member, "lvl_mcr_" + s);
+        return member;
+    }
+
+    /** 奖励行上固化的两个倍率、各取自哪一版，和算出的积分。 */
+    private String versions(String bill) {
+        Map<String, Object> row = reward(bill);
+        return "等级 " + row.get("level_multiplier_bp") + " " + row.get("level_id") + "，生日 " + row.get("birthday_multiplier_bp") + " " + row.get("birthday_rule_id")
+                + "，积分 " + row.get("points");
     }
 
     private static String digits() {

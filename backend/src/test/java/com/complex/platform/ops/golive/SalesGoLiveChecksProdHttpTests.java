@@ -1,11 +1,12 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.customer.CustomerTerms;
 import com.complex.platform.support.AppendOnlyTestBypass;
@@ -63,6 +64,7 @@ class SalesGoLiveChecksProdHttpTests {
     @Autowired private ObjectMapper json;
     @Autowired private SalesGoLiveChecks checks;
     @Autowired private PiiCipher pii;
+    @Autowired private BusinessDayResolver businessDays;
 
     private final String s = String.valueOf(System.nanoTime());
     private final String project = "b200_sp_" + s;
@@ -141,14 +143,19 @@ class SalesGoLiveChecksProdHttpTests {
     void sixMemberLevelsWithThresholdsAndABirthdayRule() {
         jdbc.update("UPDATE customer_check_in_tiers SET status = 'inactive'");
         checkInTier(null);
-        jdbc.update("UPDATE customer_member_levels SET status = 'archived' WHERE status = 'active'");
+        jdbc.update("UPDATE customer_member_levels SET status = 'inactive' WHERE status = 'active'");
         jdbc.update("UPDATE customer_birthday_rules SET status = 'inactive'");
         for (int rank = 1; rank <= 5; rank++) {
             level(rank, rank == 3 ? 0 : (rank - 1) * 1000);
         }
+        // 待审草案没有生效，不算在用（1136-R4）。
+        level(6, 9000);
+        jdbc.update("UPDATE customer_member_levels SET is_draft = TRUE WHERE level_code = ?", "L6_" + s);
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status,is_draft)"
+                + " VALUES(?,'生日草案','birthday_day',20000,'active',TRUE)", "b200_bd_" + s);
         assertThat(missing("member_levels")).containsExactly("会员等级要配满六个，现在在用的有 5 个", "「等级3」没填升级门槛", "没有在用的生日倍率");
 
-        level(6, 9000);
+        jdbc.update("UPDATE customer_member_levels SET is_draft = FALSE WHERE level_code = ?", "L6_" + s);
         jdbc.update("UPDATE customer_member_levels SET upgrade_threshold = 2000 WHERE level_name = '等级3' AND level_code LIKE ?", "%" + s);
         jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,min_multiplier_basis_points,max_multiplier_basis_points,"
                 + "status) VALUES(?,?,'birthday_day',20000,10001,30000,'active')", "b200_br_" + s, "生日双倍" + s);
@@ -187,24 +194,41 @@ class SalesGoLiveChecksProdHttpTests {
         // 全国会员运营负责人自己也有所属综合体；只到本人综合体的账号不填编号照旧写进本人综合体。
         WebLoginFixture web = new WebLoginFixture(mvc, jdbc);
         RequestPostProcessor local = web.staff("b200_local_" + s, "staff", project, null, "customer.loyalty.manage");
-        MockHttpServletResponse own = saveTier(local, null, 9);
+        MockHttpServletResponse own = saveTier(local, 9);
         assertThat(own.getStatus()).isEqualTo(200);
         assertThat(json.readTree(own.getContentAsByteArray()).path("data").path("project_id").asText()).isEqualTo(project);
         assertThat(missing("member_levels")).contains(none);
-        RequestPostProcessor nationwide = web.staff("b200_nation_" + s, "staff", project, null, "customer.loyalty.manage");
-        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_b200_nation_" + s);
-        jdbc.update("DELETE FROM customer_check_in_tiers WHERE project_id IS NULL AND streak_days = 7");
-        MockHttpServletResponse saved = saveTier(nationwide, null, 7);
+        MockHttpServletResponse saved = saveTier(nationwide("nation", "customer.loyalty.manage"), 7);
         assertThat(saved.getStatus()).isEqualTo(200);
-        assertThat(missing("member_levels")).doesNotContain(none);
-
-        MockHttpServletResponse again = saveTier(nationwide, null, 7);
-        assertThat(again.getStatus()).as("同一天数再建一档").isEqualTo(409);
-        assertThat(json.readTree(again.getContentAsByteArray()).path("detail_code").asText()).isEqualTo("LOYALTY_CONFIG_DUPLICATE");
         String id = json.readTree(saved.getContentAsByteArray()).path("data").path("id").asText();
-        assertThat(saveTier(local, id, 7).getStatus()).as("只到本人综合体的账号改不了全平台档位").isEqualTo(404);
-        assertThat(saveTier(nationwide, id, 7).getStatus()).isEqualTo(200);
         assertThat(jdbc.queryForObject("SELECT project_id IS NULL FROM customer_check_in_tiers WHERE id = ?", Boolean.class, id)).isTrue();
+        assertThat(missing("member_levels")).as("待审草案没有生效").contains(none);
+        activate(nationwide("review", "settlement.config.manage"), "check_in_tier", id);
+        assertThat(missing("member_levels")).doesNotContain(none);
+    }
+
+    /** 1136-R7（BSM:521「先存为草案、经高敏权限“转正”审批通过后按指定日期生效」）：六级都提交了还不算配好，另一人逐级转正后才算。 */
+    @Test
+    void memberLevelsCountOnlyOnceSomeoneElseApprovedThem() throws Exception {
+        jdbc.update("DELETE FROM customer_member_levels");
+        RequestPostProcessor drafter = nationwide("nation", "customer.loyalty.manage");
+        List<String> drafts = new ArrayList<>();
+        for (int rank = 0; rank < 6; rank++) {
+            MockHttpServletResponse saved = mvc.perform(post("/api/v1/loyalty/config/member-levels").with(drafter).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("level_code", "L" + rank + "_" + s, "level_name", "等级" + rank, "level_rank", rank,
+                            "upgrade_threshold", rank * 1000, "min_upgrade_threshold", 0, "max_upgrade_threshold", 100000,
+                            "point_multiplier_basis_points", 10000 + rank * 1000, "min_point_multiplier_basis_points", 10000,
+                            "max_point_multiplier_basis_points", 30000, "effective_from", businessDays.businessDate(null, null, Instant.now()).toString()))))
+                    .andReturn().getResponse();
+            assertThat(saved.getStatus()).as(saved.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(200);
+            drafts.add(json.readTree(saved.getContentAsByteArray()).path("data").path("id").asText());
+        }
+        assertThat(missing("member_levels")).contains("会员等级要配满六个，现在在用的有 0 个");
+        RequestPostProcessor reviewer = nationwide("review", "settlement.config.manage");
+        for (String draft : drafts) {
+            activate(reviewer, "member_level", draft);
+        }
+        assertThat(missing("member_levels")).noneMatch(line -> line.contains("等级"));
     }
 
     @Test
@@ -367,7 +391,9 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("refund_limits")).as("额度给了办不了的人，或额度是 0").containsExactly(bar, finance);
 
         refundLimit(cashier, "bar", 100000);
-        jdbc.update("UPDATE refund_authority_limits SET limit_amount_cent = 100000 WHERE subject_id = ?", accountant);
+        jdbc.update("UPDATE refund_authority_limits SET limit_amount_cent = 100000, is_draft = TRUE WHERE subject_id = ?", accountant);
+        assertThat(missing("refund_limits")).as("只有在审草案的不算有额度（1136-R7）").containsExactly(finance);
+        jdbc.update("UPDATE refund_authority_limits SET is_draft = FALSE WHERE subject_id = ?", accountant);
         assertThat(missing("refund_limits")).isEmpty();
         jdbc.update("UPDATE access_users SET status = 'disabled' WHERE id = ?", accountant);
         assertThat(missing("refund_limits")).containsExactly(finance);
@@ -395,6 +421,9 @@ class SalesGoLiveChecksProdHttpTests {
 
         jdbc.update("UPDATE refund_authority_limits SET min_limit_amount_cent = 0, max_limit_amount_cent = 1000000 WHERE subject_id = ?", li);
         assertThat(missing("refund_limits")).containsExactly("退款额度还没定上限和下限：「张三」");
+        jdbc.update("INSERT INTO refund_authority_limits(id,subject_type,subject_id,refund_domain,limit_amount_cent,min_limit_amount_cent,max_limit_amount_cent,"
+                + "project_id,is_draft) VALUES(?,'staff',?,'finance',50000,0,1000000,?,TRUE)", "b200_rld_" + s, zhang, project);
+        assertThat(missing("refund_limits")).as("在审的草案不算（1136-R3）").containsExactly("退款额度还没定上限和下限：「张三」");
         refundLimit(zhang, "finance", 50000, project);
         assertThat(missing("refund_limits")).as("本综合体单独定的那条先用").isEmpty();
     }
@@ -470,10 +499,23 @@ class SalesGoLiveChecksProdHttpTests {
                 "b200_l" + rank + "_" + s, "L" + rank + "_" + s, "等级" + rank, rank, threshold);
     }
 
+    /** 岗位勾了「可以查看全部项目」的员工，持有一个权限。 */
+    private RequestPostProcessor nationwide(String tag, String code) throws Exception {
+        RequestPostProcessor login = new WebLoginFixture(mvc, jdbc).staff("b200_" + tag + "_" + s, "staff", project, null, code);
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_b200_" + tag + "_" + s);
+        return login;
+    }
+
+    private void activate(RequestPostProcessor who, String type, String id) throws Exception {
+        MockHttpServletResponse response = mvc.perform(post("/api/v1/settlement/config/" + type + "/" + id + "/activate").with(who)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"idempotency_key\":\"b200-act-" + (++seq) + "-" + s + "\"}")).andReturn().getResponse();
+        assertThat(response.getStatus()).as(response.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(200);
+    }
+
     /** 页面「连续签到阶梯奖励」保存：综合体编号留空，不送的填 0 分。 */
-    private MockHttpServletResponse saveTier(RequestPostProcessor who, String id, int days) throws Exception {
+    private MockHttpServletResponse saveTier(RequestPostProcessor who, int days) throws Exception {
         Map<String, Object> body = new HashMap<>();
-        body.put("id", id);
+        body.put("effective_from", businessDays.businessDate(null, null, Instant.now()).toString());
         body.put("project_id", "");
         body.put("streak_days", days);
         body.put("award_points", 0);

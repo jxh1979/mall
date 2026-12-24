@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -130,12 +130,27 @@ class TicketPaymentLimitProdHttpTests {
         assertLimit(data(save(web.master(), key(), 8, 1, 30, "收紧")), 8, 1, 30);
     }
 
+    /** 第 1135 条 1135-R4（BSM:585「这个刷新间隔全场用同一套统一设置、不写死」）：同一行的二维码刷新间隔同样要有全部项目范围，只管本综合体的 403 且数值不变。 */
+    @Test
+    void onlyNationwideHoldersMayChangeTheQrRefreshInterval() throws Exception {
+        RequestPostProcessor local = web.staff("u_tpl_qr_" + s, "staff", project, null, VIEW, MANAGE);
+        MvcResult refused = saveQr(local, 25);
+        assertRefused(refused, 403, "PLATFORM_SCOPE_REQUIRED");
+        assertThat(json.readTree(text(refused)).path("message").asText()).isEqualTo("二维码刷新间隔全国通用，要有全部项目范围的授权");
+        assertThat(qrInterval()).isEqualTo(15);
+
+        data(saveQr(nationwide, 25));
+        assertThat(qrInterval()).isEqualTo(25);
+        data(saveQr(web.master(), 30));
+        assertThat(qrInterval()).isEqualTo(30);
+    }
+
     /** 与二维码刷新间隔同一行，互不影响。 */
     @Test
     void qrRefreshIntervalAndLimitDoNotTouchEachOther() throws Exception {
         assertLimit(data(save(nationwide, key(), 10, 3, 20, "放宽")), 10, 3, 20);
         assertThat(qrInterval()).isEqualTo(15);
-        data(send(nationwide, "/api/v1/ticketing/qr-refresh-config", Map.of("idempotency_key", key(), "refresh_interval_seconds", 25)));
+        data(saveQr(nationwide, 25));
         assertLimit(read(nationwide), 10, 3, 20);
         assertLimit(data(save(nationwide, key(), 6, 1, 30, "收紧")), 6, 1, 30);
         assertThat(qrInterval()).isEqualTo(25);
@@ -149,6 +164,10 @@ class TicketPaymentLimitProdHttpTests {
         body.put("max_minutes", max);
         body.put("reason", reason);
         return send(who, PATH, body);
+    }
+
+    private MvcResult saveQr(RequestPostProcessor who, int seconds) throws Exception {
+        return send(who, "/api/v1/ticketing/qr-refresh-config", Map.of("idempotency_key", key(), "refresh_interval_seconds", seconds));
     }
 
     private MvcResult send(RequestPostProcessor who, String path, Map<String, Object> body) throws Exception {

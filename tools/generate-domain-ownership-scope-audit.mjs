@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -150,7 +150,7 @@ function findColumn(definition, columns) {
 //     'segment_type=:.. AND segment_id=:..'；商户端 Controller /dashboards/* 走 currentMerchantScope 行级隔离）
 //     → direct(segment_id)，验证器可对其 'segment_id = :' scoped 谓词做 F1 校验。
 //   - analytics_anomaly_config: 单例 id='default' 的平台级异常阈值配置（repo WHERE id='default'；
-//     Controller /anomaly-config 强制 requirePlatformScope）→ 有意平台级全局。
+//     Controller /anomaly-config 读走 requirePlatformScope，写走 requireConfigScope、须全部项目范围）→ 有意平台级全局。
 //   - analytics_ai_quality_tasks/results: 平台级 AI 质检任务/结果，全表读无租户过滤
 //     （Controller /ai-quality/* 强制 requirePlatformScope）→ 有意平台级全局。
 const ANALYTICS_SCOPE_OVERRIDES = new Map([
@@ -163,7 +163,7 @@ const ANALYTICS_SCOPE_OVERRIDES = new Map([
   ["analytics_anomaly_config", {
     scope_type: "global_reference",
     scope_source: "global_reference",
-    scope_path: "platform-global anomaly threshold config (singleton id='default'); read/write gated by requirePlatformScope",
+    scope_path: "platform-global anomaly threshold config (singleton id='default'); read gated by requirePlatformScope, write needs all-project scope (requireConfigScope)",
     multi_complex_note: "intentional platform-global; per-tenant thresholds would require a separate scoped table",
   }],
   ["analytics_ai_quality_tasks", {
