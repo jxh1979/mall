@@ -1,4 +1,4 @@
-// 文件版本：V0.30
+// 文件版本：V0.31
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -21,7 +21,7 @@ export const PAYMENT_TYPE_LABELS: Record<string, string> = {
   finance_refund_ar_ap_payment: "财务退款（原收款退款）", finance_refund_stored_value_account: "财务退款（通用卡储值本金退款）",
   finance_refund_ticket_payment_rejection: "财务退款（票务拒收待退）", finance_refund_channel_ticket_rejection: "财务退款（渠道回流拒收待退）",
   finance_refund_dealer_order_refund: "财务退款（经销订单退款）", finance_refund_bar_deposit_rejection: "财务退款（订台定金冲突待退）",
-  finance_refund_bar_scan_order_rejection: "财务退款（扫码点单拒收待退）", ticket_refund: "门票退款打款", saved_bottle_compensation: "存酒对客赔付",
+  finance_refund_bar_scan_order_rejection: "财务退款（扫码点单拒收待退）", finance_refund_parking_refund: "财务退款（停车费退款）", ticket_refund: "门票退款打款", saved_bottle_compensation: "存酒对客赔付",
 };
 
 export const REVIEW_LABELS: Record<string, string> = {

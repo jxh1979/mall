@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 // 3.8 业务枚举中文化：展示层把后端状态码翻成中文业务口径；提交/请求仍用原码。
 // 未知码原样返回（不阻断展示），新增码逐步补此表即可。
 const STATUS_LABELS: Record<string, string> = {
@@ -40,6 +40,7 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "已取消",
   closed: "已关闭",
   // 积分 / 兑换
+  parking_voucher: "停车抵免券",
   redeemed: "已兑换",
   processing: "处理中",
   succeeded: "已成功",

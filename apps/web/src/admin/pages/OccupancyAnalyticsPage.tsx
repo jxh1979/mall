@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
@@ -76,7 +76,7 @@ const PARKING_CARDS: Array<{ id: string; metric: string; label: string; hint: st
   { id: "utilization", metric: "parking.utilization_rate", label: "车位使用率", hint: "停车系统回传在场车辆÷车位", format: pct },
   { id: "turnover", metric: "parking.daily_turnover", label: "日周转次数", hint: "当日入场车次÷车位", format: (value) => (value === null ? "—" : `${value.toFixed(2)} 次`) },
   { id: "revenue", metric: "parking.revenue", label: "停车收入", hint: "临停停车费实收＋当期车位月租账单", format: money },
-  { id: "credit-share", metric: "parking.credit_share", label: "抵免占比", hint: "用了消费抵免的临停离场车次÷临停离场车次", format: pct },
+  { id: "credit-share", metric: "parking.credit_share", label: "抵免占比", hint: "用了停车抵免券的临停离场车次÷临停离场车次", format: pct },
   { id: "avg-stay", metric: "parking.avg_stay_minutes", label: "平均停留时长", hint: "当日离场车辆", format: (value) => (value === null ? "—" : `${value.toFixed(1)} 分钟`) },
 ];
 

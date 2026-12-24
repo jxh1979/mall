@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -461,7 +461,7 @@ describe("开票清单 ADM-STL-002", () => {
 const writes: { url: string; body: Record<string, unknown> }[] = [];
 const WIRE_RULES = {
   sources: [
-    { source_key: "parking_credit_cost", source_label: "停车抵免成本", subject_source: "停车收款主体城市项目公司（购方为承担商户）", fixed_income_type: null,
+    { source_key: "parking_credit_cost", source_label: "停车抵免成本", subject_source: "停车收款主体城市项目公司（购方为承担的酒吧或全国积分结算中心）", fixed_income_type: null,
       in_force: { id: "isr_src_parking_credit_cost", source_key: "parking_credit_cost", income_type: "parking", invoice_item_name: "停车服务费",
         tax_category: "停车服务", evidence_required: "对账单", invoiceable: true, effective_from: null, review_status: "approved" } },
     { source_key: "pass_format_share:catering", source_label: "组合通票餐饮份额", subject_source: "组合通票餐饮份额的归属主体（购方为娱乐平台公司）",

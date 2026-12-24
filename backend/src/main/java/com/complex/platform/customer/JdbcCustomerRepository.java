@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -788,7 +788,7 @@ class JdbcCustomerRepository implements CustomerRepository {
                 resultSet.getLong("points_cost"),
                 resultSet.getString("inventory_item_id"),
                 resultSet.getString("stock_location_id"),
-                resultSet.getInt("stock_quantity"),
+                resultSet.getObject("stock_quantity", Integer.class),
                 resultSet.getString("status"),
                 nullableInstant(resultSet, "available_from"),
                 nullableInstant(resultSet, "available_until"),
@@ -808,7 +808,7 @@ class JdbcCustomerRepository implements CustomerRepository {
                 resultSet.getLong("total_points"),
                 resultSet.getString("inventory_item_id"),
                 resultSet.getString("stock_location_id"),
-                resultSet.getInt("stock_quantity"),
+                resultSet.getObject("stock_quantity", Integer.class),
                 resultSet.getString("source_terminal"),
                 resultSet.getString("status"),
                 nullableInstant(resultSet, "created_at"),

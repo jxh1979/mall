@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -11,8 +11,8 @@ import com.complex.platform.access.staff.StaffNumericSetting;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.governance.review.SupervisorReviewService;
-import com.complex.platform.parking.ParkingCreditService;
 import com.complex.platform.parking.ParkingCustomerService;
+import com.complex.platform.parking.ParkingVoucherSettlement;
 import com.complex.platform.support.WebLoginFixture;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -62,7 +62,7 @@ class SiteGoLiveChecksTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PiiCipher pii;
     @Autowired private ParkingCustomerService parkingCustomers;
-    @Autowired private ParkingCreditService parkingCredits;
+    @Autowired private ParkingVoucherSettlement parkingVouchers;
     @Autowired private SupervisorReviewService reviews;
     @Autowired private JdbcStaffRepository staffSettings;
 
@@ -121,32 +121,37 @@ class SiteGoLiveChecksTests {
         assertThat(missing("deposit_rules")).containsExactly(unbounded);
     }
 
-    /** 与业务报错一致：没配时客人查停车抵免、抵免取价真的报错，配好后业务能办、本项也变完成。 */
+    /** 与业务报错一致（第 886 条 R16，BSM:1970「只要有一处没配，就不能确认上线」）：没配时客人查停车抵免券、兑换取价真的报错；只填了收费、停车抵免券三项没填的照样挡住；配好后业务能办、本项也变完成。 */
     @Test
     void parkingRatesAgreeWithTheBusinessErrors() {
         String vendor = "停车系统还没接到本综合体（接口编号没填）";
-        assertThat(missing("parking_rates")).containsExactly("停车收费标准和抵免参数还没填", "要恰好一家城市项目公司关联本综合体，现在 0 家", vendor);
+        String policy = "停车收费标准和停车抵免券参数还没填（每张抵多久、要多少积分、卖多少钱）";
+        assertThat(missing("parking_rates")).containsExactly(policy, "要恰好一家城市项目公司关联本综合体，现在 0 家", vendor);
 
         String company = "b200_com_" + s;
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at)"
                 + " VALUES(?,'长沙项目公司','project_company','active',now(),now())", company);
         jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)", company, project);
-        refused("PARKING_POLICY_NOT_CONFIGURED", () -> parkingCustomers.credit("b200_cus_" + s, project));
-        refused("PARKING_CREDIT_PRICE_MISSING", () -> parkingCredits.hourPrice(company));
-        assertThat(missing("parking_rates")).containsExactly("停车收费标准和抵免参数还没填",
+        refused("PARKING_POLICY_NOT_CONFIGURED", () -> parkingCustomers.vouchers("b200_cus_" + s, project));
+        refused("PARKING_CREDIT_PRICE_MISSING", () -> parkingVouchers.hourPrice(company));
+        assertThat(missing("parking_rates")).containsExactly(policy,
                 "「长沙项目公司」的停车抵免每小时内部结算价要恰好一条在用，现在不是", vendor);
 
         jdbc.update("""
                 INSERT INTO parking_policies (project_id, free_minutes, free_minutes_min, free_minutes_max, hourly_rate_cent,
                     hourly_rate_cent_min, hourly_rate_cent_max, daily_cap_cent, daily_cap_cent_min, daily_cap_cent_max,
-                    exit_grace_minutes, exit_grace_minutes_min, exit_grace_minutes_max, credit_threshold_cent,
-                    credit_threshold_cent_min, credit_threshold_cent_max, credit_minutes, credit_minutes_min, credit_minutes_max,
+                    exit_grace_minutes, exit_grace_minutes_min, exit_grace_minutes_max, credit_minutes, credit_minutes_min, credit_minutes_max,
                     staff_discount_bp, staff_discount_bp_min, staff_discount_bp_max)
-                VALUES (?,30,0,120,500,0,2000,3000,0,10000,15,0,60,20000,0,100000,120,0,480,5000,0,10000)""", project);
+                VALUES (?,30,0,120,500,0,2000,3000,0,10000,15,0,60,120,1,480,5000,0,10000)""", project);
+        assertThat(missing("parking_rates")).as("收费填了、停车抵免券三项没填齐").contains(policy);
+        refused("PARKING_POLICY_NOT_CONFIGURED", () -> parkingCustomers.vouchers("b200_cus_" + s, project));
+        jdbc.update("UPDATE parking_policies SET voucher_points_cost=100, voucher_points_cost_min=1, voucher_points_cost_max=1000, voucher_price_cent=500,"
+                + " voucher_price_cent_min=1, voucher_price_cent_max=5000 WHERE project_id=?", project);
+        assertThat(missing("parking_rates")).containsExactly("「长沙项目公司」的停车抵免每小时内部结算价要恰好一条在用，现在不是", vendor);
         jdbc.update("INSERT INTO internal_price_catalog(id,item_code,provider_entity_id,category,item_name,price_cent,is_draft)"
                 + " VALUES(?,?,?,'parking_credit','停车抵免每小时',300,FALSE)", "b200_ipc_" + s, "b200_ipc_" + s, company);
-        assertThatCode(() -> parkingCustomers.credit("b200_cus_" + s, project)).doesNotThrowAnyException();
-        assertThat(parkingCredits.hourPrice(company).priceCent()).isEqualTo(300);
+        assertThatCode(() -> parkingCustomers.vouchers("b200_cus_" + s, project)).doesNotThrowAnyException();
+        assertThat(parkingVouchers.hourPrice(company).priceCent()).isEqualTo(300);
         // 1091-R12（BSM:1434「入出场记录和车位占用由第三方停车系统回传」）：绑给别的综合体的不算本综合体接好了。
         jdbc.update("INSERT INTO parking_vendor_bindings(endpoint_key,project_id) VALUES(?,?)", "b200_gate_a_" + s, elsewhere());
         assertThat(missing("parking_rates")).containsExactly(vendor);

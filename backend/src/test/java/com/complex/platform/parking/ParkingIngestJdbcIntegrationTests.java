@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * HP-P01 R2 真库、真接口：BSM L1428「道闸、车牌识别和计费由第三方停车系统执行，平台拿回入出场记录、缴费结果和车位占用；停车费率、
- * 消费抵免规则和月租车位在本平台后台配置并下发给停车系统」；L1444；L1438／L1448「超长滞留、逃费记录进异常队列」；
+ * 停车抵免券规则和月租车位在本平台后台配置并下发给停车系统」；L1444；L1438／L1448「超长滞留、逃费记录进异常队列」；
  * L1511「第三方可以在身份核验后读取或回写平台数据」。回写走开放平台回调（签名、防重放、幂等、适配器字段映射）。
  */
 @SpringBootTest(properties = {
@@ -33,6 +33,7 @@ class ParkingIngestJdbcIntegrationTests {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.complex.platform.customer.CustomerRepository customers;
 
     private ParkingFixture f;
 
@@ -131,14 +132,41 @@ class ParkingIngestJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.hourly_rate_cent").value(500))
                 .andExpect(jsonPath("$.data.daily_cap_cent").value(3000))
                 .andExpect(jsonPath("$.data.exit_grace_minutes").value(15))
-                .andExpect(jsonPath("$.data.credit_threshold_cent").value(20000))
+                .andExpect(jsonPath("$.data.credit_threshold_cent").doesNotExist())
                 .andExpect(jsonPath("$.data.credit_minutes").value(120))
+                .andExpect(jsonPath("$.data.voucher_points_cost").value(100))
+                .andExpect(jsonPath("$.data.voucher_price_cent").value(500))
                 .andExpect(jsonPath("$.data.staff_discount_bp").value(5000));
         // 未经应用凭证授权的端点拿不到。
         ParkingFixture other = new ParkingFixture(jdbc, "ing3");
         other.vendor(true);
         mockMvc.perform(f.openGet(other.appKey, "/parking/config")).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("OPEN_ENDPOINT_FORBIDDEN"));
+    }
+
+    /** 886-R11：缴费记录带的抵免分钟是这次停车几张券的合计，没用券为 0；钱没用于本次停车、退款中的缴费单不下发。 */
+    @Test
+    void paymentPullCarriesTheTotalVoucherMinutesAndSkipsRefunding() throws Exception {
+        f.customer(customers, "c");
+        f.company();
+        String session = f.session("S7", "粤G00007", "2026-10-21T02:00:00Z");
+        payment(session, "two", "paid", 0, 2, 240, 3);
+        payment(session, "none", "paid", 500, 0, 0, null);
+        payment(session, "back", "refunding", 500, 1, 120, 2);
+        mockMvc.perform(f.openGet("/parking/payments")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].payment_id").value("ppay_none_" + f.suffix)).andExpect(jsonPath("$.data[0].credit_minutes").value(0))
+                .andExpect(jsonPath("$.data[1].payment_id").value("ppay_two_" + f.suffix)).andExpect(jsonPath("$.data[1].credit_minutes").value(240));
+    }
+
+    private void payment(String session, String tag, String status, long amount, int vouchers, int minutes, Integer hours) {
+        boolean paid = "paid".equals(status);
+        jdbc.update("""
+                INSERT INTO parking_payments(id,project_id,session_id,customer_id,amount_cent,payment_intent_id,status,paid_at,grace_until,
+                    receiver_entity_id,idempotency_key,voucher_count,credit_minutes,credit_offset_hours)
+                VALUES(?,?,?,?,?,?,?,CASE WHEN ? THEN TIMESTAMPTZ '2026-10-21T05:00:00Z' END,CASE WHEN ? THEN TIMESTAMPTZ '2026-10-21T05:15:00Z' END,
+                    ?,?,?,?,?)""", "ppay_" + tag + "_" + f.suffix, f.project, session, "pk_cus_c_" + f.suffix, amount,
+                amount == 0 ? null : "pi_" + tag + f.suffix, status, paid, paid, "pk_cpc_" + f.suffix, tag + f.suffix, vouchers, minutes, hours);
     }
 
     private Map<String, Object> one(String sql, Object... args) {

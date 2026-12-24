@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.analytics.AnalyticsRecords.MetricDetailRows;
 import com.complex.platform.common.BusinessDayResolver;
@@ -29,7 +29,7 @@ class ParkingMetricDetails {
     static final String EXITED = ProjectDayWindows.within("s.exited_at", "s.project_id");
     static final String TEMPORARY = "s.vehicle_kind = 'temporary'";
     static final String CREDITED = TEMPORARY
-            + " AND EXISTS (SELECT 1 FROM parking_credits c WHERE c.session_id = s.id AND c.status = 'used')";
+            + " AND EXISTS (SELECT 1 FROM parking_vouchers v WHERE v.used_session_id = s.id)";
     /** 一辆车停留的分钟数：逐辆取整再相加，明细之和才等于合计。 */
     static final String STAY_MINUTES = "ROUND(EXTRACT(EPOCH FROM (s.exited_at - s.entered_at)) / 60)";
 

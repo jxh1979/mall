@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -98,13 +98,18 @@ public class EntityIncomeService {
 
     /**
      * 第十八批 FY 段 511-R3：公司自己收的第三方支付及其原路退款，费率按原收款那一刻取。停车系统自收的没写通路或认不出的按聚合支付；它回报的平台已收那笔已在
-     * 停车缴费里；经销线上支付归订单的销售主体。
+     * 停车缴费里；经销线上支付归订单的销售主体。第 886 条：客人花钱买的停车抵免券归购买单的收款主体，只有全额退；没用于本次停车退回的缴费收款没计，退款也不减。
      */
     private static final String ROUTE_FEES = "SELECT x.entity_id, x.stream, x.project_id, x.sign, x.low_cent, x.high_cent, f.fee_bps FROM ("
             + "SELECT entity_id, stream, project_id, channel, paid_at, counted_at, sign, low_cent, high_cent FROM (" + ArApRouteFeeSources.ROWS
             + ") a WHERE a.bar_id IS NULL"
             + " UNION ALL SELECT p.receiver_entity_id, NULL, p.project_id, n.channel, p.paid_at, p.paid_at, 1, 0, p.amount_cent"
             + " FROM parking_payments p JOIN finance_payment_intents n ON n.id = p.payment_intent_id WHERE p.status = 'paid'"
+            + " UNION ALL SELECT o.receiver_entity_id, NULL, o.project_id, n.channel, o.paid_at, o.paid_at, 1, 0, o.amount_cent"
+            + " FROM parking_voucher_orders o JOIN finance_payment_intents n ON n.id = o.payment_intent_id WHERE o.status = 'paid'"
+            + " UNION ALL SELECT o.receiver_entity_id, NULL, o.project_id, n.channel, o.paid_at, r.succeeded_at, -1, 0, r.refund_amount_cent"
+            + " FROM parking_voucher_orders o JOIN finance_payment_intents n ON n.id = o.payment_intent_id"
+            + " JOIN finance_refunds r ON r.source_type = 'parking_refund' AND r.target_id = o.id AND r.status = 'success'"
             + " UNION ALL SELECT NULL, NULL, project_id, CASE WHEN channel IN ('" + String.join("', '", PaymentChannelPolicy.RECEIPT_CHANNELS)
             + "') THEN channel ELSE 'aggregate_pay' END, paid_at, paid_at, 1, 0, amount_cent FROM parking_vendor_payments WHERE platform_payment_id IS NULL"
             + " UNION ALL SELECT o.sales_entity_id, NULL, w.project_id, 'aggregate_pay', c.received_at, c.counted_at, c.sign, c.low_cent, c.high_cent"
@@ -435,7 +440,7 @@ public class EntityIncomeService {
                         + " WHERE ((i.direction = 'receivable' AND i.source_type IN ('contract_rent', 'turnover_rent'))"
                         + " OR (i.direction = 'payable' AND i.source_type = 'turnover_rent_reversal'))"
                         + " AND p.payment_time >= ? AND p.payment_time < ? GROUP BY i.project_id", from, to), "场地租金当月收款"));
-        // f）停车费：缴费时已定格收款主体；车位月租的当月收款与商户承担的停车抵免成本按该项目唯一城市项目公司计（BSM:1723）。
+        // f）停车费：缴费时已定格收款主体；车位月租的当月收款与酒吧承担的停车赠券成本按该项目唯一城市项目公司计（BSM:1723）。
         Predicate<String> projectCompany = project -> transactions.findProjectCompanies(project).equals(List.of(entityId));
         long parking = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM parking_payments WHERE status = 'paid'"
                 + " AND receiver_entity_id = ? AND paid_at >= ? AND paid_at < ?", Long.class, entityId, from, to);
@@ -444,7 +449,18 @@ public class EntityIncomeService {
                 + " AND p.payment_time >= ? AND p.payment_time < ? GROUP BY i.project_id", from, to));
         parking = Math.addExact(parking, owned(projectCompany, "SELECT project_id, SUM(amount_cent) AS amount_cent FROM ar_ap_items"
                 + " WHERE direction = 'receivable' AND source_type = 'parking_credit_cost' AND accounting_period = ? GROUP BY project_id", month.toString()));
-        items.add(new IncomeItem("parking", parking, "停车费（停车缴费、车位月租收款、商户承担的停车抵免成本）"));
+        //   第 886 条（规矩 100「城市项目公司的停车收入按退款冲减」；BSM:1063、1761）：加买停车抵免券的实收，减当月退成的——同一退款来源还装着没用于本次停车的缴费，
+        //   那笔本来就没计收入，只减对得上购买单的；加结算中心付来的停车兑换券。
+        parking = Math.addExact(parking, jdbc.queryForObject("""
+                SELECT (SELECT COALESCE(SUM(amount_cent), 0) FROM parking_voucher_orders
+                         WHERE status = 'paid' AND receiver_entity_id = ? AND paid_at >= ? AND paid_at < ?)
+                     - (SELECT COALESCE(SUM(r.refund_amount_cent), 0) FROM finance_refunds r JOIN parking_voucher_orders o ON o.id = r.target_id
+                         WHERE r.source_type = 'parking_refund' AND r.status = 'success' AND o.receiver_entity_id = ?
+                           AND r.succeeded_at >= ? AND r.succeeded_at < ?)
+                     + (SELECT COALESCE(SUM(a.amount_cent), 0) FROM ar_ap_items a JOIN parking_vouchers v ON v.voucher_instance_id = a.source_id
+                         WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable' AND a.counterparty_id = ? AND a.accounting_period = ?)""",
+                Long.class, entityId, from, to, entityId, from, to, entityId, month.toString()));
+        items.add(new IncomeItem("parking", parking, "停车费（停车缴费、停车抵免券购买减退款、车位月租收款、停车抵免券内部结算）"));
         // g）供货货款：只取门店要货（transfer_type='supply'）应付的当月付款；借调买断同来源、出让方是商户，不计。货款调整的重述行不写来源记录，沿 origin_item_id
         //   红冲链回到签收时那笔根行判来源（BSM:1212「货款调整……不重复收款」）。按该项目 supply_goods 收入归属定主体。
         items.add(new IncomeItem("goods", owned(project -> entityId.equals(attribution.resolveManagementEntity(project, "supply_goods")),

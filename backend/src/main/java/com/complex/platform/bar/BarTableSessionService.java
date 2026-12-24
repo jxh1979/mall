@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -44,6 +44,10 @@ public class BarTableSessionService {
     // 第十八批 BL 段第 380 条 380-R1：建台位必带所属空间（字段注入同上；手工装配的单测不置位即不核、不写空间）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarTableSpaceBinding spaceBinding;
+    // 第 886 条 R4（BSM:1437）：带订台的卡座与 VIP 包座开台后赠订台人一张停车抵免券（字段注入免改构造点；停车场依赖面大，延迟解析）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    com.complex.platform.parking.ParkingVoucherService parkingVouchers;
 
     private final BarRepository repository;
     private final AuthorizationService authorizationService;
@@ -279,6 +283,7 @@ public class BarTableSessionService {
                 now
         ));
         if (serviceResponsibilities != null) serviceResponsibilities.recordOpened(created);
+        if (parkingVouchers != null && reservation != null) parkingVouchers.giftReservationHolder(reservation.id());
         return created;
     }
 

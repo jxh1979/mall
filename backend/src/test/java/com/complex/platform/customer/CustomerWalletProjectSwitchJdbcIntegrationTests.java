@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.CustomerProjectSwitchRequests.keyed;
 import static com.complex.platform.support.CustomerProjectSwitchRequests.rejected;
@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 都 403 TERMINAL_DISABLED，写操作在幂等之前判（开着时成功过的同一请求编号，关掉后重放也拒）；乙照常。不属单一综合体的对象
  * （平台通用券、全局兑换项、不带卡范围的查询）不判。
  * 涉及：储值充值、充值入账、查卡、逐笔记录、充值规则（另含按综合体单独停储值充值模块），券动态码、券转赠发起/领取/撤回/预览
- * （含积分兑换兑出的无发券商户券），积分兑换，存酒取酒码、转存发码、转存，游乐项目与场次（匿名）、停车消费抵免；对象标识带首尾空格也绕不过。真库、真接口，客人请求按客人端真实形状；app、miniapp 翻成 enforce（与生产一致）。
+ * （含积分兑换兑出的无发券商户券），积分兑换，存酒取酒码、转存发码、转存，游乐项目与场次（匿名）、停车抵免券；对象标识带首尾空格也绕不过。真库、真接口，客人请求按客人端真实形状；app、miniapp 翻成 enforce（与生产一致）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -253,24 +253,24 @@ class CustomerWalletProjectSwitchJdbcIntegrationTests {
         rejected(b.projectId, h -> req.post(bottlePath(aBottle) + "/renew", a.token, h, renew));
     }
 
-    /** 游乐项目与场次（匿名，终端类型自报）、停车消费抵免：所查的就是 project_id 所指综合体。 */
+    /** 游乐项目与场次（匿名，终端类型自报）、停车抵免券：所查的就是 project_id 所指综合体。 */
     @Test
-    void amusementProjectsAndParkingCreditFollowProjectParameter() throws Exception {
+    void amusementProjectsAndParkingVouchersFollowProjectParameter() throws Exception {
         jdbc.update("""
                 INSERT INTO parking_policies (project_id, free_minutes, free_minutes_min, free_minutes_max, hourly_rate_cent,
                     hourly_rate_cent_min, hourly_rate_cent_max, daily_cap_cent, daily_cap_cent_min, daily_cap_cent_max,
-                    exit_grace_minutes, exit_grace_minutes_min, exit_grace_minutes_max, credit_threshold_cent,
-                    credit_threshold_cent_min, credit_threshold_cent_max, credit_minutes, credit_minutes_min, credit_minutes_max,
+                    exit_grace_minutes, exit_grace_minutes_min, exit_grace_minutes_max, credit_minutes, credit_minutes_min, credit_minutes_max,
+                    voucher_points_cost, voucher_points_cost_min, voucher_points_cost_max, voucher_price_cent, voucher_price_cent_min, voucher_price_cent_max,
                     staff_discount_bp, staff_discount_bp_min, staff_discount_bp_max)
-                VALUES (?,30,0,120,500,0,2000,3000,0,10000,15,0,60,20000,0,100000,120,0,480,5000,0,10000)""", b.projectId);
+                VALUES (?,30,0,120,500,0,2000,3000,0,10000,15,0,60,120,1,480,100,1,1000,500,1,5000,5000,0,10000)""", b.projectId);
         req.close(a.projectId);
 
         req.get("/api/v1/customer/amusement/projects", null, null, "project_id", b.projectId).andExpect(status().isOk());
-        req.get("/api/v1/customer/parking/credits", b.token, null, "project_id", b.projectId).andExpect(status().isOk());
+        req.get("/api/v1/customer/parking/vouchers", b.token, null, "project_id", b.projectId).andExpect(status().isOk());
 
         rejected(b.projectId, h -> req.get("/api/v1/customer/amusement/projects", null, h, "project_id", a.projectId));
         rejected(b.projectId, h -> req.get("/api/v1/customer/amusement/projects", null, h, "project_id", " " + a.projectId));
-        rejected(b.projectId, h -> req.get("/api/v1/customer/parking/credits", a.token, h, "project_id", a.projectId));
+        rejected(b.projectId, h -> req.get("/api/v1/customer/parking/vouchers", a.token, h, "project_id", a.projectId));
     }
 
     // ---------- helpers ----------

@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 /** HP-P01 停车场请求体（前端经 adminClient.mapKeys 蛇形化，后端 SNAKE_CASE 反序列化）。 */
 public final class ParkingRequests {
@@ -23,6 +23,12 @@ public final class ParkingRequests {
     public record ManualRelease(String idempotencyKey, String projectId, String plateNo, String parkingSessionId,
             String releaseReason, String reason, String waiveType, Long reductionCent, String finalApproverId) {}
 
-    /** 客人端缴费下单。 */
-    public record CustomerPayment(String idempotencyKey, String parkingSessionId) {}
+    /** 客人端缴费下单；voucherCount＝这次停车合计用几张停车抵免券，不传＝系统算，0＝不用。 */
+    public record CustomerPayment(String idempotencyKey, String parkingSessionId, Integer voucherCount) {}
+
+    /** 客人花钱买一张停车抵免券。 */
+    public record VoucherOrder(String idempotencyKey, String projectId) {}
+
+    /** 客人退一张没用过的购买券（购买单在路径上）。 */
+    public record VoucherRefund(String idempotencyKey) {}
 }

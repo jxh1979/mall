@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -95,15 +95,15 @@ final class ParkingFixture {
         return "pk_" + tag + "_" + suffix;
     }
 
-    /** 本项目停车参数：免费 30 分、5 元/时、每日封顶 30 元、离场宽限 15 分、抵免门槛 200 元、抵免 120 分、员工优惠 50%。 */
+    /** 本项目停车参数：免费 30 分、5 元/时、每日封顶 30 元、离场宽限 15 分、员工优惠 50%；停车抵免券一张抵 120 分、兑换要 100 积分、售价 5 元。 */
     void policy() {
         jdbc.update("""
                 INSERT INTO parking_policies (project_id, free_minutes, free_minutes_min, free_minutes_max, hourly_rate_cent,
                     hourly_rate_cent_min, hourly_rate_cent_max, daily_cap_cent, daily_cap_cent_min, daily_cap_cent_max,
-                    exit_grace_minutes, exit_grace_minutes_min, exit_grace_minutes_max, credit_threshold_cent,
-                    credit_threshold_cent_min, credit_threshold_cent_max, credit_minutes, credit_minutes_min, credit_minutes_max,
+                    exit_grace_minutes, exit_grace_minutes_min, exit_grace_minutes_max, credit_minutes, credit_minutes_min, credit_minutes_max,
+                    voucher_points_cost, voucher_points_cost_min, voucher_points_cost_max, voucher_price_cent, voucher_price_cent_min, voucher_price_cent_max,
                     staff_discount_bp, staff_discount_bp_min, staff_discount_bp_max)
-                VALUES (?,30,0,120,500,0,2000,3000,0,10000,15,0,60,20000,0,100000,120,0,480,5000,0,10000)""", project);
+                VALUES (?,30,0,120,500,0,2000,3000,0,10000,15,0,60,120,1,480,100,1,1000,500,1,5000,5000,0,10000)""", project);
     }
 
     /** 停车系统开放平台端点（绑定本项目）、停车适配器（标准字段同名映射）与读取用应用凭证。 */
@@ -156,7 +156,48 @@ final class ParkingFixture {
         return id;
     }
 
-    // ── HP-P01 第二组：消费抵免造数 ──────────────────────────────
+    // ── 停车抵免券造数 ──────────────────────────────
+
+    private int vouchers;
+
+    /** 把本项目营业日起点放到离现在 13～14 小时前：停 12 小时以内的车不跨营业日，与跑测时刻无关。 */
+    void steadyDay(com.complex.platform.common.BusinessDayResolver businessDays) {
+        int cutoff = (java.time.ZonedDateTime.now(com.complex.platform.common.LocalZone.ID).getHour() + 11) % 24;
+        jdbc.update("""
+                INSERT INTO amusement_business_day_configs(id,project_id,version,zone_id,cutoff_hour,min_cutoff_hour,max_cutoff_hour,
+                  close_hour,min_close_hour,max_close_hour,effective_at,status,reason,created_by,created_at,decided_by,decided_at)
+                VALUES(?,?,'V0.01','Asia/Shanghai',?,0,23,7,0,23,'2026-01-01T00:00:00Z','approved','停车回归','pk_requester','2025-12-31T00:00:00Z',
+                  'usr_master','2025-12-31T12:00:00Z')""", "abd_pk_" + suffix, project, cutoff);
+        businessDays.invalidate();
+    }
+
+    /** 客人在本项目的一张停车抵免券（抵 120 分钟，没有到期时刻）；先造的先发出。 */
+    String voucher(String customer, String source) {
+        String definition = "vdef_pk_" + suffix;
+        jdbc.update("""
+                INSERT INTO voucher_definitions(id,name,voucher_kind,redeem_method,settlement_mode,status,transferable,created_at,updated_at)
+                VALUES(?,'停车抵免券（停车回归项目，抵 120 分钟）','parking','parking_payment','none','active',FALSE,now(),now()) ON CONFLICT DO NOTHING""",
+                definition);
+        String id = "vi_pk_" + ++vouchers + "_" + suffix;
+        java.sql.Timestamp issued = java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(3600 - vouchers));
+        jdbc.update("""
+                INSERT INTO voucher_instances(id,definition_id,customer_id,code,source_type,source_ref,status,issued_at,created_at,updated_at)
+                VALUES(?,?,?,?,?,'pk_fixture','issued',?,now(),now())""", id, definition, customer, "VC" + id, source, issued);
+        jdbc.update("INSERT INTO parking_vouchers(voucher_instance_id,project_id,customer_id,credit_minutes) VALUES(?,?,?,120)", id, project, customer);
+        return id;
+    }
+
+    /** 开台赠券：bar 是 {@link #merchant} 的返回，只抵 from～until 入场的车，until 到期。 */
+    String gift(String customer, String[] bar, java.time.Instant from, java.time.Instant until) {
+        String id = voucher(customer, "parking_open_gift");
+        java.sql.Timestamp end = java.sql.Timestamp.from(until);
+        jdbc.update("UPDATE voucher_instances SET expires_at=? WHERE id=?", end, id);
+        jdbc.update("""
+                UPDATE parking_vouchers SET bar_id=?, bearer_entity_id=?, reservation_id=?, business_date=?, entered_from=?, entered_until=?
+                 WHERE voucher_instance_id=?""", bar[0], bar[1], "rsv_" + id, java.time.LocalDate.ofInstant(from, com.complex.platform.common.LocalZone.ID),
+                java.sql.Timestamp.from(from), end, id);
+        return id;
+    }
 
     /** 客人与客人端登录令牌：{customerId, token}。 */
     String[] customer(com.complex.platform.customer.CustomerRepository customers, String tag) {
@@ -180,14 +221,15 @@ final class ParkingFixture {
         return company;
     }
 
-    /** 本项目商户及其合同主体：{merchantId, entityId}。 */
+    /** 本项目商户及其合同主体：{merchantId, entityId}；显示名全中文、后缀纯数字（不回滚的用例会留在库里）。 */
     String[] merchant(String tag, String type) {
         String entity = "pk_be_" + tag + "_" + suffix;
         String merchant = "pk_m_" + tag + "_" + suffix;
+        int no = Math.floorMod(merchant.hashCode(), 100_000_000);
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,?,'platform','active',now(),now())",
-                entity, "合同主体" + tag);
+                entity, "停车回归合同主体" + no);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,contract_entity_id,created_at,updated_at) VALUES(?,?,?,'active',?,?,now(),now())",
-                merchant, "商户" + tag, type, project, entity);
+                merchant, "停车回归商户" + no, type, project, entity);
         return new String[] {merchant, entity};
     }
 
@@ -209,18 +251,6 @@ final class ParkingFixture {
                     bill, member);
         }
         return bill;
-    }
-
-    /** 已完成、收款时识别会员的专项服务单。 */
-    String serviceOrder(String merchant, String member, long amountCent, java.time.Instant orderedAt) {
-        String id = "pk_svc_" + UUID.randomUUID().toString().substring(0, 8);
-        java.sql.Timestamp at = java.sql.Timestamp.from(orderedAt);
-        jdbc.update("""
-                INSERT INTO service_orders(id,catalog_item_id,item_name,price_cent,bar_id,performer_user_id,status,created_at,updated_at,completed_at,paid_at,project_id)
-                VALUES(?,'pk_cat','停车回归服务',?,?,'pk_performer','completed',?,?,?,?,?)""", id, amountCent, merchant, at, at, at, at, project);
-        jdbc.update("INSERT INTO merchant_consumption_members(source_type,source_id,customer_id,identified_at) VALUES('service_order',?,?,now())",
-                id, member);
-        return id;
     }
 
     /** 城市项目公司的停车抵免每小时内部结算价（目录生效条目，提供方为经营主体）。 */

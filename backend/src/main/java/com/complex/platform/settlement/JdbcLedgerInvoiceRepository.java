@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -81,7 +81,7 @@ public class JdbcLedgerInvoiceRepository {
             + "SELECT a.id, a.origin_item_id UNION ALL SELECT p.id, p.origin_item_id FROM ar_ap_items p JOIN up ON p.id = up.origin)"
             + " SELECT id FROM up WHERE origin IS NULL) END";
 
-    /** 停车抵免成本月表的月度应收（ParkingCreditService 写法：source_id＝月表编号）；别名 i，外层 pm＝月表。 */
+    /** 停车抵免成本月表的月度应收（ParkingVoucherSettlement 写法：source_id＝月表编号）；别名 i，外层 pm＝月表。 */
     static final String PCC_RECEIVABLES = "i.source_type = 'parking_credit_cost' AND i.source_id = pm.id";
 
     /**
@@ -288,6 +288,7 @@ public class JdbcLedgerInvoiceRepository {
      * 第十八批 DN 段第 505 条 505-R1（BSM:1803；追-160；追-175；JDN-16、JDN-18～22）：另加游乐域内结算 ads（{@link #AMUSEMENT_GROUPS}）与内部价券结算
      * pvc、ppv、ppa（{@link #VOUCHER_GROUPS}、{@link #PASS_VOUCHER_GROUPS}）几支，同样按账面应得与已收取小。
      * 第十八批 EH 段第 707 条 707-R1（BSM:1804）：另加通票指定店代付 pdd（{@link #DIRECT_SETTLEMENT_GROUPS}），初值规则不对外开票。
+     * 第 886 条（BSM:1437）：另加积分兑换的停车抵免券 pcv＝（综合体、城市项目公司、出钱公司、会计期间），来源键同 pcc；往来方是公司、没有核销流水，进不了 pvc。
      * ponytail: 每轮全量聚合这几类来源的台账行（ar_ap_items 无 source_type 单列索引），行数大了再加 (source_type, accounting_period) 索引或只扫近几个月；
      * 通票酒水逐杯一行，是这些来源里行数最多的一类，聚合慢了先加这个索引。
      */
@@ -367,6 +368,14 @@ public class JdbcLedgerInvoiceRepository {
             + " (SELECT string_agg(DISTINCT " + REFUND_AT + ", ',')" + REFUNDS_FROM + PCC_RECEIVABLES + "), pm.merchant_id" + """
 
               FROM parking_credit_cost_months pm
+            UNION ALL
+            SELECT 'pcv:' || md5(concat(a.project_id, '|', a.counterparty_id, '|', v.bearer_entity_id, '|', a.accounting_period)), 'parking_credit_cost',
+                   a.project_id, to_date(a.accounting_period || '-01', 'YYYY-MM-DD'), a.counterparty_id, NULL, v.bearer_entity_id, NULL,
+                   SUM(a.amount_cent), SUM(a.paid_amount_cent), 0, NULL, 0, NULL, 0, NULL, NULL
+              FROM ar_ap_items a JOIN parking_vouchers v ON v.voucher_instance_id = a.source_id
+             WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable'
+               AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
+             GROUP BY a.project_id, a.counterparty_id, v.bearer_entity_id, a.accounting_period
             UNION ALL
             SELECT 'gcc:' || md5(concat(x.project_id, '|', x.counterparty_id, '|', x.period)), 'general_card_consume', x.project_id,
                    to_date(x.period || '-01', 'YYYY-MM-DD'),

@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Duration;
 import java.time.Instant;
@@ -8,7 +8,7 @@ import java.util.function.UnaryOperator;
 
 /**
  * HP-P01 停车费试算（BSM L1434「免费时长、超出后按小时计费（不足一小时按一小时）、每日封顶」；ENUM「全系统的钱账统一按营业日归集」）：
- * 入场起先扣免费时长（与可用的消费抵免时长），剩余计费时长按营业日切段，每段不足一小时按一小时×小时费率、再与每日封顶取小，逐段相加。
+ * 入场起先扣免费时长（与所用停车抵免券的合计时长），剩余计费时长按营业日切段，每段不足一小时按一小时×小时费率、再与每日封顶取小，逐段相加。
  * 与下发给停车系统的是同一套规则；道闸出场计费以停车系统为准，差额进对账。
  */
 public final class ParkingFeeCalculator {

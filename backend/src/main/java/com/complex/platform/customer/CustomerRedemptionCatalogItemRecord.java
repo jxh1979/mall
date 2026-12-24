@@ -9,7 +9,7 @@ public record CustomerRedemptionCatalogItemRecord(
         long pointsCost,
         String inventoryItemId,
         String stockLocationId,
-        int stockQuantity,
+        Integer stockQuantity,
         String status,
         Instant availableFrom,
         Instant availableUntil,

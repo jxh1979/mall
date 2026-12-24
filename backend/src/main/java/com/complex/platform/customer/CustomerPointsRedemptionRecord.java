@@ -12,7 +12,7 @@ public record CustomerPointsRedemptionRecord(
         long totalPoints,
         String inventoryItemId,
         String stockLocationId,
-        int stockQuantity,
+        Integer stockQuantity,
         String sourceTerminal,
         String status,
         Instant createdAt,

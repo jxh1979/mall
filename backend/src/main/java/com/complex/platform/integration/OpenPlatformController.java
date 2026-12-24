@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
@@ -26,7 +26,7 @@ public class OpenPlatformController {
         this.parking = parking;
     }
 
-    // HP-P01（BSM L1428「停车费率、消费抵免规则和月租车位在本平台后台配置并下发给停车系统」；L1511 身份核验后读取）：
+    // HP-P01（BSM L1428「停车费率、停车抵免券规则和月租车位在本平台后台配置并下发给停车系统」；L1511 身份核验后读取）：
     // 停车系统按开放平台签名拉取本项目下发配置与平台已收的停车费。
     @GetMapping("/d/{endpoint_key}/parking/config")
     public ApiResponse<Map<String, Object>> getParkingConfig(

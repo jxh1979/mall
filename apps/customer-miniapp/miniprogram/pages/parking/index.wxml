@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>停车缴费需要先登录</view>
@@ -14,12 +14,31 @@
       <input id="code" value="{{code}}" placeholder="车牌号或临时码" bindinput="onCode" />
       <button id="lookup" size="mini" type="primary" disabled="{{busy || !projectId}}" bindtap="lookup">查询停车费</button>
     </view>
-    <view wx:if="{{credit}}" id="parking-credit" class="hint">{{credit}}</view>
+    <view wx:if="{{vouchers}}" id="parking-vouchers" class="card">
+      <view class="hint">{{vouchers.text}}</view>
+      <view class="actions">
+        <button id="voucher-redeem" size="mini" disabled="{{busy}}" bindtap="redeemVoucher">用积分兑换</button>
+        <button id="voucher-buy" size="mini" disabled="{{busy}}" bindtap="buyVoucher">购买</button>
+      </view>
+      <view wx:if="{{voucherOrder.state === 'unavailable'}}" id="voucher-order-unavailable" class="alert warn">{{unavailableText}}</view>
+      <button wx:if="{{voucherOrder.state === 'awaiting'}}" id="voucher-order-confirm" size="mini" disabled="{{busy}}" bindtap="confirmVoucherOrder">我已完成支付</button>
+      <view wx:if="{{vouchers.purchases.length}}" class="section-title">我买的停车抵免券</view>
+      <view wx:for="{{vouchers.purchases}}" wx:key="orderId" id="purchase-{{item.orderId}}" class="item">
+        {{item.text}}
+        <button wx:if="{{item.status === 'refundable'}}" id="refund-{{item.orderId}}" size="mini" disabled="{{busy}}" data-id="{{item.orderId}}" bindtap="refundVoucher">退款</button>
+      </view>
+    </view>
     <view wx:if="{{error}}" class="alert error">{{error}}</view>
+    <view wx:if="{{notice}}" id="parking-notice" class="alert info">{{notice}}</view>
     <view wx:if="{{quote}}" id="quote" class="card">
       <view>车辆：{{quote.vehicle}}</view>
       <view>入场时间：{{quote.enteredText}}</view>
       <view>停车费：{{quote.grossText}}</view>
+      <view class="row">使用停车抵免券：
+        <button id="voucher-less" size="mini" aria-label="少用一张停车抵免券" disabled="{{busy || !!paidText || !quote.voucherCount}}" bindtap="lessVoucher">−</button>
+        <text id="voucher-count">{{quote.voucherCount}} 张（可用 {{quote.voucherAvailableCount}} 张）</text>
+        <button id="voucher-more" size="mini" aria-label="多用一张停车抵免券" disabled="{{busy || !!paidText || asked >= quote.voucherAvailableCount}}" bindtap="moreVoucher">+</button>
+      </view>
       <view wx:if="{{quote.offsetText}}">{{quote.offsetText}}</view>
       <view>已缴：{{quote.paidText}}</view>
       <view>应缴：<text id="due">{{quote.dueText}}</text></view>

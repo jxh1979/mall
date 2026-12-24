@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -156,6 +156,7 @@ public class FinanceFourFlowCheckService {
     /**
      * 本期发生了哪几类业务（按 {@link FinanceFourFlowConfigService#TYPES} 的次序）：当月日结汇总里有金额、退款或笔数的来源；当月通用卡充值；当月落账的台账来源。
      * 商户级卡平台不代收，不算（BSM:833）。台账行没写综合体的先按商户、往来商户、来源单反查；仍没有归属的平台级往来，各综合体都算发生（161-R3、规矩 43）。
+     * 停车费与停车抵免券购买的内部核算行来源编号是付款单号，按付款单反查。
      * 台账里通用卡线上充值行不带综合体，已按充值流水算，不重复判。分红留存释放只改原台账行的来源、不落新行：那一行算当初的留存，释放按释放时刻算。
      */
     private List<String> occurred(String project, YearMonth month) {
@@ -192,12 +193,13 @@ public class FinanceFourFlowCheckService {
                   LEFT JOIN partner_voucher_redemptions pv ON i.source_type = 'partner_voucher' AND pv.id = i.source_id
                   LEFT JOIN issued_entitlements e ON e.id = pv.issued_entitlement_id
                   LEFT JOIN ticket_orders o ON o.id = CASE WHEN i.source_type = 'ticket_order' THEN i.source_id ELSE e.order_id END
-                  LEFT JOIN parking_payments p ON i.source_type = 'parking_fee' AND p.id = i.source_id
+                  LEFT JOIN parking_payments p ON i.source_type = 'parking_fee' AND p.payment_intent_id = i.source_id
+                  LEFT JOIN parking_voucher_orders vo ON i.source_type = 'parking_voucher' AND vo.payment_intent_id = i.source_id
                   LEFT JOIN service_orders so ON i.source_type = 'service_order' AND so.id = i.source_id
                   LEFT JOIN merchants sb ON sb.id = so.bar_id
                  WHERE i.created_at >= :from AND i.created_at < :to
                    AND (i.source_type IS DISTINCT FROM 'stored_value_topup' OR i.project_id IS NOT NULL)
-                   AND COALESCE(i.project_id, m.project_id, cp.project_id, o.project_id, p.project_id, so.project_id, sb.project_id,
+                   AND COALESCE(i.project_id, m.project_id, cp.project_id, o.project_id, p.project_id, vo.project_id, so.project_id, sb.project_id,
                                 :project) = :project
                 """, new MapSqlParameterSource().addValue("project", project)
                 .addValue("first", month.atDay(1)).addValue("last", month.atEndOfMonth())

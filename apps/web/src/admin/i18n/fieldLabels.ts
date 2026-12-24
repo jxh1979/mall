@@ -1,4 +1,4 @@
-// 文件版本：V1.15
+// 文件版本：V1.16
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1467,10 +1467,9 @@ export const FIELD_LABELS: Record<string, string> = {
   credential_ref: "凭证引用",
   credential_secret_ref: "凭证引用",
   credential_token: "凭证令牌",
-  credit_minutes: "抵免时长（分钟）",
+  credit_minutes: "每张停车抵免券抵扣时长（分钟）",
   credit_suspended: "信用已暂停",
   credit_term: "信用期",
-  credit_threshold_cent: "消费抵免门槛",
   crew_snapshot: "人员快照",
   csv_text: "导出文本",
   cultural_fee_applicable: "适用文化事业建设费",
@@ -2473,6 +2472,7 @@ export const FIELD_LABELS: Record<string, string> = {
   refund_reference_no: "退款凭证号",
   refund_review_id: "退款审批单",
   refund_rule_text: "退款规则说明",
+  refund_status: "退款状态",
   refundable: "可退",
   refunded_at: "退款时间",
   refunded_cent: "已退金额",
@@ -3162,18 +3162,22 @@ export const FIELD_LABELS: Record<string, string> = {
   daily_cap_cent_max: "每日封顶上限",
   exit_grace_minutes_min: "离场宽限时限下限（分钟）",
   exit_grace_minutes_max: "离场宽限时限上限（分钟）",
-  credit_threshold_cent_min: "消费抵免门槛下限",
-  credit_threshold_cent_max: "消费抵免门槛上限",
-  credit_minutes_min: "抵免时长下限（分钟）",
-  credit_minutes_max: "抵免时长上限（分钟）",
+  credit_minutes_min: "每张停车抵免券抵扣时长下限（分钟）",
+  credit_minutes_max: "每张停车抵免券抵扣时长上限（分钟）",
+  voucher_points_cost: "兑换所需积分",
+  voucher_points_cost_min: "兑换所需积分下限",
+  voucher_points_cost_max: "兑换所需积分上限",
+  voucher_price_cent: "购买售价",
+  voucher_price_cent_min: "购买售价下限",
+  voucher_price_cent_max: "购买售价上限",
   staff_discount_bp_min: "员工车辆优惠下限（万分比）",
   staff_discount_bp_max: "员工车辆优惠上限（万分比）",
-  eligible_amount_cent: "计入抵免的消费金额",
-  threshold_cent: "门槛",
-  credit_id: "消费抵免",
   gross_fee_cent: "抵免前停车费",
-  credit_status: "抵免状态",
-  credit_offset_hours: "抵免小时数",
+  voucher_count: "所用停车抵免券张数",
+  voucher_available_count: "可用停车抵免券张数",
+  available_count: "可用张数",
+  purchases: "购买的停车抵免券",
+  credit_offset_hours: "停车抵免券抵掉小时数",
   due_cent: "应付金额",
   grace_until: "宽限截止时间",
   grace_status: "宽限申请状态",
@@ -3189,8 +3193,6 @@ export const FIELD_LABELS: Record<string, string> = {
   two_day_threshold: "连续两日出入阈值",
   two_day_min: "连续两日阈值下限",
   two_day_max: "连续两日阈值上限",
-  credit_hour_price_cent: "抵免每小时单价",
-  credit_price_entry_id: "抵免价目",
   occupancy: "车位占用",
   monthly_vehicles: "月租车辆",
   spaces: "车位",
@@ -4244,7 +4246,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   remedy_type: { replacement: "同品同量补存", compensation: "赔付" },
   action_type: { bill_waiver: "免单", refund: "退款", ar_ap_adjustment: "调账" },
   variant_type: { new_customer: "新人票", student: "学生票", group: "多人票", channel: "渠道价", member: "会员价" },
-  voucher_kind: { merchant_discount: "商户折扣券", in_store_goods: "店内实物券" },
+  voucher_kind: { merchant_discount: "商户折扣券", in_store_goods: "店内实物券", parking: "停车抵免券" },
   redeem_method: { in_store_staff: "店员核销", onsite_code: "场内扫码" },
   // 第十八批 EF 段第 474 条（JEF-26）：游客争议是现场记录，不是客诉「投诉」。
   incident_type: { fault: "设备故障", complaint: "游客争议" },
@@ -4295,6 +4297,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
     // 第十八批 DH 段第 395 条 SVC-R8：开票清单单店门票综合服务费追溯补收那一组的来源键（同后端 AR_AP_SOURCE_TYPE_LABELS）。
     single_bar_service_fee_retro: "单店门票综合服务费追溯补收",
     contract_parking_monthly: "车位月租", parking_fee: "停车费", parking_credit_cost: "停车抵免成本",
+    // 第 886 条（BSM:1437「花钱购买」）：停车抵免券购买款（同后端 AR_AP_SOURCE_TYPE_LABELS）。
+    parking_voucher: "停车抵免券购买",
     // 第十八批 AZ 段 350-R1（BSM:1704）：通用卡消费结算往来（同后端 AR_AP_SOURCE_TYPE_LABELS）。
     general_card_consume: "通用卡消费结算",
     // 第十八批 BR 段 357-R3（BSM:753、1673）：游乐域内结算往来（同后端 AR_AP_SOURCE_TYPE_LABELS）。

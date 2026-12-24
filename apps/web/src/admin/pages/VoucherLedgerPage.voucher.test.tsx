@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VoucherLedgerPage } from "./VoucherLedgerPage";
@@ -92,5 +92,44 @@ describe("券台账字段名不出现英文 ID（第 267 条）", () => {
     await waitFor(() => expect(screen.getByTestId("voucher-issue-guided").textContent).toContain("客人编号"));
     for (const label of Array.from(document.querySelectorAll("label"))) expect(label.textContent).not.toMatch(/(^|[^A-Za-z])ID([^A-Za-z]|$)/);
     for (const el of Array.from(document.querySelectorAll("[placeholder]"))) expect(el.getAttribute("placeholder")).not.toMatch(/(^|[^A-Za-z])ID([^A-Za-z]|$)/);
+  });
+});
+
+// 第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」「抵免券有三种来源」）：停车抵免券由停车参数生成、按停车规则发放、只在停车缴费时抵扣——
+// 台账照常列、认得来源，但不能在这里核销、手工建定义或赠发（后端一律拒绝）。
+describe("券台账里的停车抵免券", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("类型、核销方式与来源显示中文，没有核销按钮；新建与发放的下拉都没有停车抵免券", async () => {
+    const definition = { id: "vdef_p", name: "停车抵免券（长沙综合体，抵 120 分钟）", voucherKind: "parking", redeemMethod: "parking_payment", settlementMode: "none", status: "active" };
+    const getPaged = vi.fn(async (url: string) => {
+      if (url.includes("/vouchers/definitions")) return { items: [...DEFINITIONS, definition], total: 4, page: 1, size: 200 };
+      return { items: [
+        { id: "vi_p1", definitionId: "vdef_p", customerId: "customer-1", code: "VCP1", sourceType: "parking_open_gift", status: "issued", issuedAt: "2026-07-18T00:00:00Z" },
+        { id: "vi_p2", definitionId: "vdef_p", customerId: "customer-1", code: "VCP2", sourceType: "purchase", status: "issued", issuedAt: "2026-07-18T00:00:00Z" },
+      ], total: 2, page: 1, size: 20 };
+    });
+    const props: AdminPageProps = {
+      api: { get: vi.fn().mockResolvedValue([]), getPaged, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } as unknown as AdminApiClient,
+      user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(), setGlobalError: vi.fn(),
+      effectivePermissions: { status: "ready", value: { wildcard: true, grants: [], denies: [] } },
+    };
+    render(<VoucherLedgerPage {...props} />);
+    await waitFor(() => expect(screen.queryByTestId("voucher-definition-row-vdef_p")?.textContent ?? "").toContain("停车缴费时抵扣"));
+    expect(screen.getByTestId("voucher-definition-row-vdef_p").querySelectorAll("td")[1]?.textContent).toBe("停车抵免券");
+    await waitFor(() => expect(screen.queryByTestId("voucher-instance-row-vi_p1")?.textContent ?? "").toContain("开台获赠"));
+    expect(screen.getByTestId("voucher-instance-row-vi_p2").textContent).toContain("购买");
+    expect(screen.queryByTestId("voucher-redeem-open-vi_p1")).toBeNull();
+    expect(screen.getByTestId("voucher-instance-row-vi_p1").textContent).toContain("在停车缴费时抵扣");
+    expect(screen.getByTestId("voucher-revoke-open-vi_p1")).toBeTruthy();
+    const options = (testId: string) => [...screen.getByTestId(testId).querySelectorAll("option")].map((o) => o.textContent);
+    expect(options("voucher-filter-source")).toEqual(["全部来源", "积分兑换", "营销赠发", "开台获赠", "购买"]);
+
+    fireEvent.click(screen.getByTestId("voucher-create-def-open"));
+    await waitFor(() => expect(screen.queryByTestId("voucher-create-def-kind")).not.toBeNull());
+    expect(options("voucher-create-def-kind").join()).not.toContain("停车");
+    fireEvent.click(screen.getByTestId("voucher-issue-open"));
+    await waitFor(() => expect(screen.queryByTestId("voucher-issue-definition")).not.toBeNull());
+    expect(options("voucher-issue-definition").join()).not.toContain("停车");
   });
 });

@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.api.ApiException;
 import java.util.Collection;
@@ -916,7 +916,7 @@ public final class MetricRegistry {
                         new MetricColumn("paidAt", "收款时间"),
                         new MetricColumn("period", "月租账期")), null));
         register(registry, parking(DashboardAggregationJob.PARKING_CREDIT_SHARE, "停车抵免占比", TYPE_RATIO, "%",
-                "比率口径=分子/分母。分子=所选日期内离场、该次停车用掉了消费抵免的临停车次；分母=所选日期内离场的临停车次。",
+                "比率口径=分子/分母。分子=所选日期内离场、该次停车用了停车抵免券的临停车次；分母=所选日期内离场的临停车次。",
                 parkingSessionColumns(), parkingSessionColumns()));
         register(registry, parking(DashboardAggregationJob.PARKING_AVG_STAY_MINUTES, "平均停留时长", TYPE_RATIO, "分钟",
                 "比率口径=分子/分母。分子=所选日期内离场车辆的停留分钟合计（逐辆四舍五入到分钟）；分母=所选日期内离场车次。",
@@ -947,7 +947,7 @@ public final class MetricRegistry {
             List<MetricColumn> denominatorColumns) {
         boolean revenue = TYPE_ADDITIVE.equals(type);
         return new MetricDefinition(key, name, type, unit, caliber, (revenue ? "停车收款台账、停车系统自收回传、合同的车位月租计划"
-                : "停车系统回传的车位与进出场记录、消费抵免记录") + "（实时查询，数据截至=查询时刻）。",
+                : "停车系统回传的车位与进出场记录、停车抵免券使用记录") + "（实时查询，数据截至=查询时刻）。",
                 "analytics.dashboard.view", "parking", false, false, "ADM-ANA-005", revenue ? "ADM-CONT-001" : null,
                 revenue ? "contractId" : null, columns, denominatorColumns);
     }

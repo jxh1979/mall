@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { Alert, Button, Card, Empty, List, Space, Spin, Statistic, Tag, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
@@ -191,13 +191,13 @@ export function PointsPage({ service }: { service: CustomerService }): React.Rea
       </Card>
 
       <Card title="积分商城" style={{ marginTop: 16 }} data-testid="points-redemption-catalog">
-        <Paragraph type="secondary">用积分兑换礼品；兑换即按目录扣减积分并扣库存。</Paragraph>
+        <Paragraph type="secondary">用积分兑换礼品；兑换即按目录扣减积分，有库存的礼品同时扣库存。</Paragraph>
         {itemsNotice ? <Alert type="warning" showIcon message={itemsNotice} data-testid="points-items-degraded" style={{ marginBottom: 12 }} /> : null}
         <List
           dataSource={items}
           locale={{ emptyText: "暂无可兑换礼品" }}
           renderItem={(item) => {
-            const soldOut = item.stockQuantity <= 0 || item.status !== "active";
+            const soldOut = (item.stockQuantity != null && item.stockQuantity <= 0) || item.status !== "active";
             const affordable = (summary?.balance ?? 0) >= item.pointsCost;
             return (
               <List.Item
@@ -219,10 +219,10 @@ export function PointsPage({ service }: { service: CustomerService }): React.Rea
                 <List.Item.Meta
                   title={
                     <Text>
-                      {item.itemName} <Tag>{item.itemType}</Tag>
+                      {item.itemName} <Tag>{formatBusinessStatus(item.itemType)}</Tag>
                     </Text>
                   }
-                  description={`${item.pointsCost} 积分 · 库存 ${item.stockQuantity}`}
+                  description={`${item.pointsCost} 积分${item.stockQuantity == null ? "" : ` · 库存 ${item.stockQuantity}`}`}
                 />
               </List.Item>
             );

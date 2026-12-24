@@ -1,5 +1,5 @@
-// 文件版本：V0.04
-import { render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.05
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PointsPage } from "./PointsPage";
@@ -51,6 +51,7 @@ describe("PointsPage", () => {
       ]),
       listRedemptionItems: vi.fn().mockResolvedValue([
         { id: "ri-1", itemName: "精酿啤酒", itemType: "酒水", pointsCost: 100, stockQuantity: 5, status: "active" },
+        { id: "ri-2", itemName: "停车抵免券（长沙综合体，抵 120 分钟）", itemType: "parking_voucher", pointsCost: 200, stockQuantity: null, status: "active" },
       ]),
       listRedemptions: vi.fn().mockResolvedValue([]),
     } as unknown as CustomerService;
@@ -62,6 +63,12 @@ describe("PointsPage", () => {
     expect(screen.getByTestId("points-redemption-catalog")).toBeInTheDocument();
     expect(screen.getByText("精酿啤酒")).toBeInTheDocument();
     expect(screen.getByText(/连续 3 天/)).toBeInTheDocument();
+    expect(screen.getByTestId("redemption-item-ri-1").textContent).toContain("库存 5");
+    // 第 886 条（BSM:1437「用积分兑换」）：停车抵免券没有库存——能兑换、不显示库存、类型是中文。
+    const voucher = screen.getByTestId("redemption-item-ri-2");
+    expect(voucher.textContent).not.toMatch(/库存|已兑罄|parking_voucher/);
+    expect(within(voucher).getByText("停车抵免券")).toBeInTheDocument();
+    expect(screen.getByTestId("redeem-ri-2")).toBeEnabled();
   });
 
   // 第十一批 TK-04-R5（BSM L877 客人端只展示结果；ENUM L77「从消费单据可以反查该单产生的积分与成长值记录」）。

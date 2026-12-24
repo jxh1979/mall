@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +56,13 @@ class VoucherServiceTests {
         final Map<String, VoucherRedemptionEntryRecord> redemptions = new LinkedHashMap<>();
         final Map<String, String> catalogLinks = new LinkedHashMap<>();
         final List<VoucherOverviewRecord> partnerOverviewRows = new ArrayList<>();
+        /** 任一动态码都指向这张券（只为查券预览用例）。 */
+        String redeemCodeInstance;
+
+        @Override
+        public Optional<ActiveRedeemCode> findActiveRedeemCode(String codeHash, Instant now) {
+            return Optional.ofNullable(redeemCodeInstance).map(id -> new ActiveRedeemCode(id, instances.get(id).customerId()));
+        }
         String lastOverviewMerchantScope = "UNSET";
         String lastOverviewCustomerId = "UNSET";
 
@@ -110,7 +117,7 @@ class VoucherServiceTests {
             instances.put(id, new VoucherInstanceRecord(
                     current.id(), current.definitionId(), current.customerId(), current.code(),
                     current.sourceType(), current.sourceRef(), toStatus, current.issuedAt(), current.expiresAt(),
-                    "redeemed".equals(toStatus) ? at : current.redeemedAt(),
+                    "redeemed".equals(toStatus) ? at : "issued".equals(toStatus) ? null : current.redeemedAt(),
                     "revoked".equals(toStatus) ? at : current.revokedAt(),
                     "revoked".equals(toStatus) ? revokeReason : current.revokeReason(),
                     current.stockReserved(), current.createdAt(), at));
@@ -729,6 +736,71 @@ class VoucherServiceTests {
         assertThatThrownBy(() -> service.customerOverview("  ", 1, 50))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("CUSTOMER_REQUIRED"));
+    }
+
+    // ── 第 886 条 R8：停车抵免券只在停车缴费时用（BSM:1437「停车费只能用停车抵免券抵扣」）────
+
+    /** 店员核销、查券预览、账单抵扣、取动态码四处都 409，券不动。 */
+    @Test
+    void parkingVouchersOnlyWorkWhenPayingForParking() {
+        VoucherInstanceRecord voucher = parkingVoucher();
+        Map<String, org.assertj.core.api.ThrowableAssert.ThrowingCallable> entries = new LinkedHashMap<>();
+        entries.put("店员核销", () -> service.redeem(new VoucherRedeemRequest("k-park", null, voucher.id(), null)));
+        entries.put("账单抵扣", () -> service.redeemForBill(null, voucher.id(), "merchant-1", "bar_bill", "bill_1", 3000L));
+        entries.put("取动态码", () -> service.issueCustomerRedeemCode(voucher.id(), "customer-1"));
+        entries.put("查券预览", () -> service.previewRedeem("vrc_parking"));
+        repository.redeemCodeInstance = voucher.id();
+        entries.forEach((entry, call) -> assertThatThrownBy(call).as(entry).isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("VOUCHER_PARKING_ONLY")));
+        assertThat(repository.instances.get(voucher.id()).status()).isEqualTo("issued");
+    }
+
+    /** 停车抵免券只由停车参数生成、按停车规则发：手工建定义、营销赠发都 400；台账按券种、来源能筛出来。 */
+    @Test
+    void parkingVouchersAreNeverBuiltOrGrantedByHand() {
+        VoucherInstanceRecord voucher = parkingVoucher();
+        for (String[] shape : new String[][] {{"parking", "in_store_staff"}, {"merchant_discount", "parking_payment"}}) {
+            assertThatThrownBy(() -> service.createDefinition(new VoucherDefinitionRequest("k-" + shape[0], "停车抵免券", shape[0], shape[1], "none",
+                    "merchant-1", 5000L, null, null, null, null, null, null, null))).as(shape[0]).isInstanceOf(ApiException.class)
+                    .hasMessageContaining("停车参数");
+        }
+        assertThatThrownBy(() -> issueTo("customer-2", repository.definitions.get(voucher.definitionId()), "k-grant")).isInstanceOf(ApiException.class)
+                .hasMessageContaining("停车参数");
+        assertThat(repository.instances).hasSize(1);
+        assertThat(service.listDefinitions(null, "parking", 1, 20).items()).hasSize(1);
+        assertThat(service.listInstances(null, null, null, "parking_open_gift", 1, 20).items()).hasSize(1);
+        assertThat(service.listInstances(null, null, null, "purchase", 1, 20).items()).isEmpty();
+    }
+
+    /** 按停车规则发一张、作废一张：同编号再发返回原来那张；用掉的不能作废；两个入口都不核后台权限（系统动作调用）。 */
+    @Test
+    void parkingRulesIssueOneAndVoidOne() {
+        parkingVoucher();
+        Instant at = Instant.parse("2026-07-18T01:00:00Z");
+        Instant until = Instant.parse("2026-07-19T02:00:00Z");
+        VoucherInstanceRecord first = service.issueParkingVoucher("vdef_parking", "customer-2", "purchase", "pvo_1", "vi_p1", null, at);
+        VoucherInstanceRecord gift = service.issueParkingVoucher("vdef_parking", "customer-2", "parking_open_gift", "rsv_9", "vi_p2", until, at);
+        assertThat(service.issueParkingVoucher("vdef_parking", "customer-2", "purchase", "pvo_1", "vi_p1", null, at.plusSeconds(60))).isEqualTo(first);
+        assertThat(first.expiresAt()).isNull();
+        assertThat(gift.expiresAt()).isEqualTo(until);
+        assertThat(first.issuedAt()).isEqualTo(at);
+        VoucherInstanceRecord voided = service.revokeParkingVoucher("vi_p1", "客人申请退款", at.plusSeconds(120));
+        assertThat(voided.status()).isEqualTo("revoked");
+        assertThat(voided.revokeReason()).isEqualTo("客人申请退款");
+        repository.updateInstanceStatus("vi_p2", "issued", "redeemed", at, null);
+        assertThatThrownBy(() -> service.revokeParkingVoucher("vi_p2", "客人申请退款", at)).isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("VOUCHER_NOT_REVOCABLE"));
+        verify(authorizationService, never()).requirePermission(anyString());
+    }
+
+    private VoucherInstanceRecord parkingVoucher() {
+        Instant at = Instant.parse("2026-07-18T00:00:00Z");
+        repository.insertDefinition(new VoucherDefinitionRecord("vdef_parking", "停车抵免券（回归综合体，抵 120 分钟）", "parking", "parking_payment", "none",
+                null, null, null, null, null, null, null, null, "active", false, at, at));
+        VoucherInstanceRecord voucher = new VoucherInstanceRecord("vi_parking", "vdef_parking", "customer-1", "VCparking", "parking_open_gift", "rsv_1",
+                "issued", at, null, null, null, null, false, at, at);
+        repository.insertInstance(voucher);
+        return voucher;
     }
 
     // ── 内部结算价脱敏（V279 bar 同款铁律，成本仅授权后台可见）─────────────

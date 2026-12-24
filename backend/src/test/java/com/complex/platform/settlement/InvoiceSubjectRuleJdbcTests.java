@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -46,7 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 开票中、已开票）、第 5 点（审批未完的版本申请人能撤回，规矩 48）。
  *
  * <p>平台财务、三线审批人、商户账号走真实网页登录（prod 档，浏览器设备编号 Cookie），最高确认走 USB 签名破窗登录，都经真实授权链与真实复核接口；按前端蛇形键读。
- * 停车抵免成本月行照 ParkingCreditService.postMonth 的形状直造（月行与应收互指），应收经真实收款登记入口收清；开票清单生成走定时作业同一入口
+ * 停车抵免成本月行照 ParkingVoucherSettlement.postMonth 的形状直造（月行与应收互指），应收经真实收款登记入口收清；开票清单生成走定时作业同一入口
  * （{@link LedgerInvoiceService#groupsToInvoice()} 只取本用例综合体的组后逐组 generate），结算单行走真实生成接口。固定在 2026 年 5～8 月，夹具随测试事务回滚。</p>
  */
 @AutoConfigureMockMvc
@@ -343,6 +343,7 @@ class InvoiceSubjectRuleJdbcTests {
 
         approveAll(version.path("review_id").asText());
         JsonNode parking = only(where(rules(fin).path("sources"), "source_key", "parking_credit_cost"));
+        assertThat(parking.path("subject_source").asText()).isEqualTo("停车收款主体城市项目公司（购方为承担的酒吧或全国积分结算中心）");
         assertThat(parking.path("in_force").path("id").asText()).isEqualTo(id);
         assertThat(only(where(rules(fin).path("versions"), "id", id)).path("review_status").asText()).isEqualTo("approved");
 
@@ -510,7 +511,7 @@ class InvoiceSubjectRuleJdbcTests {
     }
 
     /**
-     * 照 ParkingCreditService.postMonth：城市项目公司对承担商户的停车抵免成本月度应收（月行 pccm_…，应收 arap_pcc_＋月行号去前缀，两行互指），
+     * 照 ParkingVoucherSettlement.postMonth：城市项目公司对承担商户的停车抵免成本月度应收（月行 pccm_…，应收 arap_pcc_＋月行号去前缀，两行互指），
      * 再经真实收款登记入口收清（停车应收不过付款确认闸）。
      */
     private void parkingMonth(LocalDate month, long amountCent) throws Exception {

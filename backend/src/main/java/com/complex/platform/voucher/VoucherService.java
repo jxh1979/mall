@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -56,10 +56,10 @@ public class VoucherService implements VoucherIssuePort {
     static final String REDEEM_PERM = "customer.voucher.redeem";
     private static final String BUSINESS_TYPE = "voucher_instance";
 
-    private static final Set<String> KINDS = Set.of("merchant_discount", "in_store_goods", "external_partner");
-    private static final Set<String> METHODS = Set.of("in_store_staff", "onsite_code", "external_reflow");
+    private static final Set<String> KINDS = Set.of("merchant_discount", "in_store_goods", "external_partner", "parking");
+    private static final Set<String> METHODS = Set.of("in_store_staff", "onsite_code", "external_reflow", "parking_payment");
     private static final Set<String> MODES = Set.of("none", "internal_price", "pass_settlement");
-    private static final Set<String> SOURCES = Set.of("points_redemption", "marketing_grant");
+    private static final Set<String> SOURCES = Set.of("points_redemption", "marketing_grant", "parking_open_gift", "purchase");
     private static final Set<String> STATUSES =
             Set.of(VoucherStateMachine.ISSUED, VoucherStateMachine.REDEEMED,
                     VoucherStateMachine.EXPIRED, VoucherStateMachine.REVOKED);
@@ -99,6 +99,11 @@ public class VoucherService implements VoucherIssuePort {
     // 第十八批 DH 段第 395 条 E1P-R2（改-3）：积分兑换券发券锁价、核销按锁定价结（字段注入免改构造点；单测未注入即照旧按核销时的价）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     VoucherSettlementPrice voucherPrices;
+
+    // 第 886 条 R5：兑出的停车抵免券交停车场登记（停车场也经本类发券，延迟解析防环；单测未注入时没有停车券）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Lazy
+    ParkingVoucherPort parkingVouchers;
 
     @Autowired
     public VoucherService(
@@ -198,6 +203,7 @@ public class VoucherService implements VoucherIssuePort {
                     if (!requireText(customerId, "customer_id").equals(instance.customerId())) {
                         throw ApiException.forbidden("VOUCHER_NOT_HOLDER", "该券不属于本人");
                     }
+                    repository.findDefinitionById(instance.definitionId()).ifPresent(VoucherService::refuseParkingVoucher);
                     Instant now = Instant.now();
                     String block = VoucherStateMachine.redeemBlockReason(instance.status(), instance.expiresAt(), now);
                     if (block != null) {
@@ -253,6 +259,9 @@ public class VoucherService implements VoucherIssuePort {
                     "外部伙伴券请在通票权益模板上配置第三方券（V282），统一台账不建其定义");
         }
         String method = requireEnum(request.redeemMethod(), METHODS, "redeem_method");
+        if ("parking".equals(kind) || "parking_payment".equals(method)) {
+            throw parkingRuleOnly();
+        }
         if ("external_reflow".equals(method)) {
             throw ApiException.badRequest("VALIDATION_FAILED",
                     "external_reflow 核销方式仅用于外部伙伴券对账回流，统一台账定义请用 in_store_staff/onsite_code");
@@ -384,6 +393,9 @@ public class VoucherService implements VoucherIssuePort {
         if (!"active".equals(definition.status())) {
             throw ApiException.conflict("VOUCHER_DEFINITION_DISABLED", "该券定义已停用");
         }
+        if ("parking".equals(definition.voucherKind())) {
+            throw parkingRuleOnly();
+        }
         // 商户 scope 账号只能发自家商户的券（平台通用定义商户账号不发）。
         if (authorizationService.currentMerchantScope().isPresent()) {
             checkMerchantOwnership(definition.merchantId());
@@ -417,6 +429,9 @@ public class VoucherService implements VoucherIssuePort {
             // 实例 id 由兑换记录 id 派生：redeemPoints 幂等重放不重复发券。
             issued.add(issueOne(definition, customerId, "points_redemption", redemptionId,
                     "vi_" + stableToken(redemptionId + ":" + i), now));
+        }
+        if ("parking".equals(definition.voucherKind())) {
+            issued.forEach(voucher -> parkingVouchers.registerRedeemed(voucher, catalogItem.id()));
         }
         return issued;
     }
@@ -476,6 +491,37 @@ public class VoucherService implements VoucherIssuePort {
     /** 实物券每张核销/预占消耗的实物件数（定义 stock_quantity；缺省 1）。 */
     private static int goodsQuantity(VoucherDefinitionRecord definition) {
         return definition.stockQuantity() == null ? 1 : definition.stockQuantity();
+    }
+
+    // ── 停车抵免券（第 886 条）──────────────────────────────────────────────
+
+    private static ApiException parkingRuleOnly() {
+        return ApiException.badRequest("VALIDATION_FAILED", "停车抵免券由停车参数生成，按停车规则发放，不能手工建定义或赠发");
+    }
+
+    /** BSM:1437「停车费只能用停车抵免券抵扣」：店员核销、查券预览、账单抵扣、取动态码都不收停车抵免券。 */
+    private static void refuseParkingVoucher(VoucherDefinitionRecord definition) {
+        if ("parking".equals(definition.voucherKind())) {
+            throw ApiException.conflict("VOUCHER_PARKING_ONLY", "停车抵免券在停车缴费时使用");
+        }
+    }
+
+    /** 按停车规则发一张（开台赠、花钱购买；只由停车包在系统动作里调用，不核后台权限）：同编号再发返回原来那张。expiresAt 为空＝没有到期时刻。 */
+    @Transactional
+    public VoucherInstanceRecord issueParkingVoucher(String definitionId, String customerId, String sourceType, String sourceRef,
+            String instanceId, Instant expiresAt, Instant issuedAt) {
+        repository.insertInstance(new VoucherInstanceRecord(instanceId, definitionId, customerId, "VC" + stableToken(instanceId), sourceType, sourceRef,
+                VoucherStateMachine.ISSUED, issuedAt, expiresAt, null, null, null, false, issuedAt, issuedAt));
+        return repository.findInstanceById(instanceId).orElseThrow();
+    }
+
+    /** 按停车规则作废一张（客人退掉没用过的购买券；只由停车包调用，不核后台权限）；用掉或已作废的 409 VOUCHER_NOT_REVOCABLE。 */
+    @Transactional
+    public VoucherInstanceRecord revokeParkingVoucher(String instanceId, String reason, Instant at) {
+        if (repository.updateInstanceStatus(instanceId, VoucherStateMachine.ISSUED, VoucherStateMachine.REVOKED, at, reason) == 0) {
+            throw ApiException.conflict("VOUCHER_NOT_REVOCABLE", "券状态已被其他操作变更，请刷新后重试");
+        }
+        return repository.findInstanceById(instanceId).orElseThrow();
     }
 
     // ── 作废 ───────────────────────────────────────────────────────────────
@@ -614,6 +660,7 @@ public class VoucherService implements VoucherIssuePort {
                     VoucherInstanceRecord instance = resolveInstance(code, null, false);
                     VoucherDefinitionRecord definition = repository.findDefinitionById(instance.definitionId())
                             .orElseThrow(() -> ApiException.notFound("VOUCHER_DEFINITION_NOT_FOUND", "券定义不存在或已被删除"));
+                    refuseParkingVoucher(definition);
                     checkMerchantOwnership(definition.merchantId());
                     Instant now = Instant.now();
                     return new VoucherRedeemPreviewRecord(instance.id(), definition.name(), definition.voucherKind(),
@@ -666,6 +713,7 @@ public class VoucherService implements VoucherIssuePort {
         VoucherInstanceRecord instance = resolveInstance(code, instanceId, true);
         VoucherDefinitionRecord definition = repository.findDefinitionById(instance.definitionId())
                 .orElseThrow(() -> ApiException.notFound("VOUCHER_DEFINITION_NOT_FOUND", "券定义不存在或已被删除"));
+        refuseParkingVoucher(definition);
         // 第十批 TK-28：酒吧商户的折扣券只能在结账时抵扣核销（独立核销会让券被消耗而账单全价）；结账路径只收折扣券。
         // 操作员裁决 2026-10-20 第三轮第 9 条「非酒吧保留独立核销」：只对券定义商户为酒吧（merchant_type=bar）的生效，
         // 餐饮、零售商户的折扣券仍由商户在后台独立核销（这些商户的收银不在本系统）。

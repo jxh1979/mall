@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -529,7 +529,7 @@ class PaymentConfirmationJdbcTests {
             "compensation_fulfillment_recovery", "ticket_distribution_recovery", "saved_bottle_remedy_recovery",
             "finance_refund_ar_ap_payment", "finance_refund_stored_value_account", "finance_refund_ticket_payment_rejection",
             "finance_refund_channel_ticket_rejection", "finance_refund_dealer_order_refund", "finance_refund_bar_deposit_rejection",
-            "finance_refund_bar_scan_order_rejection", "ticket_refund", "saved_bottle_compensation");
+            "finance_refund_bar_scan_order_rejection", "finance_refund_parking_refund", "ticket_refund", "saved_bottle_compensation");
 
     /** 本项目一笔未付应付（来源、收款方、金额、到期日相对今天的天数），返回台账号。 */
     private String payable(String tag, String source, String counterparty, long amountCent, int dueOffsetDays) {

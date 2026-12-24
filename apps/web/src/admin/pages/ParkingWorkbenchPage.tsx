@@ -1,33 +1,35 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { Tabs } from "antd";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps, GovernanceProjectRow } from "../types";
+import { SOURCE_LABELS, STATUS_LABELS } from "./VoucherLedgerPage";
 
 // HP-P01 停车场工作台（BSM「停车场」L1425–L1452）：业务参数按项目、值与上下限同配（L1434～L1437；不设出厂值，第十八批裁决第 7 条）；
 // 在场与出场记录、缴费回写与车位占用由第三方停车系统回传（L1433／L1444）；月租车牌与员工车辆在本平台登记并下发（L1428／L1437）；
 // 人工放行由当班保安登记原因、车牌，免费放行和减免须经物业主管审批（L1438）；
-// 消费抵免台账列出抵免、构成资格的消费及其归属主体与按组成比例的成本分担（「消费抵免」条）。
+// 停车抵免券台账一张券一行：来源、用在哪辆车、抵掉几小时、由谁承担、内部结算多少（第 886 条，L1437「抵免券有三种来源」）。
 
-type Unit = "minutes" | "yuan" | "percent";
+type Unit = "minutes" | "points" | "yuan" | "percent";
 const PARAMS: Array<[string, string, Unit]> = [
   ["freeMinutes", "免费时长（分钟）", "minutes"],
   ["hourlyRateCent", "超出后每小时费率（元）", "yuan"],
   ["dailyCapCent", "每日封顶（元）", "yuan"],
   ["exitGraceMinutes", "离场宽限时限（分钟）", "minutes"],
-  ["creditThresholdCent", "消费抵免门槛（元）", "yuan"],
-  ["creditMinutes", "抵免时长（分钟）", "minutes"],
+  ["creditMinutes", "每张停车抵免券抵扣时长（分钟）", "minutes"],
+  ["voucherPointsCost", "兑换所需积分", "points"],
+  ["voucherPriceCent", "购买售价（元）", "yuan"],
   ["staffDiscountBp", "员工车辆优惠（%，100＝免费）", "percent"],
 ];
 const SUFFIXES: Array<[string, string]> = [["", ""], ["Min", "下限"], ["Max", "上限"]];
-const FACTOR: Record<Unit, number> = { minutes: 1, yuan: 100, percent: 100 };
+const FACTOR: Record<Unit, number> = { minutes: 1, points: 1, yuan: 100, percent: 100 };
 const RELEASE_REASONS: Array<[string, string]> = [["recognition_failed", "识别失败"], ["gate_fault", "道闸故障"], ["fee_dispute", "缴费争议"]];
 const WAIVE: Array<[string, string]> = [["none", "不减免"], ["free", "免费放行"], ["reduction", "减免"]];
 const LABELS: Record<string, string> = {
   in_lot: "在场", exited: "已出场", temporary: "临停", monthly: "月租", staff: "员工", active: "有效", revoked: "已撤销",
   released: "已放行", pending_approval: "待物业主管审批", approved: "已批准", rejected: "已驳回", none: "不减免", free: "免费放行",
-  reduction: "减免", available: "可用", used: "已使用", bar_bill: "酒吧账单", service_order: "服务点单",
+  reduction: "减免",
   ...Object.fromEntries(RELEASE_REASONS),
 };
 const zh = (v?: string | null) => (v ? LABELS[v] ?? v : "-");
@@ -42,10 +44,9 @@ type Overview = { occupancy?: { totalSpaces: number; occupiedTotal: number; occu
 type Vehicle = { id: string; contractId?: string | null; userId?: string | null; plateNo: string; status: string; registeredAt: string };
 type Release = { id: string; plateNo: string; releaseReason: string; reason: string; operatorId: string; releasedAt: string;
   waiveType: string; reductionCent?: number | null; status: string };
-type Credit = { id: string; customerId: string; businessDate: string; thresholdCent: number; creditMinutes: number; eligibleAmountCent: number;
-  status: string; offsetHours?: number | null; costCent?: number | null;
-  components: Array<{ sourceType: string; sourceId: string; merchantId: string; merchantName?: string | null; amountCent: number }>;
-  allocations: Array<{ merchantId?: string | null; shareCent: number; costMonth: string }> };
+type Voucher = { id: string; issuedAt: string; customerId: string; sourceType: string; creditMinutes: number; status: string; revokeReason?: string | null;
+  expiresAt?: string | null; plateNo?: string | null; tempCode?: string | null; usedAt?: string | null; offsetHours?: number | null;
+  bearerName?: string | null; settlementCent?: number | null; costMonth?: string | null; settled: boolean };
 
 /** 写动作通用：忙碌、报错、成功后刷新。 */
 function useWrite(props: AdminPageProps, reload: () => void) {
@@ -82,7 +83,7 @@ function PolicyPanel({ props, project }: { props: AdminPageProps; project: strin
       next.vendorEndpointKey = String(policy.vendorEndpointKey ?? "");
       setForm(next);
       setNotice("");
-    }).catch(() => { setForm({}); setNotice("本项目尚未配置停车业务参数：停车业务暂不可用，须由本项目配齐七项参数后才能使用（不设出厂默认值）。"); });
+    }).catch(() => { setForm({}); setNotice("本项目尚未配置停车业务参数：停车业务暂不可用，须由本项目配齐八项参数后才能使用（不设出厂默认值）。"); });
   }, [props.api, project]);
   React.useEffect(load, [load]);
   const write = useWrite(props, load);
@@ -250,33 +251,35 @@ function MonthlyVehiclesPanel({ props, project }: { props: AdminPageProps; proje
   );
 }
 
-/** 消费抵免台账：同一客人当日一条；已使用的按实际抵掉小时×每小时内部结算价计成本，按组成比例分担，尾差由城市项目公司承担。 */
-function CreditsPanel({ props, project }: { props: AdminPageProps; project: string }) {
-  const [rows, setRows] = React.useState<Credit[]>([]);
+/** 停车抵免券台账：一张券一行，最新发的在前。购买券已随付款收了钱，没有承担方与内部结算。 */
+function VouchersPanel({ props, project }: { props: AdminPageProps; project: string }) {
+  const [rows, setRows] = React.useState<Voucher[]>([]);
+  const [issuedDate, setIssuedDate] = React.useState("");
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
-  React.useEffect(() => props.reportViewedObjects?.("parking_credit", rows), [rows, props.reportViewedObjects]);
+  React.useEffect(() => props.reportViewedObjects?.("parking_voucher", rows), [rows, props.reportViewedObjects]);
   React.useEffect(() => {
     // 分页信封经 adminClient.get 拍平为条目数组。
-    props.api.get<Credit[]>(`/api/v1/parking/credits?project_id=${encodeURIComponent(project)}`)
+    props.api.get<Voucher[]>(`/api/v1/parking/vouchers?project_id=${encodeURIComponent(project)}${issuedDate ? `&issued_date=${issuedDate}` : ""}`)
       .then((p) => setRows(Array.isArray(p) ? p : [])).catch(() => setRows([]));
-  }, [props.api, project]);
-  const merchantName = (c: Credit, id?: string | null) => c.components.find((x) => x.merchantId === id)?.merchantName ?? id ?? "-";
+  }, [props.api, project, issuedDate]);
   return (
-    <div data-testid="parking-credits">
-      <p className="admin-muted-action">门槛只算酒吧账单与商户有效消费（门票不计入）；免费时长内离场、没抵掉计费时长的不算用掉。消费退款后未使用的重核或撤销，已使用的保留原承担。</p>
-      <table className="admin-table" data-testid="parking-credits-table">
-        <thead><tr><th>营业日</th><th>客人</th><th>状态</th><th>已累计有效消费</th><th>门槛</th><th>抵免时长</th><th>实际抵掉</th><th>抵免成本</th><th>构成消费与成本分担</th></tr></thead>
+    <div data-testid="parking-vouchers">
+      <div className="admin-form-row">
+        <label>发券日期<input aria-label="发券日期" type="date" value={issuedDate} onChange={(e) => setIssuedDate(e.target.value)} /></label>
+      </div>
+      <p className="admin-muted-action">一张券一行，一次停车用了几张就是几行；最多列最近 200 张，更早的按发券日期查。</p>
+      <table className="admin-table" data-testid="parking-vouchers-table">
+        <thead><tr><th>发券时间</th><th>客人</th><th>来源</th><th>抵扣分钟</th><th>状态</th><th>到期时间</th><th>所用车辆</th><th>使用时间</th><th>实际抵掉小时</th>
+          <th>承担方</th><th>内部结算额</th><th>成本月份</th><th>是否已结算</th></tr></thead>
         <tbody>
-          {rows.map((c) => (
-            <tr key={c.id} data-testid={`parking-credit-${c.id}`}>
-              <td>{c.businessDate}</td><td>{c.customerId}</td><td>{zh(c.status)}</td><td>{yuan(c.eligibleAmountCent)}</td>
-              <td>{yuan(c.thresholdCent)}</td><td>{c.creditMinutes} 分钟</td><td>{c.offsetHours ? `${c.offsetHours} 小时` : "-"}</td>
-              <td>{yuan(c.costCent)}</td>
-              <td data-testid={`parking-credit-detail-${c.id}`}>
-                {c.components.map((x) => <div key={x.sourceId}>{zh(x.sourceType)} {x.merchantName ?? x.merchantId} {yuan(x.amountCent)}</div>)}
-                {c.allocations.map((a) => <div key={a.merchantId ?? "residual"}>
-                  {a.merchantId ? `${merchantName(c, a.merchantId)} 承担 ${yuan(a.shareCent)}` : `尾差（城市项目公司承担）${yuan(a.shareCent)}`}</div>)}
-              </td>
+          {rows.map((v) => (
+            <tr key={v.id} data-testid={`parking-voucher-${v.id}`}>
+              <td>{time(v.issuedAt)}</td><td>{v.customerId}</td><td>{SOURCE_LABELS[v.sourceType] ?? v.sourceType}</td><td>{v.creditMinutes}</td>
+              <td>{STATUS_LABELS[v.status] ?? v.status}{v.revokeReason ? `（${v.revokeReason}）` : ""}</td>
+              <td>{v.expiresAt ? time(v.expiresAt) : "不过期"}</td><td>{v.plateNo ?? v.tempCode ?? "-"}</td><td>{time(v.usedAt)}</td><td>{v.offsetHours ?? "-"}</td>
+              <td>{v.bearerName ?? "—"}</td><td>{yuan(v.settlementCent)}</td>
+              <td>{v.costMonth ? `${Number(v.costMonth.slice(0, 4))}年${Number(v.costMonth.slice(5, 7))}月` : "-"}</td>
+              <td>{v.bearerName ? (v.settled ? "是" : "否") : "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -357,7 +360,7 @@ export function ParkingWorkbenchPage(props: AdminPageProps) {
         <Tabs key={project} items={[
           { key: "policy", label: "参数配置", children: <PolicyPanel props={props} project={project} /> },
           { key: "overview", label: "在场与记录", children: <OverviewPanel props={props} project={project} /> },
-          { key: "credits", label: "消费抵免台账", children: <CreditsPanel props={props} project={project} /> },
+          { key: "vouchers", label: "停车抵免券台账", children: <VouchersPanel props={props} project={project} /> },
           { key: "vehicles", label: "月租与员工车辆", children: (<>
             <MonthlyVehiclesPanel props={props} project={project} /><ParkingStaffVehiclesPanel props={props} project={project} /></>) },
           { key: "release", label: "人工放行", children: <ReleasePanel props={props} project={project} /> },

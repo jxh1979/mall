@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -36,8 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 第十八批 DK 段第 612 条 612-R1、612-R2（PGM:682「外部审计/监管只能查看划定的范围与时间段」；判-3 操作员选②「划了哪些就给哪些」，逐项放开、全部加时段；
- * 第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：临时授权放开的停车记录（按入场时刻）、停车消费抵免
- * （按营业日）、储值流水（按发生时刻，变动后本金与赠送金仍按全部流水累计）对外审按时段截。外审外包（时段 2026-03-01～2026-03-31，经最高权限临时授权
+ * 第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：临时授权放开的停车记录（按入场时刻）、停车抵免券
+ * （按发券时刻）、储值流水（按发生时刻，变动后本金与赠送金仍按全部流水累计）对外审按时段截。外审外包（时段 2026-03-01～2026-03-31，经最高权限临时授权
  * 拿到查看码）与挂外部审计角色、有同一时段的员工同口径；不划时段的项目员工、平台管理员、最高权限照旧全看。真库＋真实接口＋真实授权链，夹具随测试事务回滚。
  */
 @SpringBootTest(properties = {
@@ -56,7 +56,6 @@ class AuditDataWindowParkingCustomerJdbcIntegrationTests {
     /** 四个贴边时刻：时段外、起日 0 点、止日末秒、止日次日 0 点。 */
     private static final String[] EDGES = {"2026-02-28T23:59:59+08:00", "2026-03-01T00:00:00+08:00", "2026-03-31T23:59:59+08:00",
             "2026-04-01T00:00:00+08:00"};
-    private static final String[] DAYS = {"2026-02-28", "2026-03-01", "2026-03-31", "2026-04-01"};
     private static final String[] PERMISSIONS = {"parking.ops.view", "customer.stored_value.view"};
 
     @Autowired private MockMvc mockMvc;
@@ -93,7 +92,7 @@ class AuditDataWindowParkingCustomerJdbcIntegrationTests {
         adminRequest = staffs.staff("usr_adwpc_admin_" + s, "platform_admin", null, null, PERMISSIONS);
     }
 
-    // ---------- 612-R1 停车记录（入场时刻）与消费抵免（营业日） ----------
+    // ---------- 612-R1 停车记录（入场时刻）与停车抵免券（发券时刻） ----------
 
     @Test
     void parkingOverviewKeepsSessionsEnteredInsideWindowWhileOccupancyStaysCurrent() throws Exception {
@@ -117,20 +116,25 @@ class AuditDataWindowParkingCustomerJdbcIntegrationTests {
     }
 
     @Test
-    void parkingCreditsKeepOnlyBusinessDatesInsideWindow() throws Exception {
+    void parkingVouchersKeepOnlyThoseIssuedInsideWindow() throws Exception {
         String member = member();
-        String[] credits = new String[4];
+        String definition = "vdef_adwpc_" + s;
+        jdbc.update("INSERT INTO voucher_definitions (id, name, voucher_kind, redeem_method, settlement_mode, status, transferable)"
+                + " VALUES (?, '停车抵免券（外审时段）', 'parking', 'parking_payment', 'none', 'active', FALSE)", definition);
+        String[] vouchers = new String[4];
         for (int i = 0; i < 4; i++) {
-            credits[i] = "pkc_adwpc_" + i + "_" + s;
-            jdbc.update("INSERT INTO parking_credits (id, project_id, customer_id, business_date, threshold_cent, credit_minutes,"
-                    + " eligible_amount_cent, status) VALUES (?, ?, ?, CAST(? AS date), 10000, 120, 12000, 'available')", credits[i], p1, member, DAYS[i]);
+            vouchers[i] = "vi_adwpc_" + i + "_" + s;
+            jdbc.update("INSERT INTO voucher_instances (id, definition_id, customer_id, code, source_type, status, issued_at)"
+                    + " VALUES (?, ?, ?, ?, 'purchase', 'issued', CAST(? AS timestamptz))", vouchers[i], definition, member, "VC" + vouchers[i], EDGES[i]);
+            jdbc.update("INSERT INTO parking_vouchers (voucher_instance_id, project_id, customer_id, credit_minutes) VALUES (?, ?, ?, 120)",
+                    vouchers[i], p1, member);
         }
-        String url = "/api/v1/parking/credits?project_id=" + p1;
+        String url = "/api/v1/parking/vouchers?project_id=" + p1;
         for (RequestPostProcessor who : List.of(auditorRequest, markedStaffRequest)) {
-            assertThat(ids(read(url, who), "$.data.items[*].id")).containsExactly(credits[2], credits[1]);
+            assertThat(ids(read(url, who), "$.data.items[*].id")).containsExactly(vouchers[2], vouchers[1]);
         }
         for (RequestPostProcessor who : List.of(controlRequest, adminRequest, master())) {
-            assertThat(ids(read(url, who), "$.data.items[*].id")).containsExactly(credits[3], credits[2], credits[1], credits[0]);
+            assertThat(ids(read(url, who), "$.data.items[*].id")).containsExactly(vouchers[3], vouchers[2], vouchers[1], vouchers[0]);
         }
     }
 

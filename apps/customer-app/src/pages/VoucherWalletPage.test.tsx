@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -77,6 +77,10 @@ const revokedPoints: CustomerVoucher = {
 const notTransferable: CustomerVoucher = { ...discount, id: "v5", name: "生日专享券", faceValueCent: 1000, redeemMethod: "onsite_code",
   transferable: false };
 
+// 第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」；BSM:826「虚拟券默认不可转赠」）：停车抵免券只在停车缴费时用。
+const parkingVoucher: CustomerVoucher = { ...discount, id: "v6", name: "停车抵免券（长沙综合体，抵 120 分钟）", voucherKind: "parking",
+  faceValueCent: null, expiresAt: null, redeemMethod: "parking_payment", transferable: false };
+
 const LINK_TRANSFER: VoucherTransfer = { id: "vt1", voucherInstanceId: "v1", voucherName: "满100减20券", channel: "link",
   status: "pending", claimCode: "VCLAIM1", createdAt: null };
 
@@ -92,6 +96,8 @@ describe("VoucherWalletPage", () => {
     expect(within(available).getByText("满100减20券")).toBeInTheDocument();
     expect(within(available).getByText("抵扣 ¥20.00")).toBeInTheDocument();
     expect(within(available).getByText(/到店由店员核销/)).toBeInTheDocument();
+    // 开台获赠的停车抵免券到期在换营业日的钟点，只写日期会让人以为当天全天能用。
+    expect(available.textContent).toMatch(/有效期至 2026-12-3\d \d{2}:00/);
     expect(within(available).getAllByTestId("voucher-use")).toHaveLength(2);
     expect(within(available).getAllByTestId("voucher-transfer")).toHaveLength(1);
 
@@ -105,6 +111,14 @@ describe("VoucherWalletPage", () => {
     expect(invalid.textContent).toContain("失效原因：兑换商品缺货");
     expect(invalid.textContent).toContain("已退回 200 积分");
     expect(expired.textContent).not.toContain("积分兑换饮品券");
+  });
+
+  it("parkingVoucherHasNoUseOrTransfer：停车抵免券写明停车缴费时抵扣，没有「使用」与「转赠」", async () => {
+    render(<VoucherWalletPage service={svc({ listMyVouchers: vi.fn().mockResolvedValue([parkingVoucher]) })} />);
+    await waitFor(() => expect(screen.queryByTestId("voucher-item")?.textContent ?? "").toContain("停车抵免券 · 停车缴费时抵扣"));
+    expect(screen.queryByTestId("voucher-use")).toBeNull();
+    expect(screen.queryByTestId("voucher-transfer")).toBeNull();
+    expect(screen.getByTestId("voucher-item").textContent).not.toMatch(/有效期|parking/);
   });
 
   it("useShowsDynamicCodeNotStaticCode：「使用」出示按统一间隔刷新的动态码，不显示也不能复制固定券码", async () => {

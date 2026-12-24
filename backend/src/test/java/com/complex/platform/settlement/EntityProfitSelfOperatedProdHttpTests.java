@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -737,6 +737,40 @@ class EntityProfitSelfOperatedProdHttpTests {
         assertThat(amount(profit(viewer, feeCo, m0), "channel_fee")).as("服务费归服务费归属主体").isEqualTo(480L);
     }
 
+    /**
+     * 886-R15（规矩 111「凡第三方支付收的钱都计手续费、不减免，由收款方承担」；规矩 107「退款时手续费与渠道费一起冲回」）：上月微信 0.38% 收停车费 20 元记 8 分、
+     * 卖停车抵免券 50 元记 19 分和 30 元记 11 分；本月 50 元那张退成，按原付款时的费率冲回 19 分。只申请没退成的不冲；没用于本次停车退回的缴费、用券抵到
+     * 0 元的停车都没有手续费。
+     */
+    @Test
+    void parkingVoucherPurchaseBearsTheFeeAndRefundReturnsIt() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String city = cityCompany(f);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        String old = routeFeeSince(f, "wechat", 38, at(m0.minusMonths(1).atDay(1), 12));
+        Instant paid = at(m0.atDay(10), 15);
+        Instant next = at(m0.plusMonths(1).atDay(5), 15);
+        parkingPaid(f, city, 2_000L, paid);
+        String returned = parkingVoucherPaid(f, city, 5_000L, paid);
+        String applied = parkingVoucherPaid(f, city, 3_000L, paid);
+        String unused = parkingPaid(f, city, 4_000L, paid);
+        jdbc.update("UPDATE parking_payments SET status = 'refunding', paid_at = NULL, grace_until = NULL WHERE id = ?", unused);
+        String free = parkingPaid(f, city, 1_000L, paid);
+        jdbc.update("UPDATE parking_payments SET amount_cent = 0, payment_intent_id = NULL, voucher_count = 1, credit_minutes = 120, credit_offset_hours = 2"
+                + " WHERE id = ?", free);
+        jdbc.update("UPDATE channel_fee_configs SET status = 'inactive', updated_at = now() WHERE id = ?", old);
+        routeFeeSince(f, "wechat", 100, Instant.now());
+        refunded(f, "parking_refund", returned, 5_000L, next);
+        refunded(f, "parking_refund", unused, 4_000L, next);
+        jdbc.update("UPDATE finance_refunds SET status = 'processing', succeeded_at = NULL WHERE id = ?", refunded(f, "parking_refund", applied, 3_000L, next));
+        settlement.settleMonth(f.project, m0);
+        confirmed(f, m0.plusMonths(1));
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        assertThat(amount(profit(viewer, city, m0), "channel_fee")).as("停车费 8＋两张券 19、11").isEqualTo(38L);
+        assertThat(amount(profit(viewer, city, m0.plusMonths(1)), "channel_fee")).as("退成的那张按原费率冲回").isEqualTo(-19L);
+    }
+
     /** 511-R3：补偿应付付清后核销被撤销，向提供方追收 1000 元刷卡收回：由当初决定补偿的游乐公司收，它上月渠道费 5 元，城市项目公司不担。 */
     @Test
     void compensationRecoveryFeeFollowsTheBearingCompany() throws Exception {
@@ -872,6 +906,23 @@ class EntityProfitSelfOperatedProdHttpTests {
         jdbc.update("INSERT INTO parking_payments (id, project_id, session_id, customer_id, amount_cent, payment_intent_id, status, paid_at, grace_until,"
                 + " receiver_entity_id, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?)", id, f.project, "ps_" + id, "cus_" + id, cent, "pi_" + id,
                 Timestamp.from(at), Timestamp.from(at.plusSeconds(900)), receiver, id);
+        return id;
+    }
+
+    /** 客人在 App 买的一张停车抵免券（微信），返回购买单编号。 */
+    private String parkingVoucherPaid(RouteFeeRetroFixture f, String receiver, long cent, Instant at) {
+        String id = "pvo_eps_" + (++seq) + "_" + f.s;
+        jdbc.update("INSERT INTO customers (id, phone, masked_phone, status, created_at, updated_at) VALUES (?, ?, '***', 'active', now(), now())",
+                "cus_" + id, "enc:v1:" + id);
+        jdbc.update("INSERT INTO voucher_definitions (id, name, voucher_kind, redeem_method, settlement_mode, status, transferable, created_at, updated_at)"
+                + " VALUES (?, '停车抵免券', 'parking', 'parking_payment', 'none', 'active', FALSE, now(), now())", "vd_" + id);
+        jdbc.update("INSERT INTO voucher_instances (id, definition_id, customer_id, code, source_type, source_ref, status, issued_at, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, 'purchase', ?, 'issued', now(), now(), now())", "vi_" + id, "vd_" + id, "cus_" + id, "vi_" + id, id);
+        jdbc.update("INSERT INTO finance_payment_intents (id, business_order_type, business_order_id, amount_cent, currency, channel, status, created_at,"
+                + " updated_at) VALUES (?, 'parking_voucher', ?, ?, 'CNY', 'wechat', 'paid', now(), now())", "pi_" + id, id, cent);
+        jdbc.update("INSERT INTO parking_voucher_orders (id, project_id, customer_id, amount_cent, credit_minutes, payment_intent_id, receiver_entity_id, status,"
+                + " paid_at, voucher_instance_id, idempotency_key) VALUES (?, ?, ?, ?, 120, ?, ?, 'paid', ?, ?, ?)", id, f.project, "cus_" + id, cent, "pi_" + id,
+                receiver, Timestamp.from(at), "vi_" + id, id);
         return id;
     }
 

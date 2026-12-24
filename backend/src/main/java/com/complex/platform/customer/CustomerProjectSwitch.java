@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.Strings;
 import com.complex.platform.gate.TerminalSwitchGuard;
@@ -34,12 +34,13 @@ class CustomerProjectSwitch {
             "SELECT m.project_id FROM bar_reservations r JOIN merchants m ON m.id = r.bar_id WHERE r.";
     /**
      * 券按发券商户的综合体；无发券商户的积分兑换券（目录项未挂券模板时按目录项派生的 vdef_cat_ 模板）取兑换来源目录项的综合体。
-     * 两者都为空的平台通用券（营销赠发、全局兑换项）任意核销点可核，取不到即不判。
+     * 停车抵免券（开台赠、兑换、购买）取停车附表记的综合体。都为空的平台通用券（营销赠发、全局兑换项）任意核销点可核，取不到即不判。
      */
-    private static final String MERCHANT_OF_VOUCHER = "SELECT COALESCE(m.project_id, c.project_id) FROM voucher_instances i"
+    private static final String MERCHANT_OF_VOUCHER = "SELECT COALESCE(m.project_id, c.project_id, pv.project_id) FROM voucher_instances i"
             + " JOIN voucher_definitions d ON d.id = i.definition_id LEFT JOIN merchants m ON m.id = d.merchant_id"
             + " LEFT JOIN customer_points_redemptions r ON i.source_type = 'points_redemption' AND r.id = i.source_ref"
-            + " LEFT JOIN customer_redemption_catalog_items c ON c.id = r.catalog_item_id WHERE i.id = ";
+            + " LEFT JOIN customer_redemption_catalog_items c ON c.id = r.catalog_item_id"
+            + " LEFT JOIN parking_vouchers pv ON pv.voucher_instance_id = i.id WHERE i.id = ";
     private static final String MERCHANT_PROJECT = "SELECT project_id FROM merchants WHERE id = ?";
     /** 商户卡的发卡项目（见类注释）：后接卡上的 project_id 与右括号，FROM 里须有发卡商户 m，与 m.project_id 一起放进 COALESCE。 */
     private static final String OPERATING_PROJECT =

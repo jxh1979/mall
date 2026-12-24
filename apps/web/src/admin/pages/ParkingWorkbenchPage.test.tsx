@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -28,7 +28,7 @@ function props(): AdminPageProps {
     if (url.includes("/platform/projects")) return Promise.resolve(envelope([{ id: "proj-1", name: "一号综合体" }]));
     if (url.includes("/parking/policies/") && (init?.method ?? "GET") === "GET") return Promise.resolve(envelope(null, 409));
     if (url.includes("/parking/overview")) return Promise.resolve(envelope({ project_id: "proj-1", occupancy: null, sessions: [] }));
-    if (url.includes("/parking/credits")) return Promise.resolve(envelope({ items: CREDITS, page: 1, page_size: 1, total: 1 }));
+    if (url.includes("/parking/vouchers")) return Promise.resolve(envelope({ items: url.includes("issued_date=") ? VOUCHERS.slice(0, 1) : VOUCHERS, page: 1, page_size: 3, total: 3 }));
     // 第 9 条：三个登记列表按后端 PageResponse 原样回（蛇形键分页信封），不再回空 items。
     if (url.includes("/parking/monthly-vehicles")) return Promise.resolve(envelope({ items: MONTHLY, page: 1, page_size: 1, total: 1 }));
     if (url.includes("/parking/staff-vehicles") && (init?.method ?? "GET") === "GET") return Promise.resolve(envelope({ items: STAFF, page: 1, page_size: 1, total: 1 }));
@@ -41,19 +41,18 @@ function props(): AdminPageProps {
     setGlobalError: vi.fn(), effectivePermissions: perms, navigateTo: vi.fn() };
 }
 
-// 后端消费抵免台账形状（蛇形键）：一次已使用的抵免、两笔构成资格的消费与按 3:2 的成本分担（决策台账 N02）。
-const CREDITS = [{
-  id: "pcr-1", customer_id: "cus-1", business_date: "2026-10-21", threshold_cent: 20000, credit_minutes: 120, eligible_amount_cent: 50000,
-  status: "used", offset_hours: 2, hour_price_cent: 1000, cost_cent: 2000,
-  components: [
-    { source_type: "bar_bill", source_id: "bill-1", merchant_id: "m-a", merchant_name: "商户A", amount_cent: 30000 },
-    { source_type: "service_order", source_id: "svc-1", merchant_id: "m-b", merchant_name: "商户B", amount_cent: 20000 },
-  ],
-  allocations: [
-    { merchant_id: "m-a", bearer_entity_id: "be-a", share_cent: 1200, cost_month: "2026-10-01" },
-    { merchant_id: "m-b", bearer_entity_id: "be-b", share_cent: 800, cost_month: "2026-10-01" },
-  ],
-}];
+// 后端停车抵免券台账形状（蛇形键，第 886 条）：开台获赠一张已用、积分兑换一张已发放、花钱购买的一张退了款。
+const VOUCHERS = [
+  { id: "vi-1", issued_at: "2026-10-20T14:00:00Z", customer_id: "cus-1", source_type: "parking_open_gift", credit_minutes: 120, status: "redeemed",
+    revoke_reason: null, expires_at: "2026-10-21T02:00:00Z", plate_no: "粤A12345", temp_code: null, used_at: "2026-10-20T18:00:00Z", offset_hours: 2,
+    bearer_name: "一号酒吧", settlement_cent: 1600, cost_month: "2026-10-01", settled: false },
+  { id: "vi-2", issued_at: "2026-10-20T10:00:00Z", customer_id: "cus-2", source_type: "points_redemption", credit_minutes: 120, status: "issued",
+    revoke_reason: null, expires_at: null, plate_no: null, temp_code: null, used_at: null, offset_hours: null, bearer_name: "全国积分结算中心",
+    settlement_cent: 1600, cost_month: null, settled: false },
+  { id: "vi-3", issued_at: "2026-10-20T09:00:00Z", customer_id: "cus-3", source_type: "purchase", credit_minutes: 120, status: "revoked",
+    revoke_reason: "客人申请退款", expires_at: null, plate_no: null, temp_code: null, used_at: null, offset_hours: null, bearer_name: null,
+    settlement_cent: null, cost_month: null, settled: false },
+];
 
 // 后端 ParkingService.Vehicle／ParkingReleaseService.Release 的蛇形键形状。
 const MONTHLY = [{ id: "pv-1", project_id: "proj-1", contract_id: "ct-1", user_id: null, owner_merchant_id: "m-1", plate_no: "粤A00001",
@@ -66,41 +65,42 @@ const RELEASES = [{ id: "pr-1", project_id: "proj-1", session_id: null, plate_no
 
 const FIELDS: Array<[string, string]> = [
   ["免费时长（分钟）", "30"], ["超出后每小时费率（元）", "5"], ["每日封顶（元）", "30"], ["离场宽限时限（分钟）", "15"],
-  ["消费抵免门槛（元）", "200"], ["抵免时长（分钟）", "120"], ["员工车辆优惠（%，100＝免费）", "50"],
+  ["每张停车抵免券抵扣时长（分钟）", "120"], ["兑换所需积分", "500"], ["购买售价（元）", "20"], ["员工车辆优惠（%，100＝免费）", "50"],
 ];
 
 describe("ParkingWorkbenchPage", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // 第十八批裁决第 7 条「不设出厂值」：未配置提示须写明本项目配齐七项才能用，不得再说出厂默认值以后补定。
-  it("unconfiguredNoticeHasNoFactoryDefault：参数未配置（409）时提示须本项目配齐七项，不提出厂默认值补定", async () => {
+  // 第十八批裁决第 7 条「不设出厂值」：未配置提示须写明本项目配齐八项才能用，不得再说出厂默认值以后补定。
+  it("unconfiguredNoticeHasNoFactoryDefault：参数未配置（409）时提示须本项目配齐八项，不提出厂默认值补定", async () => {
     render(<ParkingWorkbenchPage {...props()} />);
     await waitFor(() => expect(screen.queryByTestId("parking-policy-unconfigured")?.textContent).toContain("本项目尚未配置停车业务参数"));
     const notice = screen.getByTestId("parking-policy-unconfigured").textContent ?? "";
-    expect(notice).toContain("配齐七项参数");
+    expect(notice).toContain("配齐八项参数");
     expect(document.body.textContent).not.toContain("实施前补定");
   });
 
-  it("policyTabRequiresBoundsBeforeSubmit：七项值与上下限缺一不能提交，填齐后按分与万分比 PUT 蛇形键", async () => {
+  it("policyTabRequiresBoundsBeforeSubmit：八项值与上下限缺一不能提交，填齐后按分与万分比 PUT 蛇形键", async () => {
     render(<ParkingWorkbenchPage {...props()} />);
-    await waitFor(() => expect(screen.queryByTestId("parking-policy-form")).not.toBeNull());
+    await waitFor(() => expect(FIELDS.map(([label]) => label).filter((label) => !screen.queryByLabelText(label))).toEqual([]));
     for (const [label, value] of FIELDS) {
       fireEvent.change(screen.getByLabelText(`${label}`), { target: { value } });
       fireEvent.change(screen.getByLabelText(`${label}下限`), { target: { value: "0" } });
-      if (label !== "每日封顶（元）") fireEvent.change(screen.getByLabelText(`${label}上限`), { target: { value: "1000" } });
+      if (label !== "购买售价（元）") fireEvent.change(screen.getByLabelText(`${label}上限`), { target: { value: "1000" } });
     }
     fireEvent.click(screen.getByTestId("parking-policy-save"));
-    await waitFor(() => expect(screen.getByTestId("parking-policy-error").textContent).toContain("须同时填写值及上下限"));
+    await waitFor(() => expect(screen.getByTestId("parking-policy-error").textContent).toContain("须同时填写值及上下限：购买售价（元）上限"));
     expect(sent("PUT", "/parking/policies/proj-1")).toBeNull();
+    expect(screen.queryByLabelText(/门槛/)).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("每日封顶（元）上限"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("购买售价（元）上限"), { target: { value: "100" } });
     fireEvent.change(screen.getByLabelText("员工车辆优惠（%，100＝免费）上限"), { target: { value: "100" } });
     fireEvent.click(screen.getByTestId("parking-policy-save"));
     await waitFor(() => expect(sent("PUT", "/parking/policies/proj-1")).not.toBeNull());
     expect(sent("PUT", "/parking/policies/proj-1")).toMatchObject({
       free_minutes: 30, free_minutes_min: 0, free_minutes_max: 1000,
-      hourly_rate_cent: 500, daily_cap_cent: 3000, daily_cap_cent_max: 10000,
-      credit_threshold_cent: 20000, staff_discount_bp: 5000, staff_discount_bp_max: 10000,
+      hourly_rate_cent: 500, daily_cap_cent: 3000, credit_minutes: 120,
+      voucher_points_cost: 500, voucher_points_cost_max: 1000, voucher_price_cent: 2000, voucher_price_cent_max: 10000, staff_discount_bp: 5000, staff_discount_bp_max: 10000,
     });
   });
 
@@ -109,7 +109,8 @@ describe("ParkingWorkbenchPage", () => {
     const p = props();
     const original = globalThis.fetch as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     const policy: Record<string, unknown> = { project_id: "proj-1", vendor_endpoint_key: "park-a" };
-    for (const name of ["free_minutes", "hourly_rate_cent", "daily_cap_cent", "exit_grace_minutes", "credit_threshold_cent", "credit_minutes", "staff_discount_bp"]) {
+    for (const name of ["free_minutes", "hourly_rate_cent", "daily_cap_cent", "exit_grace_minutes", "credit_minutes", "voucher_points_cost",
+      "voucher_price_cent", "staff_discount_bp"]) {
       Object.assign(policy, { [name]: 100, [`${name}_min`]: 0, [`${name}_max`]: 10000 });
     }
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
@@ -118,7 +119,8 @@ describe("ParkingWorkbenchPage", () => {
     await waitFor(() => expect((screen.queryByLabelText("停车系统接口编号") as HTMLInputElement | null)?.value).toBe("park-a"));
     fireEvent.change(screen.getByLabelText("停车系统接口编号"), { target: { value: " park-b " } });
     fireEvent.click(screen.getByTestId("parking-policy-save"));
-    await waitFor(() => expect(sent("PUT", "/parking/policies/proj-1")).toMatchObject({ vendor_endpoint_key: "park-b", free_minutes: 100 }));
+    await waitFor(() => expect(sent("PUT", "/parking/policies/proj-1")).toMatchObject({ vendor_endpoint_key: "park-b", free_minutes: 100,
+      voucher_points_cost: 100, voucher_price_cent: 100 }));
     await waitFor(() => expect((screen.getByLabelText("停车系统接口编号") as HTMLInputElement).value).toBe("park-a"));
     fetchCalls().length = 0;
     fireEvent.change(screen.getByLabelText("停车系统接口编号"), { target: { value: "" } });
@@ -144,23 +146,25 @@ describe("ParkingWorkbenchPage", () => {
       release_reason: "fee_dispute", reason: "客人称已缴", waive_type: "reduction", reduction_cent: 500, final_approver_id: "boss-1" });
   });
 
-  // HP-P01（BSM「停车场」章「消费抵免」条）：后台列出抵免、构成资格的消费及其归属主体、实际抵掉小时与按组成比例的成本分担。
-  it("消费抵免台账：列出抵免状态、构成消费与成本分担", async () => {
-    render(<ParkingWorkbenchPage {...props()} />);
-    await waitFor(() => expect(screen.queryByTestId("parking-policy-form")).not.toBeNull());
-    await waitFor(() => expect(screen.queryByRole("tab", { name: "消费抵免台账" })).not.toBeNull());
-    fireEvent.click(screen.getByRole("tab", { name: "消费抵免台账" }));
-    await waitFor(() => expect(screen.queryByTestId("parking-credit-pcr-1")).not.toBeNull());
-    const row = screen.getByTestId("parking-credit-pcr-1").textContent ?? "";
-    expect(row).toContain("已使用");
-    expect(row).toContain("¥500.00");
-    expect(row).toContain("2 小时");
-    expect(row).toContain("¥20.00");
-    const detail = screen.getByTestId("parking-credit-detail-pcr-1").textContent ?? "";
-    expect(detail).toContain("酒吧账单");
-    expect(detail).toContain("商户A ¥300.00");
-    expect(detail).toContain("商户A 承担 ¥12.00");
-    expect(detail).toContain("商户B 承担 ¥8.00");
+  // 第 886 条（BSM:1437 三种来源、赠券成本由酒吧承担、兑换券按积分兑换规则结算；规矩 100 退款后券作废）：一行一张券，只按发券日期筛。
+  it("停车抵免券台账：三种来源、承担方、状态与作废原因都是中文，可按发券日期筛", async () => {
+    const p = { ...props(), reportViewedObjects: vi.fn() };
+    render(<ParkingWorkbenchPage {...p} />);
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "停车抵免券台账" })).not.toBeNull());
+    fireEvent.click(screen.getByRole("tab", { name: "停车抵免券台账" }));
+    await waitFor(() => expect(screen.queryByTestId("parking-voucher-vi-1")).not.toBeNull());
+    const cells = (id: string) => [...screen.getByTestId(`parking-voucher-${id}`).querySelectorAll("td")].map((td) => td.textContent);
+    const time = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false });
+    expect(cells("vi-1")).toEqual([time("2026-10-20T14:00:00Z"), "cus-1", "开台获赠", "120", "已核销", time("2026-10-21T02:00:00Z"), "粤A12345",
+      time("2026-10-20T18:00:00Z"), "2", "一号酒吧", "¥16.00", "2026年10月", "否"]);
+    expect(cells("vi-2")).toEqual([time("2026-10-20T10:00:00Z"), "cus-2", "积分兑换", "120", "已发放", "不过期", "-", "-", "-", "全国积分结算中心", "¥16.00", "-", "否"]);
+    expect(cells("vi-3").slice(2)).toEqual(["购买", "120", "已作废（客人申请退款）", "不过期", "-", "-", "-", "—", "-", "-", "—"]);
+    expect(p.reportViewedObjects).toHaveBeenCalledWith("parking_voucher", expect.arrayContaining([expect.objectContaining({ id: "vi-1" })]));
+
+    fireEvent.change(screen.getByLabelText("发券日期"), { target: { value: "2026-10-20" } });
+    await waitFor(() => expect(screen.queryByTestId("parking-voucher-vi-3")).toBeNull());
+    expect(fetchCalls().some((c) => String(c[0]).includes("/parking/vouchers?project_id=proj-1&issued_date=2026-10-20"))).toBe(true);
+    expect(document.body.textContent).not.toMatch(/消费抵免|门槛/);
   });
 
   // 第 9 条（BSM L1437 月租车牌与员工车辆登记、L1448 人工放行留痕）：三个列表按接口分页信封真实形状列出已登记的行。

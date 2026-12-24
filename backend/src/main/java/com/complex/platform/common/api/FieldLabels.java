@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.77
+// 文件版本：V0.78
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -340,6 +340,7 @@ public final class FieldLabels {
         p("allowed_free_entry_count", "免费入场次数");
         p("voucher_instance_id", "券");
         p("voucher_kind", "券类别");
+        p("voucher_count", "所用停车抵免券张数");
         p("claim_code", "领取码");
         p("redeem_method", "兑换方式");
         p("redemption_id", "兑换单号");

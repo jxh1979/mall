@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.93
+# P0 OpenAPI Operation 验收矩阵 V1.94
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1557 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1560 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -573,7 +573,7 @@
 | customer | `POST` | `/api/v1/customer/stored-value/settle` | `customerStoredValueSettle` | 客人储值充值入账（支付成功后） | `StoredValueSettleRequest` | `customer.stored_value.topup` | `customer-token` | `customer` | miniapp, app | 否 | `customer.stored_value.settle` | `customer.stored_value.settle_failed` |
 | customer | `GET` | `/api/v1/customer/stored-value/account` | `customerStoredValueAccount` | 客人储值账户查询 | `-` | `customer.stored_value.view` | `customer-token` | `customer` | miniapp, app | 否 | `not_applicable` | `not_applicable` |
 | customer | `GET` | `/api/v1/customer/stored-value/accounts` | `customerStoredValueAccounts` | 客人储值卡列表（我的全部卡：通用卡 + 各商户卡分别余额） | `-` | `customer.stored_value.view` | `customer-token` | `customer` | miniapp, app | 否 | `not_applicable` | `not_applicable` |
-| customer | `GET` | `/api/v1/customer/vouchers` | `customerVoucherWallet` | 我的券包（客人端只读：积分兑换券/营销赠券/通票第三方券聚合，按状态分组展示） | `-` | `customer.voucher.view` | `customer-token` | `customer` | miniapp, app | 否 | `voucher.customer_wallet_viewed` | `voucher.customer_wallet_view_failed` |
+| customer | `GET` | `/api/v1/customer/vouchers` | `customerVoucherWallet` | 我的券包（客人端只读：积分兑换券/营销赠券/停车抵免券/通票第三方券聚合，按状态分组展示） | `-` | `customer.voucher.view` | `customer-token` | `customer` | miniapp, app | 否 | `voucher.customer_wallet_viewed` | `voucher.customer_wallet_view_failed` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/freeze` | `freezeStoredValueAccount` | 冻结会员储值账户（后台） | `StoredValueFreezeRequest` | `customer.stored_value.freeze` | `staff-token` | `project` | web, merchant_app | 是 | `stored_value.frozen` | `stored_value.frozen_failed` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/unfreeze` | `unfreezeStoredValueAccount` | 解冻会员储值账户（后台） | `StoredValueFreezeRequest` | `customer.stored_value.freeze` | `staff-token` | `project` | web, merchant_app | 是 | `stored_value.unfrozen` | `stored_value.unfrozen_failed` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/freeze-requests/{request_id}/withdraw` | `withdrawStoredValueFreezeRequest` | 撤回本人待审批的通用卡冻结、解冻申请 | `StoredValueFreezeWithdrawRequest` | `customer.stored_value.freeze` | `staff-token` | `project` | web, merchant_app | 是 | `stored_value.freeze_request_withdrawn` | `stored_value.freeze_request_withdraw_failed` |
@@ -1222,7 +1222,7 @@
 | customer | `GET` | `/api/v1/vouchers/definitions` | `listVoucherDefinitions` | 券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.definitions_viewed` | `voucher.definitions_view_failed` |
 | customer | `POST` | `/api/v1/vouchers/definitions` | `createVoucherDefinition` | 新建券定义（商户折扣券/店内实物券；外部伙伴券仍配置在通票权益模板 V282） | `VoucherDefinitionRequest` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 是 | `voucher.definition_created` | `voucher.definition_create_failed` |
 | customer | `GET` | `/api/v1/vouchers/funding-entities` | `listVoucherFundingEntities` | 新建券定义时可选的出资公司 | `-` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 否 | `voucher.funding_entities_viewed` | `voucher.funding_entities_view_failed` |
-| customer | `GET` | `/api/v1/vouchers/instances` | `listVoucherInstances` | 券实例台账（收编积分兑换券＋营销赠券；状态机 issued→redeemed/expired/revoked） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.instances_viewed` | `voucher.instances_view_failed` |
+| customer | `GET` | `/api/v1/vouchers/instances` | `listVoucherInstances` | 券实例台账（收编积分兑换券＋营销赠券＋停车抵免券；状态机 issued→redeemed/expired/revoked） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.instances_viewed` | `voucher.instances_view_failed` |
 | customer | `POST` | `/api/v1/vouchers/instances` | `issueVouchers` | 营销赠发券（按定义给客人发放；商户 scope 只能发自家券） | `VoucherIssueRequest` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 是 | `voucher.issued` | `voucher.issue_failed` |
 | customer | `POST` | `/api/v1/vouchers/instances/{id}/revoke` | `revokeVoucher` | 作废券（仅未核销可作废；理由必填，存进券实例） | `VoucherRevokeRequest` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 是 | `voucher.revoked` | `voucher.revoke_failed` |
 | customer | `GET` | `/api/v1/vouchers/redemptions` | `listVoucherRedemptions` | 统一核销记录（append-only：核销点/操作员/结算挂钩一张表；settlement_amount_cent=内部结算价按 voucher.internal_price.view 权限脱敏） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.redemptions_viewed` | `voucher.redemptions_view_failed` |
@@ -1520,11 +1520,14 @@
 | parking | `POST` | `/api/v1/parking/staff-vehicles/{vehicle_id}/revoke` | `revokeParkingStaffVehicle` | 撤销员工车辆 | `object` | `parking.vehicle.manage` | `staff-token` | `project` | web, merchant_portal | 是 | `parking.staff_vehicle_revoked` | `parking.staff_vehicle_revoke_failed` |
 | parking | `GET` | `/api/v1/parking/manual-releases` | `listParkingManualReleases` | 人工放行记录 | `-` | `parking.release.record` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | parking | `POST` | `/api/v1/parking/manual-releases` | `recordParkingManualRelease` | 当班保安登记人工放行 | `object` | `parking.release.record` | `staff-token` | `project` | web | 是 | `parking.manual_release_recorded` | `parking.manual_release_record_failed` |
-| parking | `GET` | `/api/v1/parking/credits` | `listParkingCredits` | 停车消费抵免台账 | `-` | `parking.ops.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| parking | `GET` | `/api/v1/parking/vouchers` | `listParkingVouchers` | 停车抵免券台账 | `-` | `parking.ops.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | customer | `GET` | `/api/v1/customer/parking/sessions` | `findCustomerParkingSession` | 客人按车牌或临时码查在场车辆停车费 | `-` | `not_applicable` | `customer-token` | `self` | app, miniapp | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/customer/parking/payments` | `createCustomerParkingPayment` | 客人停车缴费下单 | `object` | `not_applicable` | `customer-token` | `self` | app, miniapp | 是 | `parking.payment_created` | `parking.payment_create_failed` |
 | customer | `POST` | `/api/v1/customer/parking/payments/{payment_id}/confirm` | `confirmCustomerParkingPayment` | 客人停车缴费确认 | `-` | `not_applicable` | `customer-token` | `self` | app, miniapp | 否 | `parking.payment_paid` | `parking.payment_confirm_failed` |
-| customer | `GET` | `/api/v1/customer/parking/credits` | `getCustomerParkingCredit` | 客人查看本日停车消费抵免 | `-` | `not_applicable` | `customer-token` | `self` | app, miniapp | 否 | `parking.credit.granted` | `not_applicable` |
+| customer | `GET` | `/api/v1/customer/parking/vouchers` | `getCustomerParkingVouchers` | 客人查看停车抵免券规则、可用张数与自己买的券 | `-` | `not_applicable` | `customer-token` | `self` | app, miniapp | 否 | `not_applicable` | `not_applicable` |
+| customer | `POST` | `/api/v1/customer/parking/voucher-orders` | `createCustomerParkingVoucherOrder` | 客人购买停车抵免券下单 | `object` | `not_applicable` | `customer-token` | `self` | app, miniapp | 是 | `parking.voucher_order.created` | `parking.voucher_order.create_failed` |
+| customer | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/confirm` | `confirmCustomerParkingVoucherOrder` | 客人购买停车抵免券付款确认 | `-` | `not_applicable` | `customer-token` | `self` | app, miniapp | 否 | `parking.voucher_order.paid` | `parking.voucher_order.confirm_failed` |
+| customer | `POST` | `/api/v1/customer/parking/voucher-orders/{order_id}/refund` | `refundCustomerParkingVoucherOrder` | 客人退没用过的停车抵免券 | `object` | `not_applicable` | `customer-token` | `self` | app, miniapp | 是 | `parking.voucher_order.refund_requested` | `parking.voucher_order.refund_failed` |
 | customer | `POST` | `/api/v1/customer/orders/{order_id}/stored-value/pay` | `payCustomerTicketOrderWithStoredValue` | 客人本人订单储值付款（可只付一部分） | `object` | `customer.stored_value.consume` | `customer-token` | `self` | app, miniapp | 是 | `stored_value.consume` | `customer.stored_value.pay_failed` |
 | customer | `POST` | `/api/v1/customer/orders/{order_id}/payments` | `startCustomerTicketPayment` | 客人本人订单发起在线付款 | `object` | `not_applicable` | `customer-token` | `self` | app, miniapp | 是 | `customer.payment_created` | `customer.payment_create_failed` |
 | customer | `POST` | `/api/v1/customer/orders/{order_id}/payments/{payment_intent_id}/confirm` | `confirmCustomerTicketPayment` | 客人回前台确认在线付款（查单） | `object` | `not_applicable` | `customer-token` | `self` | app, miniapp | 是 | `customer.payment_confirmed` | `customer.payment_confirm_failed` |

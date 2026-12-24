@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.util.List;
 import java.util.Set;
@@ -63,8 +63,8 @@ final class GoLiveCatalog {
             auto(PAYMENT, "service_pay_code", "公司收款码", "「服务点单」的公司收款码，每家酒吧各填一个", "财务提供收款码，服务点单管理员录入", "ADM-SVC-001"),
 
             auto(SITE, "deposit_rules", "订台定金规则", "「卡座与订台」的「定金规则」", "各酒吧店长定数值，娱乐平台公司核对", "ADM-BAR-001"),
-            auto(SITE, "parking_rates", "停车收费和抵免", "「停车场工作台」填收费和接口编号（信息技术给编号），「内部结算价目录」填停车抵免", "城市项目公司运营定价，财务核对",
-                    "ADM-PARK-001", "ADM-STL-003"),
+            auto(SITE, "parking_rates", "停车收费和抵免", "「停车场工作台」填收费、停车抵免券三项参数和接口编号（信息技术给编号），「内部结算价目录」填停车抵免每小时价",
+                    "城市项目公司运营定价，财务核对", "ADM-PARK-001", "ADM-STL-003"),
             auto(SITE, "sensitive_range", "敏感操作的地理范围", "「经营参数」的「敏感操作授权范围」", "项目负责人给坐标和半径，平台管理员录入",
                     "ADM-ANA-003"),
             auto(SITE, "redeem_devices", "核销设备", "闸机和扫码设备在「终端设备」登记；手机、平板、一体机在员工端「设备绑定」登记",
