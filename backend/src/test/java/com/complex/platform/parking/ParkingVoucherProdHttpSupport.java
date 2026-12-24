@@ -96,8 +96,9 @@ abstract class ParkingVoucherProdHttpSupport {
                 inv.getArgument(0), "pending"));
     }
 
-    /** 不回滚的用例收尾：清掉别的跑次解不开的加密手机号；没付的付款单挪到 2020 年，免得结算作业的用例查到（含上次中断留下的）。 */
+    /** 不回滚的用例收尾：清掉别的跑次解不开的加密手机号；没付的付款单挪到 2020 年，免得结算作业的用例查到；停用留下的综合体，免得它很晚的营业日起点让看板的用例多算一遍昨日（含上次中断留下的）。 */
     void cleanUp() {
+        jdbc.update("UPDATE projects SET status='inactive' WHERE id LIKE 'pvh%'");
         jdbc.update("UPDATE customers SET phone=NULL WHERE id LIKE ?", "pk\\_cus\\_%" + f.suffix);
         jdbc.update("UPDATE finance_payment_intents SET created_at='2020-01-01' WHERE status='created' AND business_order_id IN"
                 + " (SELECT id FROM parking_payments WHERE project_id LIKE 'pvh%' UNION ALL SELECT id FROM parking_voucher_orders WHERE project_id LIKE 'pvh%')");
