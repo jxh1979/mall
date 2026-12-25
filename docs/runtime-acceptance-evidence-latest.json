@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-25T01:52:46.605Z",
+  "generated_at": "2026-12-25T02:15:47.619Z",
   "git": {
-    "head": "2c7efab28ce5e594220b8dc7b42bda041586bc18",
-    "head_short": "2c7efab28",
-    "branch": "feature/business-code-batch211-20261106",
+    "head": "f5792c290fdae200203dda17dfd88de63c96c85c",
+    "head_short": "f5792c290",
+    "branch": "feature/business-code-batch210-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "7787075220ba38976c2e15a95b3f42ab6f2dade37596998dc2839b1d37153d81",
-    "source_fingerprint_file_count": 4459,
+    "source_fingerprint": "b41e3d87fbd9a08924c0487deab9398ea85b9cb7208d34f3fc6e3121a124a208",
+    "source_fingerprint_file_count": 4476,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 973,
-    "tests": 10175,
+    "suites": 980,
+    "tests": 10247,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-25T01:52:45.733Z",
+    "latest_mtime": "2026-12-25T02:15:46.818Z",
     "passed": true
   },
   "web_unit_source": {
@@ -217,10 +217,12 @@
       "apps/web/src/admin/pages/ComplianceRemindersPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/ComplianceRemindersPage.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.aiprefill.test.tsx",
+      "apps/web/src/admin/pages/ContractWorkbenchPage.area.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.colorproject.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.fitout.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.parking.test.tsx",
+      "apps/web/src/admin/pages/ContractWorkbenchPage.reflowmissing.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.rentfree.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.robustness.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.test.tsx",
@@ -283,6 +285,7 @@
       "apps/web/src/admin/pages/FinanceMerchantExpensePage.lock.test.tsx",
       "apps/web/src/admin/pages/FinanceMerchantExpensePage.payroll.test.tsx",
       "apps/web/src/admin/pages/FinancePayrollPaymentPanel.test.tsx",
+      "apps/web/src/admin/pages/FinancePropertyFeePage.areas.test.tsx",
       "apps/web/src/admin/pages/FinancePropertyFeePage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/FinancePropertyFeePage.robustness.test.tsx",
       "apps/web/src/admin/pages/FinanceRefundPanel.test.tsx",
@@ -514,8 +517,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 452,
-    "test_count_from_source": 2949
+    "file_count": 455,
+    "test_count_from_source": 2965
   },
   "web_build": {
     "dist_index_exists": true,
@@ -536,15 +539,15 @@
     "asset_count": 201,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-CQ45wyvu.js",
+        "path": "apps/web/dist/assets/main-CUf9EMi5.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-25T01:34:44.363Z"
+        "mtime": "2026-12-25T01:57:29.457Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-25T01:34:44.370Z"
+      "mtime": "2026-12-25T01:57:29.463Z"
     },
     "no_main_bundle_warning_expected": true
   },
