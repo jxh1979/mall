@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -407,7 +407,14 @@ public class TicketTypeRuleVersionService {
                 : "amount_delta".equals(r.priceMode()) // 第十八批 AW 段 338-R1
                 ? "按基础价" + (r.adjustmentAmountCent() < 0 ? "减 " : "加 ") + yuan(Math.abs(r.adjustmentAmountCent()))
                 : "按基础价 " + r.discountRate().stripTrailingZeros().toPlainString() + "%")
-                + (r.minValue() == null ? "" : "（下限 " + bound(r, r.minValue()) + "，上限 " + bound(r, r.maxValue()) + "）");
+                + (r.minValue() == null ? "" : "（下限 " + bound(r, r.minValue()) + "，上限 " + bound(r, r.maxValue()) + "）") + minPeople(r);
+    }
+
+    /** 第 1138 条：多人票价写明满几人可用及其下限、上限；没填过的不写。 */
+    private static String minPeople(TicketTypeRuleVersionView.PriceRule r) {
+        Map<String, Object> rule = r.eligibilityRule();
+        return !"group".equals(r.variantType()) || rule == null || rule.get("min_people") == null ? "" : "，满 " + rule.get("min_people")
+                + " 人可用（下限 " + rule.get("min_people_lower") + " 人，上限 " + rule.get("min_people_upper") + " 人）";
     }
 
     /** 1100-R10：上下限单位跟定价方式，打折是百分数，固定价与加减金额是分。 */

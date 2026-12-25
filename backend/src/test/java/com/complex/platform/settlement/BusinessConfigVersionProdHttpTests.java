@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -68,7 +68,6 @@ class BusinessConfigVersionProdHttpTests {
     private static final String RATES = "/api/v1/finance/property-fee/rates";
     private static final String BILLS = "/api/v1/finance/property-fee/bills";
     private static final String LIMITS = "/api/v1/finance/refund-authority/limits";
-    private static final String RULES = "/api/v1/finance/refund-authority/rules";
     private static final String LOYALTY = "/api/v1/loyalty/config/";
     private static final String NOT_ASCENDING = "MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING";
     /** 六个等级（ENUM:70），下标即排序。 */
@@ -160,7 +159,7 @@ class BusinessConfigVersionProdHttpTests {
     }
 
     /**
-     * 1136-R8 三（规矩 40「姓名（账号）」）：六类列表的待复核草案带提交人的档案姓名（库里是密文）；转正以后那一栏记的是批准人，不当成提交人给。
+     * 1136-R8 三（规矩 40「姓名（账号）」）：五类列表的待复核草案带提交人的档案姓名（库里是密文）；转正以后那一栏记的是批准人，不当成提交人给。
      * 修前没有该字段：断言红。
      */
     @Test
@@ -353,7 +352,7 @@ class BusinessConfigVersionProdHttpTests {
         Kind twice = kind("birthday_rule");
         String first = data(save(drafter, twice, today)).path("id").asText();
         data(activate(reviewer, twice, first));
-        Kind renamed = new Kind(twice.type(), twice.table(), twice.path(), twice.body().replace("生日双倍", "生日月三倍").replace("birthday_day", "birthday_month")
+        Kind renamed = new Kind(twice.type(), twice.table(), twice.path(), twice.body().replace("生日双倍", "生日三倍")
                 .replace("\"multiplier_basis_points\": 20000", "\"multiplier_basis_points\": 30000"), twice.summary());
         String second = data(save(drafter, renamed, today)).path("id").asText();
         data(activate(reviewer, twice, second));
@@ -370,6 +369,28 @@ class BusinessConfigVersionProdHttpTests {
         assertCheckedIn("a", 5, five);
         data(activate(reviewer, kind("check_in_tier"), fifty));
         assertCheckedIn("b", 50, fifty);
+    }
+
+    /** 1127-R1（BSM:830「按连续天数阶梯奖励积分」，没有按综合体设档；BSM:820 会员全国一个身份）：只管本综合体的人提交签到奖励 403、不落库。修前返回 200、存成本综合体那一档：断言红。 */
+    @Test
+    void checkInTierNeedsANationwideGrant() throws Exception {
+        assertRefused(isolated(() -> {
+            ResultActions refused = tier(drafter, 1, 100);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_check_in_tiers", Integer.class)).as("没有全国授权的人存不下").isZero();
+            return refused;
+        }), 403, "FORBIDDEN");
+    }
+
+    /** 1127-R1：请求里多带了综合体编号，存下来的也是全平台那一档，转正后客人签到就按它发。修前存成本综合体档，发奖取不到、客人得 0 分：断言红。 */
+    @Test
+    void checkInTiersAreNationwideOnly() throws Exception {
+        nationwide();
+        String id = data(postJson(drafter, LOYALTY + "check-in-tiers", """
+                {"idempotency_key": "%s", "project_id": "%s", "streak_days": 1, "award_points": 100, "min_award_points": 0, "max_award_points": 1000,
+                 "effective_from": "%s"}""".formatted(key(), project, today))).path("id").asText();
+        data(activate(reviewer, kind("check_in_tier"), id));
+        assertCheckedIn("n", 100, id);
+        assertThat(jdbc.queryForObject("SELECT project_id IS NULL FROM customer_check_in_tiers WHERE id = ?", Boolean.class, id)).isTrue();
     }
 
     // ───────── 1140-R1 等级倍率逐级递增 ─────────
@@ -477,12 +498,9 @@ class BusinessConfigVersionProdHttpTests {
                         + " \"subject_id\": \"" + user("a") + "\", \"refund_domain\": \"finance\", \"limit_amount_cent\": 50000,"
                         + " \"min_limit_amount_cent\": 0, \"max_limit_amount_cent\": 1000000",
                         List.of("钱数版本综合体" + s, user("a"), "财务退款", "500.00 元", "0.00", "10000.00")),
-                new Kind("refund_auto_rule", "refund_auto_rules", RULES, "\"project_id\": \"" + project + "\", \"refund_domain\": \"ticket\","
-                        + " \"rule_type\": \"expired_unused\", \"enabled\": true",
-                        List.of("钱数版本综合体" + s, "票务退款", "到期未用", "启用")),
-                new Kind("check_in_tier", "customer_check_in_tiers", LOYALTY + "check-in-tiers", "\"project_id\": \"" + project + "\", \"streak_days\": 7,"
+                new Kind("check_in_tier", "customer_check_in_tiers", LOYALTY + "check-in-tiers", "\"streak_days\": 7,"
                         + " \"award_points\": 60, \"min_award_points\": 0, \"max_award_points\": 1000",
-                        List.of("钱数版本综合体" + s, "连续签到 7 天", "60 积分", "下限 0", "上限 1000")),
+                        List.of("全国", "连续签到 7 天", "60 积分", "下限 0", "上限 1000")),
                 levelKind(code(GOLD), "金卡", GOLD, 12000),
                 new Kind("birthday_rule", "customer_birthday_rules", LOYALTY + "birthday-rules", "\"rule_name\": \"生日双倍\","
                         + " \"window_type\": \"birthday_day\", \"multiplier_basis_points\": 20000, \"min_multiplier_basis_points\": 15000,"
@@ -557,7 +575,7 @@ class BusinessConfigVersionProdHttpTests {
     /** 一档全国的连续签到奖励，今天起。 */
     private ResultActions tier(RequestPostProcessor who, int days, int points) throws Exception {
         return postJson(who, LOYALTY + "check-in-tiers", """
-                {"idempotency_key": "%s", "project_id": "", "streak_days": %d, "award_points": %d, "min_award_points": 0, "max_award_points": 1000,
+                {"idempotency_key": "%s", "streak_days": %d, "award_points": %d, "min_award_points": 0, "max_award_points": 1000,
                  "effective_from": "%s"}""".formatted(key(), days, points, today));
     }
 

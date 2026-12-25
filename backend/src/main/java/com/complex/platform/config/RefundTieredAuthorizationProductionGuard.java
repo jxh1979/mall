@@ -25,7 +25,7 @@ public class RefundTieredAuthorizationProductionGuard {
             throw new IllegalStateException(
                     "production must explicitly enable tiered refund authorization; set "
                             + "refund.tiered_authorization.enabled=true (env REFUND_TIERED_AUTHORIZATION_ENABLED) and "
-                            + "configure refund_authority_limits / refund_auto_rules per project before enabling refunds");
+                            + "configure refund_authority_limits per project before enabling refunds");
         }
     }
 }

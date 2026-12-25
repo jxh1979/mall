@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -202,10 +202,9 @@ const GROUP_LABELS: Record<string, string> = {
   // 批10/E：内部结算 SKU 目录条目在「内部结算价目录」页维护并落草案，此队列可直接复核转正。
   internal_price_item: "内部结算价目录条目",
   effective_date_range: "生效日期范围",
-  // 第 1136 条 1136-R8：这六类在物业费、退款分级授权、会员等级与忠诚度三个业务页提交，在此复核转正。
+  // 第 1136 条 1136-R8：这五类在物业费、退款分级授权、会员等级与忠诚度三个业务页提交，在此复核转正。
   property_fee_rate: "物业费单价",
   refund_authority_limit: "退款额度",
-  refund_auto_rule: "退款自动放行规则",
   member_level: "会员等级",
   check_in_tier: "签到奖励",
   birthday_rule: "生日加倍规则",

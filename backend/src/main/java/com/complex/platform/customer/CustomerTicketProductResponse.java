@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 public record CustomerTicketProductResponse(
         String ticketTypeId,
@@ -15,7 +15,7 @@ public record CustomerTicketProductResponse(
         // TK-06（BSM:843「不设需要人脸照的票种；购票和转赠均不要求录入人脸照」）：不再下发人脸照要求与留存天数。
         String barName,
         // ROOT-03-R27（BSM 第 756 行「多种资格价不叠加，选择最终价格最低的一项」）：带客人会话时今日按本人资格系统判定的价格与命中的资格名称
-        // （会员价、新人价、学生价；动态公开价最低时为空）；匿名为空。
+        // （会员价、新人价、学生价、多人票；动态公开价最低时为空）；匿名为空。
         Long myPriceCent,
         String myPriceBasis,
         // ROOT-03 clients-R9（BSM 第 858 行「购票前须以门票守则的形式向客人告知该票的规则，包括能否退款、有效期、年龄限制与可使用范围」；

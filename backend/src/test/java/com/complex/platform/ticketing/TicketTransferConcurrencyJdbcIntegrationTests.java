@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -144,6 +144,39 @@ class TicketTransferConcurrencyJdbcIntegrationTests {
         }
     }
 
+    // ── 第 1138 条 1138-R4：按多人票价凑的 4 张单人票，两个朋友同时过两个闸机核第 1、第 4 张——两张都成功、4 张首场次键相同、不互相等锁。
+    //    连做 5 单。修前只写各自那张的键，键断言即红；锁票不按次序时会死锁，取结果即超时或报错。
+    @Test
+    void twoFriendsOfOneGroupPricedOrderEnterAtTheSameTime() throws Exception {
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        for (int round = 0; round < 5; round++) {
+            Ctx c = seedForInitiateRace();
+            String order = "ord_" + c.parent;
+            String rule = "pr_" + c.parent;
+            Instant now = Instant.now();
+            try {
+                repository.savePriceRule(new TicketPriceRuleRecord(rule, "tt_tr", "group", "derive_from_calendar_price", null, null, null,
+                        java.math.BigDecimal.valueOf(80), null, "CNY", "active", java.util.Map.of("min_people", 4), now, now));
+                jdbcTemplate.update("UPDATE ticket_orders SET price_rule_id = ?, quantity = 4 WHERE id = ?", rule, order);
+                for (int seq = 2; seq <= 4; seq++) {
+                    repository.saveTicketInstance(new TicketInstanceRecord(c.parent + "-" + seq, "TNO_" + c.parent + "-" + seq, order, "tt_tr", seq, 1, 1,
+                            c.initiator, c.initiator, "active", null, null, now, now));
+                }
+                List<Integer> results = runBoth(
+                        () -> tx.execute(status -> repository.markTicketInstanceFirstUse(c.parent, "2031-01-15", now)),
+                        () -> tx.execute(status -> repository.markTicketInstanceFirstUse(c.parent + "-4", "2031-01-15", now)));
+                assertThat(results).containsExactly(1, 1);
+                assertThat(jdbcTemplate.queryForList("SELECT first_session_key || '/' || (first_used_at IS NOT NULL) FROM ticket_instances"
+                        + " WHERE order_id = ? ORDER BY seq_in_order", String.class, order))
+                        .containsExactly("2031-01-15/true", "2031-01-15/false", "2031-01-15/false", "2031-01-15/true");
+            } finally {
+                jdbcTemplate.update("DELETE FROM ticket_instances WHERE order_id = ? AND seq_in_order > 1", order);
+                cleanup(c);
+                jdbcTemplate.update("DELETE FROM ticket_price_rules WHERE id = ?", rule);
+            }
+        }
+    }
+
     private List<Integer> runBoth(Callable<Integer> a, Callable<Integer> b) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CyclicBarrier barrier = new CyclicBarrier(2);
@@ -152,7 +185,7 @@ class TicketTransferConcurrencyJdbcIntegrationTests {
         try {
             Future<Integer> fa = pool.submit(wa);
             Future<Integer> fb = pool.submit(wb);
-            return List.of(fa.get(), fb.get());
+            return List.of(fa.get(10, java.util.concurrent.TimeUnit.SECONDS), fb.get(10, java.util.concurrent.TimeUnit.SECONDS));
         } finally {
             pool.shutdownNow();
         }

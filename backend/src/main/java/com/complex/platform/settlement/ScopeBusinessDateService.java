@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -26,7 +26,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ScopeBusinessDateService {
 
-    /** 用到营业日最早可选日的保存口权限码：结算配置维护、内部结算价提交、分红方案维护，及第 1136 条在业务页维护的物业费单价、退款额度与规则、会员配置。 */
+    /** 用到营业日最早可选日的保存口权限码：结算配置维护、内部结算价提交、分红方案维护，及第 1136 条在业务页维护的物业费单价、退款额度、会员配置。 */
     private static final String[] SAVE_PERMISSIONS = {"settlement.config.manage", InternalPriceScope.SUBMIT, "finance.dividend.manage",
             "finance.property_fee.manage", "refund.authority.manage", "customer.loyalty.manage"};
 

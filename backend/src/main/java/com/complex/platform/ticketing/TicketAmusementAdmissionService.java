@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.amusement.AmusementBusinessDayService.Window;
 import com.complex.platform.amusement.AmusementEntitlementGateway.Consumption;
@@ -110,12 +110,15 @@ public class TicketAmusementAdmissionService {
             throw ApiException.conflict("ENTITLEMENT_NOT_FOR_PROJECT","该票不属于本次入场的综合体");
     }
 
-    /** 先锁父票以串行化多人不同人份的首次激活，再锁当前权益。 */
+    /** 先锁父票以串行化多人不同人份的首次激活，再锁当前权益；1138-R4：首张入场要写同单各张的，按写键那处同一次序锁同单各张。 */
     private IssuedEntitlementRecord lockEntitlement(String id) {
         var found=repository.findIssuedEntitlementById(id).orElseThrow(()->
                 ApiException.notFound("ENTITLEMENT_NOT_FOUND","权益不存在"));
         if(found.parentTicketId()!=null) {
-            if(jdbc.queryForList("SELECT id FROM ticket_instances WHERE id=? FOR UPDATE",String.class,
+            var parent=repository.findTicketInstanceById(found.parentTicketId()).orElse(null);
+            if(parent!=null && parent.firstSessionKey()==null && repository.boughtTogether(parent))
+                jdbc.queryForList("SELECT id FROM ticket_instances WHERE order_id=? ORDER BY seq_in_order,id FOR UPDATE",String.class,parent.orderId());
+            else if(jdbc.queryForList("SELECT id FROM ticket_instances WHERE id=? FOR UPDATE",String.class,
                     found.parentTicketId()).isEmpty())
                 throw ApiException.conflict("TICKET_INSTANCE_REFUND_IN_PROGRESS","原票不存在，不能核销");
         }
@@ -127,6 +130,9 @@ public class TicketAmusementAdmissionService {
     private void requireMultiPersonWindow(IssuedEntitlementRecord entitlement,Window window,Instant at) {
         if(entitlement.parentTicketId()==null) return;
         var parent=repository.findTicketInstanceById(entitlement.parentTicketId()).orElseThrow();
+        // 1138-R4：同单按多人票价凑的同伴已在别的营业日入场，本张还没人入场。
+        if(parent.firstUsedAt()==null && parent.firstSessionKey()!=null && !parent.firstSessionKey().equals(window.businessDate().toString()))
+            throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN",TicketVerificationService.CROSS_SESSION_MESSAGE);
         if(parent.numPeople()<=1) return;
         var first=jdbc.query("""
             SELECT a.complex_id,a.business_start_at,a.business_end_at

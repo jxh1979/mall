@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.crypto.BlindIndex;
@@ -339,16 +339,15 @@ public class TicketTransferService {
 
     /**
      * clients-R40（BSM 第 809 行「受赠人……同样受「多人票各人须在同一场次内完成入场」的约束——同票已有人完成检票环节的，受赠人只能在该人已开启的
-     * 同一场次内完成入场，该场次结束后这份权益即告终结」）：多人票且首场次已开启才有限制。
+     * 同一场次内完成入场，该场次结束后这份权益即告终结」）：多人票，或同单按多人票价凑的几张票（1138-R6），且首场次已开启才有限制。
      */
     private FirstSessionWindow.Limit sessionLimit(String parentTicketId) {
         TicketInstanceRecord parent = repository.findTicketInstanceById(parentTicketId).orElse(null);
-        if (parent == null || parent.numPeople() <= 1) {
+        if (parent == null || !parent.sameSessionBound()) {
             return FirstSessionWindow.Limit.NONE;
         }
         return repository.findFirstSession(parentTicketId)
-                .map(session -> new FirstSessionWindow.Limit(true, session.label(),
-                        session.end() != null && !clock.instant().isBefore(session.end())))
+                .map(session -> new FirstSessionWindow.Limit(true, session.label(), session.endedAt(clock.instant())))
                 .orElse(FirstSessionWindow.Limit.NONE);
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -138,8 +138,8 @@ public class TicketOrderService {
     }
 
     /**
-     * eligibleVariants 非空＝客人自助下单（ROOT-03-R27）：不收客户端价格规则，由系统在客人符合的资格价与动态公开价中取最低，并另存全部命中资格价；
-     * 为空＝员工与一体机代客路径，维持按所选价格规则计价。
+     * eligibleVariants 非空＝客人自助（ROOT-03-R27）或一体机辅助购票（第 1138 条）：不看客户端价格规则，由系统在客人符合的资格价与动态公开价中取最低，并另存全部命中资格价；
+     * 为空＝后台与第三方渠道，按所选价格规则计价。
      */
     TicketOrderRecord createOrder(TicketOrderRequest request, Set<String> eligibleVariants) {
         TicketOrderRequest actual = requireRequest(request);
@@ -157,6 +157,8 @@ public class TicketOrderService {
                 throw ApiException.conflict("KIOSK_BUYER_VERIFICATION_UNAVAILABLE", "客人手机号短信核验不可用，暂不能一体机购票");
             }
             buyerCustomerId = kioskBuyerVerifier.verify(buyerPhone, actual.smsCode().trim());
+            // 第 1138 条（BSM:756「选择最终价格最低的一项」，不分在哪里买）：没注册的手机号只可能享受多人票价。
+            eligibleVariants = buyerCustomerId == null ? Set.of() : kioskBuyerVerifier.ticketPriceEligibility(buyerCustomerId);
         } else if (buyerCustomerId == null && buyerPhone != null && MEMBER_LINKABLE_CHANNELS.contains(requestedChannel)) {
             // 第三方渠道回流：该手机号已是会员的直接归本人（BSM 第 892 行「按渠道来源在“我的订单/我的票”统一展示」）。
             buyerCustomerId = repository.findMemberIdByPhone(buyerPhone).orElse(null);
@@ -199,7 +201,7 @@ public class TicketOrderService {
         String salesChannel = requireEnum(actual.salesChannel(), SALES_CHANNELS, "sales_channel");
         TicketPriceRuleRecord priceRule = null;
         TicketPricingService.CustomerPrice customerPrice = eligibleVariants == null ? null
-                : pricingService.resolveCustomerPrice(ticketType, visitDate, salesChannel, eligibleVariants);
+                : pricingService.resolveCustomerPrice(ticketType, visitDate, salesChannel, eligibleVariants, quantity);
         if (customerPrice != null) {
             priceRule = customerPrice.selected();
         } else if (trimToNull(actual.priceRuleId()) != null) {
@@ -210,6 +212,12 @@ public class TicketOrderService {
             }
             if (priceRule.archivedAt() != null || !"none".equals(priceRule.deleteStatus())) {
                 throw ApiException.conflict("TICKET_PRICE_RULE_NOT_SELLABLE", "该价格规则已下线（存档/待删除），不可下单");
+            }
+            // 第 1138 条（BSM:2013「不符合规则不能使用」；PGM:744「后端接口必须独立校验」）：官方渠道指定新人、学生、多人票价须够条件；第三方渠道客人已付过款，不核。
+            if (OFFICIAL_SALES_CHANNELS.contains(salesChannel) && Set.of("new_customer", "student", "group").contains(priceRule.variantType())
+                    && !pricingService.usable(priceRule, buyerCustomerId == null || kioskBuyerVerifier == null ? Set.of()
+                            : kioskBuyerVerifier.ticketPriceEligibility(buyerCustomerId), quantity)) {
+                throw ApiException.conflict("TICKET_PRICE_RULE_NOT_ELIGIBLE", "不符合这个价格的使用条件，不能按它下单");
             }
         }
         long unitPrice = customerPrice != null ? customerPrice.baseUnitCent()
@@ -358,7 +366,7 @@ public class TicketOrderService {
             recordRejectedPayment(order, intent, actual.gatewayRef(), suspended
                     ? "全园故障停售后确认收款，原票订单 " + order.id() + " 取消，核实后原路退款"
                     : "票务订单 " + order.id() + " 已取消后确认收款，不再受理，核实后原路退款");
-            if (repository.atomicCancelUnpaidOrder(order.id(), now) > 0) {
+            if (repository.atomicCancelUnpaidOrder(order.id(), now, null) > 0) {
                 repository.releaseTicketStock(order.ticketTypeId(), order.quantity());
             }
         } else if (!replay && routeFeeShares != null) {
@@ -379,7 +387,7 @@ public class TicketOrderService {
                 order.quantity(), order.visitDate(), order.salesChannel(), order.buyerPhone(), order.amountCent(),
                 order.dynamicPricingRuleId(), order.baseAmountCent(), order.dynamicAdjustmentCent(), order.currency(),
                 "paid", order.issueStatus(), refused ? "cancelled" : order.status(), order.createdAt(), now, order.merchantId(), now,
-                order.barId(), order.projectId()));
+                order.barId(), order.projectId(), order.closeReason()));
     }
 
     /** ROOT-03-R20：已成功付款合计（储值与在线各笔）。 */
@@ -543,7 +551,7 @@ public class TicketOrderService {
                 .orElseThrow(() -> ApiException.notFound("TICKET_ORDER_NOT_FOUND", "票务订单不存在或已被删除"));
         // P0 越权修复（审计 A3）：商户用户只能取消自身受理订单（跨商户 IDOR）；系统超时任务走 cancelExpiredUnpaidOrders（无 scope 放行）。
         enforceMerchantScope(order.merchantId());
-        int cancelled = repository.atomicCancelUnpaidOrder(order.id(), Instant.now());
+        int cancelled = repository.atomicCancelUnpaidOrder(order.id(), Instant.now(), null);
         if (cancelled == 0) {
             if ("cancelled".equals(order.status())) {
                 return order; // 幂等：已取消直接返回。
@@ -575,7 +583,7 @@ public class TicketOrderService {
 
     private boolean cancelExpiredUnpaidOrder(TicketOrderRecord order) {
         // ROOT-03-R18：取消前先向渠道查该单待付的在线付款单，已付的照常出票、不取消。
-        if (settledByPendingOnlinePayment(order) || repository.atomicCancelUnpaidOrder(order.id(), Instant.now()) == 0) {
+        if (settledByPendingOnlinePayment(order) || repository.atomicCancelUnpaidOrder(order.id(), Instant.now(), "timeout") == 0) {
             return false;
         }
         repository.releaseTicketStock(order.ticketTypeId(), order.quantity());
@@ -611,7 +619,7 @@ public class TicketOrderService {
         // P0 越权修复（审计 A3）：商户用户只能为自身受理订单出票（跨商户 IDOR）。
         enforceMerchantScope(order.merchantId());
         if ("cancelled".equals(order.status())) {
-            throw ApiException.conflict("ORDER_CANCELLED", "已取消的订单不能出票，已收款须按退款记录处理");
+            throw ApiException.conflict("ORDER_CANCELLED", "已取消或已关闭的订单不能出票，已收款须按退款记录处理");
         }
         List<IssuedEntitlementRecord> existing = repository.listIssuedEntitlementsByOrderId(orderId);
         if (!existing.isEmpty()) {
@@ -1010,7 +1018,8 @@ public class TicketOrderService {
 
     /** CG-08a 全园故障售票闸：票种含任一游乐类权益（entitlement_type 以 amusement 开头）且所属综合体全园故障生效中 → 拒单。 */
     public void requirePaymentOpen(TicketOrderRecord order) {
-        if ("cancelled".equals(order.status())) throw ApiException.conflict("ORDER_CANCELLED", "票务订单已取消");
+        if ("cancelled".equals(order.status())) throw ApiException.conflict("ORDER_CANCELLED",
+                order.closeReason() == null ? "票务订单已取消" : "订单超过支付时限，已关闭，请重新下单");
         requireAmusementSalesOpen(order.ticketTypeId(), resolveOriginalOrderProjectId(order));
     }
 

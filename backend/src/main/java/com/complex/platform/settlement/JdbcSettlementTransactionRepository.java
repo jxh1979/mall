@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.sql.Timestamp;
@@ -367,7 +367,7 @@ public class JdbcSettlementTransactionRepository {
                              m.merchant_type AS business_format,
                              m.supervising_company_id,
                              o.project_id, o.sales_channel,
-                             COALESCE(ti.num_people, 1) AS parent_num_people, ti.first_session_key,
+                             (ti.num_people > 1 OR ti.first_used_at IS NULL) AS same_session, ti.first_session_key,
                              (COALESCE(m.merchant_type, 'bar') = 'bar' AND e.exclusive_merchant_id IS NULL
                               AND EXISTS (SELECT 1 FROM pass_pool_snapshots pps WHERE pps.ticket_instance_id = e.parent_ticket_id))
                                  AS pooled_at_sale
@@ -384,7 +384,8 @@ public class JdbcSettlementTransactionRepository {
                          AND NOT EXISTS (SELECT 1 FROM settlement_transactions x
                                           WHERE x.entitlement_id = e.id AND x.transaction_type = 'unverified_expired')
                          AND (e.valid_to < :now
-                              OR (ti.num_people > 1 AND ti.first_session_key IS NOT NULL
+                              -- 1138-R5：单人票有键而没有首次使用时刻＝同单按多人票价凑的同伴已入场、自己没来
+                              OR ((ti.num_people > 1 OR ti.first_used_at IS NULL) AND ti.first_session_key IS NOT NULL
                                   AND NOT EXISTS (SELECT 1 FROM issued_entitlements u
                                                    WHERE u.parent_ticket_id = e.parent_ticket_id
                                                      AND u.slot_index = e.slot_index AND u.used_times > 0)))
@@ -431,7 +432,7 @@ public class JdbcSettlementTransactionRepository {
                         rs.getString("project_id"),
                         rs.getString("sales_channel"),
                         rs.getString("parent_ticket_id"),
-                        rs.getInt("parent_num_people"),
+                        rs.getBoolean("same_session"),
                         rs.getString("first_session_key"),
                         rs.getObject("session_date", java.time.LocalDate.class),
                         (Integer) rs.getObject("open_s"),
@@ -646,9 +647,9 @@ public class JdbcSettlementTransactionRepository {
             // FS-023-R1:售票锁定的项目与销售渠道(订单快照,不从操作者反推)。
             String projectId,
             String salesChannel,
-            // FS-023-R2/R4:父票、父票人数、首场次键及其营业日与营业时段(秒,可空);人份是否检票、入场次数。
+            // FS-023-R2/R4:父票、没入场的人份是否只能在首场次入场(1138-R5)、首场次键及其营业日与营业时段(秒,可空);人份是否检票、入场次数。
             String parentTicketId,
-            int parentNumPeople,
+            boolean sameSession,
             String firstSessionKey,
             java.time.LocalDate sessionDate,
             Integer sessionOpenSecond,

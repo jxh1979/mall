@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -1073,7 +1073,7 @@ data class KioskTicketOrderRequest(
   val salesChannel: String = "kiosk",
 )
 
-/** 120-R2：票务订单（员工端出参，购票手机号已掩码）。 */
+/** 120-R2：票务订单（员工端出参，购票手机号已掩码）；closeReason：第 1145 条，超过支付时限系统自动关闭的为 timeout，其余为空。 */
 @Serializable
 data class TicketOrderRow(
   val id: String = "",
@@ -1085,6 +1085,7 @@ data class TicketOrderRow(
   val payStatus: String? = null,
   val issueStatus: String? = null,
   val status: String? = null,
+  val closeReason: String? = null,
 )
 
 /** 第 476 条 476-R3：一体机查出的待付订单按所买票种取当前故障提示；已付、已取消的没有。 */

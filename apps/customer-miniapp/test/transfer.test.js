@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 门票转赠（BSM「权益转赠允许通过微信、二维码、手机号等形式转赠……微信链接或二维码允许多人打开，由最先点击“确认领取”的人取得权益……
 // 仅打开转赠页面不算领取」「发起转赠后不冻结该权益」「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：
 // 原生分享只带领取入口（领取码），不带会话令牌；打开只预览，点「确认领取」才领；场次已结束不可领；扫码与链接入口只认白名单链接。
@@ -35,6 +35,7 @@ test("shareMessageCarriesClaimEntryNotToken", async () => {
     .toMatchObject({ parent_ticket_id: "P1", slot_index: 1, channel: "link" });
   expect(text(q(page, "#transfer-result"))).toContain("CLAIM123");
   expect(text(q(page, "#transfer-session-limit"))).toContain("10月24日夜场");
+  expect(text(q(page, "#transfer-session-limit"))).toContain("已有同伴入场");
   expect(q(page, "#claim-qr")).not.toBeNull();
   expect(q(page, "#transfer-share")).not.toBeNull();
   const share = page.instance.onShareAppMessage();

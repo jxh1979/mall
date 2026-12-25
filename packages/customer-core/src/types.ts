@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 // 客人端响应类型（对齐后端 customer 域 record，camelCase 化后口径）
 
 export type TicketProduct = {
@@ -62,7 +62,7 @@ export type TicketTransfer = {
   voidReason?: string | null;
   createdAt: string | null;
   claimedAt?: string | null;
-  // clients-R40（BSM「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：多人票同票已有人入场＝本人份只能在该场次内入场。
+  // clients-R40（BSM「转出时，系统须同时向转出人与受赠人明示这一场次限制」）：多人票同票已有人入场（1138-R6：或同单按多人票价凑的同伴已入场）＝本人份只能在该场次内入场。
   sessionRestricted?: boolean;
   sessionLabel?: string | null;
   sessionEnded?: boolean;
@@ -99,6 +99,8 @@ export type TicketOrder = {
   payStatus: string;
   issueStatus: string;
   status: string;
+  // 第 1145 条：超过支付时限系统自动关闭的为 timeout，其余为空。
+  closeReason?: string | null;
   createdAt: string;
   updatedAt: string;
   // AUD-076 单店票挂酒吧：订单快照的酒吧 id（null=通票）。

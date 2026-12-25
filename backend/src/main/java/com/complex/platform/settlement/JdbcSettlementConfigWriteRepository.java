@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -69,7 +69,6 @@ public class JdbcSettlementConfigWriteRepository {
         PROPERTY_FEE_RATE("property_fee_rates", "property_fee_rate", List.of("project_id")),
         REFUND_AUTHORITY_LIMIT("refund_authority_limits", "refund_authority_limit",
                 List.of("subject_type", "subject_id", "refund_domain", "project_id")),
-        REFUND_AUTO_RULE("refund_auto_rules", "refund_auto_rule", List.of("refund_domain", "rule_type", "project_id")),
         MEMBER_LEVEL("customer_member_levels", "member_level", List.of("level_code")),
         CHECK_IN_TIER("customer_check_in_tiers", "check_in_tier", List.of("project_id", "streak_days")),
         BIRTHDAY_RULE("customer_birthday_rules", "birthday_rule", List.of());
@@ -1037,16 +1036,6 @@ public class JdbcSettlementConfigWriteRepository {
                       FROM refund_authority_limits l LEFT JOIN projects p ON p.id = l.project_id
                      WHERE l.is_draft AND l.status = 'active'
                     UNION ALL
-                    SELECT r.id, 'refund_auto_rule',
-                           COALESCE(p.name, r.project_id, '全国')
-                               || CASE r.refund_domain WHEN 'ticket' THEN ' 票务退款' WHEN 'bar' THEN ' 酒吧退款' WHEN 'finance' THEN ' 财务退款'
-                                                       ELSE ' 全部退款' END
-                               || ' 自动放行规则「' || CASE r.rule_type WHEN 'expired_unused' THEN '到期未用' WHEN 'unused' THEN '未使用' ELSE r.rule_type END
-                               || '」' || CASE WHEN r.enabled THEN '启用' ELSE '停用' END || ' 生效起=' || r.effective_from,
-                           r.updated_at, r.updated_by
-                      FROM refund_auto_rules r LEFT JOIN projects p ON p.id = r.project_id
-                     WHERE r.is_draft AND r.status = 'active'
-                    UNION ALL
                     SELECT id, 'member_level',
                            '全国 会员等级「' || level_name || '」 排序 ' || level_rank || ' 升级门槛 ' || upgrade_threshold || ' 成长值（下限 '
                                || min_upgrade_threshold || '，上限 ' || max_upgrade_threshold || '） 积分倍率 '
@@ -1064,7 +1053,7 @@ public class JdbcSettlementConfigWriteRepository {
                      WHERE t.is_draft AND t.status = 'active'
                     UNION ALL
                     SELECT id, 'birthday_rule',
-                           '全国 生日加倍规则「' || rule_name || '」 ' || CASE window_type WHEN 'birthday_day' THEN '生日当天' ELSE '生日当月' END || ' '
+                           '全国 生日加倍规则「' || rule_name || '」 生日当天 '
                                || trim_scale(multiplier_basis_points / 10000.0) || ' 倍（下限 '
                                || trim_scale(min_multiplier_basis_points / 10000.0) || ' 倍，上限 '
                                || trim_scale(max_multiplier_basis_points / 10000.0) || ' 倍） 生效起=' || effective_from,

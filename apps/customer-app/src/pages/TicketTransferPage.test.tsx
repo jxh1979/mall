@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -61,6 +61,7 @@ describe("TicketTransferPage 发起不冻结、场次限制明示、深链只预
     renderPage(service);
     await initiateByLink();
     await waitFor(() => expect(screen.queryByTestId("transfer-session-limit")?.textContent ?? "").toContain("2026-10-24"));
+    expect(screen.getByTestId("transfer-session-limit").textContent).toContain("已有同伴入场");
     await waitFor(() => expect(screen.queryByTestId("ticket-transfer-share")).not.toBeNull());
     await waitFor(() => expect(screen.getByTestId("ticket-transfer-share")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("ticket-transfer-share"));

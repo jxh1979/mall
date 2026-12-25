@@ -123,6 +123,21 @@ describe("TicketOrdersPage 行明细抽屉（整行可点·时间中文，与单
     window.history.replaceState({}, "", "/admin/ticketing/orders");
   });
 
+  // 第 1145 条（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）。
+  it("超时关的订单列表和明细写「已关闭」，人撤的写「已取消」", async () => {
+    const cancelled = { ...ORDERS[1], status: "cancelled" };
+    const orders: TicketOrderRow[] = [{ ...cancelled, id: "o-3", closeReason: "timeout" }, { ...cancelled, id: "o-4", closeReason: null }];
+    renderPage({ api: { ...makeApi(), get: vi.fn(async (url: string) => (url.includes("/orders") ? orders : [])) } as unknown as AdminApiClient });
+    await waitFor(() => expect(screen.queryByTestId("ticket-order-row-o-3")?.textContent ?? "").toContain("已关闭"));
+    expect(screen.getByTestId("ticket-order-row-o-3").textContent).not.toContain("已取消");
+    expect(screen.getByTestId("ticket-order-row-o-4").textContent).toContain("已取消");
+    fireEvent.click(screen.getByTestId("ticket-order-row-o-3"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("已关闭");
+    fireEvent.click(screen.getByTestId("ticket-order-row-o-4"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("已取消");
+    expect(screen.getByTestId("row-detail-drawer").textContent).not.toContain("已关闭");
+  });
+
   it("点订单行 -> 抽屉含订单号+中文支付/出票状态+下单/支付时间中文，无英文枚举码", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("ticket-order-row-o-1")).toBeTruthy());

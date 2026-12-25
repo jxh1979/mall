@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import android.app.Activity
 import android.content.Intent
@@ -1159,7 +1159,7 @@ class MainActivity : Activity() {
     val pay = when (row.payStatus) { "unpaid" -> "待支付"; "paid" -> "已支付"; else -> row.payStatus ?: "-" }
     val issue = when (row.issueStatus) { "issued" -> "已出票"; "not_issued" -> "未出票"; "issuing" -> "出票中"; else -> row.issueStatus ?: "-" }
     return "订单 ${row.orderNo ?: row.id}　${row.quantity} 张　¥${yuan(row.amountCent)}　${row.buyerPhone ?: ""}\n" +
-      "支付：$pay　出票：$issue${if (row.status == "cancelled") "（已取消）" else ""}" +
+      "支付：$pay　出票：$issue${if (row.status != "cancelled") "" else if (row.closeReason != null) "（已关闭）" else "（已取消）"}" +
       kioskOrderFaultNotices(row, products).joinToString("") { "\n$it" }
   }
 

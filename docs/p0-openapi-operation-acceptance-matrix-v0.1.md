@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.00
+# P0 OpenAPI Operation 验收矩阵 V2.01
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1569 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1567 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -569,8 +569,8 @@
 | customer | `GET` | `/api/v1/loyalty/member-levels` | `listMemberLevels` | 在用的会员等级列表 | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | customer | `GET` | `/api/v1/loyalty/config/member-levels` | `listLoyaltyConfigMemberLevels` | 会员等级档位配置列表（全平台） | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `customer.member_level.listed` | `not_applicable` |
 | customer | `POST` | `/api/v1/loyalty/config/member-levels` | `saveLoyaltyConfigMemberLevel` | 提交会员等级档位（草案，全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.member_level.saved` | `customer.member_level.save_failed` |
-| customer | `GET` | `/api/v1/loyalty/config/check-in-tiers` | `listLoyaltyConfigCheckInTiers` | 连续签到阶梯配置列表（全平台与综合体） | `-` | `customer.loyalty.view` | `staff-token` | `project` | web | 否 | `customer.check_in_tier.listed` | `not_applicable` |
-| customer | `POST` | `/api/v1/loyalty/config/check-in-tiers` | `saveLoyaltyConfigCheckInTier` | 提交连续签到阶梯（草案） | `object` | `customer.loyalty.manage` | `staff-token` | `project` | web | 否 | `customer.check_in_tier.saved` | `customer.check_in_tier.save_failed` |
+| customer | `GET` | `/api/v1/loyalty/config/check-in-tiers` | `listLoyaltyConfigCheckInTiers` | 连续签到阶梯配置列表（全平台） | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `customer.check_in_tier.listed` | `not_applicable` |
+| customer | `POST` | `/api/v1/loyalty/config/check-in-tiers` | `saveLoyaltyConfigCheckInTier` | 提交连续签到阶梯（草案，全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.check_in_tier.saved` | `customer.check_in_tier.save_failed` |
 | customer | `GET` | `/api/v1/loyalty/config/birthday-rules` | `listLoyaltyConfigBirthdayRules` | 生日加倍规则配置列表（全平台） | `-` | `customer.loyalty.view` | `staff-token` | `platform` | web | 否 | `customer.birthday_rule.listed` | `not_applicable` |
 | customer | `POST` | `/api/v1/loyalty/config/birthday-rules` | `saveLoyaltyConfigBirthdayRule` | 提交生日加倍规则（草案，全平台，仅全国范围账号） | `object` | `customer.loyalty.manage` | `staff-token` | `platform` | web | 否 | `customer.birthday_rule.saved` | `customer.birthday_rule.save_failed` |
 | customer | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/freeze` | `freezePointsAccount` | 冻结会员积分账户 | `LoyaltyFreezeRequest` | `customer.points.freeze` | `staff-token` | `project` | web | 否 | `customer.points.frozen` | `customer.points.freeze_failed` |
@@ -804,8 +804,6 @@
 | finance | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | `syncMerchantExpenseAuto` | 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费/停车抵免券成本到费用台账（按期幂等可重跑） | `MerchantExpenseSyncRequest` | `finance.merchant_expense.manage` | `staff-token` | `platform` | web | 是 | `merchant_expense.auto_synced` | `merchant_expense.auto_sync_failed` |
 | finance | `GET` | `/api/v1/finance/refund-authority/limits` | `listRefundAuthorityLimits` | 查询退款自助额度配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | finance | `POST` | `/api/v1/finance/refund-authority/limits` | `upsertRefundAuthorityLimit` | 提交退款自助额度（草案） | `RefundAuthorityLimitRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
-| finance | `GET` | `/api/v1/finance/refund-authority/rules` | `listRefundAutoRules` | 查询退款自动放行规则配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
-| finance | `POST` | `/api/v1/finance/refund-authority/rules` | `upsertRefundAutoRule` | 提交退款自动放行规则（草案） | `RefundAutoRuleRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
 | bar | `POST` | `/api/v1/bar/table-sessions/{session_id}/scan-orders` | `placeBarScanOrder` | 扫码点单（绑桌台会话） | `BarScanOrderRequest` | `bar.order.create` | `staff-token` | `project-bar-table` | miniapp | 是 | `bar.scan_order_created` | `bar.scan_order_create_failed` |
 | customer | `GET` | `/api/v1/customer/bar-tables/{table_id}/menu` | `listCustomerBarScanMenu` | 扫码点单查看菜单 | `-` | `public` | `public` | `public-project` | app, miniapp | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/customer/bar-tables/{table_id}/scan-orders` | `createCustomerBarScanOrder` | 扫码点单下单（即时付款） | `CustomerBarScanOrderRequest` | `public` | `public` | `public-project` | app, miniapp | 是 | `customer.bar_scan_order.created` | `customer.bar_scan_order.create_failed` |

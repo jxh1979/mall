@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -192,14 +192,14 @@ public class TicketRefundService {
         }
         String requestedBy = currentActorId();
         // Stage B 分级授权（功能标志 refund.tiered_authorization.enabled，默认关）：判定本笔退款能否当场自助完成。
-        //   额度内/规则既定 → 发起人当场自助自动退；超额/无额度 → 留待二人复核。关闭/未注入 → 一律 requested 等人工审批。
+        //   额度内 → 发起人当场自助自动退；超额/无额度 → 留待二人复核。关闭/未注入 → 一律 requested 等人工审批。
         // AUD-008：分级授权按综合体隔离——projectId 取操作者授权 scope（票单不自带 project；scope 由安全 token 得出，
         //   非请求体），无 scope（平台管理员/无组织）→ null=仅命中全局配置，绝不跨综合体串额度。
         String refundProjectId = authorizationService == null
                 ? null : authorizationService.currentProjectScopeQuietly().orElse(null);
         // 最高权限逐笔放行：不享额度内自助，必须由最高权限审批。
         boolean selfComplete = !REASON_MASTER_OVERRIDE.equals(reasonCode) && tieredRefundEnabled && refundAuthorizationService != null
-                && refundAuthorizationService.classify("ticket", amountCent, requestedBy, null, refundProjectId)
+                && refundAuthorizationService.classify("ticket", amountCent, requestedBy, refundProjectId)
                         != RefundAuthorizationService.RefundTier.REVIEW_REQUIRED;
         TicketRefundRecord refund = repository.saveTicketRefund(new TicketRefundRecord(
                 "ticket_refund_" + slug(actual.idempotencyKey()),
@@ -545,9 +545,14 @@ public class TicketRefundService {
         return out;
     }
 
-    /** 父票实例是否「完全未核销且 active」：状态 active、未首用、其全部权益 used=0 且 active。无权益=不可退。 */
+    /** 第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单按多人票价凑的同伴已入场、自己没来，那个场次已结束。 */
+    private boolean boundSessionEnded(TicketInstanceRecord ti) {
+        return repository.findFirstSession(ti.id()).filter(session -> session.endedAt(Instant.now())).isPresent();
+    }
+
+    /** 父票实例是否「完全未核销且 active」：状态 active、未首用、所在场次没结束、其全部权益 used=0 且 active。无权益=不可退。 */
     private boolean isFullyUnusedActive(TicketInstanceRecord ti, List<IssuedEntitlementRecord> entitlements) {
-        if (ti == null || !"active".equals(ti.status()) || ti.firstUsedAt() != null) {
+        if (ti == null || !"active".equals(ti.status()) || ti.firstUsedAt() != null || boundSessionEnded(ti)) {
             return false;
         }
         if (repository.existsPendingTransferForParent(ti.id())) {
@@ -615,6 +620,9 @@ public class TicketRefundService {
         if (!"active".equals(ti.status()) || ti.firstUsedAt() != null) {
             throw ApiException.conflict("TICKET_INSTANCE_VERIFIED_NO_REFUND",
                     "票 " + ti.id() + " 已核销或不可退款，整票不可退");
+        }
+        if (boundSessionEnded(ti)) {
+            throw ApiException.conflict("TICKET_INSTANCE_VERIFIED_NO_REFUND", "这张票所在场次已结束、权益已终结，不能退");
         }
         if (entitlements == null || entitlements.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED",

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -71,7 +71,7 @@ public class SettlementConfigWriteService {
             Set.of("bcrc_default_sales", "bcrc_default_non_sales", "pgc_default");
     /** 1135-R2：在别的页面保存、并进同一条草案队列的配置，撤回按各自保存口的权限码；没列的都是 {@link #PERM}。 */
     private static final Map<String, String> DRAFT_PERMISSIONS = Map.of("property_fee_rate", "finance.property_fee.manage",
-            "refund_authority_limit", "refund.authority.manage", "refund_auto_rule", "refund.authority.manage",
+            "refund_authority_limit", "refund.authority.manage",
             "member_level", "customer.loyalty.manage", "check_in_tier", "customer.loyalty.manage", "birthday_rule", "customer.loyalty.manage");
     /** 第十八批第 24 条:高价值判定阈值调整的统一审批策略(SupervisorReviewService 同名策略,最高权限)。 */
     public static final String HIGH_VALUE_THRESHOLD_ACTION = "settlement.high_value_threshold.configure";
@@ -175,7 +175,7 @@ public class SettlementConfigWriteService {
         }
     }
 
-    /** 第 600 条、第 1136 条：在别的页面保存的草案（营业额抽成规则、物业费单价、退款额度与规则），最高权限本人提交的在落草案的同一事务里转正。 */
+    /** 第 600 条、第 1136 条：在别的页面保存的草案（营业额抽成规则、物业费单价、退款额度），最高权限本人提交的在落草案的同一事务里转正。 */
     @EventListener
     @Transactional
     public void configDraftSaved(ConfigDraftSaved event) {

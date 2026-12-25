@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -41,14 +41,14 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
     /**
      * 371-R1 六类（分配方式、门票综合服务费、通票凑整参数、渠道费用、卡座提成费率、赠送权益预估成本）＋ 371-R3 高价值判定阈值
      * ＋ 第十八批 CB 段第 398 条 398-R1 通票分账通告期（全平台一行）与非积分商户账单异议期（按项目）＋ 第 1139 条结算规则生效日期范围（按综合体）
-     * ＋ 第 1136 条在业务页维护的物业费单价、退款额度、退款自动放行规则、会员等级、连续签到奖励、生日加倍规则。
+     * ＋ 第 1136 条在业务页维护的物业费单价、退款额度、会员等级、连续签到奖励、生日加倍规则。
      */
     public static final Set<SingleRowConfig> DATED = EnumSet.of(SingleRowConfig.DISTRIBUTION_METHOD,
             SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, SingleRowConfig.COMBO_DISCOUNT, SingleRowConfig.CHANNEL_FEE,
             SingleRowConfig.COMMISSION_RATE, SingleRowConfig.PASS_GIFT_COST, SingleRowConfig.HIGH_VALUE_THRESHOLD,
             SingleRowConfig.NOTICE_PERIOD, SingleRowConfig.OBJECTION_PERIOD, SingleRowConfig.COMMISSION_NOTICE_PERIOD,
             SingleRowConfig.EFFECTIVE_DATE_RANGE, SingleRowConfig.PROPERTY_FEE_RATE, SingleRowConfig.REFUND_AUTHORITY_LIMIT,
-            SingleRowConfig.REFUND_AUTO_RULE, SingleRowConfig.MEMBER_LEVEL, SingleRowConfig.CHECK_IN_TIER, SingleRowConfig.BIRTHDAY_RULE);
+            SingleRowConfig.MEMBER_LEVEL, SingleRowConfig.CHECK_IN_TIER, SingleRowConfig.BIRTHDAY_RULE);
 
     private final JdbcSettlementConfigWriteRepository repository;
     private final BusinessDayResolver businessDays;

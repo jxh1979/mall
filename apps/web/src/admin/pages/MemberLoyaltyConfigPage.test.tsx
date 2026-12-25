@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,8 +7,8 @@ import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "
 
 const LEVELS = [{ id: "member_level_1", levelCode: "gold", levelName: "金卡", levelRank: 2, upgradeThreshold: 5000, pointMultiplierBasisPoints: 15000, status: "active",
   minUpgradeThreshold: 1000, maxUpgradeThreshold: 9000, minPointMultiplierBasisPoints: 10000, maxPointMultiplierBasisPoints: 20000 }];
-const TIERS = [{ id: "check_in_tier_1", projectId: "prj_A", streakDays: 7, awardPoints: 100, minAwardPoints: 50, maxAwardPoints: 200, status: "active" },
-  { id: "check_in_tier_0", projectId: null, streakDays: 3, awardPoints: 10, minAwardPoints: 0, maxAwardPoints: 20, status: "active" }];
+const TIERS = [{ id: "check_in_tier_1", streakDays: 7, awardPoints: 100, minAwardPoints: 50, maxAwardPoints: 200, status: "active" },
+  { id: "check_in_tier_0", streakDays: 3, awardPoints: 10, minAwardPoints: 0, maxAwardPoints: 20, status: "active" }];
 const BIRTHDAYS = [{ id: "birthday_rule_1", ruleName: "生日双倍", windowType: "birthday_day", multiplierBasisPoints: 20000, minMultiplierBasisPoints: 15000, maxMultiplierBasisPoints: 30000, status: "active" }];
 
 function makeApi(post = vi.fn().mockResolvedValue({})): AdminApiClient {
@@ -97,7 +97,6 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     expect(screen.queryByLabelText("保级门槛")).toBeNull();
     expect(screen.queryByLabelText("考核周期天数")).toBeNull();
     expect(screen.getByTestId("member-levels-table").textContent).not.toContain("宽限期");
-    fireEvent.change(screen.getByLabelText("综合体编号查询"), { target: { value: "prj_A" } });
     fireEvent.change(screen.getByLabelText("等级代码"), { target: { value: "silver" } });
     fireEvent.change(screen.getByLabelText("等级名称"), { target: { value: "银卡" } });
     fillLevelNumbers();
@@ -107,31 +106,58 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("keepThreshold");
   });
 
-  // 上线流程只认全平台的签到档位（1091-R5）：综合体编号留空就建全平台档位；改档位带那一行自己的归属，不被查询框改掉。
-  it("签到阶梯综合体编号留空就建全平台档位，编辑按该行自己的归属", async () => {
+  // 1127-R2（BSM:830 没有按综合体设档；BSM:820 会员全国一个身份）：签到奖励只有全平台一套，不再按综合体查，新增、修改都不带综合体。
+  it("签到奖励只有全平台一套：没有综合体查询，新增与修改都不带综合体", async () => {
     const post = vi.fn().mockResolvedValue({});
-    const setGlobalError = vi.fn();
-    const api = makeApi(post);
-    renderPage(api, setGlobalError);
+    renderPage(makeApi(post));
     await waitFor(() => expect(screen.getByTestId("check-in-tiers-table").textContent).toContain("100"));
+    expect(screen.queryByTestId("loyalty-project-filter")).toBeNull();
+    expect(screen.getByRole("heading", { name: /连续签到阶梯奖励/ }).textContent).toContain("全平台统一");
     fireEvent.change(screen.getByLabelText("连续签到天数"), { target: { value: "7" } });
     fireEvent.change(screen.getByLabelText("签到奖励积分"), { target: { value: "0" } });
     fill("check-in-tier-award-min", "0");
     fill("check-in-tier-award-max", "0");
     fill("check-in-tier-effective-from", "2026-12-28");
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
-    expect(setGlobalError).not.toHaveBeenCalledWith(expect.any(String));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ projectId: "", streakDays: 7, awardPoints: 0 });
-
-    fireEvent.change(screen.getByLabelText("综合体编号查询"), { target: { value: "prj_A" } });
-    fireEvent.click(screen.getByTestId("loyalty-query"));
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/v1/loyalty/config/check-in-tiers?project_id=prj_A"));
-    fireEvent.click(await screen.findByTestId("check-in-tier-edit-check_in_tier_0"));
+    fireEvent.click(screen.getByTestId("check-in-tier-edit-check_in_tier_0"));
     fill("check-in-tier-effective-from", "2026-12-28");
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
-    expect(post.mock.calls[1]?.[1]).toMatchObject({ projectId: null, streakDays: 3 });
+    expect(post.mock.calls.map((call) => call[1])).toEqual([
+      { streakDays: 7, awardPoints: 0, minAwardPoints: 0, maxAwardPoints: 0, effectiveFrom: "2026-12-28" },
+      { streakDays: 3, awardPoints: 10, minAwardPoints: 0, maxAwardPoints: 20, effectiveFrom: "2026-12-28" },
+    ]);
+  });
+
+  // 1157-R1（BSM:831「生日当天的消费积分适用生日倍率」）：没有窗口可选。
+  it("生日加倍只有生日当天，不再选生效窗口", async () => {
+    renderPage(makeApi());
+    await waitFor(() => expect(screen.getByTestId("birthday-rules-table").textContent).toContain("生日双倍"));
+    expect(screen.queryByLabelText("生日生效窗口")).toBeNull();
+    expect(screen.getByTestId("member-loyalty-config-page").textContent).not.toContain("当月");
+  });
+
+  // 1159-R1（BSM:822「等级加成积分」）：低于 1 倍等于倒扣；正好 1 倍可以。
+  it("等级积分倍率和它的下限低于 1 倍不发请求，正好 1 倍可以", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    const setGlobalError = vi.fn();
+    renderPage(makeApi(post), setGlobalError);
+    await waitFor(() => expect(screen.getByTestId("member-levels-table").textContent).toContain("金卡"));
+    fireEvent.click(screen.getByTestId("member-level-edit-member_level_1"));
+    fireEvent.change(screen.getByLabelText("积分倍率"), { target: { value: "0.9" } });
+    fill("member-level-multiplier-min", "0.5");
+    fill("member-level-effective-from", "2026-12-28");
+    fireEvent.click(screen.getByTestId("member-level-save"));
+    expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("不能低于 1 倍"));
+    fireEvent.change(screen.getByLabelText("积分倍率"), { target: { value: "1.0" } });
+    fireEvent.click(screen.getByTestId("member-level-save"));
+    expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining("倍，不低于 1"));
+    expect(post).not.toHaveBeenCalled();
+    fill("member-level-multiplier-min", "1");
+    fireEvent.click(screen.getByTestId("member-level-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/loyalty/config/member-levels",
+      expect.objectContaining({ pointMultiplierBasisPoints: 10000, minPointMultiplierBasisPoints: 10000 })));
   });
 
   // 第 1100 条 1100-R7（BSM:521「未填写上下限的参数不得上线」；规矩 112）：要连上下限一起填；倍率按「倍」填、换成万分比提交。
@@ -170,7 +196,6 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     const setGlobalError = vi.fn();
     renderPage(makeApi(post), setGlobalError);
     await screen.findByTestId("check-in-tiers-table");
-    fireEvent.change(screen.getByLabelText("综合体编号查询"), { target: { value: "prj_A" } });
     fireEvent.change(screen.getByLabelText("连续签到天数"), { target: { value: "0" } });
     fireEvent.change(screen.getByLabelText("签到奖励积分"), { target: { value: "50" } });
     fireEvent.click(screen.getByTestId("check-in-tier-save"));
@@ -186,7 +211,7 @@ describe("MemberLoyaltyConfigPage 按版本（1136-R8）", () => {
     const get = vi.fn().mockImplementation((url: string) => Promise.resolve(
       url.includes("member-levels") ? [{ ...LEVELS[0], id: "lv-draft", ...DRAFT, updatedBy: "usr_ops_2" }, LEVELS[0], { ...LEVELS[0], id: "lv-old", status: "inactive" }]
         : url.includes("check-in-tiers") ? [{ ...TIERS[0], id: "ti-draft", ...DRAFT, updatedBy: "u1" }, { ...TIERS[0], id: "ti-next", status: "scheduled", effectiveFrom: "2027-01-01" }, ...TIERS]
-          : url.includes("birthday-rules") ? BIRTHDAYS : { businessDate: url.includes("project_id=prj_A") ? "2026-12-23" : "2026-12-24" }));
+          : url.includes("birthday-rules") ? BIRTHDAYS : { businessDate: "2026-12-24" }));
     const setGlobalError = vi.fn();
     renderPage({ ...makeApi(post), get }, setGlobalError);
     return { post, setGlobalError };
@@ -219,7 +244,7 @@ describe("MemberLoyaltyConfigPage 按版本（1136-R8）", () => {
     fireEvent.click(screen.getByTestId("check-in-tier-edit-check_in_tier_1"));
     expect((screen.getByLabelText("连续签到天数") as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId("birthday-rule-edit-birthday_rule_1"));
-    await waitFor(() => expect(screen.getByTestId("check-in-tier-effective-from").getAttribute("min")).toBe("2026-12-23"));
+    await waitFor(() => expect(screen.getByTestId("check-in-tier-effective-from").getAttribute("min")).toBe("2026-12-24"));
     for (const form of ["member-level", "check-in-tier", "birthday-rule"]) {
       fireEvent.click(screen.getByTestId(`${form}-save`));
       expect(setGlobalError).toHaveBeenLastCalledWith("请填写生效起始日期");
@@ -234,7 +259,7 @@ describe("MemberLoyaltyConfigPage 按版本（1136-R8）", () => {
     const bodies = post.mock.calls.map((call) => call[1] as Record<string, unknown>);
     expect(bodies[0]).toEqual({ levelCode: "gold", levelName: "金卡", levelRank: 2, upgradeThreshold: 5000, minUpgradeThreshold: 1000, maxUpgradeThreshold: 9000,
       pointMultiplierBasisPoints: 15000, minPointMultiplierBasisPoints: 10000, maxPointMultiplierBasisPoints: 20000, effectiveFrom: "2026-12-26" });
-    expect(bodies[1]).toEqual({ projectId: "prj_A", streakDays: 7, awardPoints: 100, minAwardPoints: 50, maxAwardPoints: 200, effectiveFrom: "2026-12-26" });
+    expect(bodies[1]).toEqual({ streakDays: 7, awardPoints: 100, minAwardPoints: 50, maxAwardPoints: 200, effectiveFrom: "2026-12-26" });
     expect(bodies[2]).toEqual({ ruleName: "生日双倍", windowType: "birthday_day", multiplierBasisPoints: 20000, minMultiplierBasisPoints: 15000, maxMultiplierBasisPoints: 30000, effectiveFrom: "2026-12-26" });
     expect(text("config-saved-notice")).toBe("已提交，等另一位同事在结算配置中心复核转正");
   });

@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.CustomerTerms;
@@ -308,7 +308,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
 
     private boolean mayRefund(List<Holding> holdings, String permission, String domain, String projectId) {
         return holdings.stream().filter(h -> permission.equals(h.permissionCode()))
-                .anyMatch(h -> refunds.classify(domain, 1, h.userId(), null, projectId) == RefundTier.WITHIN_LIMIT);
+                .anyMatch(h -> refunds.classify(domain, 1, h.userId(), projectId) == RefundTier.WITHIN_LIMIT);
     }
 
     private List<String> servicePayCode(String projectId) {

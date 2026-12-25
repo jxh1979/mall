@@ -1,4 +1,4 @@
-// 文件版本：V1.22
+// 文件版本：V1.23
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1415,6 +1415,10 @@ export const FIELD_LABELS: Record<string, string> = {
   day_sold_min: "到访当天已售满（张）",
   at_time: "试算时刻",
   day_sold: "试算当天已售张数",
+  // 第 1138 条：多人票价资格规则里的满几人可用与上下限。
+  min_people: "满几人可用（人）",
+  min_people_lower: "满几人可用下限（人）",
+  min_people_upper: "满几人可用上限（人）",
   confidence_score: "置信度",
   config: "配置",
   config_group: "配置分组",
@@ -3875,7 +3879,6 @@ export const VALUE_LABELS: Record<string, string> = {
   reconciliation_difference_review_submitted: "对账差异已提交复核",
   reconciliation_stage_limit_saved: "对账差异停留时限已保存",
   refund_limit_saved: "退款额度已提交",
-  refund_rule_saved: "退款规则已提交",
   risk_alert_created: "风险告警已创建",
   risk_alert_resolved: "风险告警已处理",
   // 第十八批 BC 段 369-R2：异常预警页（ADM-RISK-002）三个动作的结果名。

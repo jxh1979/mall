@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.common.api.ApiException;
 
@@ -720,13 +720,13 @@ public class TicketingService {
         );
     }
 
-    /** ROOT-03-R27：客人此刻买某票种的价格（基础价、命中资格价、最终价），供票种列表展示「我的价格」。visitDate 为空＝票种当前营业日。 */
+    /** ROOT-03-R27：客人此刻买 1 张某票种的价格（基础价、命中资格价、最终价），供票种列表展示「我的价格」。visitDate 为空＝票种当前营业日。 */
     public TicketPricingService.CustomerPrice quoteCustomerPrice(String ticketTypeId, java.time.LocalDate visitDate,
             String salesChannel, java.util.Set<String> eligibleVariants) {
         TicketTypeRecord ticketType = repository.findTicketTypeById(operations.requireText(ticketTypeId, "ticket_type_id"))
                 .orElseThrow(() -> ApiException.notFound("TICKET_TYPE_NOT_FOUND", "票种不存在或已被删除"));
         return pricingService.resolveCustomerPrice(ticketType,
-                visitDate == null ? orderService.saleBusinessDate(ticketType) : visitDate, salesChannel, eligibleVariants);
+                visitDate == null ? orderService.saleBusinessDate(ticketType) : visitDate, salesChannel, eligibleVariants, 1);
     }
 
     /** ROOT-03-R4：客人本人订单发起在线付款（金额＝待付金额，服务端定）。 */
@@ -959,6 +959,11 @@ public class TicketingService {
                 .toList();
     }
 
+    /** 1138-R6 门票守则：该票种在售的、要几张票才凑够人数的多人票价里，最少满几人；没有为空。 */
+    public java.util.Optional<Integer> combinedGroupMinPeople(String ticketTypeId) {
+        return pricingService.combinedGroupMinPeople(ticketTypeId);
+    }
+
     public String resolveBarName(String barId) {
         return catalogService.resolveBarName(barId);
     }
@@ -1088,7 +1093,11 @@ public class TicketingService {
         return transferService.listOutgoing(customerId);
     }
 
-    /** AUD-077 我的票(持有人视角):holder=me 的全部 slot(自购未转+受赠),含转赠中("transferring")标记。 */
+    /**
+     * AUD-077 我的票(持有人视角):holder=me 的全部 slot(自购未转+受赠),含转赠中("transferring")标记。
+     * 第 1138 条 1138-R7（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：只能同场次入场而没来的人份，场次结束后给客人返回 forfeited；库里不改——
+     * BSM:809「转赠动作本身不因此被阻止」。
+     */
     public List<CustomerTicketResponse> listCustomerHeldTickets(String customerId) {
         String me = operations.requireText(customerId, "customer_id");
         List<CustomerTicketResponse> out = new java.util.ArrayList<>();
@@ -1099,8 +1108,12 @@ public class TicketingService {
                     .map(TicketTypeRecord::ticketName).orElse(null);
             String transferState = repository.existsPendingTransferForSlot(holder.parentTicketId(), holder.slotIndex())
                     ? "transferring" : null;
-            for (IssuedEntitlementRecord e : repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex())) {
-                out.add(CustomerTicketResponse.ofWithTransfer(e, ticketName, ticketNo, transferState));
+            List<IssuedEntitlementRecord> entitlements = repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex());
+            boolean missed = parent != null && parent.sameSessionBound() && entitlements.stream().allMatch(e -> e.usedTimes() == 0)
+                    && repository.findFirstSession(parent.id()).filter(session -> session.endedAt(java.time.Instant.now())).isPresent();
+            for (IssuedEntitlementRecord e : entitlements) {
+                out.add(CustomerTicketResponse.ofWithTransfer(e, ticketName, ticketNo, transferState,
+                        missed && "active".equals(e.status()) ? "forfeited" : e.status()));
             }
         }
         return out;

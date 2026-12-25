@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -421,6 +421,98 @@ class KioskEntitlementClaimJdbcTests {
         expectRejected("kec-ah238-p3-", park + "-3", deviceRow, "MULTI_PERSON_CROSS_SESSION_FORBIDDEN");
     }
 
+    // 第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778「必须在同一场次内核销（一个场次＝一次开门到关门；同一场次内不同人可在
+    // 不同时间分别入场……）」）：同单 4 张单人票按满 4 人的多人票价买，第 1 张 1 月 15 日 22:00 入场后 4 张首场次键都是该营业日、只有第 1 张有首次使用时刻；
+    // 第 2 张次日 01:00 照放；第 3 张次日 22:00 拒绝、不扣次。没按多人票价买的同样 4 张，次日照放。修前只写第 1 张的键，键断言即红。
+    @Test
+    void groupPricedSingleTicketsMustShareOneSession() throws Exception {
+        String deviceRow = openSession2031("kec-gi1138a-");
+        String group = seedGroupOrder("g", 4, 1, 1, 4);
+        String plain = seedGroupOrder("p", 4, 1, 1, null);
+        at2031(15, 22, 0);
+        verifyOk("kec-gi1138a-g1-", group + "-1-1", deviceRow);
+        verifyOk("kec-gi1138a-p1-", plain + "-1-1", deviceRow);
+        assertThat(jdbc.queryForList("SELECT first_session_key || '/' || (first_used_at IS NOT NULL) FROM ticket_instances WHERE order_id = ?"
+                + " ORDER BY seq_in_order", String.class, "order_" + group))
+                .containsExactly("2031-01-15/true", "2031-01-15/false", "2031-01-15/false", "2031-01-15/false");
+        at2031(16, 1, 0);
+        verifyOk("kec-gi1138a-g2-", group + "-2-1", deviceRow);
+        at2031(16, 22, 0);
+        expectRejected("kec-gi1138a-g3-", group + "-3-1", deviceRow, "MULTI_PERSON_CROSS_SESSION_FORBIDDEN");
+        assertThat(usedTimes(group + "-3-1")).isZero();
+        verifyOk("kec-gi1138a-p2-", plain + "-2-1", deviceRow);
+    }
+
+    // 1138-R4（BSM:778 只要求每张双人票自己同场次）：双人票自己就够满 2 人的，同单两张各用各的——第 2 张不被写键、次日照放；多人票价要满 4 人的，两张双人票
+    // 才凑够，第 2 张次日拒绝。修前后一种照放，断言即红。
+    @Test
+    void twoPersonTicketsThatAlreadyMeetTheMinimumStayIndependent() throws Exception {
+        String deviceRow = openSession2031("kec-gi1138b-");
+        String enough = seedGroupOrder("d2", 2, 2, 1, 2);
+        String combined = seedGroupOrder("d4", 2, 2, 1, 4);
+        at2031(15, 22, 0);
+        verifyOk("kec-gi1138b-e1-", enough + "-1-1", deviceRow);
+        verifyOk("kec-gi1138b-c1-", combined + "-1-1", deviceRow);
+        assertThat(jdbc.queryForObject("SELECT first_session_key FROM ticket_instances WHERE id = ?", String.class, "ti_" + enough + "-2")).isNull();
+        at2031(16, 22, 0);
+        verifyOk("kec-gi1138b-e2-", enough + "-2-1", deviceRow);
+        expectRejected("kec-gi1138b-c2-", combined + "-2-1", deviceRow, "MULTI_PERSON_CROSS_SESSION_FORBIDDEN");
+    }
+
+    // 1138-R4（操作员 2026-12-25「和双人票、团队票一个规矩」；BSM:800「该票所含的各项权益（各酒吧入场……）只能在完成检票环节所在的那一个场次内核销」；
+    // BSM:780「剩余入场次数跨场次保留」；BSM:800「上述按对应规则办理的延期或补偿，不受本条场次终结的限制」）：按多人票价买的单人通票第一晚用了甲酒吧，次日
+    // 去乙酒吧拒绝（修前照放，断言即红）；补偿补发的那条次日照放、不改首场次；3 次票第一次入场后，次日第二次照放。
+    @Test
+    void groupPricedPassCannotUseItsOtherBarNextSession() throws Exception {
+        String deviceRow = openSession2031("kec-gi1138c-");
+        String pass = seedGroupOrder("pass", 4, 1, 1, 4);
+        String multi = seedGroupOrder("mt", 2, 1, 3, 2);
+        String barB = "bar_kecb_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id)"
+                + " VALUES (?, '乙酒吧', 'bar', 'active', now(), now(), ?)", barB, f.projectId);
+        copyEntitlement(pass + "-1-1", pass + "-1-b", barB, null);
+        jdbc.update("INSERT INTO amusement_park_wide_faults (id, project_id, status, reason, initiated_by, initiated_role, initiated_at)"
+                + " VALUES (?, ?, 'lifted', '入口系统故障', 'seed_kec', 'amusement_head', now())", "pwf_" + s, f.projectId);
+        jdbc.update("INSERT INTO amusement_fault_compensation_batches (id, fault_id, project_id, status, reason, bearer_company_id,"
+                + " validity_days, window_from, window_to, initiated_by, initiated_role, initiated_at)"
+                + " VALUES (?, ?, ?, 'issued', '入口系统故障', 'le_kec', 365, now(), now(), 'seed_kec', 'amusement_head', now())",
+                "afcb_" + s, "pwf_" + s, f.projectId);
+        jdbc.update("INSERT INTO amusement_fault_compensation_items (id, batch_id, fault_id, project_id, entitlement_id, kind, status)"
+                + " VALUES (?, ?, ?, ?, ?, 'full_reissue', 'issued')", "cmp_" + s, "afcb_" + s, "pwf_" + s, f.projectId, "ent_" + pass + "-1-1");
+        copyEntitlement(pass + "-1-1", pass + "-1-c", barB, "cmp_" + s);
+        at2031(15, 22, 0);
+        verifyOk("kec-gi1138c-a-", pass + "-1-1", deviceRow);
+        verifyOk("kec-gi1138c-m1-", multi + "-1-1", deviceRow);
+        at2031(16, 22, 0);
+        verifyOk("kec-gi1138c-m2-", multi + "-1-1", deviceRow);
+        staff = kiosk(new StaffRequestFixture(jdbc).staff("usr_kec_staffb_" + s, "staff", f.projectId, barB, "verification.execute"));
+        mockMvc.perform(put("/api/v1/terminals/devices/" + deviceRow + "/merchant").with(admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "idempotency_key", "kec-gi1138c-merchantb-" + s, "merchant_id", barB, "reason", "一体机改到乙酒吧"))))
+                .andExpect(status().isOk());
+        expectRejected("kec-gi1138c-b-", pass + "-1-b", deviceRow, "MULTI_PERSON_CROSS_SESSION_FORBIDDEN");
+        verifyOk("kec-gi1138c-c-", pass + "-1-c", deviceRow);
+        // 用过补偿补发的那条，首场次键不改到次日，剩下的乙酒吧原权益仍不能次日用。
+        expectRejected("kec-gi1138c-b2-", pass + "-1-b", deviceRow, "MULTI_PERSON_CROSS_SESSION_FORBIDDEN");
+    }
+
+    // 1138-R4（ENUM:46 票面有效期只拦开新场次；BSM:778「同一场次内不同人可在不同时间分别入场」）：票面当晚 23:30 到点，同伴 22:00 已入场，朋友次日 01:00
+    // 首入照放；没有同伴入场的过期票仍 409 ENTITLEMENT_EXPIRED。修前朋友也被当过期票拒绝，断言即红。
+    @Test
+    void groupPricedFriendEntersAfterValidToWhileSessionIsOpen() throws Exception {
+        String deviceRow = openSession2031("kec-gi1138d-");
+        String group = seedGroupOrder("g", 4, 1, 1, 4);
+        String alone = seedGroupOrder("a", 4, 1, 1, 4);
+        jdbc.update("UPDATE issued_entitlements SET valid_to = ? WHERE order_id IN (?, ?)",
+                java.sql.Timestamp.from(LocalDate.of(2031, 1, 15).atTime(23, 30).atZone(ZoneId.systemDefault()).toInstant()),
+                "order_" + group, "order_" + alone);
+        at2031(15, 22, 0);
+        verifyOk("kec-gi1138d-g1-", group + "-1-1", deviceRow);
+        at2031(16, 1, 0);
+        verifyOk("kec-gi1138d-g2-", group + "-2-1", deviceRow);
+        expectRejected("kec-gi1138d-a1-", alone + "-1-1", deviceRow, "ENTITLEMENT_EXPIRED");
+    }
+
     // 第十八批 AH 段第 239 条 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，
     // 其全部权益的可用窗口收窄为该场次……该场次内可不限次数进出」）：本场已核这家酒吧入场后票面有效期到点，一体机员工按蛇形键再核入场放行
     // （success/session_reentry）、预检放行、核赠饮成功；把本场核销挪到上一营业日（模拟新场次）后再核入场 409 ENTITLEMENT_EXPIRED。
@@ -801,6 +893,62 @@ class KioskEntitlementClaimJdbcTests {
                     null, null, null, null, parent, slot, null, null));
         }
         return code;
+    }
+
+    /** 1138-R4：本综合体营业日 10:00 起、次日 07:00 闭店，所在地时区取本机时区（同 238-R1 用例），并把一体机绑到本吧。 */
+    private String openSession2031(String keyPrefix) throws Exception {
+        approvedBusinessDay(ZoneId.systemDefault());
+        return bindKioskToBar(keyPrefix);
+    }
+
+    private void at2031(int dayOfMonth, int hour, int minute) {
+        at(LocalDate.of(2031, 1, dayOfMonth).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant());
+    }
+
+    /**
+     * 1138-R4：一单 tickets 张入园票，每张 people 人、每人份入园 times 次，2031-01-15 起 3 天有效；minPeople 不空时订单按满几人 8 折的多人票价买。
+     * 父票为「ti_单码-票序」，权益码为「单码-票序-人份」。
+     */
+    private String seedGroupOrder(String tag, int tickets, int people, int times, Integer minPeople) {
+        String code = "kec-" + tag + "-" + s;
+        String typeId = "tt_" + code;
+        jdbc.update("INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, stock_required, status, created_at, updated_at)"
+                + " VALUES (?, '一体机凑人数入园票', 'fixed', FALSE, 'active', now(), now())", typeId);
+        jdbc.update("INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times, default_value_cent, status,"
+                + " created_at, updated_at) VALUES (?, '入园', 'entry', 1, 0, 'active', now(), now())", "et_" + code);
+        Instant now = Instant.now();
+        if (minPeople != null) {
+            ticketingRepository.savePriceRule(new TicketPriceRuleRecord("pr_" + code, typeId, "group", "derive_from_calendar_price", null, null, null,
+                    java.math.BigDecimal.valueOf(80), null, "CNY", "active", Map.of("min_people", minPeople), now, now));
+        }
+        ticketingRepository.saveTicketOrder(new TicketOrderRecord(
+                "order_" + code, "ON-" + code, "cust_" + code, typeId, minPeople == null ? null : "pr_" + code, tickets, LocalDate.now(), "web",
+                null, 0L, null, 0L, 0L, "CNY", "paid", "issued", "created", now, now, null, null, null, f.projectId));
+        Instant from = LocalDate.of(2031, 1, 15).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        for (int ticket = 1; ticket <= tickets; ticket++) {
+            String parent = "ti_" + code + "-" + ticket;
+            ticketingRepository.saveTicketInstance(new TicketInstanceRecord(parent, "T-" + code + "-" + ticket, "order_" + code, typeId, ticket,
+                    people, times, null, null, "active", null, null, now, now));
+            for (int slot = 1; slot <= people; slot++) {
+                String entitlement = code + "-" + ticket + "-" + slot;
+                ticketingRepository.saveIssuedEntitlement(new IssuedEntitlementRecord(
+                        "ent_" + entitlement, entitlement, typeId, "order_" + code, "et_" + code, "entry",
+                        bar, null, null, times, 0, 0L, "active", from, from.plusSeconds(3 * 86_400), now, now, 1, null,
+                        null, null, null, null, parent, slot, null, null));
+            }
+        }
+        return code;
+    }
+
+    /** 1138-R4：照 source 那条权益再给同一人份一条，提供方 merchant，compensation 不空为补偿补发行。 */
+    private void copyEntitlement(String source, String code, String merchant, String compensation) {
+        jdbc.update("""
+                INSERT INTO issued_entitlements (id, entitlement_code, ticket_type_id, order_id, entitlement_template_id, entitlement_type, merchant_id,
+                    total_times, used_times, value_amount_cent, status, valid_from, valid_to, created_at, updated_at, num_people, parent_ticket_id,
+                    slot_index, compensation_item_id)
+                SELECT ?, ?, ticket_type_id, order_id, entitlement_template_id, entitlement_type, ?, 1, 0, 0, 'active', valid_from, valid_to,
+                    created_at, updated_at, 1, parent_ticket_id, slot_index, ? FROM issued_entitlements WHERE id = ?
+                """, "ent_" + code, code, merchant, compensation, "ent_" + source);
     }
 
     /** 196-R1：入园权益（无酒吧，订单锁定本综合体；归属本吧以过员工商户范围），总次数 times。 */

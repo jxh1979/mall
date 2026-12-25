@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -111,6 +111,43 @@ class CustomerTicketChannelLinkJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.items[?(@.id == '" + orderId + "')].sales_channel").value("meituan"));
         mockMvc.perform(get("/api/v1/customer/my-tickets").header("X-Terminal-Type", "miniapp").header("X-Customer-Token", f.token))
                 .andExpect(jsonPath("$.data.items.length()").value(1));
+    }
+
+    /**
+     * 第 1138 条 1138-R7（操作员 2026-12-25「场次结束没来的作废」；ENUM:41「已作废」；BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单两张，第 1 张用过、
+     * 第 2 张只有首场次键——场次没结束两张都是有效；场次结束后第 2 张显示作废、第 1 张不变；双人票没来的那一人份同样，库里状态都不改。修前一直是有效，断言即红。
+     */
+    @Test
+    void noShowTicketOfEndedSharedSessionShowsForfeited() throws Exception {
+        String today = LocalDate.now(com.complex.platform.common.LocalZone.ID).toString();
+        String past = LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString();
+        String pair = f.createOrderId(2);
+        f.payWithStoredValue(pair, null).andExpect(status().isOk());
+        jdbc.update("UPDATE ticket_type_entitlements SET num_people = 2 WHERE ticket_type_id = ?", f.ticketTypeId);
+        String couple = f.createOrderId(1);
+        f.payWithStoredValue(couple, null).andExpect(status().isOk());
+        for (String order : List.of(pair, couple)) {
+            String came = jdbc.queryForObject("SELECT e.id FROM issued_entitlements e JOIN ticket_instances t ON t.id = e.parent_ticket_id"
+                    + " WHERE e.order_id = ? ORDER BY t.seq_in_order, e.slot_index LIMIT 1", String.class, order);
+            String absent = jdbc.queryForObject("SELECT id FROM issued_entitlements WHERE order_id = ? AND id <> ?", String.class, order, came);
+            jdbc.update("UPDATE issued_entitlements SET total_times = 2, used_times = 1 WHERE id = ?", came);
+            jdbc.update("UPDATE ticket_instances SET first_used_at = now() WHERE id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?)", came);
+            jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE order_id = ?", today, order);
+            assertThat(ticketStatus(came)).isEqualTo("active");
+            assertThat(ticketStatus(absent)).isEqualTo("active");
+            jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE order_id = ?", past, order);
+            assertThat(ticketStatus(absent)).isEqualTo("forfeited");
+            assertThat(ticketStatus(came)).isEqualTo("active");
+            assertThat(jdbc.queryForObject("SELECT status FROM issued_entitlements WHERE id = ?", String.class, absent)).isEqualTo("active");
+        }
+    }
+
+    private String ticketStatus(String entitlementId) throws Exception {
+        String body = mockMvc.perform(get("/api/v1/customer/my-tickets").header("X-Terminal-Type", "miniapp").header("X-Customer-Token", f.token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        List<String> found = com.jayway.jsonpath.JsonPath.read(body, "$.data.items[?(@.id == '" + entitlementId + "')].status");
+        assertThat(found).hasSize(1);
+        return found.getFirst();
     }
 
     @Test

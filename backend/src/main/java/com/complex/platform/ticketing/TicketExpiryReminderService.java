@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -102,13 +102,19 @@ public class TicketExpiryReminderService {
         }
     }
 
-    /** 本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（客人会话由控制器校验）。 */
+    /** 本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（客人会话由控制器校验）；1138-R7：没来而场次已结束的不提醒。 */
     public List<Reminder> remindersFor(String customerId) {
         Instant now = Instant.now();
         Map<String, Integer> hoursByProject = new HashMap<>();
         List<Reminder> out = new ArrayList<>();
         for (TicketSlotHolderRecord holder : repository.listSlotHoldersByHolder(customerId)) {
-            for (IssuedEntitlementRecord e : repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex())) {
+            List<IssuedEntitlementRecord> entitlements = repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex());
+            if (entitlements.stream().allMatch(e -> e.usedTimes() == 0)
+                    && repository.findTicketInstanceById(holder.parentTicketId()).filter(TicketInstanceRecord::sameSessionBound).isPresent()
+                    && repository.findFirstSession(holder.parentTicketId()).filter(session -> session.endedAt(now)).isPresent()) {
+                continue;
+            }
+            for (IssuedEntitlementRecord e : entitlements) {
                 if (e.usedTimes() > 0 || !"active".equals(e.status()) || e.validTo() == null || !e.validTo().isAfter(now)) {
                     continue;
                 }

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -281,15 +281,9 @@ class BarServiceTests {
                 return Optional.of(new com.complex.platform.finance.RefundAuthorityLimitRecord(
                         "perm", st, sid, dom, cap, pid, "active", ts, ts));
             }
-            @Override public boolean isAutoRuleEnabled(String dom, String type, String pid) { return false; }
             @Override public com.complex.platform.finance.RefundAuthorityLimitRecord saveLimit(
                     com.complex.platform.finance.RefundAuthorityLimitRecord l) { return l; }
             @Override public List<com.complex.platform.finance.RefundAuthorityLimitRecord> listLimits(String projectId) {
-                return List.of();
-            }
-            @Override public com.complex.platform.finance.RefundAutoRuleRecord saveRule(
-                    com.complex.platform.finance.RefundAutoRuleRecord r) { return r; }
-            @Override public List<com.complex.platform.finance.RefundAutoRuleRecord> listRules(String projectId) {
                 return List.of();
             }
         };

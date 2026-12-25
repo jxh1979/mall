@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -269,6 +269,19 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         Map<String, Object> miss = reward(dayBefore);
         assertThat(((Number) miss.get("birthday_multiplier_bp")).longValue()).isEqualTo(10_000L);
         assertThat(((Number) miss.get("points")).longValue()).isEqualTo(45L);
+    }
+
+    /** 1157-R1（BSM:831「生日当天的消费积分适用生日倍率」；裁决 DEC-R8-97-13）：12 月 20 日生日，12 月 5 日付 1000 元，每 10 元 1 分，得 100 分。修前「生日当月」的规则照样乘 2、得 200 分：断言红。 */
+    @Test
+    void birthdayMonthNoLongerDoubles() {
+        Instant paid = Instant.parse("2036-12-05T04:00:00Z");
+        rules(paid.minus(1, ChronoUnit.DAYS), 1_000L, null);
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status) VALUES(?,'生日双倍','birthday_month',20000,'active')", "br1_" + s);
+        String bill = bill(customer("133" + digits(), LocalDate.of(1990, 12, 20)), 100_000L, true, paid, paid);
+
+        rewards.tryCreateForBarBill(bill);
+
+        assertThat(versions(bill)).isEqualTo("等级 10000 null，生日 10000 null，积分 100");
     }
 
     /** 1136-R5（BSM:831「以支付成功时点判定并随订单锁定，同时保存适用时点和规则版本」；BSM:521「已发生的业务一律按当时生效的版本计算」）：生日当天付款，次日等级倍率、

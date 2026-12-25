@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -147,6 +147,24 @@ class KioskTicketSaleJdbcTests {
                 .andExpect(jsonPath("$.data.items[0].buyer_phone").value(f.phone.substring(0, 3) + "****" + f.phone.substring(7)));
     }
 
+    /**
+     * 第 1138 条 1138-R2（BSM:756「选择最终价格最低的一项。订单保存……全部命中资格价」，不分在哪里买）：会员价 8 折、满 4 人多人票价 75 折——会员买 2 张按 8 折并存命中资格价；
+     * 没注册的手机号买 2 张按公开价，买 4 张按多人票价。修前一体机一律收公开价：第一条金额断言即红。
+     */
+    @Test
+    void kioskChargesTheLowestPriceTheBuyerQualifiesFor() throws Exception {
+        String member = priceRule("member", 80, "{}");
+        String group = priceRule("group", 75, "{\"min_people\": 4, \"min_people_lower\": 2, \"min_people_upper\": 20}");
+        switchTicketing(true);
+        String memberOrder = kioskOrder(f.phone, 2, 12800);
+        assertThat(orderRule(memberOrder)).isEqualTo(member);
+        assertThat(jdbc.queryForList("SELECT jsonb_array_elements(price_hits)->>'rule_id' FROM ticket_orders WHERE id = ?", String.class, memberOrder))
+                .containsExactly(member);
+        String unregistered = "139" + f.phone.substring(3);
+        assertThat(orderRule(kioskOrder(unregistered, 2, 16000))).isNull();
+        assertThat(orderRule(kioskOrder(unregistered, 4, 24000))).isEqualTo(group);
+    }
+
     @Test
     void kioskSaleNeedsTicketingKioskOnBothSidesReasonAndOwnBarSingleTicket() throws Exception {
         RequestPostProcessor atKiosk = kiosk(seller);
@@ -245,12 +263,38 @@ class KioskTicketSaleJdbcTests {
                 .andExpect(status().isOk());
     }
 
+    private String priceRule(String variant, int discount, String eligibility) {
+        String id = "price_rule_kts_" + variant + "_" + s;
+        jdbc.update("INSERT INTO ticket_price_rules (id, ticket_type_id, variant_type, price_mode, discount_rate, status, eligibility_rule, created_at, updated_at)"
+                + " VALUES (?, ?, ?, 'derive_from_calendar_price', ?, 'active', ?::jsonb, now(), now())", id, ticketA, variant, discount, eligibility);
+        return id;
+    }
+
+    /** 发绑定码后在一体机上买酒吧 A 的票，断言应收金额，返回订单号。 */
+    private String kioskOrder(String phone, int quantity, int amountCent) throws Exception {
+        RequestPostProcessor atKiosk = kiosk(seller);
+        mockMvc.perform(post("/api/v1/ticketing/kiosk-bind-codes").with(atKiosk).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("phone", phone))))
+                .andExpect(status().isOk());
+        return CustomerTicketPaymentFixture.read(order(atKiosk, "kts-price-" + java.util.UUID.randomUUID(), ticketA, barA, "kiosk", phone, "补票", quantity)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(amountCent)), "$.data.id");
+    }
+
+    private String orderRule(String order) {
+        return jdbc.queryForObject("SELECT price_rule_id FROM ticket_orders WHERE id = ?", String.class, order);
+    }
+
     private ResultActions order(RequestPostProcessor who, String key, String ticketType, String barId, String channel, String phone,
             String reason) throws Exception {
+        return order(who, key, ticketType, barId, channel, phone, reason, 1);
+    }
+
+    private ResultActions order(RequestPostProcessor who, String key, String ticketType, String barId, String channel, String phone,
+            String reason, int quantity) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", key);
         body.put("ticket_type_id", ticketType);
-        body.put("quantity", 1);
+        body.put("quantity", quantity);
         body.put("sales_channel", channel);
         body.put("buyer_phone", phone);
         body.put("sms_code", "000000");

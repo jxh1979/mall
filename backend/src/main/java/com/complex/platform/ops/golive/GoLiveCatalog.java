@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.util.List;
 import java.util.Set;
@@ -53,7 +53,7 @@ final class GoLiveCatalog {
             auto(SALES, "industry_rates", "各业态积分和成长值的获取率", "「门票积分配置」的「商户业态积分获取率」和「商户业态成长值规则」，排在全国积分参数生效之后",
                     "会员运营或财务提交，积分结算中心和顶层平台公司终审", "ADM-TKT-004"),
             auto(SALES, "member_levels", "会员等级的门槛和倍率", "「会员等级与忠诚度」：升级门槛、积分倍率、生日倍率和连续签到奖励，都连同上限和下限；"
-                    + "连续签到奖励的综合体编号要留空；" + REVIEWED, "全国会员运营负责人", "ADM-CUS-004"),
+                    + REVIEWED, "全国会员运营负责人", "ADM-CUS-004"),
             auto(SALES, "ticket_service_fee", "门票综合服务费", "「结算配置中心」的「门票综合服务费」，连同上限和下限", "财务提交，娱乐平台公司负责人确认", "ADM-STL-001"),
             auto(SALES, "entitlement_prices", "票内权益的内部结算价", "「内部结算价目录」；通票的赠送权益预估成本在「结算配置中心」", "提供商品的商户提交，域主管公司审批",
                     "ADM-STL-003", "ADM-STL-001"),

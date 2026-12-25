@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -31,6 +31,8 @@ class KioskTicketApiTest {
         path == "/api/v1/ticketing/kiosk-bind-codes" -> """{"phone_masked":"138****8000"}"""
         path == "/api/v1/ticketing/orders" && method == "POST" ->
           """{"id":"ord_1","order_no":"TO1","quantity":2,"amount_cent":16000,"buyer_phone":"138****8000","pay_status":"unpaid","issue_status":"not_issued","status":"created"}"""
+        path == "/api/v1/ticketing/orders" && exchange.requestURI.rawQuery == "buyer_phone=10000000001" ->
+          """{"items":[{"id":"ord_2","status":"cancelled","close_reason":"timeout"},{"id":"ord_3","status":"cancelled","close_reason":null}]}"""
         path == "/api/v1/ticketing/orders" ->
           """{"items":[{"id":"ord_1","order_no":"TO1","ticket_type_id":"tt_bar_a","quantity":2,"amount_cent":16000,"buyer_phone":"138****8000","pay_status":"paid","issue_status":"issued","status":"created"}]}"""
         path.endsWith("/issue") -> """{"issued_entitlements":[{"entitlement_code":"E1"}]}"""
@@ -75,6 +77,12 @@ class KioskTicketApiTest {
     assertEquals(16000L, order.amountCent)
     assertEquals("paid", found.single().payStatus)
     assertEquals("issued", found.single().issueStatus)
+  }
+
+  /** 第 1145 条（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：订单查询读得到关闭原因，屏上据此写已关闭或已取消。 */
+  @Test
+  fun cancelledOrdersCarryCloseReason() = withServer { api, _ ->
+    assertEquals(listOf("timeout", null), api.listTicketOrdersByPhone("10000000001").map { it.closeReason })
   }
 
   /** 第 476 条 476-R3（ENUM:148「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）：订单查询里待付的订单继续收款前就带出所买票种的故障提示。 */

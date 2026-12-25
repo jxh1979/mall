@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.AmusementEntryRequest;
@@ -575,7 +575,8 @@ public class TicketVerificationService {
     /**
      * AUD-066 多人票同场次核销守卫（用户口径）：同一父票的各人份额必须在同一场次内核销——
      * 同场次内不同人可不同时间分别入场（不要求同一时刻），但不能跨场次/日期。
-     * 无父票（存量/直发手造）或单人票（父票 num_people&lt;=1）不约束。
+     * 无父票（存量/直发手造）不约束；单人票只约束几张凑够人数按多人票价买的（第 1138 条 1138-R4；操作员 2026-12-25「这几张必须同一场次用完」）：
+     * 同伴已入场而自己没入场的，以及自己入过场、票面只入场一次的（剩下的别家酒吧入场也不能换场次）；多次票之后的次数与补偿补发不约束。
      * 场次键：优先取 venue 当前 open 场次；无场次配置的票取订单综合体营业日（第十八批 AH 段 238-R1：BSM:800 跨夜场次不按自然日切分）。
      * ponytail：读父票首场次键→比对（读在消费前，写用 COALESCE 写一次）；并发极端下可能双放行两场次，
      *   频度极低、可接受上限；若需强一致改为父票行加锁。
@@ -586,15 +587,16 @@ public class TicketVerificationService {
             return;
         }
         TicketInstanceRecord parent = repository.findTicketInstanceById(parentId).orElse(null);
-        if (parent == null || parent.numPeople() <= 1) {
+        if (parent == null || parent.firstSessionKey() == null || parent.firstSessionKey().equals(sessionKeyFor(entitlement, now))) {
             return;
         }
-        String firstKey = parent.firstSessionKey();
-        if (firstKey != null && !firstKey.equals(sessionKeyFor(entitlement, now))) {
-            throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN",
-                    "多人票各人份额必须在同一场次内核销，不能跨场次/日期");
+        if (parent.sameSessionBound() || (entitlement.compensationItemId() == null
+                && repository.maxEntryTotalTimes(parentId, entitlement.slotIndex()) == 1 && repository.boughtTogether(parent))) {
+            throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN", CROSS_SESSION_MESSAGE);
         }
     }
+
+    static final String CROSS_SESSION_MESSAGE = "多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期";
 
     /**
      * AUD-066 场次键：venue 当前 open 场次 id；无场次配置取订单综合体营业日（无订单按出厂口径）。第十八批 AH 段 238-R1（BSM:800「一个场次＝一次开门到关门；
@@ -615,8 +617,7 @@ public class TicketVerificationService {
         // 抛错回滚本次消费（本方法在 TicketingService.createVerification 的 @Transactional 事务内，回滚 atomicUseEntitlement）。
         // 与 enforceMultiPersonSameSession 的读检查构成「读快拒 + 写原子闸」双闸，封死并发窗口。
         if (repository.markTicketInstanceFirstUse(parentId, sessionKeyFor(entitlement, now), now) == 0) {
-            throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN",
-                    "多人票各人份额必须在同一场次内核销，不能跨场次/日期");
+            throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN", CROSS_SESSION_MESSAGE);
         }
     }
 
@@ -1353,10 +1354,13 @@ public class TicketVerificationService {
     /**
      * 第十八批 AH 段 239-R1（ENUM:46「一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」；BSM:778「同一场次内不同人可在不同时间
      * 分别入场」）：同父票任一人份本场（订单综合体本营业日）已有入场类核销成功。无父票为 false。到期作废作业（TicketingService）同口径。
+     * 1138-R4：同单按多人票价凑的同伴本场已入场（写了本张的首场次键）同样算。
      */
     boolean ticketCheckedInThisSession(IssuedEntitlementRecord entitlement, Instant now) {
         return entitlement.parentTicketId() != null
-                && repository.hasVerifiedTicketEntrySince(entitlement.parentTicketId(), sessionStart(entitlement, now));
+                && (repository.hasVerifiedTicketEntrySince(entitlement.parentTicketId(), sessionStart(entitlement, now))
+                || repository.findTicketInstanceById(entitlement.parentTicketId()).filter(parent -> parent.firstUsedAt() == null
+                        && sessionKeyFor(entitlement, now).equals(parent.firstSessionKey())).isPresent());
     }
 
     /** 239-R1：票面有效期已过且本票本场未检票——有效期只拦开新场次。 */

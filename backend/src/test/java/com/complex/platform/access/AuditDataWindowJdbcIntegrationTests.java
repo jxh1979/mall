@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -336,9 +336,9 @@ class AuditDataWindowJdbcIntegrationTests {
     }
 
     @Test
-    void refundRulesWithoutOccurrenceDateStayVisible() throws Exception {
+    void refundLimitsWithoutOccurrenceDateStayVisible() throws Exception {
         windowAuditor();
-        mockMvc.perform(get("/api/v1/finance/refund-authority/rules").param("project_id", p1).with(auditorRequest))
+        mockMvc.perform(get("/api/v1/finance/refund-authority/limits").param("project_id", p1).with(auditorRequest))
                 .andExpect(status().isOk());
     }
 

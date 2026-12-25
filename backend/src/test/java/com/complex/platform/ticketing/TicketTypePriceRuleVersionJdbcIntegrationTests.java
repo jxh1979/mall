@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -215,6 +215,30 @@ class TicketTypePriceRuleVersionJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT adjustment_amount_cent FROM ticket_price_rules WHERE id = ?", Long.class, member))
                 .isEqualTo(-1000L);
         order(pass, member, 18900);
+    }
+
+    /**
+     * 第 1138 条 1138-R3（BSM:2013「不符合规则不能使用」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：后台下单指定学生票价不带客人 409，指定满 4 人的多人票价买 3 张 409、
+     * 4 张按八折，会员价照旧不核；拒单不占已售数。修前指定学生票价直接 200：状态断言即红。
+     */
+    @Test
+    void adminOrderNamingConditionalPriceMustMeetTheCondition() throws Exception {
+        String pass = comboPass("e");
+        String student = ruleId(priceRule(pass, "student", 90));
+        String group = ruleId(priceRule(pass, "group", 80));
+        String member = ruleId(priceRule(pass, "member", 95));
+        publish(pass).andExpect(status().isOk());
+        approve(reviewOf(pass)).andExpect(status().isOk());
+        salesContract(pass);
+
+        orderRequest(pass, student, 1).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_PRICE_RULE_NOT_ELIGIBLE"))
+                .andExpect(jsonPath("$.message").value("不符合这个价格的使用条件，不能按它下单"));
+        orderRequest(pass, group, 3).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_PRICE_RULE_NOT_ELIGIBLE"));
+        assertThat(jdbc.queryForObject("SELECT sold_quantity FROM ticket_types WHERE id = ?", Integer.class, pass)).isZero();
+        order(pass, group, 4, 63680);
+        order(pass, member, 18905);
     }
 
     /**
@@ -452,8 +476,13 @@ class TicketTypePriceRuleVersionJdbcIntegrationTests {
     private ResultActions priceRule(String type, String variant, int discount, String key) throws Exception {
         return send(post("/api/v1/ticketing/price-rules"), """
                 {"idempotency_key": "%s", "ticket_type_id": "%s", "variant_type": "%s", "price_mode": "derive_from_calendar_price",
-                 "discount_rate": %d, "min_value": 60, "max_value": 95}
-                """.formatted(key, type, variant, discount));
+                 "discount_rate": %d, "min_value": 60, "max_value": 95%s}
+                """.formatted(key, type, variant, discount, !"group".equals(variant) ? ""
+                        : ", \"eligibility_rule\": {\"min_people\": 4, \"min_people_lower\": 2, \"min_people_upper\": 20}"));
+    }
+
+    private static String ruleId(ResultActions created) throws Exception {
+        return JsonPath.read(created.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
     }
 
     private ResultActions archive(String rule) throws Exception {
@@ -504,14 +533,22 @@ class TicketTypePriceRuleVersionJdbcIntegrationTests {
     }
 
     private ResultActions orderRequest(String type, String priceRule) throws Exception {
+        return orderRequest(type, priceRule, 1);
+    }
+
+    private ResultActions orderRequest(String type, String priceRule, int quantity) throws Exception {
         return send(post("/api/v1/ticketing/orders"), """
-                {"idempotency_key": "p297-order-%s", "ticket_type_id": "%s", "quantity": 1, "sales_channel": "admin"%s}
-                """.formatted(UUID.randomUUID(), type, priceRule == null ? "" : ", \"price_rule_id\": \"" + priceRule + "\""));
+                {"idempotency_key": "p297-order-%s", "ticket_type_id": "%s", "quantity": %d, "sales_channel": "admin"%s}
+                """.formatted(UUID.randomUUID(), type, quantity, priceRule == null ? "" : ", \"price_rule_id\": \"" + priceRule + "\""));
     }
 
     /** 票务运营在后台下单（官方后台渠道），断言下单金额，返回订单号。 */
     private String order(String type, String priceRule, int amountCent) throws Exception {
-        String body = orderRequest(type, priceRule).andExpect(status().isOk())
+        return order(type, priceRule, 1, amountCent);
+    }
+
+    private String order(String type, String priceRule, int quantity, int amountCent) throws Exception {
+        String body = orderRequest(type, priceRule, quantity).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         String id = JsonPath.read(body, "$.data.id");
         orders.add(id);

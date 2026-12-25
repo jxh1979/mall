@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,8 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 第 1136 条 1136-R3（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：退款额度与
- * 自动放行规则存成草案、另一人转正后按日生效；第 1135 条 1135-R5（PGM:659「所有业务数据默认按项目隔离」）：两个写口按请求里的综合体核范围。
+ * 第 1136 条 1136-R3（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：退款额度
+ * 存成草案、另一人转正后按日生效；第 1135 条 1135-R5（PGM:659「所有业务数据默认按项目隔离」）：写口按请求里的综合体核范围。
  *
  * <p>prod 档真实网页登录、真实角色、蛇形键，额度够不够用门票、酒吧退款共用的判断核（财务退款不看个人额度，第 1137 条）。夹具随测试事务回滚；预期失败的请求放进保存点发。
  */
@@ -137,15 +138,41 @@ class RefundAuthorityConfigProdHttpTests {
         assertThat(rows.findValuesAsText("limit_amount_cent")).as("列表带全部版本").contains("50000", "500000");
     }
 
-    /** 1136-R3②：停用自动放行规则也要另一人转正——转正前照旧自动放行，转正后不再放行。 */
+    /**
+     * 1162-R1（BSM:806「符合明确例外的退款仍按金额和风险执行授权与复核」；用户 2026-08-09 裁决删掉「既定规则自动退」）：读写两个口、待复核队列那一组、
+     * 库表和权限名称里都没有退款自动放行规则了。修前两个口都是 200：断言红。
+     */
     @Test
-    void disabledRuleWaitsForAnotherPerson() throws Exception {
-        jdbc.update("INSERT INTO refund_auto_rules (id, refund_domain, rule_type, enabled, project_id) VALUES (?, 'finance', 'expired_unused', TRUE, ?)",
-                "rac_rule_" + s, a);
-        JsonNode saved = data(rule(financeA, false, a, today));
-        assertThat(ruleTier()).isEqualTo(RefundTier.RULE_AUTO);
-        data(activate(secondA, "refund_auto_rule", saved.path("id").asText()));
-        assertThat(ruleTier()).isEqualTo(RefundTier.REVIEW_REQUIRED);
+    void refundAutoRulesAreGone() throws Exception {
+        assertThat(isolated(() -> mockMvc.perform(get(RULES).with(financeA))).getResponse().getStatus()).as("读").isEqualTo(404);
+        assertThat(isolated(() -> postJson(financeA, RULES, """
+                {"idempotency_key": "%s", "refund_domain": "ticket", "rule_type": "expired_unused", "enabled": true, "project_id": "%s", "effective_from": "%s"}"""
+                .formatted(key(), a, today))).getResponse().getStatus()).as("写").isEqualTo(404);
+        assertThat(data(mockMvc.perform(get(CONFIG + "/overview").with(financeA))).path("pending_drafts").findValuesAsText("config_group"))
+                .doesNotContain("refund_auto_rule");
+        assertRefused(isolated(() -> activate(secondA, "refund_auto_rule", "none")), 400, "UNKNOWN_CONFIG_TYPE");
+        assertThat(jdbc.queryForObject("SELECT to_regclass('refund_auto_rules') IS NULL", Boolean.class)).as("表已删").isTrue();
+        assertThat(jdbc.queryForList("SELECT permission_name FROM permissions WHERE permission_code LIKE 'refund.authority.%' ORDER BY permission_code", String.class))
+                .containsExactly("创建更新退款自助限额", "查看退款自助限额");
+    }
+
+    /**
+     * 1146-R1（规矩 40「页面、审批原件、导出文件里写到人，一律写『姓名（账号）』」）：额度每行带员工档案姓名，查询人没有员工档案查看权限也带；
+     * 没建档案的账号为空；待复核草案的提交人姓名照旧。修前没有这个字段：断言红。
+     */
+    @Test
+    void limitRowsCarryTheStaffName() throws Exception {
+        limitInUse(50000);
+        for (String[] who : List.of(new String[] {"clerk", "张小满"}, new String[] {"a1", "李会计"})) {
+            jdbc.update("INSERT INTO staff_profiles (id, project_id, user_id, name, company_id, registration_status, status, created_at, updated_at)"
+                    + " VALUES (?, ?, ?, ?, ?, 'approved', 'active', now(), now())", "sp_rac_" + who[0] + s, a, user(who[0]), who[1], a);
+        }
+        data(limit(financeA, user("clerk"), 60000, a, today));
+        data(limit(financeA, user("nofile"), 60000, a, today));
+        List<String> rows = new ArrayList<>();
+        data(mockMvc.perform(get(LIMITS + "?project_id=" + a).with(financeA))).path("items").forEach(row -> rows.add(row.path("subject_id").asText()
+                + "|" + row.path("limit_amount_cent").asText() + "|" + row.path("subject_name").asText("无") + "|" + row.path("updated_by_name").asText("无")));
+        assertThat(rows).contains(user("clerk") + "|50000|张小满|无", user("clerk") + "|60000|张小满|李会计", user("nofile") + "|60000|无|李会计");
     }
 
     /** 1136-R3③：生效日填明天的，转正后当天仍按旧额度，到日才换。 */
@@ -167,7 +194,6 @@ class RefundAuthorityConfigProdHttpTests {
         assertThat(tier(1)).isEqualTo(RefundTier.REVIEW_REQUIRED);
         assertThat(isolated(() -> limit(financeA, user("clerk"), 500000, a, null)).getResponse().getStatus()).isEqualTo(400);
         assertThat(isolated(() -> limit(financeA, user("clerk"), 500000, a, today.minusDays(1))).getResponse().getStatus()).isEqualTo(400);
-        assertThat(isolated(() -> rule(financeA, true, a, null)).getResponse().getStatus()).isEqualTo(400);
     }
 
     /**
@@ -201,7 +227,7 @@ class RefundAuthorityConfigProdHttpTests {
 
     /**
      * 1135-R5：只管甲的存全国的、存乙的都 403，存甲的成功；没带请求编号也先报范围不够；平台管理员、勾了「可以查看全部项目」的能存全国的；
-     * 酒吧商户账号拿着权限码也 403；每次被拒都留失败痕。修前两个写口只核权限码：第一个断言即红。
+     * 酒吧商户账号拿着权限码也 403；每次被拒都留失败痕。修前写口只核权限码：第一个断言即红。
      */
     @Test
     void writersMustReachTheProject() throws Exception {
@@ -209,37 +235,33 @@ class RefundAuthorityConfigProdHttpTests {
         RequestPostProcessor admin = web.staff(user("admin"), "platform_admin", null, null, "refund.authority.manage");
         RequestPostProcessor wide = web.staff(user("wide"), "staff", a, null, "refund.authority.manage");
         jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_" + user("wide"));
-        for (String path : List.of(LIMITS, RULES)) {
-            assertNationwide(isolated(() -> save(financeA, path, null, today)));
-            assertRefused(isolated(() -> save(financeA, path, b, today)), "CROSS_PROJECT_FORBIDDEN");
-            assertNationwide(isolated(() -> postJson(financeA, path, "{}")));
-            data(save(financeA, path, a, today));
-            assertThat(isolated(() -> save(shop, path, a, today)).getResponse().getStatus()).as("酒吧商户账号").isEqualTo(403);
-            data(save(admin, path, null, today));
-            data(save(wide, path, null, today));
-        }
+        assertNationwide(isolated(() -> limit(financeA, user("clerk"), 100, null, today)));
+        assertRefused(isolated(() -> limit(financeA, user("clerk"), 100, b, today)), "CROSS_PROJECT_FORBIDDEN");
+        assertNationwide(isolated(() -> postJson(financeA, LIMITS, "{}")));
+        data(limit(financeA, user("clerk"), 100, a, today));
+        assertThat(isolated(() -> limit(shop, user("clerk"), 100, a, today)).getResponse().getStatus()).as("酒吧商户账号").isEqualTo(403);
+        data(limit(admin, user("clerk"), 100, null, today));
+        data(limit(wide, user("clerk"), 100, null, today));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'refund_authority.change_failed' AND actor_id = ?",
-                Integer.class, user("a1"))).isEqualTo(6);
+                Integer.class, user("a1"))).isEqualTo(3);
     }
 
     /**
-     * 1135-R8：额度与规则列表只给全国通用的加上本人够得着的综合体；指定了够不着的综合体 403；勾了「可以查看全部项目」的都看得到。
+     * 1135-R8：额度列表只给全国通用的加上本人够得着的综合体；指定了够不着的综合体 403；勾了「可以查看全部项目」的都看得到。
      * 修前不带综合体就全给、带了也不核：断言红。
      */
     @Test
     void listsShowOnlyReachableProjects() throws Exception {
         RequestPostProcessor wide = finance("lw", a);
         jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_" + user("lw"));
-        for (String path : List.of(LIMITS, RULES)) {
-            String nationwide = data(save(wide, path, null, today)).path("id").asText();
-            String ofA = data(save(wide, path, a, today)).path("id").asText();
-            String ofB = data(save(wide, path, b, today)).path("id").asText();
-            assertThat(ids(financeA, path)).as(path).contains(nationwide, ofA).doesNotContain(ofB);
-            assertThat(ids(financeA, path + "?project_id=" + a)).contains(nationwide, ofA).doesNotContain(ofB);
-            assertRefused(isolated(() -> mockMvc.perform(get(path + "?project_id=" + b).with(financeA))), "CROSS_PROJECT_FORBIDDEN");
-            assertThat(ids(wide, path)).contains(nationwide, ofA, ofB);
-            assertThat(ids(wide, path + "?project_id=" + b)).contains(nationwide, ofB).doesNotContain(ofA);
-        }
+        String nationwide = data(limit(wide, user("clerk"), 100, null, today)).path("id").asText();
+        String ofA = data(limit(wide, user("clerk"), 100, a, today)).path("id").asText();
+        String ofB = data(limit(wide, user("clerk"), 100, b, today)).path("id").asText();
+        assertThat(ids(financeA, LIMITS)).contains(nationwide, ofA).doesNotContain(ofB);
+        assertThat(ids(financeA, LIMITS + "?project_id=" + a)).contains(nationwide, ofA).doesNotContain(ofB);
+        assertRefused(isolated(() -> mockMvc.perform(get(LIMITS + "?project_id=" + b).with(financeA))), "CROSS_PROJECT_FORBIDDEN");
+        assertThat(ids(wide, LIMITS)).contains(nationwide, ofA, ofB);
+        assertThat(ids(wide, LIMITS + "?project_id=" + b)).contains(nationwide, ofB).doesNotContain(ofA);
     }
 
     // ───────── 夹具 ─────────
@@ -270,16 +292,6 @@ class RefundAuthorityConfigProdHttpTests {
                 .formatted(key(), staff, cent, quoted(project), quoted(from)));
     }
 
-    private ResultActions rule(RequestPostProcessor who, boolean enabled, String project, LocalDate from) throws Exception {
-        return postJson(who, RULES, """
-                {"idempotency_key": "%s", "refund_domain": "finance", "rule_type": "expired_unused", "enabled": %s, "project_id": %s,
-                 "effective_from": %s}""".formatted(key(), enabled, quoted(project), quoted(from)));
-    }
-
-    private ResultActions save(RequestPostProcessor who, String path, String project, LocalDate from) throws Exception {
-        return path.equals(LIMITS) ? limit(who, user("clerk"), 100, project, from) : rule(who, true, project, from);
-    }
-
     private static String quoted(Object value) {
         return value == null ? "null" : "\"" + value + "\"";
     }
@@ -289,11 +301,7 @@ class RefundAuthorityConfigProdHttpTests {
     }
 
     private RefundTier tier(long cent) {
-        return refunds.classify("ticket", cent, user("clerk"), null, a);
-    }
-
-    private RefundTier ruleTier() {
-        return refunds.classify("finance", 1, null, "expired_unused", a);
+        return refunds.classify("ticket", cent, user("clerk"), a);
     }
 
     private List<String> limits() {
@@ -315,7 +323,11 @@ class RefundAuthorityConfigProdHttpTests {
     }
 
     private void assertRefused(MvcResult result, String code) throws Exception {
-        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(403);
+        assertRefused(result, 403, code);
+    }
+
+    private void assertRefused(MvcResult result, int status, String code) throws Exception {
+        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(status);
         assertThat(body(result).path("detail_code").asText()).isEqualTo(code);
     }
 

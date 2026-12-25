@@ -1,10 +1,10 @@
-# 票务通票、权益、核销与结算开发设计 V0.22
+# 票务通票、权益、核销与结算开发设计 V0.23
 
 > **核销口径**：核销记录只有成功／拒绝（规则不允许）／失败（设备或网络原因）／已冲正／待复核／异常六态。检票环节内部扫码即核销，不设先校验、后确认的两次操作，也不设中间态；系统不提供人工放行。
 
 > **口径修订（2026-08-06 R10）：「场次容量」已废止**——BSM「容量控制」条 明确「**只按单个游乐项目的实时在玩人数控制容量，不再按场次/时段或点位/设备另设容量；排队人数不占用容量**」（DEC-R5-2026-08-04-04；R8 用户裁决 D-02）。本文原「场次容量」一律改称「**项目容量（实时在玩人数）**」；双阈值不变（运营容量软上限告警放行、安全容量硬上限阻断并自动停运）。仍按场次/时段或点位/设备维度罗列的页面、接口、组件与字段只作历史结构参考，容量口径一律以本条为准，相关字段待代码轮下线，期间不得据以新增受控维度。
 
-> 版本：V0.22 ｜ 最后更新：2026-12-24 ｜ 覆盖迁移基线：见各小节迁移号（当前仓库最新 V385）｜ 状态：现行
+> 版本：V0.23 ｜ 最后更新：2026-12-25 ｜ 覆盖迁移基线：见各小节迁移号（当前仓库最新 V385）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -168,6 +168,8 @@ erDiagram
 支付时限是全平台统一可配的业务参数，出厂默认 5 分钟，上下限出厂为 1 至 30 分钟。
 
 > **当前实现（第十八批 GC 段第 1101 条，2026-12-24）**：时限和上下限存在 `ticket_qr_refresh_config` 的三列里（`payment_limit_minutes`、`payment_limit_min_minutes`、`payment_limit_max_minutes`），出厂 5、1、30 分钟。有全部项目范围 `ticket.product.manage` 的人和最高权限可以在票务策略页改，保存即生效并留痕（`TicketPaymentLimitService`）。`TicketOrderExpiryJob.closeOverdueUnpaidOrders` 每分钟关一轮，每轮读最新时限，已经下的单也按最新时限算，正好满时限的不关。
+>
+> **当前实现（第十八批 GI 段第 1145 条，2026-12-25）**：`ticket_orders` 加可空列 `close_reason`，超过支付时限自动关单时写 `timeout`，客人或员工撤单、全园停售后到账被拒、出票失败取消的都为空。各端有值写「已关闭」，没有写「已取消」（ENUM:40）。
 
 > **当前实现（第十八批 FK 段第 868 条，2026-12-22）**：`TicketingService.cancelExpiredUnpaidTicketOrders` 不开整批事务，`TicketOrderService.cancelExpiredUnpaidOrders` 每单各开一个事务，单笔失败记日志后继续；关单前向渠道查单出错（超时、网络断）的，这一单本轮不关，下一轮再查（第十八批 GC 段第 1101 条）；`TicketOrderExpiryJob` 有两条定时，各自兜错：`closeOverdueUnpaidOrders` 关超时未付的单，缺省 60000 毫秒一轮（`ticket.order.expiry.scheduled.fixed-delay-ms`）；`processExpiredEntitlements` 处理过期票，固定 300000 毫秒一轮（第十八批 GC 段第 1101 条 1101-R2）。`CustomerOnlinePaymentSettlementJob` 只查创建满 30 秒、不超过 24 小时的付款单，渠道单创建后 23 小时失效（`PaymentGatewayRequest.expiresAt`）。重新发起付款不作废旧付款单，迟到付成的走 `TicketOrderService.confirmPayment` 的金额不符原路待退。接真实支付渠道时必须一并做到的三件事（渠道网络调用移到数据库事务之外且每次 3 秒内超时，渠道单按失效时刻设置，查单超时或网络不通抛异常、不当成没付款）写在 `PaymentGatewayPort` 的说明里。
 
@@ -409,6 +411,7 @@ sequenceDiagram
 - 多人票出票时 `issued_entitlements.num_people` 记录应核销总人数（默认 1）。
 - 每次核销以 `verifiedPeople` 记录本次实际放行人数，累计完成 `num_people` 后该权益置 `used`；未完成人数继续保留在同一场次窗口内。
 - 不允许把同一张多人票拆到不同日期或不同场次；允许同一场次内不同人分别核销。
+- 同一订单按多人票价买、单张票面人数小于 `min_people` 的几张票为一组，第一张入场后都只能在这个场次用。同伴入场时给同组每张票写同一个首场次，只写一次；首场次有值而首次使用时刻为空，表示同伴已开场、自己没来。没来的那张在闭店时按从未检票处理，不能退（第十八批 GI 段第 1138 条 1138-R4、1138-R5，不加列）。
 
 ### 5.3.1 入场三环节、场次窗口与营业兜底
 
@@ -564,7 +567,7 @@ Java/Flyway 主链已经存在；本节只记录现行表的字段缺口，以�
 | `adjustment_amount_cent` | bigint | 按基础价加减金额（分，带符号：负数为减免、正数为加价），只在 `amount_delta` 时有值（V664） |
 | `min_value` / `max_value` | numeric | 派生价的下限、上限（第十八批 GB 段第 1100 条 1100-R10）。单位随 `price_mode`：打折为百分数，固定价和加减金额为分（加减金额带符号）。新人票、学生票、多人票必填，会员价、渠道价可空 |
 | `channel_id` | varchar | 渠道，可为空 |
-| `eligibility_rule` | jsonb | 资格规则；须覆盖并保留全部命中资格，不得把资格压成一个互斥类型 |
+| `eligibility_rule` | jsonb | 资格规则；须覆盖并保留全部命中资格，不得把资格压成一个互斥类型。多人票价必填 `min_people`（满几人可用）、`min_people_lower`、`min_people_upper`，整数、最少 2 人，按票面人数乘张数判（第十八批 GI 段第 1138 条 1138-R1） |
 | `status` | varchar | 规则状态；不承载票务策略六态（六态落在票种上派生，见 §4.1A） |
 
 现行 `ticket_orders` 通过 `price_rule_id`、`dynamic_pricing_rule_id`、`base_amount_cent`、`dynamic_adjustment_cent`、`amount_cent` 和 `sales_channel` 留痕，仓库已删除 `ticket_order_items`，不存在 `ticket_order_items.snapshot_json`。目标价格快照还必须保存最终选中价、规则版本以及多人、新人、学生、会员、渠道、动态等全部命中资格；当前字段不足，须明确作为实现缺口，不能虚构已落地快照列。
@@ -1371,6 +1374,7 @@ com.complex.ticketing
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | §4.2、§5.3、§6.2.1.0/全文版本 | 版本升至 V0.23；第十八批 GI 段：第 1138 条多人票价的「满几人可用」存放与同场次规则；第 1145 条 `ticket_orders` 加 `close_reason` | BSM:2013；BSM:778；BSM:800；ENUM:40；规矩 112、115；待开发清单第 1138、1145 条 |
 | 2026-12-24 | 改 | §4.2/全文版本 | 版本升至 V0.22；第十八批 GC 段第 1101 条：支付时限改由后台配置，缺口说明改为现状；关单与过期票处理拆成两条定时；渠道查单出错的那一轮不关单 | ENUM:40；BSM:521；待开发清单第 1101 条 |
 | 2026-12-24 | 改 | §6.2.1.0/全文版本 | 版本升至 V0.21；第十八批 GB 段第 1100 条 1100-R10：`ticket_price_rules` 字段表补派生价的下限 `min_value`、上限 `max_value` 和单位 | BSM:2013；BSM:521；待开发清单第 1100 条 |
 | 2026-12-22 | 改 | §10.4.1/全文版本 | 版本升至 V0.20；取酒与人工例外放酒须录瓶底标签并与存酒记录核对，两个请求体加必填 `bottle_label_value` | BSM:1074；操作员 2026-12-01 看-22「保留取酒时核对瓶身标签」；待开发清单第 652 条 |
