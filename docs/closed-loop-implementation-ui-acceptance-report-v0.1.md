@@ -11,7 +11,7 @@
 - VISUAL_REGRESSION_BASELINES_TRACKED
 - NO_STALE_UI_ACCEPTANCE_COUNTS
 
-更新时间：2026-12-25T08:35:00.533Z
+更新时间：2026-12-25T09:14:21.755Z
 执行位置：192.168.88.160，`/home/james/complex-management`
 
 ## 1. 本轮闭环结论
@@ -23,7 +23,7 @@
 | 需求矩阵完整实现 | 88/97 | `docs/closed-loop-current-state-snapshot-latest.json` |
 | 完整后台 MVP | 9/9 | `docs/full-admin-mvp-requirements-code-matrix-v0.1.csv` |
 | 完整后台非首批 | 22/22 | `docs/full-admin-remaining-requirements-code-matrix-v0.1.csv` |
-| 后端测试 | 10335 | `backend/target/surefire-reports` |
+| 后端测试 | 10372 | `backend/target/surefire-reports` |
 | Web 单元测试定义 | 2972 | `apps/web/src/**/*.test.*` |
 | Playwright 常规 UI | 49 | `playwright-report/index.html` |
 | Playwright 真实后端 UI | 3（报告缺失，未跑） | `playwright-report-real-backend/index.html` |
@@ -117,7 +117,7 @@
 | backend/src/main/java/com/complex/platform/ticketing/TicketingService.java | 1477 |
 | backend/src/main/java/com/complex/platform/bar/BarService.java | 1438 |
 | backend/src/main/java/com/complex/platform/bar/BarOrderService.java | 1601 |
-| backend/src/main/java/com/complex/platform/bar/BarBillingService.java | 1437 |
+| backend/src/main/java/com/complex/platform/bar/BarBillingService.java | 1432 |
 | backend/src/main/java/com/complex/platform/bar/BarTableSessionService.java | 1127 |
 
 ## 6. 可复跑命令
