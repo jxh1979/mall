@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -108,7 +108,7 @@ const VERIFICATION_RESULT_REASON_LABELS: Record<string, string> = {
   entitlement_used_up: "该权益剩余次数已用完",
   entitlement_used: "该权益剩余次数已用完且当前营业日没有有效激活",
   ticket_instance_refund_in_progress: "该票已被冻结（退款中、已退款或转赠中），不能核销",
-  multi_person_cross_session_forbidden: "多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期",
+  multi_person_cross_session_forbidden: "这张票只能在第一次入场的那个场次内用完，多人票各人份、凑够人数按多人票价买的几张也须在同一场次，不能跨场次/日期",
   entitlement_provider_mismatch: "该权益只能在发放它的商户核销",
   entitlement_not_amusement: "该权益不是游乐类权益",
   entitlement_not_for_project: "该权益未绑定到此游乐项目",
@@ -182,7 +182,7 @@ function selectedLabel(order: TicketOrderRow | undefined) {
   return order?.orderNo ?? order?.id ?? "-";
 }
 
-export function TicketOrdersPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo, focusObjectId }: AdminPageProps) {
+export function TicketOrdersPage({ api, user, setActionResult, setGlobalError, effectivePermissions, navigateTo, focusObjectId }: AdminPageProps) {
   const [orders, setOrders] = React.useState<TicketOrderRow[]>([]);
   const [entitlements, setEntitlements] = React.useState<TicketIssuedEntitlementRow[]>([]);
   const [verifications, setVerifications] = React.useState<TicketVerificationRow[]>([]);
@@ -639,7 +639,7 @@ export function TicketOrdersPage({ api, setActionResult, setGlobalError, effecti
             </>
           )}
         </div>
-        <TicketRefundCasesPanel api={api} effectivePermissions={effectivePermissions} selectedOrderId={selectedOrder?.id}
+        <TicketRefundCasesPanel api={api} currentUserId={user.id} effectivePermissions={effectivePermissions} selectedOrderId={selectedOrder?.id}
           refunds={refunds} busy={busyAction !== ""} runAction={runAction} setFormError={setFormError} />
       </AdminDataState>
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />

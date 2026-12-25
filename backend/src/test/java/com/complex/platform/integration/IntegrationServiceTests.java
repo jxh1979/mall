@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -973,6 +973,13 @@ class IntegrationServiceTests {
 
     // ─── 批6 第三方通票适配（TDD：出票链路动钱动票，先测后行）─────────────────────
 
+    @Test
+    void anUnsellableMappingTargetIsNotSaved() {
+        ticketIssuePort.unmappable = ApiException.conflict("TICKET_PRICE_RULE_NOT_SELLABLE", "该价格规则已下线（存档/待删除），不可下单");
+        assertThatThrownBy(() -> seedTicketTypeMap("prod-gone", "tt_pass", "rule_gone")).isSameAs(ticketIssuePort.unmappable);
+        assertThat(repository.findChannelTicketTypeMapByNaturalKey("mock-provider", "meituan", "prod-gone")).isEmpty();
+    }
+
     private void seedTicketTypeMap(String externalProductId, String ticketTypeId, String priceRuleId) {
         service.saveChannelTicketTypeMap(new IntegrationChannelTicketTypeMapRequest(
                 "map-" + externalProductId, "mock-provider", "meituan", externalProductId, ticketTypeId, priceRuleId));
@@ -1269,6 +1276,12 @@ class IntegrationServiceTests {
         long amountCent = 8800L;
         boolean suspended;
         int refundCount;
+        ApiException unmappable;
+
+        @Override
+        public void requireMappable(String ticketTypeId, String priceRuleId) {
+            if (unmappable != null) throw unmappable;
+        }
 
         public Optional<RejectionResult> rejectSuspendedPayment(IssueCommand command, String sourceId,
                 long amount, String originalPaymentRef, String merchantId) {

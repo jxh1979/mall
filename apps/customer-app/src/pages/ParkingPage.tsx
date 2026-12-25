@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { Alert, Button, Card, Descriptions, Input, List, Popconfirm, Select, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
 
@@ -164,7 +164,8 @@ export function ParkingPage({ service, initialProjectId, initialCode, projectOpe
     }
   });
   const inGrace = Boolean(quote?.graceUntil && new Date(quote.graceUntil) > new Date());
-  const payable = Boolean(quote && (quote.dueCent > 0 || (quote.newVoucherIncluded && !inGrace)));
+  // 第 1261 条（BSM:1436「提前缴费后在离场宽限时限内离场」）：宽限没到时又多出的费不用付，后端也不收。
+  const payable = Boolean(quote && !inGrace && (quote.dueCent > 0 || quote.newVoucherIncluded));
 
   return (
     <Card title="停车缴费" data-testid="parking-page">
@@ -235,7 +236,11 @@ export function ParkingPage({ service, initialProjectId, initialCode, projectOpe
       {quote && payable && !payment ? (
         <Button type="primary" style={{ marginTop: 12 }} onClick={pay} disabled={busy}>{quote.dueCent > 0 ? "去缴费" : "使用抵免券离场"}</Button>
       ) : null}
-      {quote && !payable && !payment ? <Paragraph style={{ marginTop: 12 }}>当前无需缴费</Paragraph> : null}
+      {quote && !payable && !payment ? (
+        <Paragraph style={{ marginTop: 12 }}>
+          {inGrace ? `请在 ${localTime(quote.graceUntil)} 前离场；超过这个时间须补缴。` : "当前无需缴费"}
+        </Paragraph>
+      ) : null}
       {payment?.status === "pending" ? <PaySteps order={payment} busy={busy} run={run} onConfirm={confirm} unavailableTestId="parking-payment-unavailable" /> : null}
       {payment && payment.status === "paid" ? (
         <Paragraph data-testid="parking-grace" style={{ marginTop: 12 }}>

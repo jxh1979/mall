@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -1796,7 +1796,29 @@ class JdbcTicketingRepository implements TicketingRepository {
         if (rowCount == 0) {
             return Optional.empty();
         }
-        return findIssuedEntitlementById(id);
+        // 第 1240 条（BSM:778）：冲正后一次有效核销都没有，也就没有已开启的场次，放开首场次键；凑票的几张一起看、一起放。多人票、凑票里没来的份额已随那一场归集入账的不放；
+        // 单人票照放，再用掉的由到期归集补差额冲回。首次使用时刻不清：BSM:804「一经开始核销……即不可退款」靠它拦。
+        IssuedEntitlementRecord reversed = findIssuedEntitlementById(id).orElseThrow();
+        TicketInstanceRecord ticket = reversed.parentTicketId() == null ? null : findTicketInstanceById(reversed.parentTicketId()).orElse(null);
+        if (ticket != null && ticket.firstSessionKey() != null) {
+            boolean together = boughtTogether(ticket);
+            MapSqlParameterSource scope = new MapSqlParameterSource()
+                    .addValue("ids", (together ? listTicketInstancesByOrderId(ticket.orderId()) : List.of(ticket)).stream()
+                            .map(TicketInstanceRecord::id).toList())
+                    .addValue("shared", together || ticket.numPeople() > 1)
+                    .addValue("now", updatedAt.atOffset(java.time.ZoneOffset.UTC));
+            jdbcTemplate.queryForList("SELECT id FROM ticket_instances WHERE id IN (:ids) ORDER BY seq_in_order, id FOR UPDATE", scope, String.class);
+            jdbcTemplate.update("""
+                    UPDATE ticket_instances SET first_session_key = NULL, updated_at = :now
+                     WHERE id IN (:ids)
+                       AND NOT EXISTS (SELECT 1 FROM issued_entitlements e
+                                        WHERE e.parent_ticket_id IN (:ids)
+                                          AND (e.used_times > 0
+                                               OR :shared AND EXISTS (SELECT 1 FROM settlement_transactions st
+                                                                       WHERE st.entitlement_id = e.id AND st.transaction_type = 'unverified_expired')))
+                    """, scope);
+        }
+        return Optional.of(reversed);
     }
 
     @Override

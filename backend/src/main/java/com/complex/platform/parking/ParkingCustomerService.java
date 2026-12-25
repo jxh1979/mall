@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -258,7 +258,9 @@ public class ParkingCustomerService {
             throw ParkingVoucherService.unavailable("可用的停车抵免券不够 " + voucherCount + " 张，请重新查费");
         }
         // 停车系统按下发的员工车牌认定为员工车辆的，按本项目员工优惠（万分比减免，10000＝免费）。
-        LongUnaryOperator discounted = cent -> "staff".equals(s.get("vehicle_kind")) ? cent - MoneyRounding.bpsOf(cent, policy.staffDiscountBp()) : cent;
+        // 第 1260 条（BSM:1438「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：停车系统标为月租的不收临停费。
+        LongUnaryOperator discounted = cent -> "monthly".equals(s.get("vehicle_kind")) ? 0
+                : "staff".equals(s.get("vehicle_kind")) ? cent - MoneyRounding.bpsOf(cent, policy.staffDiscountBp()) : cent;
         BiFunction<Instant, Integer, ParkingFeeCalculator.Quote> price = (freeUntil, minutes) -> ParkingFeeCalculator.quote(entered, now,
                 (int) policy.freeMinutes(), policy.hourlyRateCent(), policy.dailyCapCent(), freeUntil, minutes);
         IntFunction<ParkingFeeCalculator.Quote> withVouchers = n -> price.apply(freeUntil(usable, n), minutes(usable, n));

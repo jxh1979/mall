@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,6 +51,8 @@ class FinanceRefundLifecycleJdbcIntegrationTests {
     void rejectedPaymentBacklogHasStableOriginalSourceAndCannotRegressSuccessfulResult() {
         AuthorizationService auth = mock(AuthorizationService.class);
         when(auth.currentActor()).thenReturn(new AccessActor("operator", "operator", "platform_admin", "org", null, "active"));
+        when(auth.canReachProject(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("project-one"), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
         FinanceService service = new FinanceService(repository, null, mock(AuditEventService.class), auth, null,
                 PaymentGatewayRouter.alwaysDisabled(), null);
         String id = service.recordRejectedTicketPaymentRefund("channel_ticket_rejection", "sync-rejected-test", 8800,
@@ -96,6 +98,23 @@ class FinanceRefundLifecycleJdbcIntegrationTests {
                 "wechat", "other-payment", null, "original-bar", "禁止改挂操作人项目"))
                 .isInstanceOf(com.complex.platform.common.api.ApiException.class)
                 .extracting(e -> ((com.complex.platform.common.api.ApiException)e).code()).isEqualTo("CROSS_PROJECT_FORBIDDEN");
+    }
+
+    /** 第 1256 条：挂店的员工照旧只能登记本店的，别店的渠道拒收管得到那个综合体也不行。 */
+    @Test
+    void shopStaffStillCannotRegisterAnotherShopsRejectedChannelOrder() {
+        AuthorizationService auth = mock(AuthorizationService.class);
+        when(auth.currentActor()).thenReturn(new AccessActor("clerk", "clerk", "staff", "project-one", "shop-a", "active"));
+        when(auth.currentMerchantScope()).thenReturn(java.util.Optional.of("shop-a"));
+        when(auth.currentMerchantIdQuietly()).thenReturn(java.util.Optional.of("shop-a"));
+        when(auth.canReachProject(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("project-one"), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
+        FinanceService service = new FinanceService(repository, null, mock(AuditEventService.class), auth, null,
+                PaymentGatewayRouter.alwaysDisabled(), null);
+        assertThatThrownBy(() -> service.recordRejectedTicketPaymentRefund("channel_ticket_rejection", "scope-other-shop", 38800,
+                "douyin", "external-payment-2", "shop-b", "shop-b", "project-one", "停售拒收后核实原路退"))
+                .isInstanceOf(com.complex.platform.common.api.ApiException.class)
+                .extracting(e -> ((com.complex.platform.common.api.ApiException) e).code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN");
     }
 
     @Test

@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -158,6 +158,19 @@ describe("ParkingPage", () => {
     await openPage(parkingService({ findParkingSession: vi.fn().mockResolvedValue(quoteWith(1, { feeCent: 0, dueCent: 0, newVoucherIncluded: false })) }));
     await waitFor(() => expect(screen.getByTestId("parking-page").textContent).toContain("当前无需缴费"));
     expect(screen.queryByRole("button", { name: /去缴费|使用抵免券离场/ })).toBeNull();
+  });
+
+  // 第 1261 条（BSM:1436「提前缴费后在离场宽限时限内离场」）：缴过 ¥20.00、宽限还没到又多出 ¥10.00 时不用再付。
+  it.each([
+    ["宽限内不给付款按钮，写最晚离场时刻", "2099-01-01T00:00:00Z", 0],
+    ["过了宽限须补缴", "2020-01-01T00:00:00Z", 1],
+  ])("noPaymentWithinGrace：%s", async (_name, graceUntil, payButtons) => {
+    await openPage(parkingService({ findParkingSession: vi.fn().mockResolvedValue(quoteWith(1, { paidCent: 2000, feeCent: 3000, dueCent: 1000, graceUntil })) }));
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: /去缴费|使用抵免券离场/ })).toHaveLength(payButtons));
+    expect(screen.getByTestId("parking-due").textContent).toBe("¥10.00");
+    const page = screen.getByTestId("parking-page").textContent ?? "";
+    expect(page.includes(`请在 ${localTime(graceUntil)} 前离场；超过这个时间须补缴。`)).toBe(payButtons === 0);
+    expect(page).not.toContain("当前无需缴费");
   });
 
   // 台账旧条第 11 条「少收了就按少收金额折回的小时数」：金额＝停车费−max(抵后应收, 已缴)。停 4 小时 ¥40、已缴 ¥30、抵后 ¥20 → 只少收 ¥10。

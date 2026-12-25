@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { hasPermissions } from "../security/PermissionGate";
@@ -23,6 +23,7 @@ const BASIS_LABELS: Record<string, string> = { night_duty: "当班夜班值班�
 
 type Props = {
   api: AdminApiClient;
+  currentUserId: string;
   effectivePermissions: EffectivePermissionsState;
   selectedOrderId?: string;
   refunds: TicketRefundRow[];
@@ -35,7 +36,7 @@ function formatAmount(amountCent: number | undefined) {
   return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" }).format(Number(amountCent ?? 0) / 100);
 }
 
-export function TicketRefundCasesPanel({ api, effectivePermissions, selectedOrderId, refunds, busy, runAction, setFormError }: Props) {
+export function TicketRefundCasesPanel({ api, currentUserId, effectivePermissions, selectedOrderId, refunds, busy, runAction, setFormError }: Props) {
   const canRequest = hasPermissions(effectivePermissions, ["ticket.refund.request"]);
   const canApprove = hasPermissions(effectivePermissions, ["ticket.refund.approve"]);
   const canView = hasPermissions(effectivePermissions, ["ticket.refund.view"]);
@@ -102,7 +103,7 @@ export function TicketRefundCasesPanel({ api, effectivePermissions, selectedOrde
   return (
     <div className="admin-section" data-testid="ticket-refund-cases-panel">
       <h3>退款发起与审批</h3>
-      <p className="admin-muted-action">门票售出原则上不退款。普通退款只允许在完全未核销的整张票上，按五种情形之一办理；五种情形之外只能由持授权 U 盘密钥的最高权限逐笔放行（仍不解除已开始核销后的退款禁止）；申请人不得审批自己的申请。</p>
+      <p className="admin-muted-action">门票售出原则上不退款。普通退款只允许在完全未核销的整张票上，按五种情形之一办理；五种情形之外只能由持授权 U 盘密钥的最高权限逐笔放行（仍不解除已开始核销后的退款禁止）；申请人不得审批自己的申请；退款和通票安全例外，最高权限本人提的当场生效。</p>
       {canRequest ? (
         <div className="admin-form-row" data-testid="ticket-refund-request-form">
           <select data-testid="ticket-refund-reason-code" aria-label="退款理由类别" value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}>
@@ -117,7 +118,7 @@ export function TicketRefundCasesPanel({ api, effectivePermissions, selectedOrde
       ) : null}
       {canApprove ? (
         <div className="admin-form-row">
-          <input data-testid="ticket-refund-decision-note" aria-label="审批意见" placeholder="审批意见（批准、驳回或批准安全事件时必填）" value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} />
+          <input data-testid="ticket-refund-decision-note" aria-label="审批意见" placeholder="审批意见（批准、驳回退款或安全事件时必填）" value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} />
         </div>
       ) : null}
       {pendingRefunds.length > 0 ? (
@@ -158,7 +159,7 @@ export function TicketRefundCasesPanel({ api, effectivePermissions, selectedOrde
       ) : null}
 
       <h3>通票安全例外</h3>
-      <p className="admin-muted-action">客人出现重大情绪不稳定、安全问题或其他必要问题时登记，由夜班值班经理及以上批准：多次通票不退现金，只恢复本次入场已消耗的 1 次（作为一次完整补偿使用机会，费用由所填公司承担）；其他通票免除该客人那一人份的票款，即使已核销也退，同票其他人照常使用。多人通票退过部分客人后，整票从未核销又遇到五种退款情形的，其余客人的余额按普通退款一次退清；安全例外退的钱没到账的先处理完。</p>
+      <p className="admin-muted-action">客人出现重大情绪不稳定、安全问题或其他必要问题时登记，由夜班值班经理及以上批准：多次通票不退现金，只恢复本次入场已消耗的 1 次（作为一次完整补偿使用机会，费用由所填公司承担）；其他通票免除该客人那一人份的票款，即使已核销也退，同票其他人照常使用。多人通票退过部分客人后，整票从未核销又遇到五种退款情形的，其余客人的余额按普通退款一次退清；安全例外退的钱没到账的先处理完。登记错了，批准前本人可以撤回。</p>
       {canRequest ? (
         <div className="admin-form-row" data-testid="ticket-safety-request-form">
           <input data-testid="ticket-safety-instance" aria-label="票实例编号" placeholder="票实例编号" value={safety.instanceId} onChange={(event) => setSafety({ ...safety, instanceId: event.target.value })} />
@@ -181,19 +182,33 @@ export function TicketRefundCasesPanel({ api, effectivePermissions, selectedOrde
                   <td>{row.reason ?? "-"}</td>
                   <td>{row.situation ?? "-"}</td>
                   <td>{row.outcome ? OUTCOME_LABELS[row.outcome] ?? row.outcome : "-"}</td>
-                  <td>{row.status === "pending" ? "待批准" : formatBusinessStatus(row.status)}</td>
+                  <td>
+                    {row.status === "pending" ? "待批准" : formatBusinessStatus(row.status)}
+                    {row.closedBy ? <div>{row.closedBy} · {cnDate(row.closedAt)}{row.closeReason ? `：${row.closeReason}` : ""}</div> : null}
+                  </td>
                   <td>{row.requestedBy ?? "-"} · {cnDate(row.requestedAt)}</td>
                   <td>{row.approvedBy ? `${row.approvedBy}（${BASIS_LABELS[row.approverBasis ?? ""] ?? row.approverBasis ?? ""}）` : "—"}</td>
                   <td>
-                    {row.status === "pending" && canApprove ? (
-                      <HighRiskConfirm label="批准安全事件"
-                        impact={row.outcome === "restore"
-                          ? "批准后在原票下恢复本次 1 次完整补偿使用机会，不退现金、不重复积分成长值，同一事件只恢复一次。"
-                          : "批准后免除该人份票款并发起原路退回（已核销也退），同票其他人照常使用。"}
-                        disabled={busy} precheck={validateDecision}
-                        onConfirm={() => void act("ticket_safety_event_approved", () => api.post(
-                          `/api/v1/ticketing/safety-events/${encodeURIComponent(row.id)}/approve`, { action: "approve", reason: decisionNote.trim() }))}
-                        data-testid={`ticket-safety-approve-${row.id}`} />
+                    {row.status === "pending" && row.requestedBy === currentUserId && canRequest ? (
+                      <HighRiskConfirm label="撤回登记" impact="撤回后这次登记作废，不退款也不恢复次数，之后可重新登记。" irreversible={false} disabled={busy}
+                        onConfirm={() => void act("ticket_safety_event_withdrawn", () => api.post(
+                          `/api/v1/ticketing/safety-events/${encodeURIComponent(row.id)}/withdraw`, { action: "withdraw" }))}
+                        data-testid={`ticket-safety-withdraw-${row.id}`} />
+                    ) : row.status === "pending" && row.requestedBy !== currentUserId && canApprove ? (
+                      <>
+                        <HighRiskConfirm label="批准安全事件"
+                          impact={row.outcome === "restore"
+                            ? "批准后在原票下恢复本次 1 次完整补偿使用机会，不退现金、不重复积分成长值，同一事件只恢复一次。"
+                            : "批准后免除该人份票款并发起原路退回（已核销也退），同票其他人照常使用。"}
+                          disabled={busy} precheck={validateDecision}
+                          onConfirm={() => void act("ticket_safety_event_approved", () => api.post(
+                            `/api/v1/ticketing/safety-events/${encodeURIComponent(row.id)}/approve`, { action: "approve", reason: decisionNote.trim() }))}
+                          data-testid={`ticket-safety-approve-${row.id}`} />
+                        <HighRiskConfirm label="驳回安全事件" impact="驳回后不退款也不恢复次数，该人份可重新登记。" disabled={busy} precheck={validateDecision}
+                          onConfirm={() => void act("ticket_safety_event_rejected", () => api.post(
+                            `/api/v1/ticketing/safety-events/${encodeURIComponent(row.id)}/reject`, { action: "reject", reason: decisionNote.trim() }))}
+                          data-testid={`ticket-safety-reject-${row.id}`} />
+                      </>
                     ) : "—"}
                   </td>
                 </tr>

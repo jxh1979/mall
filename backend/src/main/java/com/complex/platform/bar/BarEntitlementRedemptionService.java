@@ -34,7 +34,7 @@ public class BarEntitlementRedemptionService {
     public PageResponse<BarGiftRedemptionRecord> listRedemptions() {
         return operations.readPage(
                 BarReadOperation.LIST_GIFT_REDEMPTIONS,
-                () -> repository.listGiftRedemptions(authorizationService.currentMerchantScope())
+                () -> repository.listGiftRedemptions(authorizationService.currentMerchantReadScope())
         );
     }
 

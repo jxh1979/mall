@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -54,6 +54,23 @@ class ParkingStayRulesProdHttpTests extends ParkingVoucherProdHttpSupport {
         park("粤W10002", 1_073);
         lookup(token, "粤W10002").andExpect(status().isOk()).andExpect(jsonPath("$.data.gross_fee_cent").value(3_000))
                 .andExpect(jsonPath("$.data.due_cent").value(3_000));
+    }
+
+    /** 第 1260 条（BSM:1438 商户月租车位按月出账）：停车系统入场时标为月租的，停 9 小时 30 分应缴 0、不能下单；同样停法的临停车封顶 30 元。 */
+    @Test
+    void aMonthlyCarOwesNothing() throws Exception {
+        park("粤W10003", "monthly", 0);
+        park("粤W10004", "temporary", 3_000);
+        String monthly = jdbc.queryForObject("SELECT id FROM parking_sessions WHERE vendor_session_ref=?", String.class, ref("粤W10003"));
+        pay(monthly).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PARKING_NO_FEE_DUE"));
+    }
+
+    /** 停车系统回写 9 小时 30 分前入场，再查费。 */
+    private void park(String plate, String kind, int dueCent) throws Exception {
+        mockMvc.perform(f.webhook("vehicle_entered", key(), Map.of("session_ref", ref(plate), "plate_no", plate, "vehicle_kind", kind,
+                "entered_at", ago(570).toString()))).andExpect(status().isOk());
+        lookup(token, plate).andExpect(status().isOk()).andExpect(jsonPath("$.data.gross_fee_cent").value(dueCent))
+                .andExpect(jsonPath("$.data.due_cent").value(dueCent));
     }
 
     // ── 赠券（1186-R2）─────────────────────────────────────────────

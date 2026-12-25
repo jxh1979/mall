@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -254,6 +254,31 @@ class PassDomainShareInterEntityPostingJdbcTests {
         assertThat(sharePostings(june)).as("游乐无核销份额、酒吧不挂").isEqualTo(4);
         postBill(june).andExpect(status().isConflict());
         assertThat(sharePostings(june)).as("重复过账不重复挂").isEqualTo(4);
+    }
+
+    /**
+     * 第 1240 条（BSM:755「不得轧差」；BSM:1761「跨月退款和调整在当期生成冲正」）：餐饮份额 6 月归集入账、已结付给城市项目公司，之后客人又用掉了它，7 月单向该公司
+     * 收回 27.30 元。改前负数不挂账，两头都付、没人收回，断言即红。
+     */
+    @Test
+    void shareUsedAfterItsUnverifiedPartWasPaidOutIsRecoveredNextMonth() throws Exception {
+        String company = cityCompany("城市项目公司己");
+        String order = sell("c", comboType, 8000L);
+        jdbc.update("UPDATE issued_entitlements SET valid_to = ? WHERE order_id = ?", Timestamp.from(Instant.now().minusSeconds(2L * 86_400)), order);
+        expiryJob.expireUnverified(Instant.now());
+        moveToMidMonth(order);
+        String june = settlement.settleMonth(project, MONTH);
+        postBill(june).andExpect(status().isOk());
+        assertThat(arAp(june + "|catering|ue")).containsExactly("payable pass_unverified_attribution " + company + " 2730");
+
+        jdbc.update("UPDATE issued_entitlements SET used_times = 1 WHERE order_id = ? AND entitlement_template_id = ?", order, diningTpl);
+        expiryJob.expireUnverified(Instant.now());
+        AppendOnlyTestBypass.update(jdbc, "UPDATE settlement_transactions SET business_at = ? WHERE order_id = ? AND business_at > ?",
+                Timestamp.from(MID_MONTH.plusSeconds(30L * 86_400)), order, Timestamp.from(MID_MONTH));
+        String july = settlement.settleMonth(project, MONTH.plusMonths(1));
+        assertThat(col(july, "catering", "unverified_net_cent")).isEqualTo(-2730L);
+        postBill(july).andExpect(status().isOk());
+        assertThat(arAp(july + "|catering|ue")).containsExactly("receivable pass_unverified_attribution " + company + " 2730");
     }
 
     @Test

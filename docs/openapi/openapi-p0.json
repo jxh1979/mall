@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V2.15",
+    "version": "V2.16",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -3538,7 +3538,7 @@
         ],
         "operationId": "createAmusementVerification",
         "summary": "游乐权益核销",
-        "description": "现场核销：识别票务权益实例→在线校验（存在/active/有效期/剩余次数/游乐类/绑定本项目）→消费票务权益(used_times+1)→按权益 numPeople 整体占用该项目的实时在玩人数容量→留痕。多人票余量不足 N 时整单拒绝并回补权益。（原「占用场次/点位设备/项目安全三维容量」「任一受控维度余量不足」已废止（DEC-R5-2026-08-04-04 / R8 用户裁决 D-02），待代码轮下线，不得新增调用。现行只按单个项目的实时在玩人数控制容量，排队人数不占用容量——BSM「容量控制」条。）失败码：TICKET_NOT_FOUND(权益不存在/凭证失效)、ENTITLEMENT_EXPIRED(不在有效期)、ENTITLEMENT_USED(非active或剩余次数为0)、ENTITLEMENT_NOT_AMUSEMENT(非游乐类权益)、ENTITLEMENT_NOT_FOR_PROJECT(权益未绑定本项目)、SESSION_CAPACITY_EXHAUSTED(项目容量（实时在玩人数）耗尽，已消费权益回补；原称「场次容量耗尽」，已废止（DEC-R5-2026-08-04-04 / R8 用户裁决 D-02），待代码轮下线，不得新增调用。机读错误码不变)、PROJECT_NOT_OPEN/SESSION_NOT_OPEN/SAFETY_BLOCKED。项目无绑定配置时回退按游乐类放行。达硬上限（安全容量）阻断并由系统自动停运（项目 paused，记 auto_paused_reason=hard_capacity，停运与 over_capacity 异常在独立事务落库，不随被拒核销回滚）；出场释放使项目实时在玩人数回落到硬上限以下后，由系统自动恢复开放（paused→open，留痕 amusement.project.auto_reopened，triggered_by=system）；高危事故停运与人工状态不自动恢复——BSM「容量分两道」条。 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落入场记录。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.verification_result 为 success、data.failure_reason 为 day_replay（对应票务核销记录 result_reason 为 day_replay），不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。 第十八批 GI 段第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778）：同一订单按多人票价买、要几张才凑够人数的几张票，第一张入场后这几张都只能在这个场次使用，跨场次 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN「多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期」；单张票面人数自己就够的不受影响，多次票之后的次数、补偿补发不受限；同伴已入场的，本张票面到期后仍可在该场次内入场。 第十八批 GJ 段第 1238 条（BSM:800「上述按对应规则办理的延期或补偿，不受本条场次终结的限制」）：全园故障补偿补发的，以及故障当天到场登记延期的人份（registerTicketFaultArrival），不受登记那个营业日及以前开过的首场次约束，可以改天来用；延期的人份里，酒吧入场和酒水只限头一回来用的那个营业日，来过一晚以后没用的不能再换天，能换天的只有游乐；延期之后新开的场次，同票各人仍须在同一场次。延期的游乐，检票类权益已用掉（单次票来过一次，别家酒吧没用的入场也算用掉）或已过期的不用再检票，本场一份照旧核。第十八批 GJ 段第 1214 条：办过延期的人份核销成功时，同一事务收回延期——故障解除当天、解除之后才入场或去玩游乐的取消延期；解除之前就进了酒吧的，酒吧与酒水收回、游乐照延；以后来用的，单次票用一次即收回，多次票在原有效期内照原票用、过了原有效期才算用掉。取消的、酒吧与酒水收回的，回到原有效期，原有效期今晚闭店前就到了的留到今晚闭店；来用掉的只留到今晚闭店，原有效期还没到也一样。",
+        "description": "现场核销：识别票务权益实例→在线校验（存在/active/有效期/剩余次数/游乐类/绑定本项目）→消费票务权益(used_times+1)→按权益 numPeople 整体占用该项目的实时在玩人数容量→留痕。多人票余量不足 N 时整单拒绝并回补权益。（原「占用场次/点位设备/项目安全三维容量」「任一受控维度余量不足」已废止（DEC-R5-2026-08-04-04 / R8 用户裁决 D-02），待代码轮下线，不得新增调用。现行只按单个项目的实时在玩人数控制容量，排队人数不占用容量——BSM「容量控制」条。）失败码：TICKET_NOT_FOUND(权益不存在/凭证失效)、ENTITLEMENT_EXPIRED(不在有效期)、ENTITLEMENT_USED(非active或剩余次数为0)、ENTITLEMENT_NOT_AMUSEMENT(非游乐类权益)、ENTITLEMENT_NOT_FOR_PROJECT(权益未绑定本项目)、SESSION_CAPACITY_EXHAUSTED(项目容量（实时在玩人数）耗尽，已消费权益回补；原称「场次容量耗尽」，已废止（DEC-R5-2026-08-04-04 / R8 用户裁决 D-02），待代码轮下线，不得新增调用。机读错误码不变)、PROJECT_NOT_OPEN/SESSION_NOT_OPEN/SAFETY_BLOCKED。项目无绑定配置时回退按游乐类放行。达硬上限（安全容量）阻断并由系统自动停运（项目 paused，记 auto_paused_reason=hard_capacity，停运与 over_capacity 异常在独立事务落库，不随被拒核销回滚）；出场释放使项目实时在玩人数回落到硬上限以下后，由系统自动恢复开放（paused→open，留痕 amusement.project.auto_reopened，triggered_by=system）；高危事故停运与人工状态不自动恢复——BSM「容量分两道」条。 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落入场记录。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.verification_result 为 success、data.failure_reason 为 day_replay（对应票务核销记录 result_reason 为 day_replay），不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。 第十八批 GI 段第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778）：同一订单按多人票价买、要几张才凑够人数的几张票，第一张入场后这几张都只能在这个场次使用，跨场次 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN「这张票只能在第一次入场的那个场次内用完，多人票各人份、凑够人数按多人票价买的几张也须在同一场次，不能跨场次/日期」；单张票面人数自己就够的不受同单别张影响，多次票之后的次数、补偿补发不受限；同伴已入场的，本张票面到期后仍可在该场次内入场。 第十八批 GJ 段第 1238 条（BSM:800「上述按对应规则办理的延期或补偿，不受本条场次终结的限制」）：全园故障补偿补发的，以及故障当天到场登记延期的人份（registerTicketFaultArrival），不受登记与该次故障解除两者较晚的那个营业日及以前开过的首场次约束（还没解除的取此刻；第十八批 GY 段第 1259 条），可以改天来用；延期的人份里，酒吧入场和酒水只限头一回来用的那个营业日，来过一晚以后没用的不能再换天，能换天的只有游乐；延期之后新开的场次，同票各人仍须在同一场次。延期的游乐，检票类权益已用掉（单次票来过一次，别家酒吧没用的入场也算用掉）或已过期的不用再检票，本场一份照旧核。第十八批 GJ 段第 1214 条：办过延期的人份核销成功时，同一事务收回延期——故障解除当天、解除之后才入场或去玩游乐的取消延期；解除之前就进了酒吧的，酒吧与酒水收回、游乐照延；以后来用的，单次票用一次即收回，多次票在原有效期内照原票用、过了原有效期才算用掉。取消的、酒吧与酒水收回的，回到原有效期，原有效期今晚闭店前就到了的留到今晚闭店；来用掉的只留到今晚闭店，原有效期还没到也一样。 第十八批 GY 段第 1239 条 1239-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」；ENUM:46「完成检票环节后不得再用于开启另一个场次」）：票面只入场一次的票（单次票）入过场后同样适用，剩下没用的换一个场次来用，也是 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN；多次票的剩余次数、补偿补发的、办过到场登记延期的照旧，不含入场权益的纯游乐票照旧按营业日。",
         "x-permission": "amusement.verification.execute",
         "x-failure-codes": [
           "DYNAMIC_CODE_REQUIRED",
@@ -5795,7 +5795,7 @@
         ],
         "operationId": "listBarProductionTickets",
         "summary": "查询酒吧出品票据",
-        "description": "用于查询酒吧出品票据。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于查询酒吧出品票据。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
         "x-permission": "bar.order.create",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -11193,6 +11193,7 @@
         ],
         "operationId": "createOrderSync",
         "summary": "创建订单同步",
+        "description": "登记一笔第三方订单、退款或核销回流。门票订单回流（business_type=ticket、sync_type=order）按渠道票种映射落成本地票单并出票。第十八批 GY 段第 1256 条 1256-R1（BSM:801「停售生效期间新收到、尚未被平台成功受理的渠道回流订单……也拒绝承接。核实已收款的，按原支付路径办理退款」）：含游乐权益的票种，全园故障停售期间收到的订单不出票，照常返回 200，这一行 status=failed，provider_payload.rejection_code=PARK_WIDE_FAULT_SALES_SUSPENDED；有实收款的同时登记一笔原路待退（source_type=channel_ticket_rejection），编号在 provider_payload.refund_id，同一单重发不重复登记。登记待退按票种所属综合体核：不挂商户的账号须以 integration.order_sync.manage 可触及该综合体，否则 403 CROSS_PROJECT_FORBIDDEN，整笔不落；最高权限与平台管理员不限；挂商户的账号照旧只办本店。",
         "x-auth-context": "staff-token",
         "x-permission": "integration.order_sync.manage",
         "x-data-scope": "platform",
@@ -25383,7 +25384,7 @@
         ],
         "operationId": "requestTicketRefund",
         "summary": "退款或撤销申请",
-        "description": "第十八批 AV 段 316-R2（BSM:1673「所有数据默认按项目隔离」）：按原订单范围办理——最高权限不限；商户账号（含派驻）限原订单商户，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员与项目侧财务）须以 ticket.refund.request 可触及原订单所属项目，否则 403 CROSS_PROJECT_FORBIDDEN（平台管理员恒可触及；原订单没有项目按不可触及）。 第十八批 GI 段第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单凑够人数按多人票价买的同伴已入场、自己没来的那张，所在场次结束后不能退，指定它返回 409 TICKET_INSTANCE_VERIFIED_NO_REFUND「这张票所在场次已结束、权益已终结，不能退」；不指定票时自动跳过它。场次没结束的照旧。整张票各人份都办了故障当天到场登记延期的，不按场次已结束拦（第十八批 GJ 段第 1238 条）。第十八批 GQ 段第 1183 条 1183-R1（BSM:804「多人通票已按安全例外退过部分客人的人均分摊额后，整票从未核销，又遇到五种普通退款情形之一的，其余客人的余额按普通退款审批一次退清，金额为整票实付减去已成功退还的人均分摊额；之前的退款还没到账或者失败的，先处理完再办理。」）：这样的票照旧按整张票申请，退的是余额，refund_amount_cent 传了须等于余额，否则 400 REFUND_AMOUNT_MISMATCH；所选的票里有按安全例外退的钱还没到账的 409 TICKET_SAFETY_REFUND_UNSETTLED，点出票号。",
+        "description": "第十八批 AV 段 316-R2（BSM:1673「所有数据默认按项目隔离」）：按原订单范围办理——最高权限不限；商户账号（含派驻）限原订单商户，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员与项目侧财务）须以 ticket.refund.request 可触及原订单所属项目，否则 403 CROSS_PROJECT_FORBIDDEN（平台管理员恒可触及；原订单没有项目按不可触及）。 第十八批 GI 段第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单凑够人数按多人票价买的同伴已入场、自己没来的那张，所在场次结束后不能退，指定它返回 409 TICKET_INSTANCE_VERIFIED_NO_REFUND「这张票所在场次已结束、权益已终结，不能退」；不指定票时自动跳过它。场次没结束的照旧。整张票各人份都办了故障当天到场登记延期的，不按场次已结束拦（第十八批 GJ 段第 1238 条）。第十八批 GQ 段第 1183 条 1183-R1（BSM:804「多人通票已按安全例外退过部分客人的人均分摊额后，整票从未核销，又遇到五种普通退款情形之一的，其余客人的余额按普通退款审批一次退清，金额为整票实付减去已成功退还的人均分摊额；之前的退款还没到账或者失败的，先处理完再办理。」）：这样的票照旧按整张票申请，退的是余额，refund_amount_cent 传了须等于余额，否则 400 REFUND_AMOUNT_MISMATCH；所选的票里有按安全例外退的钱还没到账的 409 TICKET_SAFETY_REFUND_UNSETTLED，点出票号。 第十八批 GY 段第 1223 条 1223-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：最高权限本人提的当场批准，返回 status=approved、审批人记本人，操作日志里申请与批准各留一条，之后照旧由财务确认拨付；别人提的 master_override 仍须最高权限审批；已开始核销的票照旧不能退。",
         "x-permission": "ticket.refund.request",
         "x-data-scope": "project-order",
         "x-terminal-allowed": [
@@ -25592,7 +25593,7 @@
         ],
         "operationId": "listTicketSafetyEvents",
         "summary": "查询通票安全事件",
-        "description": "TK-05 通票安全事件台账（待批准在前）：原因、当时情形、处理结论、申请人、批准人及其依据（当班夜班值班经理 / 夜班值班经理的上级 / 最高权限）。商户范围只见本商户受理订单的事件。第十八批 CM 段第 372 条第 2 段（PGM:682；第十八批裁决 77）：外部审计账号划定了数据时段的，只列时段内发生的记录，发生时间取申请时刻 requested_at。",
+        "description": "TK-05 通票安全事件台账（待批准在前）：原因、当时情形、处理结论、申请人、批准人及其依据（当班夜班值班经理 / 夜班值班经理的上级 / 最高权限）。商户范围只见本商户受理订单的事件。第十八批 CM 段第 372 条第 2 段（PGM:682；第十八批裁决 77）：外部审计账号划定了数据时段的，只列时段内发生的记录，发生时间取申请时刻 requested_at。 第十八批 GY 段 NEW1-R1（PGM:528「任一节点驳回则整单退回起草人」「尚未批准的申请可由申请人主动撤回，相关待批任务同步撤下并保留记录」）：status 取值 pending（待批准）、approved（已批准）、rejected（已驳回）、withdrawn（已撤回）；每行另带可空的 closed_by（驳回人或撤回人）、closed_at（date-time，驳回或撤回时刻）、close_reason（驳回说明；撤回说明可空），没驳回也没撤回的三项为空。登记、批准、驳回、撤回返回同一结构。",
         "x-auth-context": "staff-token",
         "x-permission": "ticket.refund.view",
         "x-data-scope": "project-order",
@@ -25622,7 +25623,7 @@
         ],
         "operationId": "requestTicketSafetyEvent",
         "summary": "登记通票安全事件",
-        "description": "TK-05（BSM「退款」通票安全例外；2026-10-21 操作员裁决补充第 5 条）：登记到原票下出事客人那一人份，待夜班值班经理及以上批准。处理结论按票判定：多次通票（total_times>1）＝restore，只恢复本次入场已消耗的 1 次，须有本次入场成功核销，否则 409 SAFETY_RESTORE_NO_ENTRY；其他通票＝refund，免除该人份票款（已核销也退）。同一人份只退一次、同一次入场只恢复一次，重复 409 TICKET_SAFETY_EVENT_DUPLICATE；票非可用状态 409 TICKET_INSTANCE_NOT_ACTIVE；跨商户 403 CROSS_MERCHANT_FORBIDDEN。",
+        "description": "TK-05（BSM「退款」通票安全例外；2026-10-21 操作员裁决补充第 5 条）：登记到原票下出事客人那一人份，待夜班值班经理及以上批准。处理结论按票判定：多次通票（total_times>1）＝restore，只恢复本次入场已消耗的 1 次，须有本次入场成功核销，否则 409 SAFETY_RESTORE_NO_ENTRY；其他通票＝refund，免除该人份票款（已核销也退）。同一人份只退一次、同一次入场只恢复一次，重复 409 TICKET_SAFETY_EVENT_DUPLICATE（已驳回、已撤回的不算，可以再登记；第十八批 GY 段 NEW1-R1）；票非可用状态 409 TICKET_INSTANCE_NOT_ACTIVE；跨商户 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GY 段第 1223 条 1223-R2（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：最高权限本人登记的当场批准，返回 status=approved、approver_basis=master，并带 refund_id（免除票款）或 compensation_batch_id（恢复 1 次），效果同 approveTicketSafetyEvent；登记与批准各留一条痕，重发不重复生成。",
         "x-permission": "ticket.refund.request",
         "x-data-scope": "project-order",
         "x-terminal-allowed": [
@@ -25690,6 +25691,159 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/Success"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/ticketing/safety-events/{safety_event_id}/reject": {
+      "post": {
+        "tags": [
+          "ticketing"
+        ],
+        "operationId": "rejectTicketSafetyEvent",
+        "summary": "驳回通票安全事件",
+        "description": "第十八批 GY 段 NEW1-R1（PGM:528「任一节点驳回则整单退回起草人」）：待批准的通票安全事件可以驳回，谁能批准谁能驳回，资格同 approveTicketSafetyEvent——登记人本人不得驳回自己登记的 403 SELF_APPROVAL_FORBIDDEN，不是最高权限、本项目当班夜班值班经理或其上级的 403 NIGHT_DUTY_MANAGER_REQUIRED；挂商户的账号只办本商户受理的订单（403 CROSS_MERCHANT_FORBIDDEN），不挂商户的按 ticket.refund.approve 可触及的项目办理（403 FORBIDDEN）。reason 必填，没填 400 VALIDATION_FAILED。事件不存在 404 TICKET_SAFETY_EVENT_NOT_FOUND；已批准、已驳回或已撤回的 409 TICKET_SAFETY_EVENT_NOT_PENDING，与批准、撤回同时到的先到先算。驳回不退款、不恢复次数，事件置 status=rejected 并记 closed_by、closed_at、close_reason；同一人份（或同一次入场）可以再登记。返回结构同 listTicketSafetyEvents 的一行。超时待批页由上一级代批时选驳回，办的就是本操作。",
+        "x-permission": "ticket.refund.approve",
+        "x-data-scope": "project-order",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "ticket_safety_event.rejected",
+        "x-audit-event-failure": "ticket_safety_event.reject_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "SELF_APPROVAL_FORBIDDEN",
+          "NIGHT_DUTY_MANAGER_REQUIRED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "FORBIDDEN",
+          "TICKET_SAFETY_EVENT_NOT_FOUND",
+          "TICKET_SAFETY_EVENT_NOT_PENDING"
+        ],
+        "parameters": [
+          {
+            "name": "safety_event_id",
+            "in": "path",
+            "required": true,
+            "description": "通票安全事件 ID。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/StatusChange"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/ticketing/safety-events/{safety_event_id}/withdraw": {
+      "post": {
+        "tags": [
+          "ticketing"
+        ],
+        "operationId": "withdrawTicketSafetyEvent",
+        "summary": "撤回通票安全事件",
+        "description": "第十八批 GY 段 NEW1-R1（PGM:528「尚未批准的申请可由申请人主动撤回，相关待批任务同步撤下并保留记录；已执行的动作不得以撤回抹除」）：登记人本人在批准前可以撤回，不是登记人的 403 FORBIDDEN「只有登记人能撤回」；挂商户的账号只办本商户受理的订单（403 CROSS_MERCHANT_FORBIDDEN），不挂商户的按 ticket.refund.request 可触及的项目办理（403 FORBIDDEN）。事件不存在 404 TICKET_SAFETY_EVENT_NOT_FOUND；已批准、已驳回或已撤回的 409 TICKET_SAFETY_EVENT_NOT_PENDING，与批准、驳回同时到的先到先算。撤回不退款、不恢复次数，事件置 status=withdrawn 并记 closed_by、closed_at，reason 选填、记为 close_reason；同一人份（或同一次入场）可以再登记。返回结构同 listTicketSafetyEvents 的一行。",
+        "x-permission": "ticket.refund.request",
+        "x-data-scope": "project-order",
+        "x-terminal-allowed": [
+          "web",
+          "merchant_portal",
+          "merchant_app"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "ticket_safety_event.withdrawn",
+        "x-audit-event-failure": "ticket_safety_event.withdraw_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "FORBIDDEN",
+          "TICKET_SAFETY_EVENT_NOT_FOUND",
+          "TICKET_SAFETY_EVENT_NOT_PENDING"
+        ],
+        "parameters": [
+          {
+            "name": "safety_event_id",
+            "in": "path",
+            "required": true,
+            "description": "通票安全事件 ID。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；重复提交返回第一次的结果。",
+                    "maxLength": 128
+                  },
+                  "action": {
+                    "type": "string",
+                    "description": "动作编码，后台页传 withdraw；不参与判断。",
+                    "maxLength": 64
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "撤回说明，选填。",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -27316,7 +27470,7 @@
         ],
         "operationId": "createTicketVerification",
         "summary": "正式核销",
-        "description": "核销记录状态闭集（CG-05，ENUM「核销记录状态」）：success（成功）、rejected（拒绝：规则不允许）、failed（失败：设备或网络原因）、reversed（已冲正）、anomaly（异常：已成功扣次但现场未放行或实际交付有争议时提起的异常复核，见 POST /api/v1/ticketing/verifications/{id}/anomaly 与 POST /api/v1/ticketing/verification-anomalies/{id}/resolve）；不设预检通过态、不提供人工放行（manual_overridden 仅历史行保留）。 在线核销：过刷新窗口 / 签名失配以正常响应返回 status=failed（window_expired / signature_invalid）；规则不允许仍以错误响应返回（响应不变），业务事务结束后另起事务落一条 status=rejected 记录（result_reason 为错误码小写；不扣次、不落结算价）；设备或凭证技术原因抛错（设备封禁或未纳管、核销设备未绑定商户、凭证已用或已作废等）同样以错误响应返回，业务事务结束后另起事务落一条 status=failed 记录；设备未登记不落；参数校验、鉴权、越权、定位闸等未进入有效检票的错误不落核销记录（CG 裁决第46、48项）。第十八批 Q 段第 148 条 148-R1（ENUM:55「未先核入场即核酒水一律拒绝」）：酒水（赠饮）权益须本营业日内已核销同票同人份这家酒吧的入场权益，否则 409 BAR_ENTRY_NOT_VERIFIED（规则拒绝，落 rejected）。第十八批 S 段第 165 条 165-R1（BSM:800「后续场次的附带权益也不得提前到当前场次使用」）：多次票的酒水（赠饮）权益每场次（这家酒吧本营业日）只能核本场一份（赠饮总次数÷同票同人份这家酒吧入场次数，至少 1；补偿补发行按其全部次数），超出 409 GIFT_DRINK_SESSION_SHARE_USED_UP（规则拒绝，落 rejected）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 X 段第 196 条 196-R1（BSM:800「同一场次内的重复进出仍须按上述三道环节依次通过，但不再重复扣减票面入场次数」）：入园与酒吧入场资格（entry、admission；消耗窗口为 per_session、unlimited_in_day 的照旧）本场已有核销成功记录（已冲正的不算）时再次核销放行、不扣次——酒吧入场按这家酒吧本营业日、入园按订单综合体本营业日定本场；落 status=success、result_reason=session_reentry，不落结算价、不记成长值、不发结算事件、不留脸不比对。第十八批 X 段第 197 条 197-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内餐饮、零售券（专属直付，exclusive_merchant_id 非空）须同票同人份在本场（订单综合体本营业日）已有入场类核销成功（已冲正的不算），否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能核一份（该券总次数÷同票同人份入场次数，至少 1；入场次数不超过 1 的单次票与全园故障补偿补发行取全部次数），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 238-R1（BSM:800「跨夜场次以该场次的实际闭店时间为准，不按自然日切分」）：多人票同场次闸无营业场次时按订单综合体营业日判同一场次，跨营业日仍 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 AH 段 218-R1（BSM:800「一晚出入次数或连续两日出入合计次数达到后台配置的阈值即触发核查……由系统自动预警」；BSM:1657「预警只作提示与线索汇集，不自动阻断业务」）：入园（entry）检票成功后，同票同人份订单综合体本营业日（一晚）或本营业日连同上一营业日（连续两日）的检票成功次数（含同场次再入场；已冲正、酒吧入场、游乐不计）达到项目阈值（GET /api/v1/customer-frequent-entry-alert-settings/{project_id}，未配置取出厂一晚 4 次、连续两日 7 次），就写统一风控预警（source_domain ticketing、alert_type ticket.frequent_entry、source_ref 父票、risk_level suspicious、project_id 订单综合体，同人份同营业日同类一条）；不阻断，响应不变。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落成功的入场与核销记录（两码不属规则拒绝与技术失败闭集，不另落 rejected 或 failed 核销记录）。第十八批 CF 段第 409 条 409-R3（BSM:1267「运营容量（软上限）只是经营建议线，超过时仅告警提示、仍可放行」「「仅提示」（只在现场提示、不生成异常事件）」）：游乐入场放行后响应 data 另带 operating_capacity_reached——项目在玩人数已达运营容量（软上限）为 true，未达或未配置运营容量为 false，两种处置方式都带；非游乐核销为 null。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝，落 rejected、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.status 为 success、data.result_reason 为 day_replay，不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝，落 rejected、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。 第十八批 GI 段第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778）：同一订单按多人票价买、要几张才凑够人数的几张票，第一张入场后这几张都只能在这个场次使用，跨场次 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN「多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期」；单张票面人数自己就够的不受影响，多次票之后的次数、补偿补发不受限；同伴已入场的，本张票面到期后仍可在该场次内入场。 第十八批 GJ 段第 1238 条（BSM:800「上述按对应规则办理的延期或补偿，不受本条场次终结的限制」）：全园故障补偿补发的，以及故障当天到场登记延期的人份（registerTicketFaultArrival），不受登记那个营业日及以前开过的首场次约束，可以改天来用；延期的人份里，酒吧入场和酒水只限头一回来用的那个营业日，来过一晚以后没用的不能再换天，能换天的只有游乐；延期之后新开的场次，同票各人仍须在同一场次。延期的游乐，检票类权益已用掉（单次票来过一次，别家酒吧没用的入场也算用掉）或已过期的不用再检票，本场一份照旧核。第十八批 GJ 段第 1214 条：办过延期的人份核销成功时，同一事务收回延期——故障解除当天、解除之后才入场或去玩游乐的取消延期；解除之前就进了酒吧的，酒吧与酒水收回、游乐照延；以后来用的，单次票用一次即收回，多次票在原有效期内照原票用、过了原有效期才算用掉。取消的、酒吧与酒水收回的，回到原有效期，原有效期今晚闭店前就到了的留到今晚闭店；来用掉的只留到今晚闭店，原有效期还没到也一样。",
+        "description": "核销记录状态闭集（CG-05，ENUM「核销记录状态」）：success（成功）、rejected（拒绝：规则不允许）、failed（失败：设备或网络原因）、reversed（已冲正）、anomaly（异常：已成功扣次但现场未放行或实际交付有争议时提起的异常复核，见 POST /api/v1/ticketing/verifications/{id}/anomaly 与 POST /api/v1/ticketing/verification-anomalies/{id}/resolve）；不设预检通过态、不提供人工放行（manual_overridden 仅历史行保留）。 在线核销：过刷新窗口 / 签名失配以正常响应返回 status=failed（window_expired / signature_invalid）；规则不允许仍以错误响应返回（响应不变），业务事务结束后另起事务落一条 status=rejected 记录（result_reason 为错误码小写；不扣次、不落结算价）；设备或凭证技术原因抛错（设备封禁或未纳管、核销设备未绑定商户、凭证已用或已作废等）同样以错误响应返回，业务事务结束后另起事务落一条 status=failed 记录；设备未登记不落；参数校验、鉴权、越权、定位闸等未进入有效检票的错误不落核销记录（CG 裁决第46、48项）。第十八批 Q 段第 148 条 148-R1（ENUM:55「未先核入场即核酒水一律拒绝」）：酒水（赠饮）权益须本营业日内已核销同票同人份这家酒吧的入场权益，否则 409 BAR_ENTRY_NOT_VERIFIED（规则拒绝，落 rejected）。第十八批 S 段第 165 条 165-R1（BSM:800「后续场次的附带权益也不得提前到当前场次使用」）：多次票的酒水（赠饮）权益每场次（这家酒吧本营业日）只能核本场一份（赠饮总次数÷同票同人份这家酒吧入场次数，至少 1；补偿补发行按其全部次数），超出 409 GIFT_DRINK_SESSION_SHARE_USED_UP（规则拒绝，落 rejected）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 X 段第 196 条 196-R1（BSM:800「同一场次内的重复进出仍须按上述三道环节依次通过，但不再重复扣减票面入场次数」）：入园与酒吧入场资格（entry、admission；消耗窗口为 per_session、unlimited_in_day 的照旧）本场已有核销成功记录（已冲正的不算）时再次核销放行、不扣次——酒吧入场按这家酒吧本营业日、入园按订单综合体本营业日定本场；落 status=success、result_reason=session_reentry，不落结算价、不记成长值、不发结算事件、不留脸不比对。第十八批 X 段第 197 条 197-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内餐饮、零售券（专属直付，exclusive_merchant_id 非空）须同票同人份在本场（订单综合体本营业日）已有入场类核销成功（已冲正的不算），否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能核一份（该券总次数÷同票同人份入场次数，至少 1；入场次数不超过 1 的单次票与全园故障补偿补发行取全部次数），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 238-R1（BSM:800「跨夜场次以该场次的实际闭店时间为准，不按自然日切分」）：多人票同场次闸无营业场次时按订单综合体营业日判同一场次，跨营业日仍 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；两者均属规则拒绝，落 rejected、不扣次。第十八批 AH 段第 219 条补充（BSM:780「按可用次数逐次核销（每用一次扣一次，剩余为 0 才算用完）」）：同一权益在同一开放场次再次入场照常成功，多次票每次扣一次、在玩人数各加一（V619 去掉 V234 同一权益同一场次至多一条未释放入场的唯一约束，不再整笔回滚 409）。第十八批 AH 段 218-R1（BSM:800「一晚出入次数或连续两日出入合计次数达到后台配置的阈值即触发核查……由系统自动预警」；BSM:1657「预警只作提示与线索汇集，不自动阻断业务」）：入园（entry）检票成功后，同票同人份订单综合体本营业日（一晚）或本营业日连同上一营业日（连续两日）的检票成功次数（含同场次再入场；已冲正、酒吧入场、游乐不计）达到项目阈值（GET /api/v1/customer-frequent-entry-alert-settings/{project_id}，未配置取出厂一晚 4 次、连续两日 7 次），就写统一风控预警（source_domain ticketing、alert_type ticket.frequent_entry、source_ref 父票、risk_level suspicious、project_id 订单综合体，同人份同营业日同类一条）；不阻断，响应不变。第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的已生效规则与实际提供方结算；未核销不产生提供方结算。」；BSM:1671「核销或结算时把当时价格固化到流水，历史不得手改。」）：游乐入场成功（游乐类权益，补偿补发权益与当天重放除外）且入场项目引用了内部结算价目录条目（见 setAmusementProjectInternalPriceItem）的，同一事务按项目所属商户该条目的当时生效价连同价格版本逐笔固化一行游乐域内结算（kind=settled，营业日取该次入场锁定的营业日，付款方为该综合体游乐票收入归属的游乐公司）；未引用的项目照旧不记；第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）起，项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）。取不到生效价 400 ENTITLEMENT_PRICE_UNRESOLVED，该综合体游乐票收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，两者都整笔回滚、不扣次，不落成功的入场与核销记录（两码不属规则拒绝与技术失败闭集，不另落 rejected 或 failed 核销记录）。第十八批 CF 段第 409 条 409-R3（BSM:1267「运营容量（软上限）只是经营建议线，超过时仅告警提示、仍可放行」「「仅提示」（只在现场提示、不生成异常事件）」）：游乐入场放行后响应 data 另带 operating_capacity_reached——项目在玩人数已达运营容量（软上限）为 true，未达或未配置运营容量为 false，两种处置方式都带；非游乐核销为 null。第十八批 CC 段第 399 条 399-R2（BSM:784「游乐（指定项目/次数/场次）」）：游乐权益的模板指定了游乐项目（createEntitlementTemplate 的 amusement_project_id）而与本次入场项目不一致的，409 ENTITLEMENT_NOT_FOR_PROJECT，属规则拒绝，落 rejected、不扣次。第十八批 CC 段第 400 条 400-R1（第十八批裁决 83「当天首次入场扣一次，当天内各设施任意进、每次进设施都核销留痕；同一设施当天只按内部结算价跟提供设施的游乐商户结算一次」）：游乐权益按营业日计次。当天首次入场扣一次，按入场项目商户结算一次；同一权益当天再入 200，data.status 为 success、data.result_reason 为 day_replay，不扣次、不结算。首入仍按 219-R1 判本场检票与一份封顶（409 ENTITLEMENT_SESSION_NOT_CHECKED_IN／ENTITLEMENT_SESSION_SHARE_USED_UP），当天再入不判。上文 219-R1「纯游乐票、当天无限窗口照旧」里的「当天无限窗口照旧」以及「多次票每次扣一次」，对新建游乐权益不再适用。第十八批 CC 段第 400 条 400-R2（第十八批裁决 83「多次票即可在多天、不同场次各入场一次」）：同父票同一人份原票各游乐设施的权益合计已入场的营业日数（不含当天）达到该权益总次数（total_times）后，新营业日首入 409 ENTITLEMENT_USED，属规则拒绝，落 rejected、不扣次；同一次补偿补发的各设施另按其次数合计，不占原票营业日。第十八批 FK 段第 867 条（BSM:585「凡是出示出来给人验证的二维码……都不是一张固定的图，而是每隔一段时间自动更新的动态码」）：只认客人出示的动态码，固定票号一律 400 DYNAMIC_CODE_REQUIRED「请客人打开票码出示动态二维码」，不扣次、不落核销记录。 第十八批 GI 段第 1138 条 1138-R4（操作员 2026-12-25「算，但这几张必须同一场次用完」；BSM:778）：同一订单按多人票价买、要几张才凑够人数的几张票，第一张入场后这几张都只能在这个场次使用，跨场次 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN「这张票只能在第一次入场的那个场次内用完，多人票各人份、凑够人数按多人票价买的几张也须在同一场次，不能跨场次/日期」；单张票面人数自己就够的不受同单别张影响，多次票之后的次数、补偿补发不受限；同伴已入场的，本张票面到期后仍可在该场次内入场。 第十八批 GJ 段第 1238 条（BSM:800「上述按对应规则办理的延期或补偿，不受本条场次终结的限制」）：全园故障补偿补发的，以及故障当天到场登记延期的人份（registerTicketFaultArrival），不受登记与该次故障解除两者较晚的那个营业日及以前开过的首场次约束（还没解除的取此刻；第十八批 GY 段第 1259 条），可以改天来用；延期的人份里，酒吧入场和酒水只限头一回来用的那个营业日，来过一晚以后没用的不能再换天，能换天的只有游乐；延期之后新开的场次，同票各人仍须在同一场次。延期的游乐，检票类权益已用掉（单次票来过一次，别家酒吧没用的入场也算用掉）或已过期的不用再检票，本场一份照旧核。第十八批 GJ 段第 1214 条：办过延期的人份核销成功时，同一事务收回延期——故障解除当天、解除之后才入场或去玩游乐的取消延期；解除之前就进了酒吧的，酒吧与酒水收回、游乐照延；以后来用的，单次票用一次即收回，多次票在原有效期内照原票用、过了原有效期才算用掉。取消的、酒吧与酒水收回的，回到原有效期，原有效期今晚闭店前就到了的留到今晚闭店；来用掉的只留到今晚闭店，原有效期还没到也一样。 第十八批 GY 段第 1239 条 1239-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」；ENUM:46「完成检票环节后不得再用于开启另一个场次」）：票面只入场一次的票（单次票）入过场后同样适用，剩下没用的换一个场次来用，也是 409 MULTI_PERSON_CROSS_SESSION_FORBIDDEN；多次票的剩余次数、补偿补发的、办过到场登记延期的照旧，不含入场权益的纯游乐票照旧按营业日。",
         "x-permission": "verification.execute",
         "x-data-scope": "project-point",
         "x-terminal-allowed": [
@@ -27402,7 +27556,7 @@
         ],
         "operationId": "reverseTicketVerification",
         "summary": "核销冲正",
-        "description": "对已成功核销记录做冲正：回滚 used_times、原记录置 reversed、新建 reversed 记录可追溯。reason 必填，权限 ticket.verify.reverse。 原记录有待主管处置的核销异常时 409 VERIFICATION_ANOMALY_OPEN（须走主管处置出口）。 第十八批 X 段第 196 条 196-R1：result_reason 为 session_reentry（同场次再入场）或 day_replay（游乐当天重放）的放行记录，冲正时照常置 reversed 并新建 reversed 记录，但不回补次数、不发核销冲正事件。第十八批 BR 段第 357 条 357-R2（BSM:1671「历史不得手改」）：冲正已记游乐域内结算行（kind=settled）的游乐入场，同一事务另记一行金额取反的冲减行（kind=reversed，项目、商户、付款方、价格版本照抄原行，营业日取冲正时刻所在营业日），原行不改；冲减所在营业月晚于原行营业月的，月结时另挂追收应收（台账来源 amusement_domain_settlement）。第十八批 DH 段第 395 条 E1P-R6：已执行的内部结算价追溯差额同步冲回。",
+        "description": "对已成功核销记录做冲正：回滚 used_times、原记录置 reversed、新建 reversed 记录可追溯。reason 必填，权限 ticket.verify.reverse。 原记录有待主管处置的核销异常时 409 VERIFICATION_ANOMALY_OPEN（须走主管处置出口）。 第十八批 X 段第 196 条 196-R1：result_reason 为 session_reentry（同场次再入场）或 day_replay（游乐当天重放）的放行记录，冲正时照常置 reversed 并新建 reversed 记录，但不回补次数、不发核销冲正事件。第十八批 BR 段第 357 条 357-R2（BSM:1671「历史不得手改」）：冲正已记游乐域内结算行（kind=settled）的游乐入场，同一事务另记一行金额取反的冲减行（kind=reversed，项目、商户、付款方、价格版本照抄原行，营业日取冲正时刻所在营业日），原行不改；冲减所在营业月晚于原行营业月的，月结时另挂追收应收（台账来源 amusement_domain_settlement）。第十八批 DH 段第 395 条 E1P-R6：已执行的内部结算价追溯差额同步冲回。 第十八批 GY 段第 1240 条 1240-R1（BSM:778「必须在同一场次内核销」）：冲正后这张票（同单凑够人数按多人票价买的，看整单几张）一次有效核销都没有的，放开首场次，客人可以换一个场次再来；多人票和凑够人数按多人票价买的几张，有份额已按到期未核销归集入账的不放开，单人票照放；首次使用时刻不变，这张票仍算已开始核销，照旧不能办普通退款（BSM:804「门票或权益一经开始核销（含部分核销）即不可退款」）。",
         "x-permission": "ticket.verify.reverse",
         "x-data-scope": "project-point",
         "x-terminal-allowed": [
@@ -27605,7 +27759,7 @@
         ],
         "operationId": "previewTicketVerification",
         "summary": "票务核销预览",
-        "description": "检票环节内部不设预检（DEC-R8-31 ③）：核销记录状态共六态、不设「预检通过」态；检票环节内部为一次动作——扫码即核销，不设先预检、后确认的两次操作（ENUM「核销记录状态」条）。第十八批 M 段 112-R2（BSM 第 1948 行「……需要扫码后在一体机上清楚看到能领什么、能领多少、是否已经领取，并把领取结果回写到权益记录。」）：一体机权益领取屏扫码后用本端点展示可领取内容（权益类型、总次数与已用次数、有效期、状态），确认后再调 createTicketVerification 领取。 TK-06：响应 data.face_binding 仅在一人多次票且人脸供应商可用时出现——capture=本次首次入场须客人同意并拍照留存，match=须拍照按留存人脸比对；单次票、多人票或供应商不可用时为空。 第十八批 X 段第 196 条 196-R1：入园与酒吧入场资格同一场次内再次入场（判定同正式核销）时 allowed=true（剩余次数为 0 也放行），face_binding 为空。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；预检对票内游乐同样返回这两个 409。第十八批 CC 段第 400 条 400-R1、400-R2（第十八批裁决 83）：游乐权益同一权益当天已入场的直接 allowed=true、不判检票；当天首次入场照判本场检票；同父票同一人份原票各游乐设施合计已入场的营业日数（不含当天）已达该权益总次数时 data.allowed 为 false（同一次补偿补发另算）。第十八批 FK 段第 867 条：预览仍可传固定票号查看权益；正式核销只认动态码。 第十八批 GI 段第 1138 条 1138-R4：同单凑够人数按多人票价买的同伴本场已入场的，本张票面到期后在该场次内预检照样 allowed=true。第十八批 GJ 段第 1238 条：游乐预检同正式核销——补偿补发的、故障当天到场登记延期的人份不受登记那个营业日及以前开过的首场次约束；延期的游乐，检票类权益已用掉（单次票来过一次，别家酒吧没用的入场也算用掉）或已过期的不判本场检票，本场一份照旧判。",
+        "description": "检票环节内部不设预检（DEC-R8-31 ③）：核销记录状态共六态、不设「预检通过」态；检票环节内部为一次动作——扫码即核销，不设先预检、后确认的两次操作（ENUM「核销记录状态」条）。第十八批 M 段 112-R2（BSM 第 1948 行「……需要扫码后在一体机上清楚看到能领什么、能领多少、是否已经领取，并把领取结果回写到权益记录。」）：一体机权益领取屏扫码后用本端点展示可领取内容（权益类型、总次数与已用次数、有效期、状态），确认后再调 createTicketVerification 领取。 TK-06：响应 data.face_binding 仅在一人多次票且人脸供应商可用时出现——capture=本次首次入场须客人同意并拍照留存，match=须拍照按留存人脸比对；单次票、多人票或供应商不可用时为空。 第十八批 X 段第 196 条 196-R1：入园与酒吧入场资格同一场次内再次入场（判定同正式核销）时 allowed=true（剩余次数为 0 也放行），face_binding 为空。第十八批 AH 段 239-R1（ENUM:46「上述有效期类型决定的是「这张票在多长时间内可以开始使用」；一经完成检票环节……该票即绑定至当前场次，其全部权益的可用窗口收窄为该场次」）：票面有效期只决定能否开启新场次；同票任一人份本场（订单综合体本营业日）已有入场类核销成功的，本场内再入场、附带权益（赠饮、餐饮零售券、游乐）与同票他人首入不受票面有效期截断，预检 allowed 同口径；本场未检票、有效期已过的仍 409 ENTITLEMENT_EXPIRED。第十八批 AH 段 219-R1（BSM:800「只能在完成检票环节所在的那一个场次内核销」「后续场次的附带权益也不得提前到当前场次使用」）：票内游乐（同票同人份另有入园或酒吧入场类权益；纯游乐票、当天无限窗口照旧）须本场（订单综合体本营业日）已有入场类核销成功，否则 409 ENTITLEMENT_SESSION_NOT_CHECKED_IN；每场只能用一份（游乐总次数÷同人份入场次数，至少 1；单次票和补偿补发行取全部），本场已达一份 409 ENTITLEMENT_SESSION_SHARE_USED_UP；预检对票内游乐同样返回这两个 409。第十八批 CC 段第 400 条 400-R1、400-R2（第十八批裁决 83）：游乐权益同一权益当天已入场的直接 allowed=true、不判检票；当天首次入场照判本场检票；同父票同一人份原票各游乐设施合计已入场的营业日数（不含当天）已达该权益总次数时 data.allowed 为 false（同一次补偿补发另算）。第十八批 FK 段第 867 条：预览仍可传固定票号查看权益；正式核销只认动态码。 第十八批 GI 段第 1138 条 1138-R4：同单凑够人数按多人票价买的同伴本场已入场的，本张票面到期后在该场次内预检照样 allowed=true。第十八批 GJ 段第 1238 条：游乐预检同正式核销——补偿补发的、故障当天到场登记延期的人份不受登记与该次故障解除两者较晚的那个营业日及以前开过的首场次约束（还没解除的取此刻；第十八批 GY 段第 1259 条）；延期的游乐，检票类权益已用掉（单次票来过一次，别家酒吧没用的入场也算用掉）或已过期的不判本场检票，本场一份照旧判。",
         "x-permission": "verification.execute",
         "x-data-scope": "project-point",
         "x-terminal-allowed": [
@@ -35134,7 +35288,7 @@
         ],
         "operationId": "listBarTablesWithoutSpace",
         "summary": "未回填空间的卡座/桌台清单",
-        "description": "处理清单 #8：列出 space_id 为空、待运营回填的桌台，便于核对（over_space 对这些桌台关联账单不生效，保守放行）。",
+        "description": "处理清单 #8：列出 space_id 为空、待运营回填的桌台，便于核对（over_space 对这些桌台关联账单不生效，保守放行）。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
         "x-permission": "bar.table.manage",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -41116,7 +41270,7 @@
         ],
         "operationId": "initiateAmusementFaultCompensationBatch",
         "summary": "发起全园故障补偿批次（第一岗位：快照受影响人份）",
-        "description": "CG-08b（ENUM「全园故障与补偿通票」）：以全园故障发生时间（状态生效时点）与原票核销状态、有效期做快照——故障发生时已完成入场核销且本场次履约受影响的人份 → full_reissue（另补一次完整票面权益，含酒水、礼品）；故障期间没入场、持有效未核票的人份不进快照：故障当天到场在手机上登记的，原票延期（registerTicketFaultArrival，第十八批 GJ 段第 1214 条，规矩 117），没登记的照原有效期使用。补偿不重新售票、仍在原票下办理；同一故障同一人份只补偿一次（已补偿的不再进入）。须填发放原因与决定发放补偿的域主管公司法律主体（bearer_company_id）；承担主体须为主体主数据（business_entities）中在用（active）的法律主体，否则 400 COMPENSATION_BEARER_ENTITY_INVALID（FS-012，ENUM「发放记录须明确该公司的具体法律主体」）。无可补偿人份 → 409 COMPENSATION_NO_ELIGIBLE_SHARES；已有待确认批次 → 409 COMPENSATION_BATCH_ALREADY_PENDING；故障未生效 → 409 PARK_WIDE_FAULT_NOT_ACTIVATED。批次须由另一岗位、另一人确认后才实际发放。role=engineering_safety 时按 amusement.park_fault.confirm_as_engineering_safety 校验。第十八批 G 段 82b-R5：记录所在项目须在入口权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。",
+        "description": "CG-08b（ENUM「全园故障与补偿通票」）：以全园故障发生时间（状态生效时点）与原票核销状态、有效期做快照——故障发生时已完成入场核销且本场次履约受影响的人份 → full_reissue（另补一次完整票面权益，含酒水、礼品）；故障期间没入场、持有效未核票的人份不进快照：故障当天到场在手机上登记的，原票延期（registerTicketFaultArrival，第十八批 GJ 段第 1214 条，规矩 117），没登记的照原有效期使用。补偿不重新售票、仍在原票下办理；同一故障同一人份只补偿一次（已补偿的不再进入）；第十八批 GY 段第 1257 条 1257-R1（ENUM:148「同一故障下同一原人份或次份只补偿一次」）：同一人份先后玩了几个设施的只补一套，原入场核销与原场次记最近一次入场那条，这次故障已有该人份补偿记录的（含到场登记延期、已取消的）不再进入。须填发放原因与决定发放补偿的域主管公司法律主体（bearer_company_id）；承担主体须为主体主数据（business_entities）中在用（active）的法律主体，否则 400 COMPENSATION_BEARER_ENTITY_INVALID（FS-012，ENUM「发放记录须明确该公司的具体法律主体」）。无可补偿人份 → 409 COMPENSATION_NO_ELIGIBLE_SHARES；已有待确认批次 → 409 COMPENSATION_BATCH_ALREADY_PENDING；故障未生效 → 409 PARK_WIDE_FAULT_NOT_ACTIVATED。批次须由另一岗位、另一人确认后才实际发放。role=engineering_safety 时按 amusement.park_fault.confirm_as_engineering_safety 校验。第十八批 G 段 82b-R5：记录所在项目须在入口权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。",
         "x-permission": "amusement.park_fault.confirm_as_head",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -45893,7 +46047,7 @@
         ],
         "operationId": "listBarEntitlementRedemptions",
         "summary": "查询酒吧酒水权益兑换台账",
-        "description": "查询由票务赠饮核销产生的酒吧兑换承接记录，按当前商户范围隔离。",
+        "description": "查询由票务赠饮核销产生的酒吧兑换承接记录，按当前商户范围隔离。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.entitlement.read",
         "x-data-scope": "project-bar",
@@ -46142,7 +46296,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "故障停售后才确认的未受理付款保留真实已收款事实，取消且不出票，每笔收款创建唯一原路待退款；故障前已受理成功单的重复通知保持原结果。已拒收订单的另一笔迟到款即使在故障解除后到达，也分别登记待退，不重复释放库存。 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。 第十八批 GJ 段第 1237 条（BSM:859「确因出票失败的款项自动原路退回」；BSM:801「核实已收款的，按原支付路径办理退款并持续跟踪实际结果」）：订单已取消或已关闭（含超过支付时限自动关闭的）之后再确认收款，订单不恢复、不出票，这笔钱登记为原路待退；不挂商户的收款员按订单所属综合体核可触及范围，不在范围内 403 CROSS_PROJECT_FORBIDDEN，挂商户的只办本店 403 CROSS_MERCHANT_FORBIDDEN；同一笔重复提交只登记一次。",
+        "description": "故障停售后才确认的未受理付款保留真实已收款事实，取消且不出票，每笔收款创建唯一原路待退款；故障前已受理成功单的重复通知保持原结果。已拒收订单的另一笔迟到款即使在故障解除后到达，也分别登记待退，不重复释放库存。 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。 第十八批 GJ 段第 1237 条（BSM:859「确因出票失败的款项自动原路退回」；BSM:801「核实已收款的，按原支付路径办理退款并持续跟踪实际结果」）：订单已取消或已关闭（含超过支付时限自动关闭的）之后再确认收款，订单不恢复、不出票，这笔钱登记为原路待退；不挂商户的收款员按订单所属综合体核可触及范围，不在范围内 403 CROSS_PROJECT_FORBIDDEN，挂商户的只办本店 403 CROSS_MERCHANT_FORBIDDEN；同一笔重复提交只登记一次。 第十八批 GY 段第 1258 条 1258-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：不挂商户的收款员确认收款，订单所属综合体不在 finance.payment.register 可触及范围内的 403 CROSS_PROJECT_FORBIDDEN，不论订单是待付、已付还是已取消；判定在幂等之前，重发也核；订单不存在照旧 404。",
         "x-failure-codes": [
           "SENSITIVE_OPERATION_LOCATION_REQUIRED",
           "SENSITIVE_OPERATION_OUT_OF_RANGE",
@@ -59778,7 +59932,7 @@
         ],
         "operationId": "listBarTableAvailability",
         "summary": "酒吧空位视图(员工代订用)",
-        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。",
+        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
         "x-permission": "bar.reservation.create",
         "x-data-scope": "project-merchant-space",
         "x-terminal-allowed": [
@@ -63978,7 +64132,7 @@
         ],
         "operationId": "listBarProductsByCategory",
         "summary": "按分类查询酒吧商品",
-        "description": "图形化点单 POS 拉菜单（按 bar_id + category_id 归组，category_id 空=未分类商品）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "图形化点单 POS 拉菜单（按 bar_id + category_id 归组，category_id 空=未分类商品）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
         "x-permission": "bar.product.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -64785,7 +64939,7 @@
         ],
         "operationId": "listMyTickets",
         "summary": "我的票(持有人视角:自购未转+受赠,含转赠中标记)",
-        "description": "TK-13（ENUM L148「“我的票”按对应人份或次份显示补偿标注及其实际有效期，不额外增加专用通知渠道」；BSM L862）：每条票实例带 compensation_kind——full_reissue＝全园故障（或场次提前结束）完整补发的补偿行，挂原票原人份（parent_ticket_id、slot_index），其 valid_to 即该人份实际补偿有效期；extend＝第十八批 GJ 段第 1214 条故障当天到场登记的延期，仍是原票行，valid_to 即延期后的实际有效期；null＝没有补偿也没有延期的原票行。 第十八批 GI 段第 1138 条 1138-R7：只能同场次入场（多人票，或同单凑够人数按多人票价买的）而从没核销过的人份，该场次结束后 status 返回 forfeited，只是给客人看的口径，库里状态不改。办过故障当天到场登记延期的人份除外（第十八批 GJ 段第 1238 条）。 第十八批 GJ 段第 1214 条：每行另带布尔 fault_arrival_open——今天这个综合体有全园故障、本人这一人份此刻能到场登记延期的游乐行为 true，其余为 false；为 true 时调 registerTicketFaultArrival 登记。",
+        "description": "TK-13（ENUM L148「“我的票”按对应人份或次份显示补偿标注及其实际有效期，不额外增加专用通知渠道」；BSM L862）：每条票实例带 compensation_kind——full_reissue＝全园故障（或场次提前结束）完整补发的补偿行，挂原票原人份（parent_ticket_id、slot_index），其 valid_to 即该人份实际补偿有效期；extend＝第十八批 GJ 段第 1214 条故障当天到场登记的延期，仍是原票行，valid_to 即延期后的实际有效期；null＝没有补偿也没有延期的原票行。 第十八批 GI 段第 1138 条 1138-R7、第十八批 GY 段第 1239 条 1239-R2（BSM:800「场次结束时仍未核销的权益即行终结」）：逐条权益判——只能在首场次用的（多人票各人份，同单凑够人数按多人票价买的，入过场的单次票），该场次结束后还没用完的那条 status 返回 forfeited，没来过的人份和来过的人份剩下的一样，只是给客人看的口径，库里状态不改；补偿补发的、第三方合作券照旧返回库里的状态。办过故障当天到场登记延期的人份除外（第十八批 GJ 段第 1238 条）。 第十八批 GJ 段第 1214 条：每行另带布尔 fault_arrival_open——今天这个综合体有全园故障、本人这一人份此刻能到场登记延期的游乐行为 true，其余为 false；为 true 时调 registerTicketFaultArrival 登记。",
         "x-permission": "not_applicable",
         "x-data-scope": "customer",
         "x-terminal-allowed": [
@@ -80043,7 +80197,7 @@
         ],
         "operationId": "settlementPostBill",
         "summary": "结算单过账(挂应付台账)",
-        "description": "把某 confirmed 结算单各酒吧分账挂 finance 应付台账(幂等·仅 confirmed 单;draft/settled 拒);第 75 条起结算环节不设超池待审批,超池单同样 confirmed 即可过账,超出部分记 platform_incentive_subsidy 由娱乐平台公司承担。返回本次过账明细笔数。FS-013：同时把本单覆盖的项目×月份(平台单＝全部项目)的单一酒吧门票综合服务费计费月，按 min(Σ未退票逐票费, 该月首张票锁定的月度封顶) 各挂一笔酒吧应收(source_type=single_bar_service_fee，项目取计费月锁定的售票项目，0 元不挂、已挂不重复)，与票款应付分别收付、不轧差。FS-021：负额明细(向酒吧追回，含原月已结付后撤销核销的单列追收明细)过账为该酒吧的单独追收应收(source_type=ticket_distribution_recovery)，不与应付轧差；各笔往来到期日按该钱路财务指定付账日、次月出账日起的异议期与已审批银行工作日推算并固化(规则取过账时刻已生效的已批版本；付款时点的项目取往来对方所属项目，平台单取明细商户项目)，过账时缺已生效的付账日规则 409 PAY_DAY_NOT_CONFIGURED、缺日历 400 WORKING_CALENDAR_MISSING，账单保持已确认。 第十八批 AI 段 214-R1、214-R2（第十八批裁决 51；ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；BSM:749；BSM:755「不得轧差」；ENUM:49「其一，到期未核销票款」）：明细之后，按本单各业态份额行挂娱乐平台公司与该业态归属主体之间的组合通票往来，各笔分别收付、不轧差——域间份额（source_type=pass_domain_share，inter_entity_net_cent 正挂应付、负挂应收）；餐饮零售行与「其他」行按内部结算价应直付额（source_type=pass_domain_direct_settlement，娱乐平台公司代城市项目公司或「其他」商户档案主管公司直付商户、由其归还，internal_settled_cent 正挂应收、负挂应付；「其他」见第十八批 DT 段第 525 条 525-R1，规矩 64），与份额分笔；原月已过账后撤销、在本月追收的部分同规则另挂（recovery_net_cent、recovery_internal_settled_cent，source_id 加 |rcv）；本月到期未核销归属挂应付（source_type=pass_unverified_attribution，unverified_net_cent，source_id 加 |ue）。source_id＝结算单 id|业态（第十八批 DT 段第 504 条 504-R2：「其他」按主管公司分行，为 结算单 id|other|主管公司），往来对方＝该行归属主体，台账项目取结算单项目，付款时点项目平台单取唯一启用综合体；金额为 0 不挂，酒吧行不挂，「其他」行主管公司就是本单通票收款主体（娱乐平台公司）的不挂（ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；ENUM:195；追-83「差额跟正款走」）。有要挂的往来而归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司，「其他」须有商户档案主管公司——ENUM:195「未指定的不得开通任何结算与分账」，JDT-09）时 409 SETTLEMENT_DOMAIN_ENTITY_MISSING，整单不过账、一笔不挂，账单保持已确认；三个新钱路没有已生效的付账日规则时同样 409 PAY_DAY_NOT_CONFIGURED。返回值仍是本次过账明细笔数（不含这些往来）。 第十八批 DH 段第 395 条 SVC-R4（追-111、追-117、追-125）：计费月应收按逐票追溯记录回算——每张票取最新一次追溯的费（没追溯过的取售出时锁定的费），该月第一张票被追溯换过封顶的取最新一次的封顶；过账时一并记下合在这一笔里的追溯额，供商户费用账单注明。",
+        "description": "把某 confirmed 结算单各酒吧分账挂 finance 应付台账(幂等·仅 confirmed 单;draft/settled 拒);第 75 条起结算环节不设超池待审批,超池单同样 confirmed 即可过账,超出部分记 platform_incentive_subsidy 由娱乐平台公司承担。返回本次过账明细笔数。FS-013：同时把本单覆盖的项目×月份(平台单＝全部项目)的单一酒吧门票综合服务费计费月，按 min(Σ未退票逐票费, 该月首张票锁定的月度封顶) 各挂一笔酒吧应收(source_type=single_bar_service_fee，项目取计费月锁定的售票项目，0 元不挂、已挂不重复)，与票款应付分别收付、不轧差。FS-021：负额明细(向酒吧追回，含原月已结付后撤销核销的单列追收明细)过账为该酒吧的单独追收应收(source_type=ticket_distribution_recovery)，不与应付轧差；各笔往来到期日按该钱路财务指定付账日、次月出账日起的异议期与已审批银行工作日推算并固化(规则取过账时刻已生效的已批版本；付款时点的项目取往来对方所属项目，平台单取明细商户项目)，过账时缺已生效的付账日规则 409 PAY_DAY_NOT_CONFIGURED、缺日历 400 WORKING_CALENDAR_MISSING，账单保持已确认。 第十八批 AI 段 214-R1、214-R2（第十八批裁决 51；ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；BSM:749；BSM:755「不得轧差」；ENUM:49「其一，到期未核销票款」）：明细之后，按本单各业态份额行挂娱乐平台公司与该业态归属主体之间的组合通票往来，各笔分别收付、不轧差——域间份额（source_type=pass_domain_share，inter_entity_net_cent 正挂应付、负挂应收）；餐饮零售行与「其他」行按内部结算价应直付额（source_type=pass_domain_direct_settlement，娱乐平台公司代城市项目公司或「其他」商户档案主管公司直付商户、由其归还，internal_settled_cent 正挂应收、负挂应付；「其他」见第十八批 DT 段第 525 条 525-R1，规矩 64），与份额分笔；原月已过账后撤销、在本月追收的部分同规则另挂（recovery_net_cent、recovery_internal_settled_cent，source_id 加 |rcv）；本月到期未核销归属挂应付（source_type=pass_unverified_attribution，unverified_net_cent，source_id 加 |ue），第十八批 GY 段第 1240 条起净额为负时挂应收（已结付的份额后来又被用掉）。source_id＝结算单 id|业态（第十八批 DT 段第 504 条 504-R2：「其他」按主管公司分行，为 结算单 id|other|主管公司），往来对方＝该行归属主体，台账项目取结算单项目，付款时点项目平台单取唯一启用综合体；金额为 0 不挂，酒吧行不挂，「其他」行主管公司就是本单通票收款主体（娱乐平台公司）的不挂（ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；ENUM:195；追-83「差额跟正款走」）。有要挂的往来而归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司，「其他」须有商户档案主管公司——ENUM:195「未指定的不得开通任何结算与分账」，JDT-09）时 409 SETTLEMENT_DOMAIN_ENTITY_MISSING，整单不过账、一笔不挂，账单保持已确认；三个新钱路没有已生效的付账日规则时同样 409 PAY_DAY_NOT_CONFIGURED。返回值仍是本次过账明细笔数（不含这些往来）。 第十八批 DH 段第 395 条 SVC-R4（追-111、追-117、追-125）：计费月应收按逐票追溯记录回算——每张票取最新一次追溯的费（没追溯过的取售出时锁定的费），该月第一张票被追溯换过封顶的取最新一次的封顶；过账时一并记下合在这一笔里的追溯额，供商户费用账单注明。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.bill.post",
         "x-data-scope": "platform",
@@ -82487,7 +82641,7 @@
         ],
         "operationId": "saveIntegrationChannelTicketTypeMap",
         "summary": "登记/改绑渠道票种映射",
-        "description": "自然键(provider_code,channel,external_product_id)幂等 upsert；映射缺失时该渠道通票回流拒收（fail-closed）。",
+        "description": "自然键(provider_code,channel,external_product_id)幂等 upsert；映射缺失时该渠道通票回流拒收（fail-closed）。 第十八批 GY 段第 1196 条 1196-R1（BSM:859「系统须从设计上避免此种情况发生」）：保存前核对票种与价格规则，核对口径同 createTicketOrder——票种不存在 404 TICKET_TYPE_NOT_FOUND；填了价格规则的，规则不存在 404 PRICE_RULE_NOT_FOUND，规则不属于所填票种 400 VALIDATION_FAILED，规则已存档或待删除 409 TICKET_PRICE_RULE_NOT_SELLABLE；不通过的不保存。price_rule_id 留空的只核票种，出票按门市价。",
         "x-auth-context": "staff-token",
         "x-permission": "integration.channel_store_map.manage",
         "x-data-scope": "platform",
@@ -82497,6 +82651,12 @@
         "x-idempotency-required": true,
         "x-audit-event-success": "integration.channel_ticket_type_map.saved",
         "x-audit-event-failure": "integration.channel_ticket_type_map.save_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "TICKET_TYPE_NOT_FOUND",
+          "PRICE_RULE_NOT_FOUND",
+          "TICKET_PRICE_RULE_NOT_SELLABLE"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -82551,7 +82711,16 @@
           "200": {
             "$ref": "#/components/responses/Success"
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -100032,7 +100201,7 @@
         ],
         "operationId": "findCustomerParkingSession",
         "summary": "客人按车牌或临时码查在场车辆停车费",
-        "description": "BSM「停车场」L1433「无牌车在入口扫码领取临时码、出口凭码缴费」、L1435：返回 parking_session_id、入场时间、停车费（按本项目下发给停车系统的同一套规则试算，第十八批 GN 段第 1185 条 1185-R1：停车没超过免费时长（含正好等于）不收费；超过的从入场起全部收费、不减去免费时长，不满一小时按一小时；从入场起每满 24 小时为一天，每天不超过每日封顶，与营业日无关；停车系统认定为员工车辆的再按本项目员工优惠减免）、平台已收、应缴与离场宽限截止。第十八批 FQ 段第 886 条 886-R7（BSM:1437「停车费只能用停车抵免券抵扣，不按当天消费金额判断」「同一张券只能用一次」；规矩 100「一次停车按张数累加抵扣时长」）、第十八批 GN 段第 1186 条 1186-R2（BSM:1437「从车辆入场起免费，最多免费 24 小时，并且最晚免费到赠送时间后满 24 小时」）：获赠券按次抵，从入场免费到入场满 24 小时与赠送满 24 小时两个时刻里早的那个；兑换券、购买券按时长抵，合计分钟从获赠券的免费截止（没用获赠券就从入场）接着抵；用券不移动封顶的天。能用的券＝已用在本次停车上的，加上本人在本综合体没用的兑换券、购买券，和本次入场时刻在开台那个营业日起、赠送后满 24 小时前的获赠券（车已在场的，赠送满 24 小时后再查仍算）；先后由系统定，先到期的先用。voucher_count 不传时取「能用的全用上」那个最低价所需的最少张数，传了只在前几张里取，已用在本次停车上的照算；负数 400 VALIDATION_FAILED，超过可用张数 409 PARKING_VOUCHER_UNAVAILABLE。另返回 gross_fee_cent 抵免前停车费、fee_cent 抵免后停车费、voucher_count 这个价用几张、voucher_available_count 能用几张、credit_minutes 所用兑换券与购买券的合计分钟（不含获赠券）、free_until 所用获赠券的免费截止时刻（没用获赠券为空）、new_voucher_included 这个价里有没有还没用在本次停车上的券（真假；应缴为 0 又为假的，下单报 409 PARKING_NO_FEE_DUE，第 703 条 703-R1）、credit_offset_hours 合计实际抵掉的计费小时数（按实际少收的钱折回：整次停车累计不抵免应缴与累计实缴之差÷小时费率，不足一小时按一小时，不超过所用几张覆盖的计费小时；一分没少收为 0）。未找到在场车辆 404 PARKING_SESSION_NOT_FOUND；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以 project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。",
+        "description": "BSM「停车场」L1433「无牌车在入口扫码领取临时码、出口凭码缴费」、L1435：返回 parking_session_id、入场时间、停车费（按本项目下发给停车系统的同一套规则试算，第十八批 GN 段第 1185 条 1185-R1：停车没超过免费时长（含正好等于）不收费；超过的从入场起全部收费、不减去免费时长，不满一小时按一小时；从入场起每满 24 小时为一天，每天不超过每日封顶，与营业日无关；停车系统认定为员工车辆的再按本项目员工优惠减免）、平台已收、应缴与离场宽限截止。第十八批 FQ 段第 886 条 886-R7（BSM:1437「停车费只能用停车抵免券抵扣，不按当天消费金额判断」「同一张券只能用一次」；规矩 100「一次停车按张数累加抵扣时长」）、第十八批 GN 段第 1186 条 1186-R2（BSM:1437「从车辆入场起免费，最多免费 24 小时，并且最晚免费到赠送时间后满 24 小时」）：获赠券按次抵，从入场免费到入场满 24 小时与赠送满 24 小时两个时刻里早的那个；兑换券、购买券按时长抵，合计分钟从获赠券的免费截止（没用获赠券就从入场）接着抵；用券不移动封顶的天。能用的券＝已用在本次停车上的，加上本人在本综合体没用的兑换券、购买券，和本次入场时刻在开台那个营业日起、赠送后满 24 小时前的获赠券（车已在场的，赠送满 24 小时后再查仍算）；先后由系统定，先到期的先用。voucher_count 不传时取「能用的全用上」那个最低价所需的最少张数，传了只在前几张里取，已用在本次停车上的照算；负数 400 VALIDATION_FAILED，超过可用张数 409 PARKING_VOUCHER_UNAVAILABLE。另返回 gross_fee_cent 抵免前停车费、fee_cent 抵免后停车费、voucher_count 这个价用几张、voucher_available_count 能用几张、credit_minutes 所用兑换券与购买券的合计分钟（不含获赠券）、free_until 所用获赠券的免费截止时刻（没用获赠券为空）、new_voucher_included 这个价里有没有还没用在本次停车上的券（真假；应缴为 0 又为假的，下单报 409 PARKING_NO_FEE_DUE，第 703 条 703-R1）、credit_offset_hours 合计实际抵掉的计费小时数（按实际少收的钱折回：整次停车累计不抵免应缴与累计实缴之差÷小时费率，不足一小时按一小时，不超过所用几张覆盖的计费小时；一分没少收为 0）。未找到在场车辆 404 PARKING_SESSION_NOT_FOUND；项目未配置 409 PARKING_POLICY_NOT_CONFIGURED。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以 project_id 所指项目在服务端判（不取客户端自报的 X-Project-Id），该综合体客人端已关→403 TERMINAL_DISABLED。 第十八批 GY 段第 1260 条 1260-R1（BSM:1438「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：停车系统入场时标为月租（vehicle_kind=monthly）的车不收临停费，停车费与应缴都为 0，不耗抵免券。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -100117,7 +100286,7 @@
         ],
         "operationId": "createCustomerParkingPayment",
         "summary": "客人停车缴费下单",
-        "description": "BSM「停车场」L1435「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场……不做车牌绑定无感支付」、L1445「停车费收入归城市项目公司」：按应缴拉起支付意向（business_order_type=parking_fee），收款主体为本项目唯一有效的城市项目公司（否则 409 CITY_PROJECT_COMPANY_MISSING）；离场宽限内已缴 409 PARKING_ALREADY_PAID；应缴为 0 又没有新用的券 409 PARKING_NO_FEE_DUE；已出场 409 PARKING_SESSION_EXITED。不保存车牌与账户的代扣绑定。第十八批 FQ 段第 886 条 886-R7（BSM:1437；规矩 100「一次停车按张数累加抵扣时长，每张券各自记抵了几小时、各自结算；同一张券仍只能用一次」）：voucher_count 口径同 findCustomerParkingSession。下单即占用这几张券，付款成功才算用掉；其中有券刚被用掉、作废，或刚用在另一辆车已付成的缴费上，整笔 409 PARKING_VOUCHER_UNAVAILABLE，不改价。应缴抵到 0 元的直接记 0 元已缴（无支付意向）并当场算用掉，停车系统按缴费记录放行；其中用了获赠券的，grace_until 取免费截止与离场宽限截止中晚的那个（第十八批 GN 段第 1186 条 1186-R3）。下单前先问渠道本人这次停车没付完的旧单：已付成的当场入账并返回那一笔，不拉起新单。缺停车抵免每小时内部结算价不挡缴费。返回 id、parking_session_id、amount_cent、payment_intent_id、status（pending 待付／paid 已缴／refunding 退款中）、paid_at、grace_until、receiver_entity_id、voucher_count（所用张数）、credit_offset_hours（合计实际抵掉的计费小时数，没用券为空）。 ROOT-03-R18：响应 launch＝渠道按付款端（取本会话锁定的登录端 app／miniapp）签发的拉起参数 {kind, params}：kind 闭集 h5_url（H5 跳转）、app_wechat（App 微信）、app_alipay（App 支付宝）、miniapp_wechat（小程序微信），params 原样透传给客户端 SDK；支付渠道未启用或未配置时 launch 与 payment_url 为空、gateway_status 为 RESERVED/NOT_CONFIGURED，客户端显示「支付暂不可用，未扣款」。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以停车记录所属项目在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建缴费单。",
+        "description": "BSM「停车场」L1435「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场……不做车牌绑定无感支付」、L1445「停车费收入归城市项目公司」：按应缴拉起支付意向（business_order_type=parking_fee），收款主体为本项目唯一有效的城市项目公司（否则 409 CITY_PROJECT_COMPANY_MISSING）；离场宽限内已缴 409 PARKING_ALREADY_PAID；应缴为 0 又没有新用的券 409 PARKING_NO_FEE_DUE（月租车同此，第十八批 GY 段第 1260 条）；已出场 409 PARKING_SESSION_EXITED。不保存车牌与账户的代扣绑定。第十八批 FQ 段第 886 条 886-R7（BSM:1437；规矩 100「一次停车按张数累加抵扣时长，每张券各自记抵了几小时、各自结算；同一张券仍只能用一次」）：voucher_count 口径同 findCustomerParkingSession。下单即占用这几张券，付款成功才算用掉；其中有券刚被用掉、作废，或刚用在另一辆车已付成的缴费上，整笔 409 PARKING_VOUCHER_UNAVAILABLE，不改价。应缴抵到 0 元的直接记 0 元已缴（无支付意向）并当场算用掉，停车系统按缴费记录放行；其中用了获赠券的，grace_until 取免费截止与离场宽限截止中晚的那个（第十八批 GN 段第 1186 条 1186-R3）。下单前先问渠道本人这次停车没付完的旧单：已付成的当场入账并返回那一笔，不拉起新单。缺停车抵免每小时内部结算价不挡缴费。返回 id、parking_session_id、amount_cent、payment_intent_id、status（pending 待付／paid 已缴／refunding 退款中）、paid_at、grace_until、receiver_entity_id、voucher_count（所用张数）、credit_offset_hours（合计实际抵掉的计费小时数，没用券为空）。 ROOT-03-R18：响应 launch＝渠道按付款端（取本会话锁定的登录端 app／miniapp）签发的拉起参数 {kind, params}：kind 闭集 h5_url（H5 跳转）、app_wechat（App 微信）、app_alipay（App 支付宝）、miniapp_wechat（小程序微信），params 原样透传给客户端 SDK；支付渠道未启用或未配置时 launch 与 payment_url 为空、gateway_status 为 RESERVED/NOT_CONFIGURED，客户端显示「支付暂不可用，未扣款」。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：按综合体的客人端终端开关以停车记录所属项目在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建缴费单。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -102293,7 +102462,7 @@
         ],
         "operationId": "listCustomerTicketExpiryReminders",
         "summary": "未核销票到期提醒（App/小程序启动与回前台拉取）",
-        "description": "ROOT-03 clients-R10（BSM 第 1596 行「未核销的票在到期前通过官方 App 或小程序弹出的到期提醒（业务参数，按项目可配，出厂默认到期前二十四小时，须同时配置上下限）」）：本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（ticket_id、ticket_name、order_id、valid_to）；客户端弹出提醒、不提供关闭此类提醒的设置。应用关闭时的系统推送需推送凭证，未接入。 第十八批 GI 段第 1138 条 1138-R7：只能同场次入场而从没核销过的人份，该场次已结束的不再提醒；已入过场的人份照常提醒。办过故障当天到场登记延期的人份按延期后的有效期照常提醒（第十八批 GJ 段第 1238 条）。",
+        "description": "ROOT-03 clients-R10（BSM 第 1596 行「未核销的票在到期前通过官方 App 或小程序弹出的到期提醒（业务参数，按项目可配，出厂默认到期前二十四小时，须同时配置上下限）」）：本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（ticket_id、ticket_name、order_id、valid_to）；客户端弹出提醒、不提供关闭此类提醒的设置。应用关闭时的系统推送需推送凭证，未接入。 第十八批 GI 段第 1138 条 1138-R7、第十八批 GY 段第 1239 条 1239-R2：只能在首场次用的权益（多人票各人份，同单凑够人数按多人票价买的，入过场的单次票），该场次已结束的不再提醒，来过的人份剩下的也不提醒；多次票、补偿补发的、第三方合作券照旧。办过故障当天到场登记延期的人份按延期后的有效期照常提醒（第十八批 GJ 段第 1238 条）。",
         "x-permission": "not_applicable",
         "x-data-scope": "self",
         "x-terminal-allowed": [

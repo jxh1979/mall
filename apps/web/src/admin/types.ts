@@ -1,4 +1,4 @@
-// 文件版本：V0.67
+// 文件版本：V0.68
 export type AdminUser = {
   id: string;
   username: string;
@@ -248,6 +248,9 @@ export type TicketSafetyEventRow = {
   approverBasis?: string;
   refundId?: string;
   compensationBatchId?: string;
+  closedBy?: string;
+  closedAt?: string;
+  closeReason?: string;
 };
 
 export type TicketIssuedEntitlementRow = {

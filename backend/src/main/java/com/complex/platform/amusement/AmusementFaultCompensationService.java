@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.amusement.AmusementParkWideFaultService.roleLabel;
 
@@ -310,7 +310,7 @@ public class AmusementFaultCompensationService {
 
     /**
      * 受影响人份/次份快照：故障发生时已完成入场核销、且本场次履约受影响 → full_reissue（另补一次完整票面权益），记原场次与原入场核销；
-     * 排除补偿补发行与同故障已补偿的人份（同一故障同一人份只补偿一次；取数已按权益去重）。
+     * 排除补偿补发行与同故障已补偿的人份（同一故障同一人份只补偿一次；取数已按人份去重）。
      * 故障时持有效未核票的人份不进快照（当天到场登记延期，第 1214 条）。
      */
     List<AmusementFaultCompensationItemRecord> snapshotAffectedShares(String batchId, AmusementParkWideFaultRecord fault,

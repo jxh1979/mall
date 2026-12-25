@@ -139,7 +139,7 @@ public class BarPosCatalogService {
     }
 
     public List<BarProductRecord> listProductsByCategory(String barId, String categoryId) {
-        return repository.listProductsByCategory(authorizationService.currentMerchantScope(),
+        return repository.listProductsByCategory(listScope(),
                 requireText(barId, "bar_id"), trimToNull(categoryId));
     }
 

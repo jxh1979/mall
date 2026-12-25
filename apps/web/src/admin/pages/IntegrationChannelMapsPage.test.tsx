@@ -12,6 +12,19 @@ const TICKET_MAPS = [
     ticketTypeId: "tt_pass", priceRuleId: "rule_groupbuy", status: "active",
   },
 ];
+const TICKET_TYPES = [
+  { id: "tt_pass", ticketName: "周末通票", deleteStatus: "none" },
+  { id: "tt_bar", ticketName: "单店酒吧票", deleteStatus: "none" },
+  { id: "tt_gone", ticketName: "待删的票", deleteStatus: "pending" },
+];
+const rule = (id: string, ticketTypeId: string, over = {}) => ({ id, ticketTypeId, variantType: "channel", priceMode: "fixed_price",
+  discountRate: null, weekdayPriceCent: 38800, adjustmentAmountCent: null, deleteStatus: "none", ...over });
+const PRICE_RULES = [
+  rule("rule_groupbuy", "tt_pass"),
+  rule("rule_member", "tt_pass", { variantType: "member", priceMode: "derive_from_calendar_price", discountRate: 80, weekdayPriceCent: null }),
+  rule("rule_gone", "tt_pass", { deleteStatus: "pending" }),
+  rule("rule_bar", "tt_bar"),
+];
 const STORE_MAPS = [
   {
     id: "smap-1", providerCode: "meituan-groupbuy", channel: "douyin", externalStoreId: "dy-store-1",
@@ -27,11 +40,17 @@ const STORE_MAPS = [
   },
 ];
 
+const LISTS: Record<string, unknown> = {
+  "/api/v1/integration/channel-ticket-type-maps": TICKET_MAPS,
+  "/api/v1/integration/channel-store-maps": STORE_MAPS,
+  "/api/v1/ticketing/ticket-types": TICKET_TYPES,
+  "/api/v1/ticketing/price-rules": PRICE_RULES,
+  "/api/v1/platform/projects": [{ id: "prj_a", name: "城东综合体" }, { id: "prj_b", name: "城西综合体" }],
+};
+
 function makeApi(): AdminApiClient {
   return {
-    get: vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(url === "/api/v1/platform/projects" ? [{ id: "prj_a", name: "城东综合体" }, { id: "prj_b", name: "城西综合体" }]
-        : url.includes("channel-ticket-type-maps") ? TICKET_MAPS : STORE_MAPS)),
+    get: vi.fn().mockImplementation((url: string) => Promise.resolve(LISTS[url])),
     post: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue({}),
     patch: vi.fn().mockResolvedValue({}),
@@ -39,13 +58,13 @@ function makeApi(): AdminApiClient {
   } as unknown as AdminApiClient;
 }
 
-function renderPage(api: AdminApiClient = makeApi()): AdminApiClient {
+function renderPage(api: AdminApiClient = makeApi(), effectivePermissions = ADMIN_PERMS): AdminApiClient {
   const props: AdminPageProps = {
     api,
     user: { id: "u1", username: "admin", accountType: "platform_admin" },
     setActionResult: vi.fn(),
     setGlobalError: vi.fn(),
-    effectivePermissions: ADMIN_PERMS,
+    effectivePermissions,
   } as unknown as AdminPageProps;
   render(<IntegrationChannelMapsPage {...props} />);
   return api;
@@ -65,6 +84,9 @@ async function saveStoreMap(api: AdminApiClient, projectId?: string) {
   return vi.mocked(api.post).mock.calls[0]?.[1] as Record<string, unknown>;
 }
 
+const optionsOf = (testId: string) =>
+  Array.from(screen.getByTestId(testId).querySelectorAll("option")).map((option) => `${option.value}=${option.textContent}`);
+
 describe("IntegrationChannelMapsPage 渠道映射维护（批6）", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -76,7 +98,8 @@ describe("IntegrationChannelMapsPage 渠道映射维护（批6）", () => {
     const ticketTable = screen.getByTestId("ticket-map-table").textContent ?? "";
     expect(ticketTable).toContain("美团");
     expect(ticketTable).toContain("生效");
-    expect(ticketTable).toContain("tt_pass");
+    expect(ticketTable).toContain("周末通票");
+    expect(ticketTable).toContain("渠道价 · 固定价 ¥388.00");
     const storeTable = screen.getByTestId("store-map-table").textContent ?? "";
     expect(storeTable).toContain("抖音");
     expect(storeTable).toContain("已停用");
@@ -93,11 +116,11 @@ describe("IntegrationChannelMapsPage 渠道映射维护（批6）", () => {
     // 填齐 → 提交。
     fireEvent.change(screen.getByTestId("ticket-map-provider"), { target: { value: "meituan-groupbuy" } });
     fireEvent.change(screen.getByTestId("ticket-map-product"), { target: { value: "mt-prod-2" } });
-    fireEvent.change(screen.getByTestId("ticket-map-ticket-type"), { target: { value: "tt_pass_v2" } });
+    fireEvent.change(screen.getByTestId("ticket-map-ticket-type"), { target: { value: "tt_bar" } });
     fireEvent.click(screen.getByTestId("ticket-map-save"));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/api/v1/integration/channel-ticket-type-maps",
-      expect.objectContaining({ external_product_id: "mt-prod-2", ticket_type_id: "tt_pass_v2" }),
+      expect.objectContaining({ external_product_id: "mt-prod-2", ticket_type_id: "tt_bar", price_rule_id: null }),
     ));
   });
 
@@ -124,6 +147,43 @@ describe("IntegrationChannelMapsPage 渠道映射维护（批6）", () => {
     await waitFor(() => expect(screen.queryByTestId("store-map-project")?.querySelectorAll("option").length).toBe(1));
     expect(await saveStoreMap(api)).not.toHaveProperty("project_id");
     expect(screen.queryByTestId("channel-maps-error")).toBeNull();
+  });
+
+  // 第 1196 条：配错了要等客人付完钱、订单回流时才报错，改成从列表里选；价格规则只列所选票种的。
+  it("票种与价格规则从列表选：只列所选票种的规则，换票种清空规则，不指定规则按门市价", async () => {
+    const api = renderPage();
+    await waitFor(() => expect(optionsOf("ticket-map-ticket-type")).toEqual(["=请选择本地票种", "tt_pass=周末通票", "tt_bar=单店酒吧票"]));
+    expect(optionsOf("ticket-map-price-rule")).toEqual(["=门市价（不指定价格规则）"]);
+
+    const pick = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+    pick("ticket-map-provider", "meituan-groupbuy");
+    pick("ticket-map-product", "mt-prod-3");
+    pick("ticket-map-ticket-type", "tt_pass");
+    expect(optionsOf("ticket-map-price-rule")).toEqual(["=门市价（不指定价格规则）", "rule_groupbuy=渠道价 · 固定价 ¥388.00",
+      "rule_member=会员价 · 按基础价折扣 80%"]);
+    pick("ticket-map-price-rule", "rule_groupbuy");
+    expect(screen.getByTestId<HTMLSelectElement>("ticket-map-price-rule").value).toBe("rule_groupbuy");
+    pick("ticket-map-ticket-type", "tt_bar");
+    expect(screen.getByTestId<HTMLSelectElement>("ticket-map-price-rule").value).toBe("");
+    pick("ticket-map-ticket-type", "tt_pass");
+    expect(screen.getByTestId<HTMLSelectElement>("ticket-map-price-rule").value).toBe("");
+    pick("ticket-map-price-rule", "rule_member");
+    fireEvent.click(screen.getByTestId("ticket-map-save"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/integration/channel-ticket-type-maps",
+      expect.objectContaining({ external_product_id: "mt-prod-3", ticket_type_id: "tt_pass", price_rule_id: "rule_member" })));
+  });
+
+  it("没有票种、价格规则查看权限：不取这两份列表，照旧手填编号也能登记", async () => {
+    const api = renderPage(undefined, { status: "ready", value: { grants: ["integration.channel_store_map.manage"], denies: [], wildcard: false } });
+    await waitFor(() => expect(screen.queryByTestId("ticket-map-row-mt-prod-1")?.textContent ?? "").toContain("tt_passrule_groupbuy"));
+    expect(api.get).not.toHaveBeenCalledWith(expect.stringContaining("/ticketing/"));
+    expect(screen.getByTestId("ticket-map-ticket-type").tagName).toBe("INPUT");
+    for (const [testId, value] of [["provider", "meituan-groupbuy"], ["product", "mt-prod-4"], ["ticket-type", "tt_typed"], ["price-rule", "rule_typed"]]) {
+      fireEvent.change(screen.getByTestId(`ticket-map-${testId}`), { target: { value } });
+    }
+    fireEvent.click(screen.getByTestId("ticket-map-save"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/integration/channel-ticket-type-maps",
+      expect.objectContaining({ ticket_type_id: "tt_typed", price_rule_id: "rule_typed" })));
   });
 
   // 第十八批 AO 段第 251 条 251-R2（BSM:576「存档及删除都需要填写理由」）：停用理由由操作人填写，不再写死。

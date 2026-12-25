@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import static com.complex.platform.common.Strings.requireText;
+import static com.complex.platform.common.Strings.trimToNull;
 
 /**
  * TK-05-R2/R3 通票安全例外（BSM:804「通票安全例外是：客人出现重大情绪不稳定、安全问题或其他必要问题时，由夜班值班经理及以上批准处理，
@@ -31,6 +32,7 @@ import static com.complex.platform.common.Strings.requireText;
  *       夜班值班经理之上的人员（「及以上」）。</li>
  *   <li>非多次通票 → 免除该人份票款（已核销也退；多人票只退该人份，2026-10-21 操作员裁决补充第 5 条）；
  *       多次通票 → 不退现金，只恢复本次 1 次作为完整补偿使用机会（台账 §33 Q30B1/Q30B2、CG #42）。</li>
+ *   <li>批准前可由上述批准人写明原因驳回，或由登记人本人撤回（PGM:528）；驳回、撤回的不占名额，同一人份、同一次入场可以再登记。</li>
  * </ul>
  */
 @Service
@@ -60,7 +62,10 @@ public class TicketSafetyExceptionService {
         this.owners = owners;
     }
 
-    /** 登记安全事件（待批准）：记录原因、当时情形、责任主体与发起人；按票判定退款或恢复，恢复须有本次入场核销。 */
+    /**
+     * 登记安全事件（待批准）：记录原因、当时情形、责任主体与发起人；按票判定退款或恢复，恢复须有本次入场核销。
+     * 第 1223 条 1223-R2（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：最高权限本人登记的当场批准。
+     */
     TicketSafetyEventRecord request(TicketSafetyEventRequest request) {
         if (request == null) {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
@@ -97,7 +102,7 @@ public class TicketSafetyExceptionService {
         // 同一人份只退一次、同一次入场只恢复一次（V526 唯一索引兜底）。
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM ticket_safety_events
-                                WHERE outcome = :outcome
+                                WHERE outcome = :outcome AND status NOT IN ('rejected', 'withdrawn')
                                   AND ((outcome = 'refund' AND parent_ticket_id = :parent AND slot_index = :slot)
                                     OR (outcome = 'restore' AND entry_verification_id = :verification_id)))
                 """, new MapSqlParameterSource().addValue("outcome", outcome).addValue("parent", ticket.id()).addValue("slot", slot)
@@ -105,6 +110,8 @@ public class TicketSafetyExceptionService {
             throw ApiException.conflict("TICKET_SAFETY_EVENT_DUPLICATE", "该人份（或本次入场）已登记过安全事件，同一事件只办理一次");
         }
         String id = "tse_" + UUID.randomUUID().toString().replace("-", "");
+        AccessActor actor = authorizationService.currentActor();
+        Instant now = Instant.now();
         jdbc.update("""
                 INSERT INTO ticket_safety_events (id, project_id, order_id, parent_ticket_id, slot_index, entitlement_id,
                         entry_verification_id, session_id, reason, situation, responsible_entity_id, outcome, status,
@@ -117,9 +124,9 @@ public class TicketSafetyExceptionService {
                 .addValue("verification_id", entry == null ? null : entry.get("verification_id"))
                 .addValue("session_id", entry == null ? null : entry.get("session_id"))
                 .addValue("reason", reason).addValue("situation", situation).addValue("entity", entityId)
-                .addValue("outcome", outcome).addValue("by", authorizationService.currentActor().id())
-                .addValue("at", Timestamp.from(Instant.now())));
-        return find(id);
+                .addValue("outcome", outcome).addValue("by", actor.id())
+                .addValue("at", Timestamp.from(now)));
+        return authorizationService.isMasterAuthority(actor) ? settle(find(id), actor, "master", now) : find(id);
     }
 
     /** 批准：申请人不得自批；须夜班值班经理及以上；批准即按登记结论退款或恢复 1 次，并留痕批准人与依据。 */
@@ -128,20 +135,52 @@ public class TicketSafetyExceptionService {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
         }
         requireText(request.reason(), "reason");
+        TicketSafetyEventRecord event = lockPending(eventId, "ticket.refund.approve");
+        AccessActor actor = authorizationService.currentActor();
+        Instant now = Instant.now();
+        return settle(event, actor, approverBasis(actor, event, now), now);
+    }
+
+    /** 驳回：谁能批准谁就能驳回，须写明原因；不退款、不恢复，该人份（或本次入场）可以再登记。 */
+    TicketSafetyEventRecord reject(String eventId, StatusChangeRequest request) {
+        String reason = requireText(request.reason(), "reason");
+        TicketSafetyEventRecord event = lockPending(eventId, "ticket.refund.approve");
+        AccessActor actor = authorizationService.currentActor();
+        approverBasis(actor, event, Instant.now());
+        return close(event, "rejected", actor, reason);
+    }
+
+    /** 撤回：只有登记人本人，说明选填。 */
+    TicketSafetyEventRecord withdraw(String eventId, StatusChangeRequest request) {
+        TicketSafetyEventRecord event = lockPending(eventId, "ticket.refund.request");
+        AccessActor actor = authorizationService.currentActor();
+        if (!actor.id().equals(event.requestedBy())) {
+            throw ApiException.forbidden("FORBIDDEN", "只有登记人能撤回");
+        }
+        return close(event, "withdrawn", actor, trimToNull(request.reason()));
+    }
+
+    /** 批准、驳回、撤回共用：锁行后核订单范围与待批准，同时到的先到先算。 */
+    private TicketSafetyEventRecord lockPending(String eventId, String permissionCode) {
         TicketSafetyEventRecord event = jdbc.query("SELECT * FROM ticket_safety_events WHERE id = :id FOR UPDATE",
                         new MapSqlParameterSource("id", requireText(eventId, "safety_event_id")), this::map)
                 .stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("TICKET_SAFETY_EVENT_NOT_FOUND", "安全事件不存在"));
-        requireOrderInScope(event.orderId(), "ticket.refund.approve");
+        requireOrderInScope(event.orderId(), permissionCode);
         if (!"pending".equals(event.status())) {
             throw ApiException.conflict("TICKET_SAFETY_EVENT_NOT_PENDING", "该安全事件已处理");
         }
-        AccessActor actor = authorizationService.currentActor();
-        if (actor.id().equals(event.requestedBy())) {
-            throw ApiException.forbidden("SELF_APPROVAL_FORBIDDEN", "申请人不能自行审批，须由其他审批人处理");
-        }
-        Instant now = Instant.now();
-        String basis = approverBasis(actor, event.projectId(), now);
+        return event;
+    }
+
+    private TicketSafetyEventRecord close(TicketSafetyEventRecord event, String status, AccessActor actor, String reason) {
+        jdbc.update("UPDATE ticket_safety_events SET status = :status, closed_by = :by, closed_at = now(), close_reason = :reason WHERE id = :id",
+                new MapSqlParameterSource("id", event.id()).addValue("status", status).addValue("by", actor.id()).addValue("reason", reason));
+        return find(event.id());
+    }
+
+    /** 按登记结论退款或恢复 1 次，记批准人与依据。 */
+    private TicketSafetyEventRecord settle(TicketSafetyEventRecord event, AccessActor actor, String basis, Instant now) {
         TicketInstanceRecord ticket = repository.findTicketInstanceById(event.parentTicketId())
                 .orElseThrow(() -> ApiException.notFound("TICKET_INSTANCE_NOT_FOUND", "票不存在或已被删除"));
         String refundId = null;
@@ -202,11 +241,15 @@ public class TicketSafetyExceptionService {
     }
 
     /**
-     * 「夜班值班经理及以上」：最高权限；或本项目此刻在班的夜班值班经理（按已发布排班与顶班关系）；
+     * 登记人本人不得批准或驳回。「夜班值班经理及以上」：最高权限；或本项目此刻在班的夜班值班经理（按已发布排班与顶班关系）；
      * 或在组织层级（org_hierarchy）中位于本项目任一夜班职责排班人（PGM:429「由系统根据当日排班自动指定」，含顶班人、限在职）
      * 之上的人员（白天现场最高负责人项目负责人亦在其上）。
      */
-    private String approverBasis(AccessActor actor, String projectId, Instant now) {
+    private String approverBasis(AccessActor actor, TicketSafetyEventRecord event, Instant now) {
+        if (actor.id().equals(event.requestedBy())) {
+            throw ApiException.forbidden("SELF_APPROVAL_FORBIDDEN", "申请人不能自行审批，须由其他审批人处理");
+        }
+        String projectId = event.projectId();
         if (authorizationService.isMasterAuthority(actor)) {
             return "master";
         }
@@ -293,7 +336,8 @@ public class TicketSafetyExceptionService {
                 rs.getString("situation"), rs.getString("responsible_entity_id"), rs.getString("outcome"),
                 rs.getString("status"), rs.getString("requested_by"), instant(rs, "requested_at"),
                 rs.getString("approved_by"), instant(rs, "approved_at"), rs.getString("approver_basis"),
-                rs.getString("refund_id"), rs.getString("compensation_batch_id"));
+                rs.getString("refund_id"), rs.getString("compensation_batch_id"), rs.getString("closed_by"),
+                instant(rs, "closed_at"), rs.getString("close_reason"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

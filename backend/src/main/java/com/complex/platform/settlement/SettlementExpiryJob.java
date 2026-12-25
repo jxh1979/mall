@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import org.springframework.beans.factory.annotation.Value;
 
@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 按<b>提供该权益的商户业态</b>(merchants.merchant_type,与 S11 池基过滤同一套判定源)分流:
  * 游乐业态 → amusement_ticket 流 → 游乐公司;传媒业态(V384) → performance_ticket 流 → 传媒公司;
  * 酒吧 → all_pass_ticket 流 → 娱乐平台公司;FS-023 起餐饮/零售 → 售票项目的城市项目公司,「其他」→ 商户档案指定的主管公司
- * (FS-024/V511 merchants.supervising_company_id),且一律按售票锁定的项目解析(项目特例优先)。已落到期事实的权益不再重扫。<b>业态查不到时一律 fail-loud</b>(2026-08-03),
+ * (FS-024/V511 merchants.supervising_company_id),且一律按售票锁定的项目解析(项目特例优先)。已落到期事实的权益只在用掉的份数又变了时补一笔差额(第 1240 条)。<b>业态查不到时一律 fail-loud</b>(2026-08-03),
  * 不再 COALESCE 兜底成酒吧 —— 那会把演出票款静悄悄归给娱乐平台公司。FS-024 起 fail-loud 的粒度是<b>逐商户</b>(操作员裁决 2026-10-19 第二轮第 7 条
  * 「到期作业对单家没指定的商户单行记错、不卡整批」;控制席补充约定「逐商户 try/catch,单家失败写该行错误原因、其余照常落账」):
  * 定不出收款方的商户单行记错(ERROR 日志写明商户与原因)、该商户各行不落账,其余商户照常落账、整批不停。
@@ -65,6 +65,7 @@ public class SettlementExpiryJob {
     private final Clock clock;
     private final boolean scheduledEnabled;
     private final JdbcSettlementConfigRetroRepository retroRepository;
+    private final SettlementReversedConsumer reversals;
 
     @Autowired
     public SettlementExpiryJob(
@@ -74,13 +75,15 @@ public class SettlementExpiryJob {
             JdbcPassPoolRepository passPools,
             com.complex.platform.common.BusinessDayResolver businessDays,
             @Value("${settlement.expiry.scheduled.enabled:false}") boolean scheduledEnabled,
-            JdbcSettlementConfigRetroRepository retroRepository) {
+            JdbcSettlementConfigRetroRepository retroRepository,
+            SettlementReversedConsumer reversals) {
         this.repository = repository;
         this.attributionRepository = attributionRepository;
         this.routeFeeShares = routeFeeShares;
         this.passPools = passPools;
         this.businessDays = businessDays;
         this.retroRepository = retroRepository;
+        this.reversals = reversals;
         this.clock = Clock.systemUTC();
         this.scheduledEnabled = scheduledEnabled;
     }
@@ -98,7 +101,7 @@ public class SettlementExpiryJob {
     }
 
     /**
-     * 扫已过期(含到期作废)且部分未核销的权益、及首场次已结束的多人票未到人份,未核销部分按（售票项目，经营域）归具体域公司(幂等)。
+     * 扫已过期(含到期作废)且部分未核销的权益、首场次已结束的多人票未到人份与入过场的单次票,未核销部分按（售票项目，经营域）归具体域公司(幂等)。
      * 返回本次写出的事实行数(observability,重跑时含已存在被 ON CONFLICT 跳过的行)。
      */
     @Transactional
@@ -110,7 +113,7 @@ public class SettlementExpiryJob {
         java.util.Map<String, String> skipped = new java.util.LinkedHashMap<>(); // FS-024:本次已单行记错的商户 → 原因
         java.util.List<Fact> facts = new java.util.ArrayList<>();
         for (var row : repository.findExpiredUnverifiedEntitlements(now)) {
-            Instant businessAt = businessAt(row, now);
+            Instant businessAt = row.bookedAt() == null ? businessAt(row, now) : reversals.reversalBusinessAt(row.projectId(), row.bookedAt(), now);
             if (businessAt == null) {
                 continue; // 多人票首场次尚未结束、票面也未到期:不处理
             }
@@ -120,6 +123,12 @@ public class SettlementExpiryJob {
             // total>used 由查询保证;total<=0 防御(理论不发生),置全额未核销。
             long unverified = total <= 0 ? allocated : MoneyRounding.prorate(allocated, total - used, total);
             unverified = Math.max(0L, Math.min(allocated, unverified));
+            if (row.bookedAt() != null) {
+                // 第 1240 条:入账以后用掉的份数又变了(用过的事后冲正;误刷冲正后换天来用掉)。只补与已入账额之差(可负),原行不改,归属沿用原行。
+                facts.add(new Fact(row, row.slotCheckedIn() ? CATEGORY_SESSION_ENDED : CATEGORY_NEVER_CHECKED_IN, unverified - row.bookedCent(),
+                        allocated - unverified, row.bookedEntityId(), businessAt, row.salesFee(), 0));
+                continue;
+            }
             // FS-023-R2:人份从未检票 → 全部未核销额属「从未完成检票环节」;已检票人份中,多次票尚未开启的剩余入场次数
             //   (DEC-R8-22「每次＝一份完整全新的票权益……未消耗的剩余入场次数跨场次保留」)同属该类,其余为场次终结未核销。
             //   第十八批第 2 条:已开启次数按该人份有入场的营业日数计(多次票各次可去不同酒吧,与逐份分账同口径),不少于单项权益的使用次数。
@@ -159,10 +168,11 @@ public class SettlementExpiryJob {
         for (Fact f : facts) {
             var row = f.row;
             String prefix = CATEGORY_SESSION_ENDED.equals(f.category) ? "US" : "UE";
-            String factId = "st_" + prefix.toLowerCase(java.util.Locale.ROOT) + "_" + row.entitlementId();
+            String key = row.entitlementId() + (row.bookedFacts() == 0 ? "" : "-" + row.bookedFacts());
+            String factId = "st_" + prefix.toLowerCase(java.util.Locale.ROOT) + "_" + key;
             repository.insertUnverifiedFact(new SettlementTransactionRecord(
                     factId,
-                    "ST-" + prefix + "-" + row.entitlementId(),
+                    "ST-" + prefix + "-" + key,
                     TRANSACTION_TYPE_UNVERIFIED_EXPIRED,
                     row.entitlementId(),
                     row.orderId(),
@@ -352,16 +362,19 @@ public class SettlementExpiryJob {
      * 本行的业务时刻;未到可处理时刻返回 null。多人票本人从未检票、同票首场次已开启的人份按首场次结束时刻处理
      * (ENUM L48「同票已开启的那个场次一经结束即永无法入场，于该场次结束时按本条处理，不等票面有效期届满」;第十八批 AH 段 239-R2 起不再与票面到期取较早者);
      * 同单按多人票价凑的几张、同伴已入场而自己没来的那张同此(第 1138 条 1138-R5);故障当天到场登记延期的人份按延长后的票面到期(第 1238 条);
+     * 单次票已检票人份没用完的也按首场次结束时刻(第 1239 条;ENUM L48「按场次终结制作为未核销份额进入分账减除」),等该营业日过完才处理——酒吧可能比综合体闭店更晚,
+     * 先落账再核销会把同一份钱记两遍;
      * 已检票人份的票面到期所在营业日内同父票任一人份已入场的(按整张票判本场,与 TicketVerificationService.ticketCheckedInThisSession 同口径,18AH 复核修复;
      * 多人票已检票人份同理),本场内不受票面有效期截断(ENUM L46「一经完成检票环节……其全部权益的可用窗口收窄为该场次」),
      * 取该营业日闭店与票面到期较晚者(239-R2);其余按票面到期。
+     * 那个月已过账的一律落本次作业时刻(BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」),与核销冲正同一判据。
      */
     private Instant businessAt(JdbcSettlementTransactionRepository.ExpiredUnverifiedRow row, Instant now) {
         Instant at = row.validTo();
-        if (!row.slotCheckedIn() && row.sameSession() && row.firstSessionKey() != null) {
-            Instant sessionEnd = sessionEnd(row);
-            at = sessionEnd == null || com.complex.platform.ticketing.TicketFaultExtensions.extendedAfter(row.extendedAt(), sessionEnd,
-                    row.projectId(), businessDays) ? at : sessionEnd;
+        Instant sessionEnd = row.firstSessionKey() == null ? null : sessionEnd(row);
+        if (sessionEnd != null && (row.slotCheckedIn() ? row.singleVisit() && businessDayOver(row, sessionEnd, now) : row.sameSession())
+                && !com.complex.platform.ticketing.TicketFaultExtensions.extendedAfter(row.extendedAt(), sessionEnd, row.projectId(), businessDays)) {
+            at = sessionEnd;
         } else if (row.slotCheckedIn()) {
             java.time.LocalDate day = businessDays.businessDate(row.projectId(), null, at);
             Instant close = businessDays.closeAt(row.projectId(), null, day).toInstant();
@@ -371,7 +384,12 @@ public class SettlementExpiryJob {
                 at = close;
             }
         }
-        return at.isAfter(now) ? null : at;
+        return at.isAfter(now) ? null : reversals.reversalBusinessAt(row.projectId(), at, now);
+    }
+
+    /** 首场次所在营业日（结束前一秒所属的那天）是否已经过完。 */
+    private boolean businessDayOver(JdbcSettlementTransactionRepository.ExpiredUnverifiedRow row, Instant sessionEnd, Instant now) {
+        return !businessDays.end(row.projectId(), null, businessDays.businessDate(row.projectId(), null, sessionEnd.minusSeconds(1))).isAfter(now);
     }
 
     /** 首场次结束时刻（算法见 {@link com.complex.platform.ticketing.FirstSessionWindow#endOf}，门票转赠场次限制共用；营业日键按售票项目，238-R2）。 */

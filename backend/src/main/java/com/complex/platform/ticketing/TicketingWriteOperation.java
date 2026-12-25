@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.evidence.AuditedOperation;
 
@@ -57,6 +57,8 @@ enum TicketingWriteOperation implements AuditedOperation {
     // TK-05-R2/R3 通票安全例外（BSM:804）：登记与夜班值班经理及以上批准。
     REQUEST_TICKET_SAFETY_EVENT("ticket_safety_event.requested", "ticket_safety_event.request_failed", "ticket.refund.request", "ticket_safety_event"),
     APPROVE_TICKET_SAFETY_EVENT("ticket_safety_event.approved", "ticket_safety_event.approve_failed", "ticket.refund.approve", "ticket_safety_event"),
+    REJECT_TICKET_SAFETY_EVENT("ticket_safety_event.rejected", "ticket_safety_event.reject_failed", "ticket.refund.approve", "ticket_safety_event"),
+    WITHDRAW_TICKET_SAFETY_EVENT("ticket_safety_event.withdrawn", "ticket_safety_event.withdraw_failed", "ticket.refund.request", "ticket_safety_event"),
     PREVIEW_VERIFICATION("verification.previewed", "verification.failed", "verification.execute", "ticket_verification"),
     CREATE_VERIFICATION("verification.succeeded", "verification.failed", "verification.execute", "ticket_verification"),
     REVERSE_VERIFICATION("ticket.verification_reversed", "ticket.verification_reverse_failed", "ticket.verify.reverse", "ticket_verification"),

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.sql.Timestamp;
@@ -308,6 +308,8 @@ public class JdbcSettlementTransactionRepository {
     //   第十八批第 2 条：另取该人份仍有效的入场类核销时刻（作业按营业日计已开启次数，与逐份分账同口径）；
     //   18AH 复核修复：另取同父票各人份仍有效的入场类核销时刻（作业按整张票判本场，与核销放行 ticketCheckedInThisSession 同口径）；
     //   第十八批第 3 条：销售渠道费取订单付款时固化的配置（ticket_order_channel_fees）。
+    //   第 1239 条（BSM:800「场次结束时仍未核销的权益即行终结」）：另取已入过场的单次票没用完的份额（未到期），由作业等首场次所在营业日过完再处理；
+    //   补偿补发的、第三方合作券不看我们的场次，照旧等票面到期；安全事件等批准的先不取——批准退款冲不回已落的到期归集。
     //   第十八批 AI 段 212-R1（ENUM:48「各项均只扣一次」）：固定额锚点另认单一酒吧门票核销行——月结已按其首笔核销扣过一道。
     //   第十八批 AW 段 289-R1（ENUM:51「销售渠道费一律先从整单扣除且只扣一次」）：锚点只认仍有效（未被冲正）的核销——唯一一次核销被撤销、
     //   此后没再核销的票，月结净计 0，到期照扣固定额。
@@ -368,30 +370,56 @@ public class JdbcSettlementTransactionRepository {
                              m.supervising_company_id,
                              o.project_id, o.sales_channel,
                              (ti.num_people > 1 OR ti.first_used_at IS NULL) AS same_session, ti.first_session_key,
-                             (SELECT MAX(x.created_at) FROM amusement_fault_compensation_items x
+                             (SELECT MAX(GREATEST(x.created_at, COALESCE(pf.lifted_at, :now))) FROM amusement_fault_compensation_items x
+                                JOIN amusement_park_wide_faults pf ON pf.id = x.fault_id
                                WHERE x.parent_ticket_id = e.parent_ticket_id AND x.slot_index = e.slot_index
                                  AND x.kind = 'extend' AND x.status <> 'cancelled') AS extended_at,
-                             (COALESCE(m.merchant_type, 'bar') = 'bar' AND e.exclusive_merchant_id IS NULL
-                              AND EXISTS (SELECT 1 FROM pass_pool_snapshots pps WHERE pps.ticket_instance_id = e.parent_ticket_id))
-                                 AS pooled_at_sale
+                             sv.single_visit AND NOT pl.pooled AS single_visit,
+                             pl.pooled AS pooled_at_sale,
+                             rec.cent AS booked_cent, COALESCE(rec.facts, 0) AS booked_facts, rec.at AS booked_at, rec.entity_id AS booked_entity_id
                         FROM issued_entitlements e
                         LEFT JOIN merchants m ON m.id = e.merchant_id
                         LEFT JOIN ticket_orders o ON o.id = e.order_id
                         LEFT JOIN ticket_instances ti ON ti.id = e.parent_ticket_id
-                       WHERE e.total_times > e.used_times
-                         AND e.allocated_revenue_cent IS NOT NULL
+                        LEFT JOIN (SELECT x.entitlement_id, SUM(x.unverified_amount_cent) AS cent, COUNT(*) AS facts,
+                                          MIN(COALESCE(x.business_at, x.created_at)) AS at, MIN(x.beneficiary_entity_id) AS entity_id
+                                     FROM settlement_transactions x WHERE x.transaction_type = 'unverified_expired'
+                                    GROUP BY x.entitlement_id) rec ON rec.entitlement_id = e.id
+                       CROSS JOIN LATERAL (
+                           SELECT COALESCE(m.merchant_type, 'bar') = 'bar' AND e.exclusive_merchant_id IS NULL
+                                  AND EXISTS (SELECT 1 FROM pass_pool_snapshots pps WHERE pps.ticket_instance_id = e.parent_ticket_id) AS pooled
+                       ) pl
+                       CROSS JOIN LATERAL (
+                           SELECT MAX(v.total_times) = 1 AND e.compensation_item_id IS NULL
+                                  AND NOT EXISTS (SELECT 1 FROM partner_voucher_configs pv
+                                                   WHERE pv.entitlement_template_id = e.entitlement_template_id) AS single_visit
+                             FROM issued_entitlements v
+                            WHERE v.parent_ticket_id = e.parent_ticket_id AND v.slot_index = e.slot_index AND v.compensation_item_id IS NULL
+                              AND v.entitlement_type IN ('ticket', 'entry', 'admission')
+                       ) sv
+                       WHERE e.allocated_revenue_cent IS NOT NULL
                          AND e.status IN ('active', 'forfeited')
                          -- 父实例非 active(退款申请中/已退/转赠中)一并排除；无父实例的遗留权益照旧可没收。
                          AND (ti.id IS NULL OR ti.status = 'active')
-                         -- 已落到期事实的权益（一权益一次处理即写全两类）不再重扫：免得历史行每日重算归属、重分固定渠道费。
-                         AND NOT EXISTS (SELECT 1 FROM settlement_transactions x
-                                          WHERE x.entitlement_id = e.id AND x.transaction_type = 'unverified_expired')
-                         AND (e.valid_to < :now
+                         -- 已落到期事实的权益（一权益一次处理即写全两类）只在已入账额与现在没用掉的份额对不上时再取，补差额（第 1240 条）；进池的由月结在池里处理，不补。
+                         AND (rec.entitlement_id IS NULL AND e.total_times > e.used_times
+                              OR rec.entitlement_id IS NOT NULL AND NOT pl.pooled
+                                 AND rec.cent <> ROUND(e.allocated_revenue_cent::numeric * (e.total_times - e.used_times) / NULLIF(e.total_times, 0)))
+                         AND (rec.entitlement_id IS NOT NULL
+                              OR e.valid_to < :now
                               -- 1138-R5：单人票有键而没有首次使用时刻＝同单按多人票价凑的同伴已入场、自己没来
                               OR ((ti.num_people > 1 OR ti.first_used_at IS NULL) AND ti.first_session_key IS NOT NULL
                                   AND NOT EXISTS (SELECT 1 FROM issued_entitlements u
                                                    WHERE u.parent_ticket_id = e.parent_ticket_id
-                                                     AND u.slot_index = e.slot_index AND u.used_times > 0)))
+                                                     AND u.slot_index = e.slot_index AND u.used_times > 0))
+                              -- 进池的酒吧份额除外：提前落一条 0 元的，误刷冲正后那份就再没人记
+                              OR (sv.single_visit AND NOT pl.pooled AND ti.first_session_key IS NOT NULL
+                                  AND EXISTS (SELECT 1 FROM issued_entitlements u
+                                               WHERE u.parent_ticket_id = e.parent_ticket_id
+                                                 AND u.slot_index = e.slot_index AND u.used_times > 0)
+                                  AND NOT EXISTS (SELECT 1 FROM ticket_safety_events se
+                                                   WHERE se.parent_ticket_id = e.parent_ticket_id AND se.slot_index = e.slot_index
+                                                     AND se.status = 'pending')))
                   ) c
                   LEFT JOIN venue_sessions vs ON vs.id = c.first_session_key
                   LEFT JOIN venue_business_hours h ON h.venue_id = vs.venue_id AND h.is_draft = FALSE
@@ -451,7 +479,12 @@ public class JdbcSettlementTransactionRepository {
                         rs.getString("sales_fee_config_id") == null ? JdbcSettlementBillRepository.NO_SALES_FEE
                                 : new JdbcSettlementBillRepository.ChannelFeeConfig(rs.getString("sales_fee_config_id"),
                                         rs.getInt("sales_fee_bps"), (Long) rs.getObject("sales_fixed_amount_cent")),
-                        rs.getTimestamp("extended_at") == null ? null : rs.getTimestamp("extended_at").toInstant()));
+                        rs.getTimestamp("extended_at") == null ? null : rs.getTimestamp("extended_at").toInstant(),
+                        rs.getBoolean("single_visit"),
+                        rs.getLong("booked_cent"),
+                        rs.getInt("booked_facts"),
+                        rs.getTimestamp("booked_at") == null ? null : rs.getTimestamp("booked_at").toInstant(),
+                        rs.getString("booked_entity_id")));
     }
 
     /** FS-023-R1：该项目唯一有效的城市项目公司（ENUM L49「餐饮域与零售域 → 城市项目公司」）；0 或多家返回全部供调用方阻断。 */
@@ -672,8 +705,15 @@ public class JdbcSettlementTransactionRepository {
             java.util.List<Instant> ticketEntryAts,
             // 第十八批第 3 条:订单付款时固化的销售渠道费配置(官方渠道/存量订单=不扣)。
             JdbcSettlementBillRepository.ChannelFeeConfig salesFee,
-            // 第 1238 条:该人份最近一次故障到场登记延期的时刻(没办过为 null)。
-            Instant extendedAt
+            // 第 1238、1259 条:该人份故障到场登记延期的时刻与该次故障解除时刻(没解除取作业时刻)较晚的(没办过为 null)。
+            Instant extendedAt,
+            // 第 1239 条:该人份只入场一次、本行又不是补偿补发的、第三方合作券或进池酒吧份额——入过场后没用完的随首场次终结。
+            boolean singleVisit,
+            // 第 1240 条:本权益已落到期事实的未核销额合计、行数、最早一条的业务时刻与归属主体(没落过:0、0、null、null)。
+            long bookedCent,
+            int bookedFacts,
+            Instant bookedAt,
+            String bookedEntityId
     ) {
     }
 

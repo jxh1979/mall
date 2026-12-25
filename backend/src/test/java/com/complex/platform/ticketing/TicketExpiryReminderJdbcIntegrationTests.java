@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -95,13 +95,23 @@ class TicketExpiryReminderJdbcIntegrationTests {
                 java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString(), missed);
         reminders().andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(usable)));
-        // 双人票已入过场的那一人份不算没来：剩下没用的（如补偿补发的，BSM:800「不受本条场次终结的限制」）照常提醒。
+        // 双人票已入过场的那一人份，剩下没用的也随那一场终结（第 1239 条；BSM:800「场次结束时仍未核销的权益即行终结」），同样不提醒。
         String left = ticket(me, 10, 0);
         String entered = ticket(me, 10, 1);
         jdbc.update("UPDATE ticket_instances SET num_people = 2, first_used_at = now(), first_session_key = ? WHERE id = (SELECT parent_ticket_id"
                 + " FROM issued_entitlements WHERE id = ?)", java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString(), left);
         jdbc.update("UPDATE issued_entitlements SET parent_ticket_id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?) WHERE id = ?", left, entered);
-        reminders().andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(usable, left)));
+        reminders().andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(usable)));
+    }
+
+    /**
+     * 第 1239 条（BSM:800「场次结束时仍未核销的权益即行终结」；BSM:780「剩余入场次数跨场次保留」）：三天前入过场的单人票，单次的剩下那条不再提醒，两次的照提醒。
+     */
+    @Test
+    void leftoverOfAnAttendedSingleVisitTicketIsNotReminded() throws Exception {
+        attendedThreeDaysAgo(1);
+        String twice = attendedThreeDaysAgo(2);
+        reminders().andExpect(status().isOk()).andExpect(jsonPath("$.data[*].ticket_id").value(containsInAnyOrder(twice)));
     }
 
     @Test
@@ -121,6 +131,17 @@ class TicketExpiryReminderJdbcIntegrationTests {
     }
 
     // ---------- helpers ----------
+
+    /** 三天前用过一次入场、入场共 visits 次的单人票；返回同一人份没用的那条。 */
+    private String attendedThreeDaysAgo(int visits) {
+        String left = ticket(me, 10, 0);
+        String entry = ticket(me, 10, 1);
+        jdbc.update("UPDATE issued_entitlements SET total_times = ?, parent_ticket_id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?) WHERE id = ?",
+                visits, left, entry);
+        jdbc.update("UPDATE ticket_instances SET first_used_at = now() - interval '3 days', first_session_key = ? WHERE id = (SELECT parent_ticket_id"
+                + " FROM issued_entitlements WHERE id = ?)", java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).minusDays(3).toString(), left);
+        return left;
+    }
 
     private ResultActions reminders() throws Exception {
         return mockMvc.perform(get("/api/v1/customer/ticket-expiry-reminders").header("X-Terminal-Type", "app")

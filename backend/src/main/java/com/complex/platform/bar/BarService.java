@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -236,7 +236,7 @@ public class BarService {
     public PageResponse<BarProductionTicketRecord> listProductionTickets() {
         return operations.readPage(
                 BarReadOperation.LIST_PRODUCTION_TICKETS,
-                () -> repository.listProductionTickets(authorizationService.currentMerchantScope())
+                () -> repository.listProductionTickets(listScope())
         );
     }
 
@@ -671,7 +671,7 @@ public class BarService {
                 BarReadOperation.LIST_TABLE_AVAILABILITY,
                 () -> {
                     Map<String, String> reserved = repository.listActiveReservedTableIds();
-                    return repository.listTables(authorizationService.currentMerchantScope()).stream()
+                    return repository.listTables(listScope()).stream()
                             .map(table -> new BarTableAvailabilityRecord(table.id(), table.barId(), table.tableCode(),
                                     table.tableName(), table.tableType(), table.capacity(), table.minConsumptionCent(),
                                     table.status(), reserved.containsKey(table.id()), reserved.get(table.id())))

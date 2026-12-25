@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.87
+// 文件版本：V0.88
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
@@ -1536,8 +1536,11 @@ public class FinanceService implements TerminationSettlementPort {
         // 第 1105 条：服务点单取消同理，取消入口已按服务单核过；派驻的点单员、不挂店的综合体运营也能取消。
         boolean scopeChecked = internalRequester != null || "service_order".equals(source) || "bar_deposit_rejection".equals(source) && project != null;
         // 第 1237 条（BSM:859「确因出票失败的款项自动原路退回」）：不挂商户的收款员给已关闭的门票订单登记收款，按订单综合体核；挂商户的照旧只办本店。
-        if (!scopeChecked && "ticket_payment_rejection".equals(source) && project != null && authorizationService.currentMerchantIdQuietly().isEmpty()) {
-            if (!authorizationService.canReachProject(authorizationService.currentActor(), project, "finance.payment.register")) {
+        // 第 1256 条（BSM:801「停售生效期间新收到……的渠道回流订单……核实已收款的，按原支付路径办理退款」）：停售拒收的渠道订单同理，按票种所属综合体核。
+        String projectPermission = "ticket_payment_rejection".equals(source) ? "finance.payment.register"
+                : "channel_ticket_rejection".equals(source) ? "integration.order_sync.manage" : null;
+        if (!scopeChecked && projectPermission != null && project != null && authorizationService.currentMerchantIdQuietly().isEmpty()) {
+            if (!authorizationService.canReachProject(authorizationService.currentActor(), project, projectPermission)) {
                 throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH);
             }
             scopeChecked = true;

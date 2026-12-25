@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,6 +17,9 @@ import java.util.Optional;
 public interface ChannelTicketIssuePort {
 
     IssueResult issue(IssueCommand command);
+
+    /** 第 1196 条（BSM:859「系统须从设计上避免」付款成功而出票失败）：登记映射时当场核对票种在、价格规则能卖；规则为空＝按门市价。 */
+    void requireMappable(String ticketTypeId, String priceRuleId);
 
     /** 停售时不承接外部新订单；有实收款才附原路待退款编号，零金额只拒单。 */
     Optional<RejectionResult> rejectSuspendedPayment(IssueCommand command, String sourceId,

@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // 停车缴费（BSM「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场……不做车牌绑定无感支付」；BSM「无牌车在入口扫码领取临时码、
 // 出口凭码缴费」；BSM「连接客人端，客人在官方App/小程序缴费并查看停车抵免券」）：出口码链接（/c/parking?project_id=&code=）经客人链接入口打开本页，
 // 按车牌或临时码查费、付款、看离场宽限截止。第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」；规矩 100）：显示本项目券规则与可用张数，可用积分兑换、
@@ -44,6 +44,8 @@ function creditText(quote) {
 
 function quoteView(quote) {
   const gross = quote.grossFeeCent != null ? quote.grossFeeCent : quote.feeCent
+  // 第 1261 条（BSM:1436「提前缴费后在离场宽限时限内离场」）：宽限没到时又多出的费不用付，后端也不收（与 App 同口径）。
+  const inGrace = Boolean(quote.graceUntil && new Date(quote.graceUntil) > new Date())
   return Object.assign({}, quote, {
     vehicle: quote.plateNo || `临时码 ${quote.tempCode || '—'}`,
     enteredText: timeText(quote.enteredAt),
@@ -53,7 +55,8 @@ function quoteView(quote) {
     paidText: yuan(quote.paidCent),
     dueText: yuan(quote.dueCent),
     payLabel: quote.dueCent > 0 ? '去缴费' : '使用抵免券离场',
-    payable: quote.dueCent > 0 || (quote.newVoucherIncluded && !(quote.graceUntil && new Date(quote.graceUntil) > new Date())),
+    payable: !inGrace && (quote.dueCent > 0 || quote.newVoucherIncluded),
+    noPayText: inGrace ? `请在 ${timeText(quote.graceUntil)} 前离场；超过这个时间须补缴。` : '当前无需缴费',
   })
 }
 

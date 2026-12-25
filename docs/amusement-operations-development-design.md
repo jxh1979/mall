@@ -1,10 +1,10 @@
-# 游乐设施运营系统开发设计文档 V0.28
+# 游乐设施运营系统开发设计文档 V0.29
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」流程（§6.5）、表 `AmusementManualOverride`、状态取值 `manual_override`、端点 `/api/v1/amusement/manual-overrides`、权限点 `amusement.verification.override`、事件 `amusement.verification_overridden`、指标与页面入口**一律废止**，废止处就地标注；已实现的表、端点与取值待代码轮下线，期间不得新增调用、不得新写入。
 
 > **口径修订（2026-08-06 R10）：「场次容量／三维度容量」已废止**——BSM「容量控制」条 明确「**只按单个游乐项目的实时在玩人数控制容量，不再按场次/时段或点位/设备另设容量；排队人数不占用容量**」（DEC-R5-2026-08-04-04；R8 用户裁决 D-02）。本文原「按项目 + 场次/时段 + 点位/设备三维度取最小可放行余量」的容量判定口径**整体废止**，一律改为「**项目容量（实时在玩人数）**」单维；双阈值不变（运营容量软上限告警放行、安全容量硬上限阻断并自动停运）。`amusement_capacity_config`、`amusement_capacity_snapshot` 的场次维与点位/设备维字段待代码轮下线，期间不得据以新增受控维度。
 
-> 版本：V0.28 ｜ 最后更新：2026-12-22 ｜ 迁移证据：保留历史迁移记录；TK-17/18 新增 V483/V484/V487 ｜ 状态：现行；本批同步单项目容量、营业日配置与实际结束实现，未完成项仍单列。
+> 版本：V0.29 ｜ 最后更新：2026-12-25 ｜ 迁移证据：保留历史迁移记录；TK-17/18 新增 V483/V484/V487 ｜ 状态：现行；本批同步单项目容量、营业日配置与实际结束实现，未完成项仍单列。
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 >
@@ -1226,9 +1226,9 @@ com.complex.amusement
 ## 15B. 全园故障补偿通票（CG-08b，迁移 V447，依据 ENUM「全园故障与补偿通票」）
 
 - **表**：`amusement_compensation_policies`（project_id PK、validity_days、min_days、max_days；出厂行 `__global__` 365 天；CHECK 1 ≤ min ≤ value ≤ max ≤ 3650，V461）；`amusement_fault_compensation_batches`（fault_id、status pending_confirmation|issued、reason、bearer_company_id＝决定发放补偿的域主管公司法律主体、validity_days、window_from/to＝故障生效→解除（未解除取发起时点）、valid_until、发起/确认的人与岗位、计数；部分唯一索引同故障只一个待确认批次）；`amusement_fault_compensation_items`（entitlement_id＝原票受影响游乐权益行即一个人份、order/ticket_type/parent_ticket/slot/customer、kind extend|full_reissue、share_count、original_session_id、original_entry_verification_id、original_valid_to、status pending|issued|used、new_valid_to、compensation_entitlement_ids、fulfilled_verification_id/at/settlement_price_cent；唯一键 (fault_id, entitlement_id)）；`issued_entitlements.compensation_item_id`。 **业务约束**：有效期允许范围为 1～3650 天、默认一年；TK-12 已由 V461、服务校验和页面整数校验共同保证范围，1 与3650可配置，0／3651／非整数不能提交有效配置。
-- **既有候选快照实现（发起时）**：① 已入场核销受影响：`amusement_verifications`（entry、success）所在场次与故障时间窗相交、故障前未出场，取游乐类权益行 → full_reissue；② 未核销有效期内的不进快照，由客人故障当天到场自己登记延期（见下「到场登记」）。快照排除补偿补发行与同故障已补偿人份；综合体口径：场次所属游乐项目/票种归属商户的 `merchants.project_id` 为空或等于故障项目。 **最新资格承接**：候选快照不是最终资格。按本次受影响原人份/次份的原入场事实，故障解除后才原入场者取消该事件下资格及未核延期；不能仅凭故障时有效未核记录维持资格。已原入场受影响者解除后使用补偿不在取消范围。发放与使用链须承接该判断，不能用补偿本身的使用时点误判原入场。
+- **既有候选快照实现（发起时）**：① 已入场核销受影响：`amusement_verifications`（entry、success）所在场次与故障时间窗相交、故障前未出场，取游乐类权益行 → full_reissue，同一人份有几条入场的只取最近一条（第十八批 GY 段第 1257 条）；② 未核销有效期内的不进快照，由客人故障当天到场自己登记延期（见下「到场登记」）。快照排除补偿补发行，以及同一起故障里已有补偿记录的人份（按父票与人份认，含延期与已取消的）；综合体口径：场次所属游乐项目/票种归属商户的 `merchants.project_id` 为空或等于故障项目。 **最新资格承接**：候选快照不是最终资格。按本次受影响原人份/次份的原入场事实，故障解除后才原入场者取消该事件下资格及未核延期；不能仅凭故障时有效未核记录维持资格。已原入场受影响者解除后使用补偿不在取消范围。发放与使用链须承接该判断，不能用补偿本身的使用时点误判原入场。
 - **既有发放实现（确认时，须先承接最新资格）**：确认发放只办 full_reissue；延期（extend）在客人到场登记时当场办。full_reissue → 按原票该人份售出时所发权益（同父票同座次、非补偿补发行，场次终结作废的与已用完的照样算）逐行补发（次数按 TK-10 单次份折算、allocated_revenue 0、同订单/父票/座次、`compensation_item_id`；第十八批 AW 段第 296 条 296-R1 起不读票种现绑定，售出后票种再加或改的权益不补给早先售出的票）。 只对仍符合 §6.8 资格的原份额执行，不通过改写原成功核销或原结算消除资格差异。
-- **到场登记（第十八批 GJ 段第 1214、1238 条，2026-12-25，有迁移）**：`CustomerTicketFaultArrivalController.register` → `TicketFaultArrivalService.register`。判定次序：本人是不是持票人、终端开关、定位（`SensitiveLocationGuard.requireCustomerInside`，取综合体敏感操作的地理范围）、幂等、逐人份判条件。批次表 `event_type` 加 `arrival_registration`，一起故障只有一条（两人同时登记并进同一条），没有发起岗位，直接为 `issued`；记录表 `status` 加 `cancelled`，`kind=extend` 恢复使用，另按父票与人份加一条查找索引。核销成功事件同一事务里由 `TicketFaultArrivalService.used` 处理：故障没解除或今天才解除的，解除后才入场的取消（留痕 `amusement.fault_compensation.arrival_cancelled`），故障期间只进酒吧的只收回酒吧与酒水；以后的日子用掉一次即收回，多次票过了原有效期才算。取消和酒吧酒水收回到原有效期与今晚闭店较晚者，用掉的收到今晚闭店，只缩短不延长。`TicketFaultExtensions` 供核销、我的票、到期提醒、转赠、退票与到期未核销款处理共用：补偿补发的、延期的人份不受登记那个营业日及以前开过的首场次约束，其中酒吧入场和酒水只限该人份头一回来用的营业日（`usedBefore`）；单次票来过一次，剩下的检票类权益都算用完（`checkInUsedUp`，登记条件、延哪些行、延期游乐免检票三处共用）。坐标不落库、不进留痕。
+- **到场登记（第十八批 GJ 段第 1214、1238 条，2026-12-25，有迁移）**：`CustomerTicketFaultArrivalController.register` → `TicketFaultArrivalService.register`。判定次序：本人是不是持票人、终端开关、定位（`SensitiveLocationGuard.requireCustomerInside`，取综合体敏感操作的地理范围）、幂等、逐人份判条件。批次表 `event_type` 加 `arrival_registration`，一起故障只有一条（两人同时登记并进同一条），没有发起岗位，直接为 `issued`；记录表 `status` 加 `cancelled`，`kind=extend` 恢复使用，另按父票与人份加一条查找索引。核销成功事件同一事务里由 `TicketFaultArrivalService.used` 处理：故障没解除或今天才解除的，解除后才入场的取消（留痕 `amusement.fault_compensation.arrival_cancelled`），故障期间只进酒吧的只收回酒吧与酒水；以后的日子用掉一次即收回，多次票过了原有效期才算。取消和酒吧酒水收回到原有效期与今晚闭店较晚者，用掉的收到今晚闭店，只缩短不延长。`TicketFaultExtensions` 供核销、我的票、到期提醒、转赠、退票与到期未核销款处理共用：补偿补发的不受首场次约束；延期的人份不受登记与该次故障解除两者较晚的那个营业日（还没解除取此刻，`affectedUntil`）及以前开过的首场次约束（第十八批 GY 段第 1259 条），其中酒吧入场和酒水只限该人份头一回来用的营业日（`usedBefore`）；单次票来过一次，剩下的检票类权益都算用完（`checkInUsedUp`，登记条件、延哪些行、延期游乐免检票三处共用）。坐标不落库、不进留痕。
 - **核销挂钩**（`TicketVerificationService`）：补偿行成功核销 → 不发 `PointsConfirmRequestedEvent`、`sumOrderUnits` 排除补偿行；经 `ticketing.CompensationFulfillmentPort`（amusement 实现 `AmusementCompensationFulfillmentAdapter`）把核销记录、时点、结算价锁定到补偿记录（issued → used，一次）。 本段不重复计分只适用于完整补发机会；仍符合资格、仅延长原核销权的未核票，原付款时产生的积分照旧有效，首次使用不再产生积分，成长值仍按原规则在核销时记入。
 - **双岗位**：发起/确认沿用 V446 两个岗位权限码与 `requireSecondPerson`（同一人 403、同岗位 409）。
 - **端点**：`GET/POST /api/v1/amusement/compensation-policies/{project_id}`、`GET/POST /api/v1/amusement/park-wide-faults/{fault_id}/compensation-batches`、`POST /api/v1/amusement/compensation-batches/{batch_id}/confirm`、`GET /api/v1/amusement/compensation-batches/{batch_id}/items`。后台页 ADM-AMU-007。
@@ -1279,6 +1279,7 @@ P0 完成时必须满足：
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | 抬头、§15B | V0.29：第十八批 GY 段第 1257、1259 条：补发快照按人份去重，取最近一次入场；延期不受原首场次约束的起点改为登记与故障解除两者较晚的时刻 | ENUM:148；BSM:800、801；待开发清单第 1257、1259 条 |
 | 2026-12-25 | 改 | 抬头、§6.8、§15B | V0.28：第十八批 GJ 段第 1214、1238 条：没入园的客人故障当天到场登记延期，补发快照不含未核销人份；写明登记、取消、收回与不受原场次终结限制的落点 | ENUM:148；BSM:800、801；规矩 117；待开发清单第 1214、1238 条 |
 | 2026-12-23 | 实现现状 | 抬头、§6.4.2 | V0.27：第十八批 FY 段第 1059 条 1059-R2——每个综合体自带出厂营业日版本，游乐核销与场次不用先配营业日（V993） | BSM:1683；待开发清单第 1059 条 |
 | 2026-12-22 | 改 | 抬头、§6.8、§15B | V0.26：第十八批 FP 段第 884 条：未核延期的票首次使用只记成长值，积分付款时已记、不再产生 | ENUM:148「延期后使用不再产生积分；成长值仍按原规则正常计算」；规矩 83（操作员 2026-12-22 积分铁律）；待开发清单第 884 条 |

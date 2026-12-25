@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -253,7 +253,7 @@ public class SingleStepApprovalService {
         var statusRequest = new StatusChangeRequest(key, decision, reason, null);
         return switch (todo.kind()) {
             case TICKET_REFUND -> approve ? ticketing.approveTicketRefund(id, statusRequest) : ticketing.rejectTicketRefund(id, statusRequest);
-            case TICKET_SAFETY -> ticketing.approveTicketSafetyEvent(id, statusRequest);
+            case TICKET_SAFETY -> approve ? ticketing.approveTicketSafetyEvent(id, statusRequest) : ticketing.rejectTicketSafetyEvent(id, statusRequest);
             case BAR_ITEM_VOID -> bar.decideOrderItemVoid(id, new BarOrderItemVoidDecisionRequest(key, decided, reason));
             case BAR_SUSPENSION_CANCEL -> bar.decideSuspensionCancel(id, new BarOrderSuspensionService.CancelDecisionRequest(key, decision, reason));
             case FROZEN_DEPOSIT -> frozenDeposits.decide(id, new BarFrozenDepositService.DecisionRequest(key, approve ? "refund" : "forfeit", reason));

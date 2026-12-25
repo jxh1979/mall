@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -212,10 +212,12 @@ public class TicketRefundService {
         //   非请求体），无 scope（平台管理员/无组织）→ null=仅命中全局配置，绝不跨综合体串额度。
         String refundProjectId = authorizationService == null
                 ? null : authorizationService.currentProjectScopeQuietly().orElse(null);
-        // 最高权限逐笔放行：不享额度内自助，必须由最高权限审批。
-        boolean selfComplete = !REASON_MASTER_OVERRIDE.equals(reasonCode) && tieredRefundEnabled && refundAuthorizationService != null
+        // 第 1223 条 1223-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：最高权限本人提的当场批准。
+        // 别人提的最高权限逐笔放行：不享额度内自助，必须由最高权限审批。
+        boolean selfComplete = (authorizationService != null && authorizationService.isMasterAuthority(authorizationService.currentActor()))
+                || (!REASON_MASTER_OVERRIDE.equals(reasonCode) && tieredRefundEnabled && refundAuthorizationService != null
                 && refundAuthorizationService.classify("ticket", amountCent, requestedBy, refundProjectId)
-                        != RefundAuthorizationService.RefundTier.REVIEW_REQUIRED;
+                        != RefundAuthorizationService.RefundTier.REVIEW_REQUIRED);
         TicketRefundRecord refund = repository.saveTicketRefund(new TicketRefundRecord(
                 "ticket_refund_" + slug(actual.idempotencyKey()),
                 targetId,
@@ -224,7 +226,7 @@ public class TicketRefundService {
                 trimToDefault(actual.refundChannel(), "original"),
                 selfComplete ? "approved" : "requested",
                 requestedBy,
-                selfComplete ? requestedBy : null,   // 额度内自助：审批人=发起人本人（非 SoD 场景，SoD 仅约束复核档）
+                selfComplete ? requestedBy : null,   // 额度内自助、最高权限本人：审批人=发起人本人（非 SoD 场景，SoD 仅约束复核档）
                 selfComplete ? now : null,
                 now,
                 now,
@@ -235,7 +237,7 @@ public class TicketRefundService {
         ));
         createRefundLines(refund, order, targets, entByInstance, shareByInstance, now);
         if (selfComplete) {
-            return finalizeApprovedRefund(refund, now, false); // 额度内自助：停在 approved，等财务确认拨付
+            return finalizeApprovedRefund(refund, now, false); // 停在 approved，等财务确认拨付
         }
         return refund;
     }

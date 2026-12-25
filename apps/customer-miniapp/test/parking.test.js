@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // 停车缴费（BSM「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场」）：拉起参数为空显示「支付暂不可用，未扣款」；
 // 有小程序微信支付参数才拉起，回来查单，渠道确认收款才显示已缴与离场宽限截止。
 import path from "node:path";
@@ -130,6 +130,18 @@ test("parkingNoNewVoucherShowsNothingToPay", async () => {
   const { page } = await lookedUp({ [SESSIONS]: quoteWith(1, { fee_cent: 0, due_cent: 0, new_voucher_included: false }) });
   expect(text(page)).toContain("当前无需缴费");
   expect(q(page, "#pay")).toBeNull();
+});
+
+// 第 1261 条（BSM:1436「提前缴费后在离场宽限时限内离场」）：缴过 ¥20.00、宽限还没到又多出 ¥10.00 时不用再付。
+test.each([
+  ["宽限内不给付款按钮，写最晚离场时刻", "2099-01-01T00:00:00Z", false],
+  ["过了宽限须补缴", "2020-01-01T00:00:00Z", true],
+])("noParkingPaymentWithinGrace：%s", async (_name, graceUntil, payable) => {
+  const { page } = await lookedUp({ [SESSIONS]: quoteWith(1, { paid_cent: 2000, fee_cent: 3000, due_cent: 1000, grace_until: graceUntil }) });
+  expect(q(page, "#pay") !== null).toBe(payable);
+  expect(text(q(page, "#due"))).toBe("¥10.00");
+  expect(text(page).includes(`请在 ${timeText(graceUntil)} 前离场；超过这个时间须补缴。`)).toBe(!payable);
+  expect(text(page)).not.toContain("当前无需缴费");
 });
 
 // 每日封顶时少一张就一分不少收：返回的张数落到 0，再加从客人上次选的张数往上加，不会卡在 0。

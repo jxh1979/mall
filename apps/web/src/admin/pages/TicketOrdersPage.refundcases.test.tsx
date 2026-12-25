@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,10 @@ const REFUNDS = [
 const EVENTS = [
   { id: "tse-1", parentTicketId: "tkt_1", slotIndex: 2, reason: "情绪失控", situation: "场内冲突", outcome: "refund", status: "pending", requestedBy: "usr_a" },
   { id: "tse-2", parentTicketId: "tkt_2", slotIndex: 1, reason: "受伤", situation: "游乐中扭伤", outcome: "restore", status: "approved", approvedBy: "usr_night", approverBasis: "night_duty" },
+  // 当前登录人（u1）自己登记的；已被驳回的。
+  { id: "tse-3", parentTicketId: "tkt_3", slotIndex: 1, reason: "身体不适", situation: "入场后离场", outcome: "refund", status: "pending", requestedBy: "u1" },
+  { id: "tse-4", parentTicketId: "tkt_4", slotIndex: 1, reason: "身体不适", situation: "入场后离场", outcome: "refund", status: "rejected", requestedBy: "usr_a",
+    closedBy: "usr_night", closedAt: "2026-12-25T13:00:00Z", closeReason: "登记错了客人" },
 ];
 
 function perms(grants: string[]): EffectivePermissionsState {
@@ -141,5 +145,58 @@ describe("TicketOrdersPage 退款理由闭集与通票安全例外（TK-05）", 
     await waitFor(() => expect(screen.getByTestId("ticket-safety-approve-tse-1")).not.toBeDisabled());
     await userEvent.click(screen.getByTestId("ticket-safety-approve-tse-1"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/ticketing/safety-events/tse-1/approve", { action: "approve", reason: "核实属实" }));
+  });
+
+  // PGM:528「任一节点驳回则整单退回起草人」「尚未批准的申请可由申请人主动撤回」；BSM:804 由夜班值班经理及以上批准。
+  it("值班经理写了意见可以驳回安全事件", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const post = renderPage(["ticket.refund.approve", "ticket.refund.view"]);
+    await waitFor(() => expect(screen.queryByTestId("ticket-safety-reject-tse-1")).not.toBeNull());
+
+    await userEvent.type(screen.getByTestId("ticket-refund-decision-note"), "登记错了客人");
+    await userEvent.click(screen.getByTestId("ticket-safety-reject-tse-1"));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/ticketing/safety-events/tse-1/reject", { action: "reject", reason: "登记错了客人" }));
+    expect(confirm.mock.calls[0]?.[0]).toContain("驳回安全事件");
+  });
+
+  it("没写意见点驳回不发请求", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const post = renderPage(["ticket.refund.approve", "ticket.refund.view"]);
+    await waitFor(() => expect(screen.queryByTestId("ticket-safety-reject-tse-1")).not.toBeNull());
+
+    await userEvent.click(screen.getByTestId("ticket-safety-reject-tse-1"));
+
+    await waitFor(() => expect(screen.getByTestId("ticket-orders-error").textContent).toContain("审批意见"));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("登记人自己那行只有撤回登记，没有批准和驳回；别人的行不能撤回", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const post = renderPage(["ticket.refund.request", "ticket.refund.approve", "ticket.refund.view"]);
+    await waitFor(() => expect(screen.queryByTestId("ticket-safety-withdraw-tse-3")).not.toBeNull());
+    expect(screen.queryByTestId("ticket-safety-approve-tse-3")).toBeNull();
+    expect(screen.queryByTestId("ticket-safety-reject-tse-3")).toBeNull();
+    expect(screen.queryByTestId("ticket-safety-withdraw-tse-1")).toBeNull();
+    expect(screen.getByTestId("ticket-refund-cases-panel").textContent).toContain("登记错了，批准前本人可以撤回");
+
+    await userEvent.click(screen.getByTestId("ticket-safety-withdraw-tse-3"));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/ticketing/safety-events/tse-3/withdraw", { action: "withdraw" }));
+  });
+
+  it("没有申请权限的看不到撤回", async () => {
+    renderPage(["ticket.refund.approve", "ticket.refund.view"]);
+    await waitFor(() => expect(screen.queryByTestId("ticket-safety-reject-tse-1")).not.toBeNull());
+    expect(screen.queryByTestId("ticket-safety-withdraw-tse-3")).toBeNull();
+    expect(screen.queryByTestId("ticket-safety-approve-tse-3")).toBeNull();
+  });
+
+  it("已驳回的行显示办理人和说明；写明最高权限本人提的当场生效", async () => {
+    renderPage(["ticket.refund.view"]);
+    await waitFor(() => expect(screen.queryByTestId("ticket-safety-event-row-tse-4")?.textContent ?? "").toContain("登记错了客人"));
+    expect(screen.getByTestId("ticket-safety-event-row-tse-4").textContent).toContain("已驳回");
+    expect(screen.getByTestId("ticket-safety-event-row-tse-4").textContent).toContain("usr_night");
+    expect(screen.getByTestId("ticket-refund-cases-panel").textContent).toContain("最高权限本人提的当场生效");
   });
 });

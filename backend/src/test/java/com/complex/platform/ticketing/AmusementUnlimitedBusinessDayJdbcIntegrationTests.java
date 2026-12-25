@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -177,6 +177,26 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         assertThat(used()).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM entitlement_business_day_activations WHERE entitlement_id=?",
                 String.class,entitlement)).isEqualTo("reversed");
+    }
+
+    // 第 1240 条（BSM:778「多人票……必须在同一场次内核销」）：纯游乐双人票第一位激活后冲正，没有有效的一次，第二位隔一个营业日照样能进。
+    @Test void reversedActivationDoesNotPinTheOtherPersonToThatBusinessDay() {
+        seed(1);
+        String second="ud_ent2_"+key;
+        jdbc.update("UPDATE ticket_instances SET num_people=2 WHERE id=?","ud_parent_"+key);
+        jdbc.update("""
+            INSERT INTO issued_entitlements(id,ticket_type_id,order_id,entitlement_template_id,entitlement_code,
+                entitlement_type,total_times,used_times,value_amount_cent,allocated_revenue_cent,status,
+                consumption_window,valid_from,valid_to,parent_ticket_id,slot_index,created_at,updated_at)
+            SELECT ?,ticket_type_id,order_id,entitlement_template_id,?,entitlement_type,total_times,0,value_amount_cent,allocated_revenue_cent,status,
+                consumption_window,valid_from,valid_to,parent_ticket_id,2,now(),now() FROM issued_entitlements WHERE id=?
+            """,second,"ud_code2_"+key,entitlement);
+        var day=days.requireWindow(ride,Instant.now());
+        Instant at=day.startAt().plusSeconds(3600),next=day.endAt().plusSeconds(3600);
+        assertThat(admissions.consume(entitlement,day,at)).isEqualTo(AmusementEntitlementGateway.Consumption.CONSUMED);
+        admissions.reverseNewConsumption(entitlement,day,at);
+        org.assertj.core.api.Assertions.assertThatCode(()->admissions.consume(second,days.requireWindow(ride,next),next)).doesNotThrowAnyException();
+        assertThat(jdbc.queryForObject("SELECT used_times FROM issued_entitlements WHERE id=?",Integer.class,second)).isEqualTo(1);
     }
 
     // 第 884 条（BSM:746「票务成长值归实际使用的会员」；规矩 83 积分归付款人）：会员出示动态码入场只得成长值、直接已确认，没有积分；同营业日再入场不重复。

@@ -1,4 +1,4 @@
-// 文件版本：V1.35
+// 文件版本：V1.36
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -4203,6 +4203,8 @@ export const VALUE_LABELS: Record<string, string> = {
   parking_manual_release_recorded: "停车人工放行已登记",
   ticket_safety_event_requested: "通票安全例外已申请",
   ticket_safety_event_approved: "通票安全例外已批准",
+  ticket_safety_event_rejected: "通票安全例外已驳回",
+  ticket_safety_event_withdrawn: "通票安全例外登记已撤回",
   delete_request: "申请删除",
   payroll_tax_version_drafted: "税表版本草稿已保存",
   payroll_tax_assessments_loaded: "个税核定记录已读取",

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -319,6 +319,52 @@ class FaultExtensionCrossSessionJdbcIntegrationTests {
             assertThat(f.admit(share[1], b)).as("酒吧入场随来过的那一晚终结").isEqualTo(CROSS_SESSION);
             assertThat(f.admit(share[2], b)).as("延期的游乐").isEqualTo("success");
         }
+    }
+
+    /**
+     * ⑨ 第 1259 条（BSM:801「故障解除后才原入场的，取消该事件下的补偿资格」——解除前来的都仍受故障影响）：故障跨到第二天、两人第二天才进楼，延期的游乐之后照样能玩；
+     * 没喝的酒水仍随那一晚终结。
+     */
+    @Test
+    void overnightFaultKeepsTheRideForThoseWhoCameTheNextDay() throws Exception {
+        String a = f.customer();
+        String b = f.customer();
+        String ticket = f.ticket(a, b);
+        String entryA = f.right(ticket, 1, "entry", null, 1, "per_use");
+        String entryB = f.right(ticket, 2, "entry", null, 1, "per_use");
+        String drink = f.right(ticket, 1, "drink", f.barA, 1, "per_use");
+        String ride = f.wheel(ticket, 1);
+        f.wheel(ticket, 2);
+        String fault = f.fault();
+        f.register(a, ticket);
+        f.register(b, ticket);
+        f.rewind(1);
+        assertThat(f.admit(entryA, a)).isEqualTo("success");
+        assertThat(f.admit(entryB, b)).isEqualTo("success");
+        f.lift(fault);
+        f.rewind(5);
+
+        assertThat(f.admit(ride, a)).as("延期的游乐").isEqualTo("success");
+        assertThat(f.admit(drink, a)).as("没喝的酒水").isEqualTo(CROSS_SESSION);
+    }
+
+    /** ⑩ 故障跨夜解除之后，甲先换天来开了新场次，乙隔天再来仍按同一场次拒。 */
+    @Test
+    void sessionOpenedAfterAnOvernightFaultStillBindsThePair() throws Exception {
+        String a = f.customer();
+        String b = f.customer();
+        String ticket = f.ticket(a, b);
+        String first = f.wheel(ticket, 1);
+        String second = f.wheel(ticket, 2);
+        String fault = f.fault();
+        f.register(a, ticket);
+        f.register(b, ticket);
+        f.rewind(1);
+        f.lift(fault);
+        f.rewind(3);
+        assertThat(f.admit(first, a)).isEqualTo("success");
+        f.rewind(1);
+        assertThat(f.admit(second, b)).isEqualTo(CROSS_SESSION);
     }
 
     // ───────── 夹具 ─────────
