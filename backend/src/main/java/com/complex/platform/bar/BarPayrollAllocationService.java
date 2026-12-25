@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.bar.BarPayrollRequests.*;
@@ -148,6 +148,7 @@ public class BarPayrollAllocationService {
             String.class,project,merchant,month.atDay(1),month.plusMonths(1).atDay(1));
     }
     private List<String> legacySources(String merchant,YearMonth month) {
+        String project=businessDays.projectOfMerchant(merchant),bar=businessDays.barOfMerchant(merchant);
         return p.jdbc.queryForList("""
             SELECT DISTINCT b.id FROM bar_bills b LEFT JOIN bar_orders o ON o.id=b.order_id
             WHERE b.merchant_id=? AND b.created_at>=? AND b.created_at<?
@@ -155,7 +156,7 @@ public class BarPayrollAllocationService {
                 OR EXISTS(SELECT 1 FROM bar_bill_adjustments a WHERE a.bill_id=b.id AND a.adjustment_type='service_fee'
                    AND NOT EXISTS(SELECT 1 FROM bar_payroll_bill_components c WHERE c.source_bill_id=b.id AND c.component_type='service_fee')))
             ORDER BY b.id
-            """,String.class,merchant,ts(month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()),ts(month.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
+            """,String.class,merchant,ts(businessDays.start(project,bar,month.atDay(1))),ts(businessDays.start(project,bar,month.plusMonths(1).atDay(1))));
     }
     private Calculation calculate(String bill,String month) {
         var components=p.jdbc.query("SELECT * FROM bar_payroll_bill_components WHERE source_bill_id=? ORDER BY id",

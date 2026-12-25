@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -233,10 +233,11 @@ class BarOnTheSpotPaymentJdbcIntegrationTests {
                 "min_spend_retained", 200L, 330L, 330L, "退款留款（低消）", "usr_spot_staff_" + s, true, "applied", "spot-retained-" + s,
                 List.of(), null, "{}", Instant.now(), null));
 
+        // 第 1191 条（BSM:1065「以该笔留款抵付的部分不重复收款」）：500 里留款抵的 200 在先前那张已收过服务费，只按 300 收 30。
         String order = orderId(order(table, beer, 1).andExpect(status().isOk()));
         String first = data(bill(order, "k1").andExpect(status().isOk())
                 .andExpect(jsonPath("$.replayed").doesNotExist())
-                .andExpect(jsonPath("$.data.payable_amount_cent").value(350)), "$.data.id");
+                .andExpect(jsonPath("$.data.payable_amount_cent").value(330)), "$.data.id");
 
         bill(order, "k2").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(first))

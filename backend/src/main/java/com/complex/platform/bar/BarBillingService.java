@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -230,7 +230,7 @@ public class BarBillingService {
                     billAdjustmentSnapshot(created, payable, "unpaid", "unsettled", null), now, null));
         }
         if (payrollSources != null) {
-            long serviceFee = payrollSources.requiredCharge(created);
+            long serviceFee = payrollSources.requiredCharge(created, 0L);
             if (serviceFee > 0) {
                 applyBillAdjustment(created.id(), new BarBillAdjustmentRequest(request.idempotencyKey()+":service-fee",
                     request.operatorNote(), request.evidenceAttachmentIds(), "service_fee", serviceFee,
@@ -281,7 +281,7 @@ public class BarBillingService {
             throw ApiException.conflict("CUSTOMER_OTP_PROVIDER_UNAVAILABLE", "短信验证服务不可用");
         }
         staffSideOtp(() -> {
-            customerService.requestStoredValueCode(resolveBillCustomerId(bill), phone);
+            customerService.requestStoredValueCode(null, phone);
             return null;
         });
     }
@@ -415,6 +415,7 @@ public class BarBillingService {
             if (payrollSources == null) throw ApiException.conflict("BAR_CASH_TIP_DIRECT_TO_STAFF", "现金小费直接交给服务人员，不进入公司代收");
             payrollSources.validateCashCollection(bill, settlementAmount);
         }
+        // 第 956 条（BSM:1060、BSM:1080、BSM:833）：同桌谁付这一笔就扣谁的卡，不限订台客人，凭持卡人手机收到的验证码。
         // AUD-061 储值支付：扣该客人在本发卡商户的储值卡余额（复用 StoredValueService.consumeInternal；
         // platform_collect 卡消费即逐笔挂应付商户，merchant_prepaid 卡无跨主体分录）。余额不足则整单结账失败（同事务回滚）。
         if ("stored_value".equals(channel)) {
@@ -426,7 +427,7 @@ public class BarBillingService {
             }
             BarBillRecord payingBill = bill;
             String svCustomerId = staffSideOtp(() -> customerService.verifyStoredValueCustomer(
-                    resolveBillCustomerId(payingBill), actual.phone(), actual.smsCode())).id();
+                    null, actual.phone(), actual.smsCode())).id();
             // 第十八批 BD 段第 367 条 367-R1（BSM:833「①综合体通用卡：综合体内各商户通用」「消费时按客人指定的某一张卡扣减，不自动跨卡」；
             // BSM:1066 酒吧支付方式含通用卡）：客人指定通用卡时扣账单所在综合体（桌台所挂铺位的项目；修复项 F06：没挂空间的台位（建台位必选
             // 空间之前建的，或不经后台接口写入的）、吧台直点不经开台——取酒吧商户所属项目，与同入口定位闸 BarService.settleBill 同口径）的那张；否则照旧扣本酒吧商户卡。
@@ -610,14 +611,6 @@ public class BarBillingService {
         }
         return merchantRewards == null ? java.util.List.of()
                 : merchantRewards.listForSource(com.complex.platform.customer.MerchantConsumptionRewardService.BAR_BILL, bill.id());
-    }
-
-    /** 结账-储值支付：账单本身不带 customerId，经链上订单解析下单客人。 */
-    private String resolveBillCustomerId(BarBillRecord bill) {
-        if (bill.orderId() == null) {
-            return null;
-        }
-        return repository.findOrderById(bill.orderId()).map(BarOrderRecord::customerId).orElse(null);
     }
 
     BarBillAdjustmentRecord applyBillAdjustment(String billId, BarBillAdjustmentRequest request) {
@@ -958,17 +951,19 @@ public class BarBillingService {
                 .collect(java.util.stream.Collectors.joining(",", ",\"" + GOODS_BY_SOURCE + "\":{", "}}"));
     }
 
-    /** 一笔调整各张原账单担多少；快照没写的归它所在的账单，那张不是原账单的归第一张。 */
+    /** 一笔调整各张原账单担多少商品钱；快照没写的归它所在的账单（退品一起退的服务费不算，第 1191 条），那张不是原账单的归第一张。 */
     private static Map<String, Long> goodsBySource(BarBillAdjustmentRecord adjustment, Map<String, Long> shares) {
         String first = shares.keySet().iterator().next();
         Map<String, Long> split = new LinkedHashMap<>();
         try {
-            JSON.readTree(trimToDefault(adjustment.snapshotJson(), "{}")).path(GOODS_BY_SOURCE).fields().forEachRemaining(e ->
+            var snapshot = JSON.readTree(trimToDefault(adjustment.snapshotJson(), "{}"));
+            snapshot.path(GOODS_BY_SOURCE).fields().forEachRemaining(e ->
                     split.merge(shares.containsKey(e.getKey()) ? e.getKey() : first, e.getValue().asLong(), Long::sum));
+            return split.isEmpty() ? Map.of(shares.containsKey(adjustment.billId()) ? adjustment.billId() : first,
+                    adjustment.amountCent() - snapshot.path(BarItemReturnBilling.SERVICE_FEE).asLong()) : split;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("bar bill adjustment snapshot is not json: " + adjustment.id(), e);
         }
-        return split.isEmpty() ? Map.of(shares.containsKey(adjustment.billId()) ? adjustment.billId() : first, adjustment.amountCent()) : split;
     }
 
     /** 按比例分到各原账单，四舍五入到分，最后一张取余数；都没有净额时归第一张。 */

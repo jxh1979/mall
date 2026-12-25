@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -21,6 +21,11 @@ import org.springframework.stereotype.Repository;
 // ponytail: 仓储直用实现类,无接口(one impl)。
 @Repository
 public class JdbcStaffRepository {
+
+    /** 酒吧自己的结算公司：在用绑定的结算主体，没有绑定取商户档案。外层须有别名 m 的 merchants。 */
+    public static final String BAR_SETTLEMENT_COMPANY = """
+            COALESCE((SELECT b.settlement_entity_id FROM business_entity_bindings b WHERE b.merchant_id = m.id AND b.status = 'active'
+                       ORDER BY b.created_at DESC, b.id LIMIT 1), m.settlement_entity_id)""";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -413,7 +418,8 @@ public class JdbcStaffRepository {
     /**
      * 该月派驻人员在各酒吧促成订单的提成，按（酒吧商户 → 人员所属主体）汇总：
      * 提成归属月按开台或下单时点所属营业日（ENUM:187）；只计派驻记录覆盖计提日的员工（派驻起止按计提时点所属该酒吧营业日判定，第十八批裁决 46「派驻提成归集也改按计提时所属营业日」），作废/取消的计提不计。
-     * 第 1166 条（BSM:1144、1139）：另出服务点单份额，按完成时点所在营业日的月份归月、按下单时点所属营业日判派驻；所属主体就是这家酒吧自己结算主体的不出。
+     * 第 1166 条（BSM:1144、1139）：另出服务点单份额，按完成时点所在营业日的月份归月、按下单时点所属营业日判派驻。
+     * 第 1166、1194 条：所属主体就是这家酒吧自己结算主体的，提成与份额都不出（同一家公司没有可拨付的对象）。
      * 行：merchant_id, company_id, component, project_id, amount_cent, calculation_count, staff_count。
      */
     public List<Map<String, Object>> aggregateDispatchedCommissions(String month) {
@@ -437,11 +443,10 @@ public class JdbcStaffRepository {
                                        AND (end_date IS NULL OR end_date >= CAST(k.order_day AS date))
                                      ORDER BY start_date DESC, id LIMIT 1) d ON TRUE
                      WHERE l.source_type = 'service_order' AND l.month = :month
-                       AND d.company_id IS DISTINCT FROM COALESCE((SELECT b.settlement_entity_id FROM business_entity_bindings b
-                             WHERE b.merchant_id = m.id AND b.status = 'active' ORDER BY b.created_at DESC, b.id LIMIT 1), m.settlement_entity_id)
+                       AND d.company_id IS DISTINCT FROM %s
                      GROUP BY o.bar_id, d.company_id
                      ORDER BY 1, 2
-                    """, Map.of("month", month, "order_days", orderDays)));
+                    """.formatted(BAR_SETTLEMENT_COMPANY), Map.of("month", month, "order_days", orderDays)));
         }
         List<String> commissions = businessDays.barCommissionIdsInMonth(java.time.YearMonth.parse(month), null);
         if (commissions.isEmpty()) {
@@ -468,13 +473,15 @@ public class JdbcStaffRepository {
                    AND d.merchant_id = COALESCE(b.merchant_id, b.bar_id)
                    AND d.start_date <= CAST(k.accrual_day AS date)
                    AND (d.end_date IS NULL OR d.end_date >= CAST(k.accrual_day AS date))
+                  LEFT JOIN merchants m ON m.id = d.merchant_id
                  WHERE c.id IN (:commission_ids)
+                   AND d.company_id IS DISTINCT FROM %s
                    AND c.sales_staff_id IS NOT NULL
                    AND c.status NOT IN ('void', 'cancelled')
                    AND b.settlement_status = 'settled'
                  GROUP BY COALESCE(b.merchant_id, b.bar_id), d.company_id
                  ORDER BY 1, 2
-                """, Map.of("month", month, "commission_ids", commissions, "accrual_days", accrualDays)));
+                """.formatted(BAR_SETTLEMENT_COMPANY), Map.of("month", month, "commission_ids", commissions, "accrual_days", accrualDays)));
         return rows;
     }
 

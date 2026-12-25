@@ -1,7 +1,8 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
+import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.finance.ArApItemRecord;
@@ -81,7 +82,7 @@ class BarCommissionResettlement {
         if (delta < 0 || retroDelta < 0) payroll.bookReceivables(previous.salesStaffId(), false);
     }
 
-    /** 原月已拨付的补挂差额。计入以后月份的，原月拨付（含还没做的）仍按原数，差额同样单独挂。 */
+    /** 原月已拨付的补挂差额。计入以后月份的，原月拨付（含还没做的）仍按原数，差额同样单独挂。第 1194 条：所属公司就是酒吧结算公司的不挂。 */
     private void transfer(BarCommissionCalculationRecord previous, String bar, YearMonth soldMonth, YearMonth month,
                           String source, long delta, Instant now) {
         var accrual = days.merchantBusinessDate(null, bar, previous.createdAt());
@@ -90,9 +91,10 @@ class BarCommissionResettlement {
                 SELECT d.company_id, d.project_id FROM staff_dispatch_records d
                   LEFT JOIN bar_commission_settlements s ON s.month=? AND s.merchant_id=d.merchant_id AND s.company_id=d.company_id
                                                        AND s.component='bar_commission'
+                  LEFT JOIN merchants m ON m.id=d.merchant_id
                  WHERE d.merchant_id=? AND d.user_id=? AND d.start_date<=? AND (d.end_date IS NULL OR d.end_date>=?)
-                   AND COALESCE(s.created_at>=?, ?)
-                """, soldMonth.toString(), bar, previous.salesStaffId(), accrual, accrual,
+                   AND COALESCE(s.created_at>=?, ?) AND d.company_id IS DISTINCT FROM %s
+                """.formatted(JdbcStaffRepository.BAR_SETTLEMENT_COMPANY), soldMonth.toString(), bar, previous.salesStaffId(), accrual, accrual,
                 java.sql.Timestamp.from(previous.createdAt()), month.isAfter(soldMonth))) {
             String key = Hashing.idempotencyCode(source);
             String item = "arap_dcs_" + key;

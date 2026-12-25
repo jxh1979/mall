@@ -1,4 +1,4 @@
-# T1 员工三表 可编码开发规格 V0.25（2026-06-18）
+# T1 员工三表 可编码开发规格 V0.26（2026-06-18）
 
 > **任务**：R5 backlog **T1（员工档案/设备凭证/通知三表）**，W0 底座，**解锁 T9（Android 设备凭证）**。
 > **裁决依据**：R5 裁决⑨——员工三表 + Android 端凭证本期 P0；MDM 自有侧字段暂缓。
@@ -164,7 +164,7 @@ CREATE INDEX IF NOT EXISTS idx_employee_notices_staff ON employee_notices(staff_
 | POST | /api/v1/staff/dispatches | staff.profile.review | 仅平台侧获授权人员登记派驻，校验员工、目标商户及项目组织范围，不允许商户账号自行登记；员工 → 派驻酒吧，所属主体取自档案所属公司；同员工同酒吧只允许一条进行中，幂等键必填；不因平台管理员称谓自动获得授权、不限定顶层公司独占 |
 | POST | /api/v1/staff/dispatches/{dispatch_id}/end | staff.profile.review | CG-07 结束派驻（结束日期缺省当日，事由必填，幂等键必填）|
 | GET | /api/v1/staff/dispatches | staff.profile.view | CG-07 派驻记录列表（商户角色只见本商户）|
-| POST | /api/v1/staff/commission-settlements/close | staff.payroll.manage | CG-07 提成月结拨付：按（酒吧 → 所属主体 → 月）汇总派驻人员提成，生成 `dispatch_commission_transfer` 应付；派驻人员的服务点单份额另成一行，生成 `bar_payroll_transfer` 应付（第十八批 GG 段第 1166 条）；同组不重复挂账；只结本人授权范围内的组（本公司／可触及项目／本商户） |
+| POST | /api/v1/staff/commission-settlements/close | staff.payroll.manage | CG-07 提成月结拨付：按（酒吧 → 所属主体 → 月）汇总派驻人员提成，生成 `dispatch_commission_transfer` 应付；派驻人员的服务点单份额另成一行，生成 `bar_payroll_transfer` 应付（第十八批 GG 段第 1166 条）；所属主体就是这家酒吧自己结算主体的，提成与份额都不生成（第十八批 GP 段第 1194 条）；同组不重复挂账；只结本人授权范围内的组（本公司／可触及项目／本商户） |
 | GET | /api/v1/staff/commission-settlements | staff.payroll.manage | CG-07 该月拨付记录（项目 `component`：卡座提成或服务点单份额，金额、笔数、人数、到期付账日、应付台账项），只见本人授权范围内的行（本公司／可触及项目／本商户）|
 
 > **本轮批准口径及待实现边界（2026-10-17，PGM V0.41「员工和手机」「提成发放和人员服务治理」）**：人力操作及申诉的主线是员工直属领导起的三个组织层级（如领班、主管、部门经理），HR 另走平行线。不可自审、权限及组织范围校验不得改成剔除人员后向更高层另凑三人；配置缺失或不合法时保持待处理，按既有审批规则补齐。HR 持有 `staff.hr.review` 只是资格之一，须同时匹配员工所属部门和合法组织范围。已发工资月份的扣罚获准撤销后，按原月锁定计薪规则及原扣罚上限复算真实少发额，保留原工资单与付款，另记关联补差，在下一次应发工资单列补发，不机械补名义处罚全额，不延误法定支付时限及离职结清。以上为目标要求；旧实现的随单 HR 指定、派驻/状态发起校验和仅冲回原调整不能视为已经满足，须另行实现与验证。本次文档同步不修改代码或迁移。
@@ -238,3 +238,4 @@ CG-12：`staff.profile.employment_status_change_requested`（发起）→ `staff
 | 2026-12-22 | 版本升 V0.23；第十八批 FT 段第 563 条：新增 `GET /api/v1/staff/payroll/staff-options`，录奖惩与看申诉按姓名选人 | PGM:272；待开发清单第 563 条 |
 | 2026-12-22 | 版本升 V0.24；第十八批 EV 段第 775 条 775-R3：运营主体公司被暂停或列入黑名单的，名下在营的店照常代交员工注册 | ENUM:238；规矩 12 |
 | 2026-12-25 | 版本升 V0.25；第十八批 GG 段第 1166 条 1166-R1：`bar_commission_settlements` 加拨付项目 `component`（`bar_commission` 卡座提成、`service_share` 服务点单份额），同一（月、酒吧、所属主体、项目）只记一行；§4 拨付与清单两个端点补份额 | BSM:1139；BSM:1144；待开发清单第 1166 条 |
+| 2026-12-25 | 版本升 V0.26；第十八批 GP 段第 1194 条：§4 提成月结拨付，所属主体就是这家酒吧自己结算主体的，卡座提成也不生成 | BSM:1144；待开发清单第 1194 条 |

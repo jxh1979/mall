@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -101,9 +101,9 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(refunds()).containsExactlyEntriesOf(Map.of(part, 50_000L));
     }
 
-    /** 收 10% 服务费：600（500＋服务费 100）与 500，退 800 元：两条减免合计 800，扣掉服务费分项后商品应付只剩 200 元；驳回后回到 600、500。 */
+    /** 收 10% 服务费：600（500＋服务费 100）与 500，退 800 元：两条减免合计 880（商品 800＋服务费 80，第 1191 条），商品应付只剩 200 元；驳回后回到 600、500。 */
     @Test
-    void theServiceFeeIsNotUsedUpByTheReturn() throws Exception {
+    void theServiceFeeIsReturnedInProportion() throws Exception {
         chargeTenPercent();
         String order = seat(0, 8, 2).order();
         String original = bill(order);
@@ -111,7 +111,7 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(due(original, part)).as("前置").containsExactly(60_000L, 50_000L);
         String request = voidLine(order, original, 8);
 
-        assertThat(applied("waiver").values().stream().mapToLong(Long::longValue).sum()).as("减免合计").isEqualTo(80_000L);
+        assertThat(applied("waiver").values().stream().mapToLong(Long::longValue).sum()).as("减免合计").isEqualTo(88_000L);
         assertThat(collected() - serviceFees()).as("商品应付").isEqualTo(20_000L);
         rejectVoid(request);
         assertThat(due(original, part)).as("驳回后").containsExactly(60_000L, 50_000L);

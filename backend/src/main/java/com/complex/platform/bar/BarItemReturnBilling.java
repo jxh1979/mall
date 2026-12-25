@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.bar.BarBillRecords.billAdjustmentSnapshot;
 import static com.complex.platform.bar.BarBillRecords.billSlug;
@@ -21,17 +21,20 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
  * 第 1170 条（BSM:1080「可按金额拆出子账单供客人分别付款」；BSM:1070「部分退品仅退对应明细尚未退回的原实付」「分次退款累计不超过原实付」）：
  * 一张订单的钱可以分在几张账单上收。退品先减收银选的那张，不够的接着减还在收这张订单的其余账单，没付的减应付、付清的退款；
- * 各张减项用同一个撤单键，驳回时按键找齐、原样加回。
+ * 各张减项用同一个撤单键，驳回时按键找齐、原样加回。第 1191 条（BSM:1077「消费额的固定比例」）：减项含按剩下的消费退回的服务费，从收着它的那张账单减。
  */
 final class BarItemReturnBilling {
 
     /** 减项快照里记的商品额：应付不够减的（券抵了、免掉了）按商品额算还收着多少，没写的就是减项金额。 */
     private static final String RETURNED_GOODS = "returned_goods_cent";
+    /** 减项金额里的服务费，没动服务费的不写。 */
+    static final String SERVICE_FEE = "service_fee_cent";
 
     private final BarBillingService billing;
     private final BarRepository repository;
@@ -50,8 +53,8 @@ final class BarItemReturnBilling {
     record Landed(String billId, String adjustmentId) {
     }
 
-    /** 从一张账单减多少：cash 是少收或退给客人的，goods 是对应的商品额，retained 是不够最低消费、留在台位账上不退的。 */
-    private record Cut(BarBillRecord bill, long cash, long goods, long retained) {
+    /** 从一张账单减多少：cash 是少收或退给客人的商品钱，goods 是对应的商品额，retained 是不够最低消费、留在台位账上不退的，fee 是一起减的服务费。 */
+    private record Cut(BarBillRecord bill, long cash, long goods, long retained, long fee) {
     }
 
     /** 先审后退的申请只看不动：要退已付的钱，申请人得有退款权限。返回会减到的第一张账单。 */
@@ -93,7 +96,7 @@ final class BarItemReturnBilling {
                         "applied", key + ":retained" + (kept++ == 0 ? "" : ":" + kept), evidence, null,
                         billAdjustmentSnapshot(bill, bill.payableAmountCent(), bill.paymentStatus(), bill.settlementStatus(), null), now, null));
             }
-            if (cut.goods() > 0) {
+            if (cut.goods() > 0 || cut.fee() > 0) {
                 adjustmentId = reduce(cut, item, key, reason, actorId, evidence, now);
             }
             billing.resettleCommission(bill);
@@ -108,14 +111,18 @@ final class BarItemReturnBilling {
         BarBillRecord bill = cut.bill();
         boolean settled = "settled".equals(bill.settlementStatus());
         String id = adjustmentId(bill.id(), item.id(), key);
+        long total = cut.cash() + cut.fee();
         // 已结账单的退款进财务应付台账（日结锁定由财务侧拦）。
-        String arApItemId = settled && cut.cash() > 0
-                ? receivableLedgerService.createRefundPayable(bill, orderOf(bill), id, cut.cash(), key, reason, evidence) : null;
-        long after = bill.payableAmountCent() - cut.cash();
+        String arApItemId = settled && total > 0
+                ? receivableLedgerService.createRefundPayable(bill, orderOf(bill), id, total, key, reason, evidence) : null;
+        long after = bill.payableAmountCent() - total;
         save(bill, bill.subtotalAmountCent(), after, now);
-        repository.saveBillAdjustment(new BarBillAdjustmentRecord(id, bill.id(), settled ? "refund" : "waiver", cut.cash(), bill.payableAmountCent(), after,
+        repository.saveBillAdjustment(new BarBillAdjustmentRecord(id, bill.id(), settled ? "refund" : "waiver", total, bill.payableAmountCent(), after,
                 "void item: " + reason, actorId, true, "applied", key, evidence, arApItemId,
-                snapshot(bill, item.orderId(), cut.cash(), cut.goods(), after, arApItemId), now, settled ? now : null));
+                snapshot(bill, item.orderId(), cut.cash(), cut.goods(), cut.fee(), after, arApItemId), now, settled ? now : null));
+        if (cut.fee() > 0) {
+            billing.payrollSources.moveServiceFee(item.orderId(), bill.id(), -cut.fee(), id);
+        }
         return id;
     }
 
@@ -144,15 +151,21 @@ final class BarItemReturnBilling {
         if (late != null) {
             reductions.putIfAbsent(late, List.of());
         }
+        long lateFee = lateFee(late, rest, reductions, orderId);
         for (Map.Entry<String, List<BarBillAdjustmentRecord>> reduction : reductions.entrySet()) {
             BarBillRecord bill = repository.findBillById(reduction.getKey()).orElseThrow();
             long more = bill.id().equals(late) ? rest : 0L;
             if ("settled".equals(bill.settlementStatus())) {
-                restoreSettled(bill, voided, reduction.getValue(), more, reviewer, now);
+                restoreSettled(bill, voided, reduction.getValue(), more, bill.id().equals(late) ? lateFee : 0L, reviewer, now);
             } else {
                 restoreUnsettled(bill, voided, reduction.getValue(), more, reviewer, now);
             }
             billing.resettleCommission(bill);
+        }
+        if (lateFee > 0) {
+            // 等减项里的服务费都加回去再记：记的时候要核对金额正好等于还差的。
+            BarBillRecord bill = repository.findBillById(late).orElseThrow();
+            billing.payrollSources.recordComponent(source(bill, orderId), bill, "service_fee", lateFee, "charge:" + serviceFeeKey(voided));
         }
         Stream.concat(Stream.ofNullable(late), reductions.keySet().stream()).map(id -> repository.findBillById(id).orElseThrow())
                 .filter(bill -> !"settled".equals(bill.settlementStatus())).findFirst()
@@ -160,10 +173,23 @@ final class BarItemReturnBilling {
         return reductions.keySet().stream().min(Comparator.comparing(id -> !id.equals(voided.billId()))).orElse(null);
     }
 
-    /** 已付清的：应付加回，客人要补的钱挂一笔对冲应收；一张账单只写一条，合单前记在几张账单上的减项合在一起。 */
-    private void restoreSettled(BarBillRecord bill, BarOrderItemVoidRecord voided, List<BarBillAdjustmentRecord> reductions, long more, String reviewer,
-            Instant now) {
-        long cash = reductions.stream().mapToLong(BarBillAdjustmentRecord::amountCent).sum() + more;
+    /** 第 1192 条（BSM:1077）：撤单以后才开的账单也补进了商品、加回去的账单又都已付清时，还差多少服务费；有没付清的走 {@link #chargeServiceFee}。 */
+    private long lateFee(String late, long rest, Map<String, List<BarBillAdjustmentRecord>> reductions, String orderId) {
+        if (late == null || billing.payrollSources == null || !reductions.keySet().stream()
+                .allMatch(id -> "settled".equals(repository.findBillById(id).orElseThrow().settlementStatus()))) {
+            return 0L;
+        }
+        List<BarBillAdjustmentRecord> all = reductions.values().stream().flatMap(List::stream).toList();
+        long goods = rest + all.stream().mapToLong(BarItemReturnBilling::goods).sum();
+        return Math.max(0L, billing.payrollSources.requiredCharge(source(repository.findBillById(late).orElseThrow(), orderId), goods) - fees(all));
+    }
+
+    /** 已付清的：应付加回，客人要补的钱（lateFee 是其中另补的服务费）挂一笔对冲应收；一张账单只写一条，合单前记在几张账单上的减项合在一起。 */
+    private void restoreSettled(BarBillRecord bill, BarOrderItemVoidRecord voided, List<BarBillAdjustmentRecord> reductions, long more, long lateFee,
+            String reviewer, Instant now) {
+        long restoredFee = fees(reductions);
+        long fee = restoredFee + lateFee;
+        long cash = reductions.stream().mapToLong(BarBillAdjustmentRecord::amountCent).sum() + more + lateFee;
         long goods = reductions.stream().mapToLong(BarItemReturnBilling::goods).sum() + more;
         String key = voided.idempotencyKey() + ":void_reject";
         String id = BarOrderService.boundedAdjustmentId("bill_adjustment_void_reject_", bill.id() + ":" + voided.orderItemId() + ":" + key);
@@ -179,7 +205,10 @@ final class BarItemReturnBilling {
         save(bill, bill.subtotalAmountCent(), after, now);
         repository.saveBillAdjustment(new BarBillAdjustmentRecord(id, bill.id(), "refund_reversal", cash, bill.payableAmountCent(), after,
                 "void rejected, restore bill: " + voided.reason(), reviewer, true, "applied", key, evidence, arApItemId,
-                snapshot(bill, voided.orderId(), cash, goods, after, arApItemId), now, now));
+                snapshot(bill, voided.orderId(), cash - fee, goods, fee, after, arApItemId), now, now));
+        if (restoredFee > 0) {
+            billing.payrollSources.moveServiceFee(voided.orderId(), bill.id(), restoredFee, id);
+        }
     }
 
     /** 没付清的：减项一条一条冲回，记在当时那张账单名下（第 1106 条），应付加回现在收钱的这张；开单时没算的那部分连商品小计一起加。 */
@@ -189,11 +218,15 @@ final class BarItemReturnBilling {
         long payable = bill.payableAmountCent();
         for (BarBillAdjustmentRecord reduction : reductions) {
             long before = payable;
+            long fee = cent(reduction, SERVICE_FEE, 0L);
+            String id = BarOrderService.boundedAdjustmentId("bill_adjustment_void_reject_", reduction.billId() + ":" + voided.orderItemId() + ":" + key);
             payable += reduction.amountCent();
-            repository.saveBillAdjustment(new BarBillAdjustmentRecord(
-                    BarOrderService.boundedAdjustmentId("bill_adjustment_void_reject_", reduction.billId() + ":" + voided.orderItemId() + ":" + key), reduction.billId(),
+            repository.saveBillAdjustment(new BarBillAdjustmentRecord(id, reduction.billId(),
                     "waiver_reversal", reduction.amountCent(), before, payable, "void rejected, restore bill: " + voided.reason(), reviewer, true, "applied",
-                    key, evidence(voided), null, snapshot(bill, voided.orderId(), reduction.amountCent(), goods(reduction), payable, null), now, null));
+                    key, evidence(voided), null, snapshot(bill, voided.orderId(), reduction.amountCent() - fee, goods(reduction), fee, payable, null), now, null));
+            if (fee > 0) {
+                billing.payrollSources.moveServiceFee(voided.orderId(), bill.id(), fee, id);
+            }
         }
         if (more > 0) {
             Map<String, Long> shares = billing.shares(bill);
@@ -210,18 +243,27 @@ final class BarItemReturnBilling {
         if (billing.payrollSources == null) {
             return;
         }
-        BarBillRecord source = repository.findBillById(billing.sourceOf(billing.shares(bill), voided.orderId())).orElseThrow();
-        long fee = billing.payrollSources.requiredCharge(source);
+        BarBillRecord source = source(bill, voided.orderId());
+        long fee = billing.payrollSources.requiredCharge(source, 0L);
         if (fee <= 0) {
             return;
         }
-        String key = voided.idempotencyKey() + ":void_reject:service-fee";
+        String key = serviceFeeKey(voided);
         long after = bill.payableAmountCent() + fee;
         save(bill, bill.subtotalAmountCent(), after, now);
         repository.saveBillAdjustment(new BarBillAdjustmentRecord("bill_adjustment_" + billSlug(source.id() + ":service_fee:" + key), source.id(), "service_fee",
                 fee, bill.payableAmountCent(), after, "撤单被驳回，恢复这条消费", reviewer, true, "applied", key, List.of(), null,
                 billAdjustmentSnapshot(bill, after, bill.paymentStatus(), bill.settlementStatus(), null), now, null));
         billing.payrollSources.recordComponent(source, bill, "service_fee", fee, "charge:" + key);
+    }
+
+    /** 这张订单自己的那张原账单。 */
+    private BarBillRecord source(BarBillRecord bill, String orderId) {
+        return repository.findBillById(billing.sourceOf(billing.shares(bill), orderId)).orElseThrow();
+    }
+
+    private static String serviceFeeKey(BarOrderItemVoidRecord voided) {
+        return voided.idempotencyKey() + ":void_reject:service-fee";
     }
 
     /** 退品审完以后，动过的每张账单都重对一次消费奖励和退款状态。 */
@@ -297,34 +339,41 @@ final class BarItemReturnBilling {
         String orderId = item.orderId();
         Map<String, Long> covered = covered(orderId, chosen);
         long unbilled = unbilled(orderId, covered);
-        long rest = item.amountCent() - unbilled;
-        if (rest <= 0) {
-            return List.of();
-        }
+        long rest = Math.max(0L, item.amountCent() - unbilled);
         // TK-25-R1（BSM:1065「退款后该台位累计消费将低于该台位适用的最低消费的，不退款——该笔金额留在本台位账上」）；没人收的那部分不算已消费。
         String session = repository.findSessionIdByOrderId(orderId).orElse(null);
         long retained = session == null ? 0L : rest - BarMinSpend.refundableCent(BarMinSpend.consumedCent(repository, session) - unbilled,
                 BarMinSpend.thresholdCent(repository, session), rest);
         String first = chosen.map(BarBillRecord::id).orElse(null);
+        // 本来就没人收的比这一件多时，多出来的照样算剩下的消费。
+        long excess = billing.payrollSources == null ? 0L : billing.payrollSources.feeExcess(orderId, item.amountCent() - unbilled - retained);
+        Map<String, Long> held = excess == 0 ? Map.of() : billing.payrollSources.feeHeld(orderId).stream()
+                .collect(Collectors.toMap(BarPayrollSourceService.FeeHeld::collection, BarPayrollSourceService.FeeHeld::cent, Long::sum));
         List<Cut> cuts = new ArrayList<>();
         for (BarBillRecord bill : covered.keySet().stream().map(id -> repository.findBillById(id).orElseThrow())
                 .sorted(Comparator.comparing((BarBillRecord b) -> !b.id().equals(first)).thenComparing(b -> "settled".equals(b.settlementStatus()))).toList()) {
             long here = Math.min(rest, covered.get(bill.id()));
-            if (here <= 0) {
-                continue;
-            }
             long keep = Math.min(retained, here);
             long refundable = billing.payrollRefunds == null ? bill.payableAmountCent() : billing.payrollRefunds.refundableGoods(bill);
-            cuts.add(new Cut(bill, Math.min(here - keep, Math.max(0L, refundable - keep)), here - keep, keep));
+            long cash = Math.min(here - keep, Math.max(0L, refundable - keep));
+            long fee = Math.min(excess, held.getOrDefault(bill.id(), 0L));
+            if (fee > 0) {
+                fee = Math.min(fee, Math.max(0L, bill.payableAmountCent() - billing.payrollRefunds.retained(bill.id()) - keep - cash));
+            }
+            if (here <= 0 && fee <= 0) {
+                continue;
+            }
+            cuts.add(new Cut(bill, cash, here - keep, keep, fee));
             rest -= here;
             retained -= keep;
+            excess -= fee;
         }
         return cuts;
     }
 
     /** C4/P1-3：退品要真退钱的，和账单直接退款一样须持退款权限。 */
     private void requireRefundPermission(List<Cut> cuts) {
-        if (cuts.stream().anyMatch(cut -> cut.cash() > 0 && "settled".equals(cut.bill().settlementStatus()))) {
+        if (cuts.stream().anyMatch(cut -> cut.cash() + cut.fee() > 0 && "settled".equals(cut.bill().settlementStatus()))) {
             authorizationService.requirePermission("bar.bill.refund");
         }
     }
@@ -353,16 +402,25 @@ final class BarItemReturnBilling {
     }
 
     private static long goods(BarBillAdjustmentRecord reduction) {
+        return cent(reduction, RETURNED_GOODS, reduction.amountCent());
+    }
+
+    private static long fees(List<BarBillAdjustmentRecord> reductions) {
+        return reductions.stream().mapToLong(reduction -> cent(reduction, SERVICE_FEE, 0L)).sum();
+    }
+
+    private static long cent(BarBillAdjustmentRecord reduction, String field, long absent) {
         try {
-            return BarBillingService.JSON.readTree(reduction.snapshotJson()).path(RETURNED_GOODS).asLong(reduction.amountCent());
+            return BarBillingService.JSON.readTree(reduction.snapshotJson()).path(field).asLong(absent);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("bar bill adjustment snapshot is not json: " + reduction.id(), e);
         }
     }
 
-    private String snapshot(BarBillRecord bill, String orderId, long cash, long goods, long after, String arApItemId) {
+    private String snapshot(BarBillRecord bill, String orderId, long cash, long goods, long fee, long after, String arApItemId) {
         String snapshot = billing.sourced(bill, orderId, cash, billAdjustmentSnapshot(bill, after, bill.paymentStatus(), bill.settlementStatus(), arApItemId));
-        return goods == cash ? snapshot : snapshot.substring(0, snapshot.length() - 1) + ",\"" + RETURNED_GOODS + "\":" + goods + "}";
+        return goods == cash && fee == 0 ? snapshot : snapshot.substring(0, snapshot.length() - 1) + ",\"" + RETURNED_GOODS + "\":" + goods
+                + (fee == 0 ? "" : ",\"" + SERVICE_FEE + "\":" + fee) + "}";
     }
 
     private void save(BarBillRecord bill, long subtotal, long payable, Instant now) {

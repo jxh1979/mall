@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
@@ -282,16 +282,17 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
         return "scrv_" + Hashing.idempotencyCode(adjustmentRef);
     }
 
-    /** 计提时点所属该酒吧营业日落在派驻起止内的派驻记录（判法同提成月结与 18CR）。 */
+    /** 计提时点所属该酒吧营业日落在派驻起止内、所属公司不是酒吧自己结算公司的派驻记录（判法同提成月结与 18CR；第 1194 条）。 */
     private Map<String, Object> dispatchOf(String commissionId, String merchantId, LocalDate accrualDay) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT d.company_id, d.project_id FROM bar_commission_calculations c
                   JOIN staff_dispatch_records d ON d.user_id = c.sales_staff_id AND d.merchant_id = :merchant
                    AND d.start_date <= :day AND (d.end_date IS NULL OR d.end_date >= :day)
-                 WHERE c.id = :id
+                  LEFT JOIN merchants m ON m.id = d.merchant_id
+                 WHERE c.id = :id AND d.company_id IS DISTINCT FROM %s
                  LIMIT 1
-                """, new MapSqlParameterSource().addValue("id", commissionId).addValue("merchant", merchantId)
-                .addValue("day", Date.valueOf(accrualDay)));
+                """.formatted(JdbcStaffRepository.BAR_SETTLEMENT_COMPANY), new MapSqlParameterSource().addValue("id", commissionId)
+                .addValue("merchant", merchantId).addValue("day", Date.valueOf(accrualDay)));
         return rows.isEmpty() ? null : rows.getFirst();
     }
 

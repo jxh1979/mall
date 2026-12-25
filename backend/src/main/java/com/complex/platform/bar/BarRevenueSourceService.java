@@ -1,5 +1,5 @@
 package com.complex.platform.bar;
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import java.sql.Timestamp;
 import java.time.*;
@@ -36,12 +36,15 @@ public class BarRevenueSourceService {
         // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」）：已登记退款按净额取（refund 减退品驳回追回 refund_reversal，同
         // BarBillingService.refundedNetCent）——驳回后应付已恢复原额，原应付＝应付＋小费＋净退款，整单不被当成未付清。
         // 第十八批 FS 段第 723 条：付清只看未冲正收款流水合计——反结时已退那部分留存的收款（settle_kept_）在流水里、不在 paid_amount_cent 里。
+        // 第 1191 条：分项已冲掉退品退的服务费、含了驳回后补的，这里还原成这笔收款收进来时的服务费，商品才不会多算少算。
         return jdbc.query("""
             SELECT b.*,s.amount receipt_cent,s.completed_at,COALESCE(origin.project_id,space.project_id) project_id,
               COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'refund' THEN a.amount_cent ELSE -a.amount_cent END) FROM bar_bill_adjustments a
                   WHERE a.bill_id=b.id AND a.adjustment_type IN ('refund','refund_reversal')),0) refund_cent,
               CASE WHEN b.settlement_status='void' THEN COALESCE((SELECT sum(amount_cent) FROM bar_payroll_refund_lines r WHERE r.collection_bill_id=b.id AND r.component_type='service_fee'),0)
-                ELSE COALESCE((SELECT sum(amount_cent) FROM bar_payroll_bill_components c WHERE c.collection_bill_id=b.id AND c.component_type='service_fee'),0) END service_cent,
+                ELSE COALESCE((SELECT sum(amount_cent) FROM bar_payroll_bill_components c WHERE c.collection_bill_id=b.id AND c.component_type='service_fee'),0) END
+                + COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'refund' THEN 1 ELSE -1 END*(a.snapshot_json->>'service_fee_cent')::bigint) FROM bar_bill_adjustments a
+                  WHERE a.bill_id=b.id AND a.adjustment_type IN ('refund','refund_reversal')),0) service_cent,
               CASE WHEN b.settlement_status='void' THEN COALESCE((SELECT sum(amount_cent) FROM bar_payroll_refund_lines r WHERE r.collection_bill_id=b.id AND r.component_type='tip'),0)
                 ELSE COALESCE((SELECT sum(amount_cent) FROM bar_payroll_bill_components c WHERE c.collection_bill_id=b.id AND c.component_type='tip'),0) END tip_cent,
               EXISTS(SELECT 1 FROM bar_bill_adjustments a WHERE a.bill_id=b.id AND a.adjustment_type='service_fee'
@@ -111,10 +114,11 @@ public class BarRevenueSourceService {
         // 已退成同 BarPayrollRefundService#refunded（第十六批 TK-04-b「退回储值卡的部分即时成功」）：未挂应付的（全额回卡）按退款时点；
         // 挂了应付的（金额只是非储值部分）按付款合计达到应付本身金额、取最后一笔付款时点，部分回卡的混合退款取两者较晚的。
         // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」「在退款发生的当期生成冲正，不回改历史月份」；BSM:1347；追-180「补按当月档」）：
-        // 已结账单退品的退款只退该明细售价（BarItemReturnBilling 退品只减应付，服务费、小费不动），分项就是商品；退品被驳回、钱追回的 refund_reversal 为负，
+        // 已结账单退品的退款含按比例退回的服务费（BarItemReturnBilling，第 1191 条），这里只取商品部分；退品被驳回、钱追回的 refund_reversal 为负，
         // 记追回当期——没挂对冲应收的（全额从卡上扣回）按驳回时点，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两行都不出。
         return jdbc.query("""
             SELECT * FROM (SELECT a.id,a.bill_id,a.amount_cent,a.adjustment_type,bs.completed_at bill_completed_at,
+                COALESCE((a.snapshot_json->>'service_fee_cent')::bigint,0) fee_cent,
                 (a.adjustment_type='refund_reversal' OR starts_with(a.id,'bill_adjustment_void_')) item_void,
                 CASE WHEN a.ar_ap_item_id IS NULL THEN a.refunded_at
                   WHEN p.amount>=i.amount_cent THEN CASE WHEN i.amount_cent<a.amount_cent THEN GREATEST(a.refunded_at,p.completed_at) ELSE p.completed_at END
@@ -131,7 +135,8 @@ public class BarRevenueSourceService {
             """,(rs,n)->{
                 long amount=rs.getLong("amount_cent");
                 boolean itemVoid=rs.getBoolean("item_void"),resolved=itemVoid || rs.getLong("line_cent")==amount;
-                Long goods=!resolved?null:!itemVoid?rs.getLong("goods_cent"):"refund_reversal".equals(rs.getString("adjustment_type"))?-amount:amount;
+                long returned=amount-rs.getLong("fee_cent");
+                Long goods=!resolved?null:!itemVoid?rs.getLong("goods_cent"):"refund_reversal".equals(rs.getString("adjustment_type"))?-returned:returned;
                 return new GoodsRefund(rs.getString("id"),rs.getString("bill_id"),merchantId,rs.getTimestamp("completed_at").toInstant(),
                     goods,resolved?"confirmed":"pending",
                     rs.getTimestamp("bill_completed_at")==null?null:rs.getTimestamp("bill_completed_at").toInstant());

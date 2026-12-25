@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -482,6 +482,24 @@ class SettlementConfigRetroApplication395Tests {
         assertThat(jdbc.queryForList("SELECT party_type || '|' || party_id || '|' || money_kind || '|' || pay_cent || '|' || collect_cent"
                 + " FROM settlement_config_retro_parties WHERE application_id = ? AND phase = 'executed' AND money_kind = 'dispatch'",
                 String.class, id)).containsExactlyInAnyOrder("merchant|" + bar + "|dispatch|2500|10000", "entity|" + company + "|dispatch|10000|2500");
+    }
+
+    /** 第 1194 条（BSM:1144「平台内部各主体之间」）：所属公司就是这家酒吧自己结算公司的，员工的追溯差额照记，酒吧与公司之间不挂往来，各家汇总也没有这两行。 */
+    @Test
+    void sameCompanyDispatchRetroBooksNoTransfer() throws Exception {
+        String version = activeVersion();
+        dispatch(sellerA);
+        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                + " VALUES (?, '追溯适用同公司', 'management_company', 'active', now(), now())", company);
+        jdbc.update("UPDATE merchants SET settlement_entity_id = ? WHERE id = ?", company, bar);
+        markRangeFinal(jdbc, "bar", bar, from, barToday.minusDays(1));
+
+        String id = masterRun(version, from, "最高权限本人按合同起始日追溯");
+
+        assertThat(ledgerRows(id)).containsExactlyInAnyOrder(sellerA + "|5000", sellerB + "|-2500");
+        assertThat(transfers(id)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_config_retro_parties WHERE application_id = ? AND money_kind = 'dispatch'",
+                Integer.class, id)).isZero();
     }
 
     /**
