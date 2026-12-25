@@ -35,7 +35,7 @@ final class AmusementMaintenanceService {
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
-    /** 第十八批 DE 段第 462 条 462-R1：维保记录清单的项目侧读闸。 */
+    /** 第十八批 DE 段第 462 条 462-R1：维保记录清单的项目侧读闸；第 611 条起详情与写入的范围闸同用。 */
     private final AmusementProjectReadScope readScope;
 
     AmusementMaintenanceService(
@@ -71,7 +71,7 @@ final class AmusementMaintenanceService {
         String id = requireText(recordId, "id");
         try {
             AmusementMaintenanceRecord record = findRecord(id);
-            checkProjectOwnership(record.projectId());
+            checkProjectOwnership(record.projectId(), "amusement.maintenance.read");
             auditEventService.recordSuccess(
                     "amusement.maintenance.viewed",
                     "amusement.maintenance.read",
@@ -102,6 +102,7 @@ final class AmusementMaintenanceService {
                 "amusement.maintenance_recorded",
                 "amusement.maintenance_record_failed",
                 "amusement.maintenance.submit",
+                () -> checkProjectOwnership(requireRequest(request).projectId(), "amusement.maintenance.submit"),
                 () -> createMaintenanceRecordInternal(request));
     }
 
@@ -114,6 +115,7 @@ final class AmusementMaintenanceService {
                 "amusement.project.resumed",
                 "amusement.maintenance_resume_failed",
                 "amusement.maintenance.confirm",
+                () -> checkProjectOwnership(findRecord(id).projectId(), "amusement.maintenance.confirm"),
                 () -> confirmMaintenanceResumeInternal(id, request));
     }
 
@@ -122,7 +124,6 @@ final class AmusementMaintenanceService {
         String projectId = requireText(actual.projectId(), "project_id");
         AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
         String vendorId = requireText(actual.maintenanceVendorId(), "maintenance_vendor_id");
         requireExistingVendor(vendorId);
         String result = enumValue(actual.result(), RESULTS, "result");
@@ -169,7 +170,6 @@ final class AmusementMaintenanceService {
         // 第十八批 N 段第 120 条 120-R6（BSM:993「检修完成后必须由主管确认，设施才能恢复营业。」）：确认人取当前登录主管。
         String supervisorId = authorizationService.currentActor().id();
         AmusementMaintenanceRecord existing = findRecord(recordId);
-        checkProjectOwnership(existing.projectId());
         if ("confirmed".equals(existing.status())) {
             throw ApiException.conflict("MAINTENANCE_ALREADY_CONFIRMED", "该维保已确认，请勿重复操作");
         }
@@ -239,18 +239,8 @@ final class AmusementMaintenanceService {
                 .orElseThrow(() -> ApiException.notFound("MAINTENANCE_RECORD_NOT_FOUND", "维保记录不存在或已被删除"));
     }
 
-    private void checkProjectOwnership(String projectId) {
-        // 2026-12-01 操作员：最高权限「可以做所有操作」，安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」——最高权限本人不挂商户，不按商户核项目归属。
-        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
-            return;
-        }
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            AmusementProjectRecord project = repository.findProjectById(projectId)
-                    .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-            if (!merchantId.equals(project.merchantId())) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该游乐项目不属于当前商户");
-            }
-        });
+    private void checkProjectOwnership(String projectId, String permission) {
+        readScope.requireOperable(repository.findProjectById(requireText(projectId, "project_id")), permission);
     }
 
     private <T> PageResponse<T> readPage(
@@ -279,9 +269,11 @@ final class AmusementMaintenanceService {
             String successEvent,
             String failureEvent,
             String permissionCode,
+            Runnable scopeGate,
             Supplier<AmusementMaintenanceRecord> action
     ) {
         try {
+            scopeGate.run(); // 第 611 条：范围闸在幂等之前，失去范围的账号重发同一编号也拿不到第一次的结果
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,

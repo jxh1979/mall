@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -10,6 +10,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.inventory.BarOrderBadDebtReviewPort;
 import com.complex.platform.inventory.HighValueDecisionService;
+import com.complex.platform.inventory.InventoryHighValueReviewRecord;
 import com.complex.platform.inventory.InventoryHighValueReviewService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -235,7 +236,7 @@ public class BarOrderSuspensionService implements BarOrderBadDebtReviewPort {
 
     /**
      * 157-R3 经理确认无法收款：只限已挂起待付款；成功留痕明细写进 audited。157-R4：本单未作废已出品明细任一项达高价值（同已出品退酒的判定）时
-     * 须带照片＋视频双证据，不直接转坏账，改建库存高价值复核单、挂起保持已挂起待付款；已有待复核的不能再发起。
+     * 须带照片＋视频双证据，不直接转坏账，改建库存高价值复核单、挂起保持已挂起待付款（最高权限除外，提交即批）；已有待复核的不能再发起。
      */
     Suspension confirmBadDebt(String orderId, BadDebtRequest request, Map<String, Object> audited) {
         String reason = requireText(requireRequest(request).reason(), "reason");
@@ -250,14 +251,18 @@ public class BarOrderSuspensionService implements BarOrderBadDebtReviewPort {
                         .orElse(null), suspension.merchantId()).highValue())
                 .count();
         if (highValueItems > 0) {
-            String reviewId = reviews.createPending(request.idempotencyKey(), InventoryHighValueReviewService.SUBJECT_BAR_ORDER_BAD_DEBT,
-                    orderId, request.photoAttachmentIds(), request.videoAttachmentIds()).id();
+            InventoryHighValueReviewRecord review = reviews.createPending(request.idempotencyKey(),
+                    InventoryHighValueReviewService.SUBJECT_BAR_ORDER_BAD_DEBT, orderId, suspension.merchantId(), request.photoAttachmentIds(),
+                    request.videoAttachmentIds());
+            String reviewId = review.id();
             jdbc.update("UPDATE bar_order_suspensions SET bad_debt_review_id = ?, bad_debt_reason = ?, updated_at = now() WHERE id = ?",
                     reviewId, reason, suspension.id());
             audited.put("order_id", orderId);
             audited.put("reason", reason);
             audited.put("high_value_item_count", highValueItems);
             audited.put("bad_debt_review_id", reviewId);
+            // 第 568 条（BSM:576）：最高权限办的当场转坏账。
+            reviews.approveOwnByMaster(review, done -> approved(orderId, done.id(), done.reviewerUserId()));
             return find(orderId).orElseThrow();
         }
         return markBadDebt(suspension, reason, authorizationService.currentActor().id(), audited);
@@ -394,7 +399,7 @@ public class BarOrderSuspensionService implements BarOrderBadDebtReviewPort {
                 .orElseThrow(() -> ApiException.conflict("BAR_SUSPENSION_NOT_CANCEL_PENDING",
                         "该挂起订单不在待经理审批的取消审批中（已先付款结清或已审批过）"));
         String reviewer = authorizationService.currentActor().id();
-        if (reviewer.equals(suspension.cancelRequestedBy())) {
+        if (reviewer.equals(suspension.cancelRequestedBy()) && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
             throw ApiException.conflict("BAR_SUSPENSION_CANCEL_SELF_APPROVAL", "审批人不得是取消发起人");
         }
         String reviewReason = BarValidation.trimToNull(actual.reason());

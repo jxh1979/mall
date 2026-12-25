@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -382,6 +382,14 @@ class AuthorizationServiceTests {
         // The authenticate helper sets merchantId = "merchant" in UserRecord
         authenticate("usr_staff", "ordinary-staff", "staff");
         assertThat(service.currentMerchantScope()).contains("merchant");
+    }
+
+    /** 第十八批第 490、594、1129 条（裁决 71、规矩 3）：最高权限不挂商户，范围为空＝全部商户。 */
+    @Test
+    void currentMerchantScopeIsUnrestrictedForTheMaster() {
+        authenticateActor(new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active"));
+        assertThat(service.currentMerchantScope()).isEmpty();
     }
 
     @Test

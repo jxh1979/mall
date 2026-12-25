@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -681,7 +681,7 @@ class BarServiceTests {
 
     @Test
     void addOrderItemFallsBackToTableMerchantWhenOrderMerchantMissing() {
-        // S-2: 平台直营下单（订单商户为空）→ 加菜与创建同口径回退桌台归属商户查合同，越界仍拦。
+        // S-2: 库里没有商户的旧订单 → 加菜与创建同口径回退桌台归属商户查合同，越界仍拦。
         com.complex.platform.contract.ContractRepository contractRepository =
                 mock(com.complex.platform.contract.ContractRepository.class);
         Instant now = Instant.now();
@@ -702,12 +702,16 @@ class BarServiceTests {
                     null, null, "active", null, null, false, null, null, null, null, null, null, null));
             barOrderService.contractScopeGuard =
                     new com.complex.platform.contract.ContractScopeGuard(contractRepository);
-            // 平台账号下单：订单商户为空，创建时按桌台归属商户比对（beer 在范围内 → 成单）。
+            // 平台账号下单：订单归桌台所属商户（第 1055 条），按它比对（beer 在范围内 → 成单）。
             TestSecurityActors.asPlatformAdmin();
             BarOrderRecord order = service.createOrder(new BarOrderRequest(
                     "order-scope-fb", "create", List.of(), "bar_1", table.id(), null,
                     List.of(Map.of("product_id", beer.id(), "quantity", 1)), List.of(), "offline"));
-            assertThat(order.merchantId()).isNull();
+            assertThat(order.merchantId()).isEqualTo("merchant_a");
+            // 第 1055 条之前平台账号下的单没有商户、不回填：改回那时的样子。
+            barRepository.saveOrder(new BarOrderRecord(order.id(), order.barId(), null, order.tableId(), order.reservationId(), order.customerId(),
+                    order.orderSource(), order.status(), order.totalAmountCent(), order.currency(), order.createdTerminal(), order.deviceId(),
+                    order.salesStaffId(), order.createdAt(), order.updatedAt()));
             // 加菜越界品类：修复前 order.merchantId()=null 会跳过拦截 → 现回退桌台商户仍拦。
             assertThatThrownBy(() -> service.addOrderItem(order.id(), new BarOrderRequest(
                     "order-scope-fb-add", "create", List.of(), "bar_1", table.id(), null,

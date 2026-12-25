@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -69,7 +69,7 @@ public class BarEntryService {
         if (!barId.equals(table.barId())) {
             throw ApiException.conflict("BAR_SCOPE_MISMATCH", "订台台位不在本酒吧");
         }
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        String merchantId = authorizationService.currentMerchantScope().orElse(table.merchantId()); // 平台侧代订的归台位所在酒吧
         // 跨商户写守卫(与 BarOrderService.createOrderInternal 一致):桌位须属调用方商户,
         // 否则恶意商户可把预订写到他人物理桌位。barId==table.barId() 自洽无用,须校验 merchant。
         if (merchantId != null && !merchantId.equals(table.merchantId())) {

@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -154,7 +154,7 @@ const TEXT = {
   cancelVideos: "作废视频（录像上传）",
   cancelNotCancellable: "仅存酒中、待核身复核或争议中的存酒可作废。",
   // 第 1217 条（BSM:1197「全部存酒作废（不分价值高低）……」；规矩 119）：不分高低，照片视频缺一当场拦。
-  cancelBoundary: "存酒作废须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废。作废后在下方登记补存或赔付。",
+  cancelBoundary: "存酒作废须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废；最高权限本人办理的当场生效。作废后在下方登记补存或赔付。",
   cancelFailed: "存酒作废失败",
   // 第十八批 AP 段 252-R1（BSM:1940）、254-R6（第十八批裁决 58）
   cancelReasonRequired: "作废须填写作废原因",
@@ -1238,7 +1238,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                       <>
                         <HighRiskConfirm
                           label={TEXT.renewalReview}
-                          impact="复核通过后立即从当前到期日顺延本次转存天数；复核人不得是经办人。"
+                          impact="复核通过后立即从当前到期日顺延本次转存天数；复核人不得是经办人，最高权限除外。"
                           disabled={submitting}
                           onConfirm={() => void reviewRenewal(renewal.id, "approve")}
                           permissionsState={effectivePermissions}
@@ -1297,7 +1297,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                     {pickup.status === "initiated" ? (
                       <HighRiskConfirm
                         label={TEXT.manualPickupReview}
-                        impact="复核人不得是发起人；复核通过后交该客户对应的营销人员确认。"
+                        impact="复核人不得是发起人，最高权限除外；复核通过后交该客户对应的营销人员确认。"
                         disabled={submitting}
                         onConfirm={() => void manualPickupAction("stored_wine_manual_pickup_reviewed", `manual-pickups/${pickup.id}/review`,
                           { idempotency_key: `admin-saved-bottle-manual-pickup-review-${pickup.id}-${Date.now()}` })}
@@ -1462,7 +1462,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                       {" · "}{TEXT.remedyRecovery}：<span data-testid={`stored-wine-remedy-recovery-${remedy.id}`}>{REMEDY_PARTY_LABELS[remedy.recoveryPartyType ?? "none"] ?? remedy.recoveryPartyType}{remedy.recoveryPartyType && remedy.recoveryPartyType !== "none" ? "·" : ""}{REMEDY_RECOVERY_LABELS[remedy.recoveryStatus ?? "none"] ?? remedy.recoveryStatus}</span>
                       {remedy.customerDeliveryStatus === "pending_approval" ? (
                         <>
-                          <HighRiskConfirm label={TEXT.remedyApproveSupervisor} impact="门店主管审批赔付方案；审批人不得是登记人。" disabled={submitting}
+                          <HighRiskConfirm label={TEXT.remedyApproveSupervisor} impact="门店主管审批赔付方案；审批人不得是登记人，最高权限除外。" disabled={submitting}
                             onConfirm={() => void remedyAction(remedy.id, "approve", { role: "supervisor" })}
                             permissionsState={effectivePermissions} permissions={[STORED_WINE_REMEDY_SUPERVISOR_PERMISSION]}
                             data-testid={`stored-wine-remedy-approve-sup-${remedy.id}`} />
@@ -1553,7 +1553,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                     {HANDOVER_CONDITIONS.map((condition) => <option key={condition.value} value={condition.value}>{condition.label}</option>)}
                   </select>
                   {handoverVoids.includes(row)
-                    ? <p role="status" className="admin-muted-action" data-testid="stored-wine-handover-void-hint">这瓶按作废处理：须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废。</p> : null}
+                    ? <p role="status" className="admin-muted-action" data-testid="stored-wine-handover-void-hint">这瓶按作废处理：须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废；最高权限本人办理的当场生效。</p> : null}
                 </li>
               ))}
             </ul>

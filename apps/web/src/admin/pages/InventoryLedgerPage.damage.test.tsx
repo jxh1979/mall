@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 第十八批 CX 段第 452 条 452-R1（BSM:1196「报损仅限两种情形：物品长时间存放过期，以及碰落等造成的损坏，两种情形均须留存视频与照片」；
 // 第十八批裁决 14「低价值的维持现状，即时生效」）：库存台账「＋ 登记报损」分步入口，走报损接口；上传了的照片视频随单留存。
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -321,7 +321,7 @@ describe("InventoryLedgerPage 登记报损（第 452 条）", () => {
     await openDamage();
     expect(hint()).toBe("");
     fillInfo("吧台碰落一瓶");
-    await waitFor(() => expect(hint()).toBe("这件按高价值处理：须当场拍好照片和视频，经主管复核后才扣库存（最近一次到货价达到高价值阈值）。"));
+    await waitFor(() => expect(hint()).toBe("这件按高价值处理：须当场拍好照片和视频，经主管复核后才扣库存，最高权限本人办理的当场生效（最近一次到货价达到高价值阈值）。"));
     expect(api.get).toHaveBeenCalledWith("/api/v1/inventory/high-value-decision?item_id=i-1&location_id=bar-back");
     fireEvent.change(screen.getByTestId("inventory-damage-photos"), { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
     await waitFor(() => expect(screen.queryByTestId("inventory-damage-photos-files")?.textContent ?? "").toContain("a.jpg"));
@@ -366,7 +366,7 @@ describe("InventoryLedgerPage 登记报损（第 452 条）", () => {
     renderPage({ decision: { ...HIGH, savedBottleStock: true } });
     await openDamage();
     fillInfo("存酒区碰落一瓶");
-    await waitFor(() => expect(hint()).toBe("存酒库房的报损，经门店主管与财务审批后才扣库存；这件按高价值处理，须当场拍好照片和视频（最近一次到货价达到高价值阈值）。"));
+    await waitFor(() => expect(hint()).toBe("存酒库房的报损，经门店主管与财务审批后才扣库存，最高权限本人办理的当场生效；这件按高价值处理，须当场拍好照片和视频（最近一次到货价达到高价值阈值）。"));
     fireEvent.click(screen.getByTestId("inventory-damage-guided-next"));
     await waitFor(() => expect(guidedError()).toBe("高价值物品须同时上传照片和视频，还缺照片和视频。"));
   });
@@ -375,7 +375,7 @@ describe("InventoryLedgerPage 登记报损（第 452 条）", () => {
     renderPage({ decision: { ...LOW, savedBottleStock: true } });
     await openDamage();
     fillInfo("存酒区过期一瓶");
-    await waitFor(() => expect(hint()).toBe("存酒库房的报损，经门店主管与财务审批后才扣库存。"));
+    await waitFor(() => expect(hint()).toBe("存酒库房的报损，经门店主管与财务审批后才扣库存，最高权限本人办理的当场生效。"));
     fireEvent.click(screen.getByTestId("inventory-damage-guided-next"));
     await waitFor(() => expect(screen.queryByTestId("inventory-damage-submit")).not.toBeNull());
     fireEvent.click(screen.getByTestId("inventory-damage-submit"));

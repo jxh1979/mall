@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -167,7 +167,11 @@ public class EvidenceEventService {
             throw ApiException.badRequest("EVIDENCE_FILE_STORAGE_UNAVAILABLE", "证据文件存储不可用");
         }
         String type = requireText(businessType, "business_type");
-        String merchantId = evidenceScope(type, businessId, "dealer.manage", "evidence.attachment.create").orElse(null);
+        // 第 611 条（BSM:1184；BSM:1197「高价值报损、盘点差异……必须以照片+视频双证据并经主管复核」；PGM:659）：巡检、报损的照片视频，不挂商户的员工也可直接上传、
+        //   记空商户，绑到巡检、报损单时由写入口按单据核范围（做法同游乐事件照片 462-R9）。只放开上传这一步；外部人员账号、绑定、补传完成与复核照旧。
+        String merchantId = (java.util.Set.of("amusement_safety_inspection", "inventory_stock_adjustment").contains(type)
+                && !authorizationService.isOutsourcedVendor(authorizationService.currentActor()) ? authorizationService.currentMerchantIdQuietly()
+                : evidenceScope(type, businessId, "dealer.manage", "evidence.attachment.create")).orElse(null);
         // 第十八批 F 段第 14 条 14-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）」）：人工补录凭证另收语音。
         // 18Y 复核修复（ENUM:202「上传渠道提供的对账单原件」，原件即渠道给的文件本身）：对账差异原件另收 pdf、xlsx、csv。
         // 第十八批 AL 段第 253 条 253-R1（第十八批裁决 56「上传原始凭证（银行回单、转账截图、异议处理结论等）」）：锁账补录凭证同收 pdf、xlsx、csv。
@@ -684,9 +688,12 @@ public class EvidenceEventService {
                 && manualBackfills.getObject().canViewEvidence(businessId)))) {
             return authorizationService.currentMerchantIdQuietly();
         }
-        // 第 794 条（BSM:1197「经该酒吧对应的财务业务伙伴确认后方可废弃」）：不挂商户的账号回读报损照片视频，按引用它的报损单在不在本人清单里过闸
-        //   （InventoryDamageReportService#canViewEvidence）；都不满足的、商户账号与上传照旧。
-        if (reading && "inventory_stock_adjustment".equals(type) && authorizationService.currentMerchantIdQuietly().isEmpty()
+        // 第 794 条（BSM:1197「经该酒吧对应的财务业务伙伴确认后方可废弃」）：回读报损照片视频，按引用它的报损单在不在本人清单里过闸
+        //   （InventoryDamageReportService#canViewEvidence）；不满足的照旧。第 611 条：平台库管替本店报损所传的照片不挂商户，本店主管复核时要能看，
+        //   所以本店账号对不挂商户的附件同此；报损单登记时不核附件是谁传的，别家商户的附件照旧不放。
+        if (reading && "inventory_stock_adjustment".equals(type)
+                && (authorizationService.currentMerchantIdQuietly().isEmpty()
+                        || repository.findAttachmentById(businessId).filter(attachment -> attachment.merchantId() == null).isPresent())
                 && damageReports.getObject().canViewEvidence(businessId)) {
             return Optional.empty();
         }
@@ -717,9 +724,7 @@ public class EvidenceEventService {
         }
         if (!java.util.Set.of("dealer_admission", "dealer_overpayment").contains(type == null ? "" : type)) {
             // 第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576）：回读附件与证据时间线时最高权限不按商户；上传、绑定等写入照旧。
-            // 第十八批 DE 段第 462 条 462-R9（第 462 条补记二①；2026-12-01 操作员「它是可以做所有操作的」）：最高权限本人上传游乐巡检证据也不按商户、记空商户。
-            return authorizationService.isMasterAuthority(authorizationService.currentActor())
-                    && (reading || "amusement_safety_inspection".equals(type)) ? Optional.empty()
+            return reading && authorizationService.isMasterAuthority(authorizationService.currentActor()) ? Optional.empty()
                     : authorizationService.currentMerchantScope();
         }
         String dealerId = requireText(businessId, "business_id");

@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -598,10 +598,9 @@ describe("InventoryLedgerPage 全空时也能新建第一个商品规格（第 4
   });
 });
 
-// 第十八批 DF 段 463-R8 J463-29（规矩 36「不让人再点撞『无权』」）：库存写入口取商户范围，平台管理员以外不挂商户的账号（含最高权限）
-// 提交即 403 MERCHANT_SCOPE_REQUIRED；第 568 条放开写入前，建规格、登记库存移动、登记报损三个按钮先置灰并写明原因；
-// 物料行内修改安全库存、标记高价值、登记物品码三个按钮同根（后端同样先取商户范围），一并置灰。
-describe("InventoryLedgerPage 库存写入口暂只能由商户账号办理（第十八批 DF 段 463-R8）", () => {
+// 第 568 条（PGM:659、BSM:3088）：库存写入口不再限商户账号，不挂商户的库管、最高权限照样可点；外部人员账号后端照旧 403，
+// 上方三个按钮与物料行内三个按钮仍置灰并写明原因（规矩 36「不让人再点撞『无权』」）。
+describe("InventoryLedgerPage 库存写入口按账号置灰（第 568 条）", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState({}, "", "/admin/inventory/ledger");
@@ -615,20 +614,19 @@ describe("InventoryLedgerPage 库存写入口暂只能由商户账号办理（�
     return getResolver()(path);
   }));
 
-  it.each([
-    ["不挂商户的员工", { id: "u-plat", username: "平台库管", accountType: "staff" }],
-    ["最高权限", { id: "usr_master_authority", username: "master", accountType: "master_authority" }],
-  ])("%s：上方三个按钮与物料行内三个按钮置灰，悬停写明暂只能由商户账号办理", async (_label, user) => {
-    render(<InventoryLedgerPage api={stocked()} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={MOVE_PERMS} />);
-    await waitFor(() => expect(screen.getByTestId("inventory-movement-open").getAttribute("title")).toBe("暂只能由商户账号办理"));
-    await waitFor(() => expect(screen.queryByTestId("inventory-item-safety-stock-i-1")?.getAttribute("title")).toBe("暂只能由商户账号办理"));
+  it("外部人员账号：上方三个按钮与物料行内三个按钮置灰，悬停写明只能查看", async () => {
+    render(<InventoryLedgerPage api={stocked()} user={{ id: "u-ext", username: "外审", accountType: "outsourced_vendor" }} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={MOVE_PERMS} />);
+    await waitFor(() => expect(screen.getByTestId("inventory-movement-open").getAttribute("title")).toBe("外部人员账号只能查看"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-item-safety-stock-i-1")?.getAttribute("title")).toBe("外部人员账号只能查看"));
     for (const id of WRITE_BUTTONS) {
       expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
-      expect(screen.getByTestId(id).getAttribute("title")).toBe("暂只能由商户账号办理");
+      expect(screen.getByTestId(id).getAttribute("title")).toBe("外部人员账号只能查看");
     }
   });
 
   it.each([
+    ["不挂商户的员工", { id: "u-plat", username: "平台库管", accountType: "staff" }],
+    ["最高权限", { id: "usr_master_authority", username: "master", accountType: "master_authority" }],
     ["商户账号", { id: "u-bar", username: "酒吧库管", accountType: "staff", merchantId: "bar-1" }],
     ["平台管理员", { id: "u-padm", username: "平台管理员", accountType: "platform_admin" }],
   ])("%s同条件下上方三个按钮与物料行内三个按钮都可点", async (_label, user) => {

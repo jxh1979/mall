@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -39,15 +39,17 @@ public class AmusementProjectPriceRefService {
     private final AuthorizationService auth;
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
+    private final AmusementProjectReadScope scope;
 
     public AmusementProjectPriceRefService(AmusementRepository repository, JdbcTemplate jdbc, InternalSettlementPriceResolver prices,
-            AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit) {
+            AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit, AmusementBusinessDayService businessDays) {
         this.repository = repository;
         this.jdbc = jdbc;
         this.prices = prices;
         this.auth = auth;
         this.idempotency = idempotency;
         this.audit = audit;
+        this.scope = new AmusementProjectReadScope(auth, () -> businessDays);
     }
 
     @com.complex.platform.gate.GuardedAction(capability = PERMISSION)
@@ -57,9 +59,10 @@ public class AmusementProjectPriceRefService {
         String key = request == null ? null : request.idempotencyKey();
         try {
             // 范围闸在幂等之前：商户账号的请求不得借重放拿到游乐公司设置的结果。
-            if (auth.currentMerchantScope().isPresent()) {
+            if (auth.currentMerchantIdQuietly().isPresent()) {
                 throw ApiException.forbidden("AMUSEMENT_SETTLEMENT_RULE_DOMAIN_COMPANY_ONLY", "采用哪种结算规则由游乐公司决定，商户不能决定");
             }
+            scope.requireOperable(repository.findProjectById(id), PERMISSION); // 第 483 条（PGM:430）：游乐公司员工按可触及综合体
             return write(id, key, request);
         } catch (RuntimeException exception) {
             audit.recordFailure(FAILED_EVENT, PERMISSION, "amusement_project", id, null, key,

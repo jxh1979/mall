@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 // FS-017（BSM L1072「存酒作废需照片+视频双证据+主管复核」）：作废照片、视频拍照录像上传后 POST …/cancel 含双证据；
 // 第 1217 条（BSM:1197「全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核为库存扣减生效前提」；规矩 119）：照片视频缺一当场拦。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -41,7 +41,7 @@ function renderPage(api: AdminApiClient) {
   render(<StoredWinePage {...props} />);
 }
 
-const BOUNDARY = "存酒作废须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废。作废后在下方登记补存或赔付。";
+const BOUNDARY = "存酒作废须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废；最高权限本人办理的当场生效。作废后在下方登记补存或赔付。";
 const CANCEL_W1 = "/api/v1/inventory/saved-bottles/w-1/cancel";
 
 async function uploadPhoto() {

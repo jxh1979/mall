@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -32,7 +32,7 @@ final class AmusementBookingService {
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
     private final Supplier<AmusementSessionLifecycleService> sessionLifecycle;
-    /** 第十八批 DE 段第 462 条 462-R1：团体预订清单的项目侧读闸。 */
+    /** 第十八批 DE 段第 462 条 462-R1：团体预订清单的项目侧读闸；第 483 条起写入的范围闸同用。 */
     private final AmusementProjectReadScope readScope;
 
     AmusementBookingService(
@@ -72,6 +72,7 @@ final class AmusementBookingService {
                 "amusement.queue_entry.create_failed",
                 "amusement.queue.manage",
                 "amusement_queue_entry",
+                () -> checkProjectOwnership(requireRequest(request).projectId(), "amusement.queue.manage"),
                 () -> createQueueEntryInternal(request)
         );
     }
@@ -87,6 +88,7 @@ final class AmusementBookingService {
                 "amusement.queue_entry.status_change_failed",
                 "amusement.queue.manage",
                 "amusement_queue_entry",
+                () -> repository.findQueueEntryById(id).ifPresent(row -> checkProjectOwnership(row.projectId(), "amusement.queue.manage")),
                 () -> changeQueueEntryStatusInternal(id, request)
         );
     }
@@ -112,6 +114,7 @@ final class AmusementBookingService {
                 "amusement.reservation.create_failed",
                 "amusement.reservation.manage",
                 "amusement_reservation",
+                () -> checkProjectOwnership(requireRequest(request).projectId(), "amusement.reservation.manage"),
                 () -> createReservationInternal(request)
         );
     }
@@ -127,6 +130,7 @@ final class AmusementBookingService {
                 "amusement.reservation.status_change_failed",
                 "amusement.reservation.manage",
                 "amusement_reservation",
+                () -> repository.findReservationById(id).ifPresent(row -> checkProjectOwnership(row.projectId(), "amusement.reservation.manage")),
                 () -> changeReservationStatusInternal(id, request)
         );
     }
@@ -157,6 +161,7 @@ final class AmusementBookingService {
                 "amusement_group_booking.created.failure",
                 "amusement.group_booking.manage",
                 "amusement_group_booking",
+                () -> checkProjectOwnership(requireRequest(request).projectId(), "amusement.group_booking.manage"),
                 () -> createGroupBookingInternal(request)
         );
     }
@@ -172,6 +177,7 @@ final class AmusementBookingService {
                 "amusement_group_booking.approved.failure",
                 "amusement.group_booking.approve",
                 "amusement_group_booking",
+                () -> repository.findGroupBookingById(id).ifPresent(row -> checkProjectOwnership(row.projectId(), "amusement.group_booking.approve")),
                 () -> approveGroupBookingInternal(id, request)
         );
     }
@@ -187,6 +193,7 @@ final class AmusementBookingService {
                 "amusement_group_booking.released.failure",
                 "amusement.group_booking.manage",
                 "amusement_group_booking",
+                () -> repository.findGroupBookingById(id).ifPresent(row -> checkProjectOwnership(row.projectId(), "amusement.group_booking.manage")),
                 () -> releaseGroupBookingInternal(id, request)
         );
     }
@@ -198,8 +205,6 @@ final class AmusementBookingService {
                 requireText(actual.sessionId(), "session_id"),
                 "SESSION_NOT_ACCEPTING_RESERVATION"
         );
-        // 2b 越权修复：创建预约也须校验项目归属（与 changeReservationStatus 一致），防商户对他商户项目/场次写入预约。
-        checkProjectOwnership(session.projectId());
         Instant now = Instant.now();
         return repository.saveReservation(new AmusementReservationRecord(
                 "reservation_" + slug(actual.idempotencyKey()),
@@ -218,7 +223,6 @@ final class AmusementBookingService {
         requireText(actual.reason(), "reason");
         AmusementReservationRecord existing = repository.findReservationById(reservationId)
                 .orElseThrow(() -> ApiException.notFound("RESERVATION_NOT_FOUND", "预约不存在或已被删除"));
-        checkProjectOwnership(existing.projectId());
         AmusementReservationRecord saved = repository.saveReservation(new AmusementReservationRecord(
                 existing.id(),
                 existing.projectId(),
@@ -240,8 +244,6 @@ final class AmusementBookingService {
                 requireText(actual.sessionId(), "session_id"),
                 "SESSION_NOT_ACCEPTING_ENTRY"
         );
-        // 2b 越权修复：创建排队也须校验项目归属，防跨商户写入排队。
-        checkProjectOwnership(session.projectId());
         Instant now = Instant.now();
         return repository.saveQueueEntry(new AmusementQueueEntryRecord(
                 "queue_" + slug(actual.idempotencyKey()),
@@ -261,7 +263,6 @@ final class AmusementBookingService {
         requireText(actual.reason(), "reason");
         AmusementQueueEntryRecord existing = repository.findQueueEntryById(queueEntryId)
                 .orElseThrow(() -> ApiException.notFound("QUEUE_ENTRY_NOT_FOUND", "排队记录不存在或已被删除"));
-        checkProjectOwnership(existing.projectId());
         return repository.saveQueueEntry(new AmusementQueueEntryRecord(
                 existing.id(),
                 existing.projectId(),
@@ -281,8 +282,6 @@ final class AmusementBookingService {
                 requireText(actual.sessionId(), "session_id"),
                 "SESSION_NOT_ACCEPTING_GROUP_BOOKING"
         );
-        // 2b 越权修复：创建团体预订也须校验项目归属，防跨商户写入团体预订并经 approve 锁占他商户容量。
-        checkProjectOwnership(session.projectId());
         int partySize = positiveInteger(actual.partySize(), "party_size");
         int reservedCapacity = positiveInteger(actual.reservedCapacity(), "reserved_capacity");
         Instant now = Instant.now();
@@ -311,7 +310,6 @@ final class AmusementBookingService {
         String approvalNote = requireText(actual.approvalNote(), "approval_note");
         AmusementGroupBookingRecord existing = repository.findGroupBookingById(bookingId)
                 .orElseThrow(() -> ApiException.notFound("GROUP_BOOKING_NOT_FOUND", "团体预约不存在或已被删除"));
-        checkProjectOwnership(existing.projectId());
         if (!"pending_approval".equals(existing.bookingStatus())) {
             throw ApiException.conflict("GROUP_BOOKING_NOT_PENDING", "团体预约必须在待审批状态");
         }
@@ -331,7 +329,6 @@ final class AmusementBookingService {
         String reason = requireText(actual.reason(), "reason");
         AmusementGroupBookingRecord existing = repository.findGroupBookingById(bookingId)
                 .orElseThrow(() -> ApiException.notFound("GROUP_BOOKING_NOT_FOUND", "团体预约不存在或已被删除"));
-        checkProjectOwnership(existing.projectId());
         if (!"approved".equals(existing.bookingStatus())) {
             throw ApiException.conflict("GROUP_BOOKING_NOT_APPROVED", "只有已批准的团体预约才能释放");
         }
@@ -354,14 +351,8 @@ final class AmusementBookingService {
         if (lifecycle != null) lifecycle.resolveFollowup(sourceType, sourceId, resolutionType, sourceId);
     }
 
-    private void checkProjectOwnership(String projectId) {
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            AmusementProjectRecord project = repository.findProjectById(projectId)
-                    .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-            if (!merchantId.equals(project.merchantId())) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该游乐项目不属于当前商户");
-            }
-        });
+    private void checkProjectOwnership(String projectId, String permission) {
+        readScope.requireOperable(repository.findProjectById(requireText(projectId, "project_id")), permission);
     }
 
     private AmusementSessionRecord acceptingSession(String projectId, String sessionId, String blockedCode) {
@@ -420,9 +411,11 @@ final class AmusementBookingService {
             String failureEvent,
             String permissionCode,
             String businessType,
+            Runnable scopeGate,
             Supplier<T> action
     ) {
         try {
+            scopeGate.run(); // 第 483、611 条：范围闸在幂等之前，失去范围的账号重发同一编号也拿不到第一次的结果
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,

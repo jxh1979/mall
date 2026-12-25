@@ -1,12 +1,13 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.inventory.dto.RegisterTraceCodeRequest;
 import com.complex.platform.inventory.dto.StockAdjustmentRequest;
 import com.complex.platform.inventory.dto.StockInRequest;
 import com.complex.platform.inventory.dto.StockMovementRequest;
@@ -15,11 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import static com.complex.platform.common.Strings.trimToNull;
 import static com.complex.platform.common.Strings.requireText;
 
 final class InventoryStockMovementService {
 
+
+    private static final String MOVE = "inventory.stock.move";
 
     // P1-4: adjustmentType 白名单，防止任意字符串触发扣减
     private static final Set<String> ALLOWED_ADJUSTMENT_TYPES =
@@ -50,7 +54,7 @@ final class InventoryStockMovementService {
     private final AuthorizationService authorizationService;
     private final InventoryHighValueReviewService highValueReviewService;
     private final HighValueDecisionService highValueDecisionService;
-    /** 第十八批 DF 段第 463 条 463-R5：流水读取的商户与项目范围（不挂商户的员工按库存查看码可触及的项目，成本列按成本查看码可触及的范围）。 */
+    /** 第十八批 DF 段第 463 条 463-R5：流水读取的商户与项目范围（不挂商户的员工按库存查看码可触及的项目，成本列按成本查看码可触及的范围）；登记同用（第 568 条）。 */
     private final com.complex.platform.access.MerchantDataReadScope readScope;
 
     InventoryStockMovementService(
@@ -71,7 +75,8 @@ final class InventoryStockMovementService {
         this.readScope = readScope;
     }
 
-    StockAdjustmentRecord createStockAdjustment(StockAdjustmentRequest request) {
+    /** permissionCode：入口核过的那个码，范围按它算——直接调整、报损、更正报损三个入口各核各的。 */
+    StockAdjustmentRecord createStockAdjustment(StockAdjustmentRequest request, String permissionCode) {
         return executeWrite(
                 "createStockAdjustment",
                 request == null ? null : request.idempotencyKey(),
@@ -82,12 +87,19 @@ final class InventoryStockMovementService {
                 "inventory.stock.adjust",
                 "inventory_stock_adjustment",
                 () -> {
+                    // 一单只办第一行，同写内。
+                    Map<String, Object> first = request == null || request.items() == null || request.items().isEmpty() ? null : request.items().getFirst();
+                    if (first != null) {
+                        requireReach(List.of(first), permissionCode, textFromItem(first, "location_id"));
+                    }
+                },
+                () -> {
                     StockAdjustmentRequest actual = requireRequest(request);
                     Map<String, Object> item = firstItem(actual.items(), "items");
                     String itemId = requireItemText(item, "item_id");
-                    // C1/C4：入口显式校验物料存在（404）+ 归属当前商户（跨商户 403），杜绝越权改库存/靠 DB FK 兜底成 500。
-                    InventoryItemRecord owned = requireItemOwnership(itemId);
                     String locationId = requireItemText(item, "location_id");
+                    // C1/C4：入口显式校验物料存在（404）+ 本人办得了（403），杜绝越权改库存/靠 DB FK 兜底成 500。
+                    InventoryItemRecord owned = requireItemOwnership(itemId, permissionCode, locationId);
                     String adjustmentType = requireText(actual.adjustmentType(), "adjustment_type");
                     // P1-4: 白名单校验
                     if (!ALLOWED_ADJUSTMENT_TYPES.contains(adjustmentType)) {
@@ -106,7 +118,8 @@ final class InventoryStockMovementService {
                     Integer volumeMl = byVolume ? requirePositiveItemQuantity(item, "volume_ml") : null;
                     String reason = requireText(actual.reason(), "reason");
                     Long unitCostCents = nonNegativeOrNull(actual.unitCostCents(), "unit_cost_cents");
-                    String merchantId = authorizationService.currentMerchantScope().orElse(null);
+                    // NEW1（BSM:1933）：单据归物料的商户，平台侧代办时操作人没有商户。
+                    String merchantId = owned.merchantId();
                     String createdBy = authorizationService.currentActor().id();
                     List<String> photos = InventoryHighValueReviewService.cleaned(actual.photoAttachmentIds());
                     List<String> videos = InventoryHighValueReviewService.cleaned(actual.videoAttachmentIds());
@@ -128,14 +141,16 @@ final class InventoryStockMovementService {
                                 adjustmentId, itemId, locationId, adjustmentType, quantity, reason,
                                 safeList(actual.evidenceAttachmentIds()), "pending_review", now, merchantId,
                                 unitCostCents, volumeMl, createdBy, photos, videos, List.of()));
-                        highValueReviewService.createPending(
+                        InventoryHighValueReviewRecord review = highValueReviewService.createPending(
                                 actual.idempotencyKey(),
                                 savedBottleDisposal ? InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL : subjectType,
                                 pending.id(),
+                                merchantId,
                                 actual.photoAttachmentIds(),
                                 actual.videoAttachmentIds(),
                                 highValue);
-                        return pending;
+                        return highValueReviewService.approveOwnByMaster(review, highValueReviewService::applyDecisionEffect)
+                                ? repository.findStockAdjustmentByIdForUpdate(pending.id()).orElseThrow() : pending;
                     }
 
                     // 非高价值：维持即时调整（向后兼容）。照片视频可空，传了的当场核真假——假编号一旦落单没有办法删掉（第 794 条）。
@@ -203,6 +218,7 @@ final class InventoryStockMovementService {
                 "inventory.inbound_failed",
                 "inventory.stock.move",
                 "inventory_stock_movement",
+                () -> requireReach(request == null ? null : request.items(), MOVE, request == null ? null : request.warehouseId()),
                 () -> {
                     StockInRequest actual = requireRequest(request);
                     String warehouseId = requireText(actual.warehouseId(), "warehouse_id");
@@ -219,8 +235,8 @@ final class InventoryStockMovementService {
                     StockMovementRecord last = null;
                     for (Map<String, Object> item : requireItems(actual.items(), "items")) {
                         String itemId = requireItemText(item, "item_id");
-                        // C1/C4：入库前校验物料存在 + 归属当前商户。
-                        requireSameOwner(target, requireItemOwnership(itemId));
+                        // C1/C4：入库前校验物料存在 + 本人办得了。
+                        requireSameOwner(target, requireItemOwnership(itemId, MOVE, warehouseId));
                         int quantity = requirePositiveItemQuantity(item, "quantity");
                         increaseBalance(itemId, warehouseId, quantity, target);
                         createInboundBatch(actual.idempotencyKey(), itemId, warehouseId, quantity, target,
@@ -287,6 +303,7 @@ final class InventoryStockMovementService {
                 "inventory.stock_movement_failed",
                 "inventory.stock.move",
                 "inventory_stock_movement",
+                () -> requireReach(request == null ? null : request.items(), MOVE, request == null ? null : request.fromLocationId()),
                 () -> createMovement(request, "outbound", false, true)
         );
     }
@@ -301,6 +318,8 @@ final class InventoryStockMovementService {
                 "inventory.stock_transfer.created_failed",
                 "inventory.stock.move",
                 "inventory_stock_movement",
+                () -> requireReach(request == null ? null : request.items(), MOVE, request == null ? null : request.fromLocationId(),
+                        request == null ? null : request.toLocationId()),
                 () -> createMovement(request, "transfer", true, true)
         );
     }
@@ -321,6 +340,7 @@ final class InventoryStockMovementService {
                 "inventory.stock_movement.created_failed",
                 "inventory.stock.move",
                 "inventory_stock_movement",
+                () -> requireReach(request == null ? null : request.items(), MOVE, request == null ? null : request.fromLocationId()),
                 () -> createMovement(request, type, false, true)
         );
     }
@@ -345,15 +365,14 @@ final class InventoryStockMovementService {
                 throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "入库位置须在所选的在用接收库房内");
             }
         }
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
         // OBS-13-02（BSM L1072「转库存之后的报废、赠送、内部使用等处置必须走审批并保留操作记录」；第十四批第 4 条门店主管与财务审批）：
         // 存酒库房的存货只来自到期/放弃存酒转入，从这里出库（赠送、内部使用等）不直接扣减；调拨不是处置，照常。
         boolean savedBottleDisposal = decreaseSource && !increaseTarget && repository.isSavedBottleWarehouse(sourceLocationId);
         StockMovementRecord last = null;
         for (Map<String, Object> item : requireItems(actual.items(), "items")) {
             String itemId = requireItemText(item, "item_id");
-            // C1/C4：出库/移库前校验物料存在 + 归属当前商户（跨商户扣减 403，不存在 404）。
-            InventoryItemRecord owned = requireItemOwnership(itemId);
+            // C1/C4：出库/移库前校验物料存在（404）+ 本人办得了（403）；单据归物料的商户（NEW1，BSM:1933）。
+            InventoryItemRecord owned = requireItemOwnership(itemId, MOVE, sourceLocationId, increaseTarget ? targetLocationId : null);
             if (target != null) {
                 requireSameOwner(target, owned);
                 String sourceProject = repository.findStockBalanceProjectId(itemId, sourceLocationId).orElse(null);
@@ -373,7 +392,7 @@ final class InventoryStockMovementService {
             }
             int quantity = requirePositiveItemQuantity(item, "quantity");
             if (savedBottleDisposal) {
-                last = requestSavedBottleStockDisposal(actual, movementType, itemId, sourceLocationId, quantity, merchantId);
+                last = requestSavedBottleStockDisposal(actual, movementType, itemId, sourceLocationId, quantity, owned.merchantId());
                 continue;
             }
             if (decreaseSource) {
@@ -399,7 +418,7 @@ final class InventoryStockMovementService {
                     null,
                     trimToNull(actual.traceCode()),
                     safeList(actual.evidenceAttachmentIds()),
-                    target != null ? target.merchantId() : merchantId,
+                    target != null ? target.merchantId() : owned.merchantId(),
                     target != null ? target.projectId() : null,
                     null
             );
@@ -410,7 +429,7 @@ final class InventoryStockMovementService {
     /**
      * 第十八批 M 段第 117 条（BSM:1380「用料必须从指定库房出库并按当前平均进货价计成本」）：工单登记用料即从所选库位出库一次，流水挂工单
      * （business_type/business_id），成本由仓储层按移动加权均价定稿；幂等与审计由工单侧做。调用方已限平台口径（无商户归属），出库的是平台库房，
-     * 物料与余额不按商户范围过滤（商户范围的 requireItemOwnership/decreaseBalance 对无商户归属的项目员工会 403）。
+     * 物料与库位不过 requireItemOwnership：那道闸按库存移动码算范围，登记用料的工单人员不持该码。
      */
     StockMovementRecord issueForWorkOrder(String businessType, String workOrderId, String locationId, String itemId,
             Integer quantity, String idempotencyKey) {
@@ -430,7 +449,7 @@ final class InventoryStockMovementService {
 
     /**
      * 存酒库房出库待审：落 pending_review 调整单（类型取本次出库类型、原因取 operator_note 必填）＋存酒库房处置复核单，库存不动；
-     * 门店主管与财务都批后由复核生效回调扣减并写同类型流水，驳回不扣。返回的流水记录状态为 pending_review（尚未入账，仅回显）。
+     * 门店主管与财务都批后由复核生效回调扣减并写同类型流水，驳回不扣。返回的流水记录状态为 pending_review（尚未入账，仅回显）；最高权限提交即批，为 completed。
      */
     private StockMovementRecord requestSavedBottleStockDisposal(
             StockMovementRequest actual, String movementType, String itemId, String locationId, int quantity, String merchantId) {
@@ -438,11 +457,12 @@ final class InventoryStockMovementService {
                 "adjust_" + slug(actual.idempotencyKey() + ":" + itemId + ":" + movementType), itemId, locationId, movementType,
                 quantity, requireText(actual.operatorNote(), "operator_note"), safeList(actual.evidenceAttachmentIds()),
                 "pending_review", Instant.now(), merchantId, null, null, authorizationService.currentActor().id(), List.of(), List.of(), List.of()));
-        highValueReviewService.createPending(actual.idempotencyKey(),
-                InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL, pending.id(), List.of(), List.of(), false);
+        InventoryHighValueReviewRecord review = highValueReviewService.createPending(actual.idempotencyKey(),
+                InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL, pending.id(), merchantId, List.of(), List.of(), false);
+        boolean done = highValueReviewService.approveOwnByMaster(review, highValueReviewService::applyDecisionEffect);
         return new StockMovementRecord("movement_" + slug(pending.id() + ":hv_approve"), movementType, itemId, locationId, null,
                 quantity, null, null, "inventory_stock_adjustment", pending.id(), trimToNull(actual.traceCode()), null,
-                pending.evidenceAttachmentIds(), "pending_review", pending.createdAt(), merchantId);
+                pending.evidenceAttachmentIds(), done ? "completed" : "pending_review", pending.createdAt(), merchantId);
     }
 
     private StockMovementRecord saveMovement(
@@ -462,7 +482,9 @@ final class InventoryStockMovementService {
             String projectId,
             Integer volumeMl
     ) {
-        // 流水项目为空取操作人项目；只有调拨传目标库房项目（第十八批 CX 段推出项 §2-2）。
+        // 流水项目：入库、调拨传目标库房的（第十八批 CX 段推出项 §2-2）；没传取来源库位余额行的（NEW1，第十八批裁决 18「按业务发生地」），仍没有才取操作人的。
+        String project = projectId != null || sourceLocationId == null ? projectId
+                : repository.findStockBalanceProjectId(itemId, sourceLocationId).orElse(null);
         return repository.saveStockMovement(new StockMovementRecord(
                 id,
                 movementType,
@@ -482,7 +504,7 @@ final class InventoryStockMovementService {
                 merchantId,
                 volumeMl,
                 null
-        ), projectId != null ? projectId : authorizationService.currentProjectScopeQuietly().orElse(null));
+        ), project != null ? project : authorizationService.currentProjectScopeQuietly().orElse(null));
     }
 
     // P0-1: 原子增加余额，消除 read-modify-write 竞态。余额行的商户、库房、项目都取库位所属库房。
@@ -519,7 +541,7 @@ final class InventoryStockMovementService {
 
     // P0-1: 原子减少余额，消除 read-modify-write 竞态。volumeMl 非空＝只扣已开瓶余量：开瓶时已减过瓶数与批次。
     private void decreaseBalance(String itemId, String locationId, int quantity, Integer volumeMl) {
-        String merchantScope = authorizationService.currentMerchantScope().orElse(null);
+        String merchantScope = authorizationService.currentMerchantIdQuietly().orElse(null);
         int affected = repository.atomicDecreaseStockBalance(itemId, locationId, quantity, merchantScope, volumeMl == null ? 0 : volumeMl);
         if (affected == 0) {
             throw ApiException.conflict("STOCK_INSUFFICIENT", volumeMl == null ? "可用库存不足" : "该库位已开瓶余量不足");
@@ -681,9 +703,11 @@ final class InventoryStockMovementService {
             String failureEvent,
             String permissionCode,
             String businessType,
+            Runnable gate,
             Supplier<T> action
     ) {
         try {
+            gate.run();
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,
@@ -796,24 +820,57 @@ final class InventoryStockMovementService {
         return highValueDecisionService.decide(itemId, merchantId).highValue();
     }
 
+    /** 范围闸放在幂等之前，同号重放也先过它；没填或不存在的物料放过，由写内校验按原来的先后报错。 */
+    private void requireReach(List<Map<String, Object>> items, String permissionCode, String... locationIds) {
+        for (Map<String, Object> item : items == null ? List.<Map<String, Object>>of() : items) {
+            String itemId = item == null ? null : trimToNull(textFromItem(item, "item_id"));
+            if (itemId != null && repository.findInventoryItemById(itemId).isPresent()) {
+                requireItemOwnership(itemId, permissionCode, locationIds);
+            }
+        }
+    }
+
     /**
-     * C1/C4 入口归属校验：物料必须存在（否则 404 INVENTORY_ITEM_NOT_FOUND，替代靠 DB FK 兜底的 500），
-     * 且在有商户 scope 时必须归属当前商户（否则 403 CROSS_MERCHANT_FORBIDDEN，杜绝跨商户改他人库存）。
-     * 平台/项目管理员（空 scope）不做归属限制（放行全量），与既有 loadXxxScoped 口径一致。
+     * C1/C4 入口归属校验：物料必须存在（否则 404 INVENTORY_ITEM_NOT_FOUND，替代靠 DB FK 兜底的 500），且本人办得了（第 568 条；PGM:659 按综合体
+     * 分别授权；PGM:948「库房、库存报损和盘点差异，都要看商户归属、合同范围和复核权限」）：商户员工只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；
+     * 不挂商户的员工，物料的商户与所填库位都要在该码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN；平台物料没有商户，只看库位。
      */
-    private InventoryItemRecord requireItemOwnership(String itemId) {
+    InventoryItemRecord requireItemOwnership(String itemId, String permissionCode, String... locationIds) {
+        com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forWrite(permissionCode);
         InventoryItemRecord item = repository.findInventoryItemById(itemId)
                 .orElseThrow(() -> ApiException.notFound(
                         "INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
-        authorizationService.currentMerchantScope().ifPresent(scope -> {
-            if (!scope.equals(item.merchantId())) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN",
-                        "该库存商品不属于当前商户");
+        if (item.merchantId() != null || read.merchantId() != null) {
+            readScope.requireReadable(read, item.merchantId());
+        }
+        if (read.projectIds() != null) {
+            for (String locationId : locationIds) {
+                if (trimToNull(locationId) != null && InventoryProjectScope.projectOf(repository, itemId, locationId.trim())
+                        .filter(read.projectIds()::contains).isEmpty()) {
+                    throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH);
+                }
             }
-        });
+        }
         return item;
     }
 
+    /**
+     * 登记物品码归哪家：商户账号归本商户；平台侧取所选商户，没选按物料的商户（第十八批 L 段 103-R2），都没有 400。
+     * 不挂商户的员工，物料的商户与归属商户都要够得着（第 568 条）。
+     */
+    String requireTraceCodeOwner(RegisterTraceCodeRequest request) {
+        com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forWrite("inventory.trace_code.register");
+        InventoryItemRecord item = repository.findInventoryItemById(requireText(request.itemId(), "item_id"))
+                .orElseThrow(() -> ApiException.notFound("INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
+        String merchantId = Stream.of(read.merchantId(), trimToNull(request.merchantId()), trimToNull(item.merchantId()))
+                .filter(java.util.Objects::nonNull).findFirst()
+                .orElseThrow(() -> ApiException.badRequest("MERCHANT_REQUIRED", "平台代登记溯源码需先选定所属商户"));
+        readScope.requireReadable(read, merchantId);
+        if (read.merchantIds() != null && item.merchantId() != null) {
+            readScope.requireReadable(read, item.merchantId());
+        }
+        return merchantId;
+    }
 
     private List<String> safeList(List<String> value) {
         return value == null ? List.of() : List.copyOf(value);

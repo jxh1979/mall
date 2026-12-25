@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）、
 // 第 572 条（BSM:575 纠错走冲正）：报损单清单——补传现场照片视频、财务确认可以废弃、主管更正与整笔作废。
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -18,7 +18,7 @@ const BASE_ROW = {
   reason: "碰落等造成的损坏：吧台碰落", highValue: false, status: "completed", disposalStatus: "awaiting_evidence",
   photoAttachmentIds: [] as string[], videoAttachmentIds: [] as string[], createdAt: "2026-12-01T02:00:00Z", createdByLabel: "张三（u-staff）",
   canAddEvidence: true, addEvidenceBlockedReason: null, canConfirm: false, confirmBlockedReason: "还缺现场照片和视频，补齐后才能确认",
-  canCorrect: true, correctBlockedReason: null, canReplace: true,
+  canCorrect: true, correctBlockedReason: null,
 };
 
 function renderPanel(rows: Array<Record<string, unknown>>, options: { initialStatus?: string; correction?: boolean; perms?: EffectivePermissionsState; post?: ReturnType<typeof vi.fn> } = {}) {
@@ -165,15 +165,17 @@ describe("InventoryDamageReportPanel 报损单清单（第 794、572 条）", ()
     await waitFor(() => expect(screen.queryByTestId("damage-report-notice")?.textContent ?? "").toBe("已冲回原登记，库存已恢复；更正后的报损已提交，等主管复核后再扣减。"));
   });
 
-  it("整笔作废不带更正后内容；不能带内容更正的单只能整笔作废并写明原因", async () => {
+  // 第 568 条：更正后的内容不再限本店账号登记，能更正的人都能改内容。
+  it("能更正就能改内容；改选整笔作废后不带更正后内容", async () => {
     const post = vi.fn().mockResolvedValue({ original: { id: "adj-1", status: "corrected" }, replacement: null });
-    renderPanel([{ canReplace: false }], { post });
+    renderPanel([{}], { post });
     await waitFor(() => expect(screen.queryByTestId("damage-report-correct-adj-1")).not.toBeNull());
     fireEvent.click(button("damage-report-correct-adj-1"));
-    await waitFor(() => expect((screen.queryByTestId("damage-correct-mode-replace") as HTMLInputElement | null)?.disabled).toBe(true));
-    expect((screen.getByTestId("damage-correct-mode-void") as HTMLInputElement).checked).toBe(true);
-    expect(within(screen.getByTestId("damage-correct")).queryByText(/更正后的内容须由本店账号登记，请先整笔作废，再由本店重新登记/)).not.toBeNull();
-    expect(screen.queryByTestId("damage-correct-item")).toBeNull();
+    await waitFor(() => expect((screen.queryByTestId("damage-correct-mode-replace") as HTMLInputElement | null)?.disabled).toBe(false));
+    expect((screen.getByTestId("damage-correct-mode-replace") as HTMLInputElement).checked).toBe(true);
+    expect(within(screen.getByTestId("damage-correct")).queryByText(/须由本店账号登记/)).toBeNull();
+    fireEvent.click(screen.getByTestId("damage-correct-mode-void"));
+    await waitFor(() => expect(screen.queryByTestId("damage-correct-item")).toBeNull());
     fireEvent.change(screen.getByTestId("damage-correct-reason"), { target: { value: "没有碎" } });
     fireEvent.click(screen.getByTestId("damage-correct-next"));
     await waitFor(() => expect(screen.queryByTestId("damage-correct-submit")).not.toBeNull());

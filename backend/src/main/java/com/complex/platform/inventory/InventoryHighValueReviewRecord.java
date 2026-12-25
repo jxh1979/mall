@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.time.Instant;
 import java.util.List;
@@ -29,7 +29,7 @@ public record InventoryHighValueReviewRecord(
         String reason,
         Instant createdAt,
         Instant reviewedAt,
-        // C3：复核单归属商户（建单时由 createPending 从 currentMerchantScope 落库），
+        // C3：复核单归属商户（建单时取被复核对象的商户，平台物料为空），
         // reviewInternal 据此拒绝跨商户翻转他人复核单（含 reject 分支）。历史行由 V237 从 subject 回填。
         String merchantId,
         // OBS-13-02：发起人与两道审批人（审批人不得是发起人、两道不得同一人，同赔付方案审批）。

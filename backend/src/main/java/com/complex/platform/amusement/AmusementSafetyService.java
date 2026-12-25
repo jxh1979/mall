@@ -109,7 +109,10 @@ public class AmusementSafetyService {
                 "amusement.safety_notice.create_failed",
                 "amusement.safety_notice.manage",
                 "new",
-                () -> validateNoticeRequest(request),
+                () -> {
+                    validateNoticeRequest(request);
+                    checkNoticeScope(request);
+                },
                 () -> createSafetyNoticeOnce(request)
         );
     }
@@ -187,7 +190,7 @@ public class AmusementSafetyService {
                     validateIncidentActionRequest(request);
                     AmusementIncidentRecord incident = findIncident(id);
                     // 第十八批 DE 段第 462 条 462-R8（PRD §12 M724-F10 重复提交先核范围）：范围闸在幂等之前。
-                    checkIncidentOwnership(incident.projectId(), incident.merchantId(), "amusement.incident.process", "该事件不属于当前商户");
+                    readScope.requireReachable(incident.projectId(), incident.merchantId(), "amusement.incident.process", "该事件不属于当前商户");
                     rejectClosed(incident);
                     AmusementIncidentEvacuation.validate(incident, request);
                 },
@@ -213,8 +216,8 @@ public class AmusementSafetyService {
                     // 「已关闭」校验会先把它拒掉（409 INCIDENT_CLOSED）。首次执行的「已关闭」校验在幂等层之内（closeIncidentOnce）：
                     // 换新编号再关已关闭的事故照旧被拒。
                     AmusementIncidentRecord incident = findIncident(id);
-                    // 第十八批 DE 段第 462 条 462-R8：范围闸在幂等之前；平台管理员、最高权限不核（见 checkIncidentOwnership）。
-                    checkIncidentOwnership(incident.projectId(), incident.merchantId(), "amusement.incident.close", "该事件不属于当前商户");
+                    // 第十八批 DE 段第 462 条 462-R8：范围闸在幂等之前；平台管理员、最高权限不核（见 AmusementProjectReadScope.requireReachable）。
+                    readScope.requireReachable(incident.projectId(), incident.merchantId(), "amusement.incident.close", "该事件不属于当前商户");
                 },
                 () -> closeIncidentOnce(id, request)
         );
@@ -237,7 +240,7 @@ public class AmusementSafetyService {
                 evidenceIds(request.evidenceAttachmentIds()),
                 now,
                 now,
-                authorizationService.currentMerchantScope().orElse(null)
+                noticeMerchant(trimToNull(request.amusementProjectId()))
         ));
         auditEventService.recordSuccess(
                 "amusement.safety_notice.create",
@@ -516,6 +519,27 @@ public class AmusementSafetyService {
         normalizeAllowed(request.status(), "status", STATUSES);
     }
 
+    /**
+     * 第 484 条（BSM:1933「……都必须知道自己属于哪个综合体、哪个项目、哪个空间、哪个商户、由谁负责」；PGM:659）：选了游乐项目的按该项目过闸；
+     * 没选的是全场提示，不挂商户的员工按 project_id 那个综合体可触及，商户账号照旧。单测未注入项目仓储与营业日服务时不核。
+     */
+    private void checkNoticeScope(AmusementSafetyNoticeCreateRequest request) {
+        String amusementProjectId = trimToNull(request.amusementProjectId());
+        if (amusementRepository != null && amusementProjectId != null) {
+            readScope.requireOperable(amusementRepository.findProjectById(amusementProjectId), "amusement.safety_notice.manage");
+        } else if (businessDays != null && authorizationService.currentMerchantIdQuietly().isEmpty()) {
+            readScope.rejectExternalWithoutMerchant();
+            authorizationService.requireReachableProject(request.projectId(), "amusement.safety_notice.manage",
+                    AuthorizationService.PROJECT_OUT_OF_REACH);
+        }
+    }
+
+    /** 第 484 条：安全提示归所选游乐项目的商户；全场提示商户账号记本商户，平台侧留空。 */
+    private String noticeMerchant(String amusementProjectId) {
+        return amusementRepository == null || amusementProjectId == null ? authorizationService.currentMerchantIdQuietly().orElse(null)
+                : amusementRepository.findProjectById(amusementProjectId).map(AmusementProjectRecord::merchantId).orElse(null);
+    }
+
     private void validateAcknowledgementRequest(AmusementWaiverAcknowledgementRequest request) {
         if (request == null) {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
@@ -560,7 +584,7 @@ public class AmusementSafetyService {
         }
         AmusementProjectRecord project = amusementRepository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkIncidentOwnership(projectId, project.merchantId(), "amusement.incident.create", "该游乐项目不属于当前商户"); // 462-R8
+        readScope.requireReachable(projectId, project.merchantId(), "amusement.incident.create", "该游乐项目不属于当前商户"); // 462-R8
         if (fault && trimToNull(request.deviceId()) != null && amusementRepository.findDeviceByCode(projectId, request.deviceId().trim()).isEmpty()) {
             throw ApiException.notFound("DEVICE_NOT_FOUND", "该游乐项目没有这台设备");
         }
@@ -711,25 +735,6 @@ public class AmusementSafetyService {
     private void rejectClosed(AmusementIncidentRecord incident) {
         if (TERMINAL_STATUSES.contains(incident.status())) {
             throw ApiException.conflict("INCIDENT_CLOSED", "已关闭或已取消的事件不能再变更");
-        }
-    }
-
-    /**
-     * 第十八批 DE 段第 462 条 462-R8（补记一②照搬全园故障 AmusementParkWideFaultService.initiate 的 requireReachableProject；看-38；
-     * PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：事件登记、处理、关闭的范围闸，调用方放在幂等之前。
-     * 商户账号（含派驻期内）照旧只核本商户；平台管理员、最高权限不核（第 462 条 12-05 补记、判-2）；其余不挂商户的账号按入口权限码可触及
-     * 该游乐项目所属综合体（含可跨项目角色勾选的），越界 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED，
-     * 游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED。单测未注入营业日服务时只核商户。
-     */
-    private void checkIncidentOwnership(String amusementProjectId, String ownerMerchantId, String permission, String crossMerchantMessage) {
-        Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
-        if (merchant.isPresent()) {
-            if (!merchant.get().equals(ownerMerchantId)) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", crossMerchantMessage);
-            }
-        } else if (businessDays != null && !readScope.unrestricted()) {
-            authorizationService.requireReachableProject(businessDays.complexId(amusementProjectId), permission,
-                    AuthorizationService.PROJECT_OUT_OF_REACH);
         }
     }
 

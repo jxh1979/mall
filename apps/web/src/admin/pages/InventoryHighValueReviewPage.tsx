@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -71,19 +71,10 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
   const [opinion, setOpinion] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState("");
-  const [noMerchant, setNoMerchant] = React.useState(false);
   const canSupervise = hasPermissions(effectivePermissions, [SUPERVISOR]);
 
   const { loading, error, reload } = useAdminResource(
-    async () => {
-      try {
-        setRows(await api.get<ReviewRow[]>(BASE));
-      } catch (cause) {
-        // 第 794 条：不挂商户的财务读不到复核列表，但报损废弃要由他确认，不能把整页当成读取失败。
-        if (!(cause instanceof ApiError) || cause.detailCode !== "MERCHANT_SCOPE_REQUIRED") throw cause;
-        setNoMerchant(true);
-      }
-    },
+    async () => { setRows(await api.get<ReviewRow[]>(BASE)); },
     { onError: setGlobalError, fallbackMessage: "高价值复核单读取失败", onStart: () => setGlobalError(null) },
   );
 
@@ -149,7 +140,7 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
         <input data-testid="hvr-opinion" value={opinion} onChange={(event) => setOpinion(event.target.value)} />
       </label>
       {actionError ? <div className="admin-inline-error" data-testid="hvr-error">{actionError}</div> : null}
-      {noMerchant ? <p data-testid="hvr-no-merchant">当前账号不挂商户，看不到高价值复核单；报损废弃确认在下方办理。</p> : <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="hvr-table">
             <thead><tr><th>对象类型</th><th>物品与数量</th><th>发起人与时间</th><th>照片／视频</th><th>状态</th><th>已批人</th><th>操作</th></tr></thead>
@@ -171,7 +162,7 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
             </tbody>
           </table>
         </div>
-      </AdminDataState>}
+      </AdminDataState>
       <InventoryDamageReportPanel api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} initialStatus="awaiting_finance" />
     </section>
   );

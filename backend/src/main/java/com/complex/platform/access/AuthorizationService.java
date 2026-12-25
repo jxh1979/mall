@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import com.complex.platform.auth.AuthService;
 import com.complex.platform.common.api.ApiException;
@@ -1194,7 +1194,7 @@ public class AuthorizationService implements CallerScopeResolver {
 
     /**
      * Returns the merchant scope of the current caller.
-     * Platform admins get Optional.empty() (no filter, sees everything; D-032：红线④不约束平台管理员).
+     * Platform admins and the master get Optional.empty() (no filter, sees everything; D-032：红线④不约束平台管理员；第十八批裁决 71、BSM:707：也不约束最高权限).
      * Merchant users get Optional.of(merchantId).
      * Other callers without a merchantId throw MERCHANT_SCOPE_REQUIRED.
      */
@@ -1204,7 +1204,7 @@ public class AuthorizationService implements CallerScopeResolver {
         if (pass.isPresent()) {
             return Optional.ofNullable(pass.get().merchantId()); // 1182-R3：代批按单上的商户，单上没有的为空
         }
-        if (isPlatformAdminBridge(actor)) {
+        if (isPlatformAdminBridge(actor) || isMasterAuthority(actor)) {
             return Optional.empty();
         }
         String merchantId = scopeMerchantIdOf(actor);
@@ -1214,13 +1214,9 @@ public class AuthorizationService implements CallerScopeResolver {
         throw ApiException.forbidden("MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行");
     }
 
-    /**
-     * 第十八批 BC 段 362-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，
-     * 不需要经过任何审批。」）：只给列表与详情读取用的商户范围——最高权限返回空＝看全部商户；其余同 {@link #currentMerchantScope()}。
-     * 写入口仍用 currentMerchantScope：最高权限不挂商户，写入取空商户会落下没有商户归属的库存与酒吧单据；只拿它比对资源归属、不写进记录的写入口也可用（第 680 条）。
-     */
+    /** 与 {@link #currentMerchantScope()} 相同，名字保留。写入口落库的商户取单据父对象的商户，不取本方法返回值：最高权限与平台管理员在这里是空。 */
     public Optional<String> currentMerchantReadScope() {
-        return isMasterAuthority(currentActor()) ? Optional.empty() : currentMerchantScope();
+        return currentMerchantScope();
     }
 
     /**

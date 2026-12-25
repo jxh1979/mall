@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.MerchantDataReadScope;
@@ -91,7 +91,7 @@ public class StockItemPrefillScene implements PrefillScene {
         return 5;
     }
 
-    /** 归属照原接口：商户账号归本商户，平台管理员建的是平台自有，别人一样拒绝。 */
+    /** 归属照原接口：商户账号归本商户，不挂商户的建的是平台自有，外部人员一样拒绝。 */
     @Override
     public Owner requireAccess(String target) {
         if (!"new".equals(target)) {
@@ -100,7 +100,7 @@ public class StockItemPrefillScene implements PrefillScene {
         if (!auth.currentActorHasPermission(MOVE)) {
             throw ApiException.forbidden("PERMISSION_DENIED", "当前账号没有新建库存物料的权限");
         }
-        return new Owner(auth.currentMerchantScope().orElse(null), null);
+        return new Owner(reads.forWrite(MOVE).merchantId(), null);
     }
 
     @Override

@@ -78,7 +78,7 @@ public class BarShiftService {
             throw ApiException.conflict("BAR_SHIFT_ALREADY_OPEN",
                     "该收银员在本酒吧已有未交接的班次");
         }
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        String merchantId = authorizationService.currentMerchantScope().orElse(barId); // 平台侧代开的班归所选酒吧：酒吧编号就是商户编号
         String actor = authorizationService.currentActor().id();
         Instant now = Instant.now();
         BarShiftRecord shift = new BarShiftRecord(

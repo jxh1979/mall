@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 package com.complex.platform.inventory;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -319,7 +319,7 @@ class InventoryControllerTests {
                 && "碰落破损".equals(a.reason())
                 && "wh_1".equals(a.items().get(0).get("location_id"))
                 && List.of("att_p").equals(a.photoAttachmentIds())
-                && List.of("att_v").equals(a.videoAttachmentIds())));
+                && List.of("att_v").equals(a.videoAttachmentIds())), eq("inventory.stock.move"));
         verify(service, never()).createTypedStockMovement(eq("damage"), any());
     }
 
