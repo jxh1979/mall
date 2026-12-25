@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.LocalZone;
 import java.time.Clock;
@@ -28,6 +28,8 @@ public class ContractExpiryJob {
     private ContractFeePlans feePlans;
     @Autowired
     private com.complex.platform.finance.MerchantFeePostings feePostings;
+    @Autowired
+    private MerchantEvictionLine evictionLine;
     private final Clock clock;
     private final boolean scheduledEnabled;
 
@@ -59,6 +61,7 @@ public class ContractExpiryJob {
                 ? clock.instant() : asOf.atStartOfDay(LocalZone.ID).toInstant();
         feePlans.issueDue(at);
         feePostings.issueDue(at);
+        evictionLine.remind(asOf, at);
         return expired;
     }
 }

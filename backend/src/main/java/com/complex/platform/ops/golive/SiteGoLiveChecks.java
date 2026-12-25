@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarEntryService;
@@ -49,6 +49,7 @@ class SiteGoLiveChecks implements GoLiveChecks {
     private static final String[][] BOUNDS = {
             {"合同押金收取月数", "SELECT min_months IS NOT NULL FROM contract_deposit_policy WHERE scope_id = 'global'"},
             {"合同押金退还等待期", scoped("contract_deposit_refund_wait_policy", "min_days", "")},
+            {"欠费清退月数", scoped("contract_deposit_refund_wait_policy", "min_arrears_months", "")},
             {"合同审批级数", "SELECT bool_and(min_main_levels IS NOT NULL) FROM (SELECT DISTINCT ON (contract_type) min_main_levels FROM contract_approval_flows"
                     + " WHERE active AND (project_id = :p OR project_id IS NULL) ORDER BY contract_type, (project_id IS NULL)) f"},
             {"高价值判定阈值", "SELECT high_value_threshold_min_cent IS NOT NULL FROM high_value_thresholds"

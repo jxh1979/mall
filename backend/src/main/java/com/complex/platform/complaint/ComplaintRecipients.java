@@ -1,6 +1,6 @@
 package com.complex.platform.complaint;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -23,10 +23,10 @@ import org.springframework.stereotype.Component;
  * （MerchantServiceService.staff、InventoryTransferFlowService.notifyLenderSupervisors），由运营把接收码授给对应人员；没有员工档案的账号收不到员工系统通知。
  */
 @Component
-class ComplaintRecipients {
+public class ComplaintRecipients {
 
     /** 收件人：商户账号带 merchantId（reach 为空）；平台员工（无商户归属、非外包）带该码可触及的项目。 */
-    record Recipient(String userId, String profileId, String merchantId, AuthorizationService.ProjectReach reach) {
+    public record Recipient(String userId, String profileId, String merchantId, AuthorizationService.ProjectReach reach) {
     }
 
     private final AccessRepository accessRepository;
@@ -40,7 +40,7 @@ class ComplaintRecipients {
     }
 
     /** 在用、有效持该码、有员工档案的账号；平台员工另须非外包、有项目归属（够不到任何项目的跳过）。 */
-    List<Recipient> holders(String permissionCode) {
+    public List<Recipient> holders(String permissionCode) {
         List<Recipient> result = new ArrayList<>();
         for (AccessUser user : accessRepository.listUsers()) {
             AccessActor actor = new AccessActor(user.id(), user.username(), user.accountType(), user.organizationId(),

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V2.10
+  version: V2.11
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -36400,8 +36400,8 @@ paths:
       tags:
         - contract
       operationId: getContractDepositRefundWait
-      summary: 查押金退还等待期(按项目)
-      description: BSM L1352／ENUM L252「等待期自最后一个审批完成之日起算，业务参数，按项目可配，出厂默认 30 日，须同时配置上下限」：读该项目生效的押金退还等待期；项目未配置时返回出厂行(project_id=__global__、30 日、min_value/max_value 为空)。第十八批 G 段 82b-R3：项目须在 contract.deposit_refund_wait.manage 可触及范围内（含可跨项目角色勾选的项目），不带取本人项目，不在范围内 403 CROSS_PROJECT_FORBIDDEN；平台管理员须传 project_id。
+      summary: 查押金退还等待期与欠费清退月数(按项目)
+      description: BSM L1352／ENUM L252「等待期自最后一个审批完成之日起算，业务参数，按项目可配，出厂默认 30 日，须同时配置上下限」：读该项目生效的押金退还等待期；项目未配置时返回出厂行(project_id=__global__、30 日、min_value/max_value 为空)。第十八批 G 段 82b-R3：项目须在 contract.deposit_refund_wait.manage 可触及范围内（含可跨项目角色勾选的项目），不带取本人项目，不在范围内 403 CROSS_PROJECT_FORBIDDEN；平台管理员须传 project_id。第十八批 GS 段第 1119 条 1119-R1（BSM:1348「折算结果超过约定月数的一律清退、以押金清偿（业务参数，按项目可配，出厂默认两个月，须同时配置上下限）」）：同一行另返回欠费清退月数 arrears_months 与上下限 min_arrears_months、max_arrears_months；项目未配置时月数为 2、上下限为空。
       x-permission: contract.deposit_refund_wait.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -36435,8 +36435,8 @@ paths:
       tags:
         - contract
       operationId: saveContractDepositRefundWait
-      summary: 配置押金退还等待期及上下限(按项目)
-      description: BSM L1352／ENUM L252「须同时配置上下限」：日数与上下限须同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限，否则 400 VALIDATION_FAILED；只作用于该项目；第十八批 G 段 82b-R3：项目须在 contract.deposit_refund_wait.manage 可触及范围内（含可跨项目角色勾选的项目），不带取本人项目，不在范围内 403 CROSS_PROJECT_FORBIDDEN。退租/提前终止/到期结算落账时押金退还应付到期日＝max(算账完成日, 最后审批完成日＋等待期)(所在地日期)，到期日前登记付款 409 DEPOSIT_REFUND_NOT_DUE。
+      summary: 配置押金退还等待期、欠费清退月数及上下限(按项目)
+      description: BSM L1352／ENUM L252「须同时配置上下限」：日数与上下限须同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限，否则 400 VALIDATION_FAILED；只作用于该项目；第十八批 G 段 82b-R3：项目须在 contract.deposit_refund_wait.manage 可触及范围内（含可跨项目角色勾选的项目），不带取本人项目，不在范围内 403 CROSS_PROJECT_FORBIDDEN。退租/提前终止/到期结算落账时押金退还应付到期日＝max(算账完成日, 最后审批完成日＋等待期)(所在地日期)，到期日前登记付款 409 DEPOSIT_REFUND_NOT_DUE。第十八批 GS 段第 1119 条 1119-R1（BSM:1348「折算结果超过约定月数的一律清退、以押金清偿（业务参数，按项目可配，出厂默认两个月，须同时配置上下限）」）：欠费清退月数 arrears_months 与上下限 min_arrears_months、max_arrears_months 在同一次保存里必填，1 ≤ 下限 ≤ 月数 ≤ 上限，否则 400 VALIDATION_FAILED，等待期也不保存。
       x-permission: contract.deposit_refund_wait.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -36447,6 +36447,34 @@ paths:
       x-auth-context: staff-token
       requestBody:
         $ref: "#/components/requestBodies/DepositRefundWaitSettingRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/contracts/eviction-line:
+    get:
+      tags:
+        - contract
+      operationId: listContractEvictionLine
+      summary: 到清退线的商户名单
+      description: 第十八批 GS 段第 1119 条 1119-R2、1119-R4（BSM:1348「两条触发条件取严、先到先触发」「清退按提前终止办理」；BSM:1353「发起退租或提前终止时必须填写退租日」）：以一家商户在一个综合体为单位现算当天到清退线的，不落表，最早逾期的排在前。前提是有已出账、过了到期日还没缴清的按月账单（房租、物业费、能源费、车位月租、单店门票综合服务费、积分发行费、停车抵免成本），到期日当天不算逾期；只欠工单用料、存酒赔付这类不按月收的不列，按月账单逾期以后一并计入欠费。两条线到一条就列，正好等于的不算到线。押金减逾期欠费后不够一个月应缴；逾期欠费超过清退月数乘一个月应缴（月数见 getContractDepositRefundWait）。押金取生效合同约定押金合计与该商户押金实收余额中较小的，一个月应缴取各项费用各自最近一个计费月相加、不求平均（房租、物业费、能源费、车位月租每份生效合同各取各的，换过铺位的连同原合同算一份，已退租那份的不算；单店门票综合服务费、积分发行费、停车抵免成本比最近一张账单早超过一个月的视为已停，不算；渠道晚到的补收和作废重开也不算）。每行含 project_id、project_name、merchant_id、merchant_name、contract_ids（还能办提前终止的生效合同编号，已在审退租或提前终止的不列，都在审的整家不列）、arrears_cent（逾期欠费，分）、deposit_cent（押金，分）、monthly_cent（一个月应缴，分）、reason（到线原因）、oldest_due_date（最早一张逾期按月账单的到期日，yyyy-MM-dd）。只出 contract.change.manage 可触及综合体的商户；商户账号与外包账号 403 PLATFORM_SCOPE_REQUIRED。系统只列名单和提醒，不自动建提前终止单，不通知商户；要办的走 raiseContractChange（change_type 为 early_termination），退租日由人填。每天合同到期作业出账后，另给有员工档案、持本权限码、管得到该综合体的平台员工发一条系统通知，同一次拖欠每人只收一条，留痕 contract.eviction_line_reached。
+      x-permission: contract.change.manage
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      x-auth-context: staff-token
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -89199,12 +89227,15 @@ components:
           maxLength: 500
     DepositRefundWaitSettingRequest:
       type: object
-      description: 请求载荷 DepositRefundWaitSettingRequest（配置押金退还等待期，按项目；日数与上下限同时填写）。
+      description: 请求载荷 DepositRefundWaitSettingRequest（配置押金退还等待期与欠费清退月数，按项目；日数、月数与各自的上下限同时填写）。
       additionalProperties: false
       required:
         - value
         - min_value
         - max_value
+        - arrears_months
+        - min_arrears_months
+        - max_arrears_months
       properties:
         idempotency_key:
           type: string
@@ -89226,6 +89257,18 @@ components:
           type: integer
           minimum: 0
           description: 上限(日，不小于下限)。
+        arrears_months:
+          type: integer
+          minimum: 1
+          description: 欠费清退月数(欠费超过这么多个月的应缴费用就清退；须在上下限内)。
+        min_arrears_months:
+          type: integer
+          minimum: 1
+          description: 欠费清退月数下限(不小于 1)。
+        max_arrears_months:
+          type: integer
+          minimum: 1
+          description: 欠费清退月数上限(不小于下限)。
         reason:
           type: string
           description: 改动缘由(留痕)。

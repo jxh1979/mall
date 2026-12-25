@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -112,7 +112,8 @@ describe("权限模板页 AI 预填（888-R5）", () => {
     let refused = true;
     const server = fakeServer({ edit: EDIT_ROWS() }, { save: () => (refused ? refuse("以下权限的授予需要审批") : undefined) });
     const { setActionResult } = mount();
-    await waitFor(() => expect(screen.queryByTestId("permission-code-inventory.stock.view")).not.toBeNull());
+    // 先等第一个模板选中、它的勾填进来，否则刚点的会被冲掉。
+    await waitFor(() => expect(ticked("access.user.manage")).toBe(true));
     fireEvent.click(screen.getByTestId("permission-code-inventory.stock.view"));
     await fill("edit", ["1", "2", "3", "4"], ["4"]);
     await waitFor(() => expect(ticked("contract.draft.view")).toBe(true));

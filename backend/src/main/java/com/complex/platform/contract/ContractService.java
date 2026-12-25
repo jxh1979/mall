@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.44
+// 文件版本：V0.45
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -1403,7 +1403,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                 requireEnum(type, ContractApprovalTemplateRecord.TYPES, "contract_type")).map(List::of).orElse(List.of());
     }
 
-    // ============ 配置：押金退还等待期（HP-C06，按项目可配） ============
+    // ============ 配置：押金退还等待期（HP-C06，按项目可配）与欠费清退月数（第 1119 条，同一处保存） ============
     public DepositRefundWaitSettingRecord getDepositRefundWaitSetting(String projectId) {
         authorizationService.requirePermission(DEPOSIT_REFUND_WAIT_MANAGE);
         return repository.depositRefundWaitSetting(requireWaitProject(projectId));
@@ -1412,6 +1412,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     /**
      * BSM L1352／ENUM L252「业务参数，按项目可配，出厂默认 30 日，须同时配置上下限」：日数与上下限须同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限
      * （控制席技术约定：值落在闭区间内，不自拟上下限出厂数值）；只作用于该项目，项目须在本权限可触及范围内（82b-R3）。
+     * 1119-R1（BSM L1348「欠缴超过约定月数的一律清退……业务参数，按项目可配，出厂默认两个月，须同时配置上下限」）：1 ≤ 下限 ≤ 月数 ≤ 上限。
      */
     @Transactional
     public DepositRefundWaitSettingRecord saveDepositRefundWaitSetting(DepositRefundWaitSettingRequest request) {
@@ -1425,12 +1426,19 @@ public class ContractService implements com.complex.platform.finance.Termination
             if (value == null || min == null || max == null || min < 0 || value < min || value > max) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "押金退还等待期须同时填写日数及上下限，下限不小于 0，日数须在上下限内");
             }
+            Integer months = actual.arrearsMonths();
+            Integer minMonths = actual.minArrearsMonths();
+            Integer maxMonths = actual.maxArrearsMonths();
+            if (months == null || minMonths == null || maxMonths == null || minMonths < 1 || months < minMonths || months > maxMonths) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "欠费清退月数须同时填写月数及上下限，下限不小于 1，月数须在上下限内");
+            }
             return idempotencyService.execute("saveContractDepositRefundWait", actual.idempotencyKey(), actual, () -> {
-                DepositRefundWaitSettingRecord saved = new DepositRefundWaitSettingRecord(projectId, value, min, max);
+                DepositRefundWaitSettingRecord saved = new DepositRefundWaitSettingRecord(projectId, value, min, max, months, minMonths, maxMonths);
                 repository.saveDepositRefundWaitSetting(saved, authorizationService.currentActor().id());
                 auditEventService.recordSuccess("contract.deposit_refund_wait_configured", DEPOSIT_REFUND_WAIT_MANAGE,
                         "contract_deposit_refund_wait_policy", projectId, null, actual.idempotencyKey(),
-                        Map.of("value", value, "min", min, "max", max, "reason", actual.reason() == null ? "" : actual.reason()));
+                        Map.of("value", value, "min", min, "max", max, "arrears_months", months,
+                                "min_arrears_months", minMonths, "max_arrears_months", maxMonths, "reason", actual.reason() == null ? "" : actual.reason()));
                 return saved;
             }, DepositRefundWaitSettingRecord.class);
         } catch (RuntimeException exception) {

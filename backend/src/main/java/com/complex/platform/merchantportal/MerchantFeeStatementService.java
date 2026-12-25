@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -109,6 +109,10 @@ public class MerchantFeeStatementService {
             Map.entry("parking_credit_cost", "停车抵免成本"),
             Map.entry("work_order_material", "工单用料费（商户承担）"));
 
+    /** 按月出账的费用（1119-R2；BSM:1348「含房租、物业费、水电能源费等全部费用」）；押金、违约金、赔付、工单用料、罚款不是按月收的。 */
+    public static final String MONTHLY_FEES_SQL = "('contract_rent', 'turnover_rent', 'contract_property_fee', 'property_fee', 'energy_fee',"
+            + " 'contract_parking_monthly', 'single_bar_service_fee', 'ticket_points_issuance', 'parking_credit_cost')";
+
     /**
      * 当期综合账单所列本商户台账行（一行一笔，带计费自然月 bill_month）；参数：本商户、本商户。
      * 第 92 条：综合账单汇总与账单已读、未读都按这同一组行取（BSM:1597 首页未读账单提醒）。
@@ -123,7 +127,8 @@ public class MerchantFeeStatementService {
                 UNION ALL
                 SELECT chain.item_id, p.id, p.origin_item_id FROM chain JOIN ar_ap_items p ON p.id = chain.next_id
             )
-            SELECT a.id, a.source_type, c.rent_terms ->> 'rentBillingMode' AS billing_mode, c.rent_terms ->> 'rentMode' AS rent_mode,
+            SELECT a.id, o.id AS root_id, o.source_id AS root_source_id, a.project_id, a.source_type,
+                   c.rent_terms ->> 'rentBillingMode' AS billing_mode, c.rent_terms ->> 'rentMode' AS rent_mode,
                    s.sign * a.amount_cent AS amount, s.sign * a.paid_amount_cent AS paid, s.sign * a.unpaid_amount_cent AS unpaid,
                    COALESCE(to_char(ips.billing_period_start, 'YYYY-MM'), pfb.period,
                             o.accounting_period, to_char(o.due_date, 'YYYY-MM')) AS bill_month,
@@ -287,6 +292,40 @@ public class MerchantFeeStatementService {
                         + " WHERE NOT EXISTS (SELECT 1 FROM merchant_bill_reads b WHERE b.merchant_id = ? AND b.bill_kind = 'ar_ap_item'"
                         + " AND b.bill_id = r.id) GROUP BY bill_month ORDER BY bill_month DESC",
                 (rs, i) -> new UnreadMonth(rs.getString("bill_month"), rs.getLong("unread_count")), merchantId, merchantId, merchantId);
+    }
+
+    /**
+     * 1119-R2（BSM:1348「当前月均应缴费用……随最新账单动态更新」；DEC-R8-12 当期各项合计、不求平均）：商户在该综合体的一个月应缴＝各项各取自己最近一个净额大于 0
+     * 的计费月相加，台账没写综合体的按商户档案认。房租、物业费、车位月租、能源费每份合同各取各的，只算 owners（生效合同及其变更链上的合同编号 → 生效合同编号）里的；
+     * 独立物业费一店一月一张，按账单分段归到合同。按票计的三项不分合同，比最近账单早一个月以上的是已经停了，不算。渠道晚到的补收、作废重开不是当月费用，不算。
+     */
+    public long recentMonthlyDueCent(String merchantId, String projectId, Map<String, String> owners) {
+        List<String> contractIds = List.copyOf(owners.keySet());
+        return jdbc.queryForObject("""
+                WITH fees AS (
+                    SELECT CASE source_type WHEN 'property_fee' THEN 'contract_property_fee' ELSE source_type END AS fee, owner, bill_month, SUM(cent) AS cent
+                      FROM (""" + BILL_ROWS + """
+                      ) r
+                     CROSS JOIN LATERAL (
+                        SELECT split_part(root_source_id, '|', 1) AS contract_id, amount AS cent WHERE source_type NOT IN ('energy_fee', 'property_fee')
+                        UNION ALL
+                        SELECT DISTINCT e.contract_id, amount FROM energy_actual_charges e WHERE e.ar_ap_item_id = root_id
+                        UNION ALL
+                        SELECT s ->> 'contractId', amount * (s ->> 'amountCent')::numeric / b.amount_cent
+                          FROM property_fee_bills b, jsonb_array_elements(b.segments) s WHERE b.ar_ap_item_id = root_id
+                     ) part
+                      LEFT JOIN unnest(?::text[], ?::text[]) AS known(contract_id, owner) USING (contract_id)
+                     WHERE retro_label IS NULL AND source_type IN """ + MONTHLY_FEES_SQL + """
+                       AND (owner IS NOT NULL OR source_type IN ('single_bar_service_fee', 'ticket_points_issuance', 'parking_credit_cost'))
+                       AND NOT EXISTS (SELECT 1 FROM single_bar_service_fee_adjustments adj WHERE adj.supplement_item_id = root_id)
+                       AND COALESCE(project_id, (SELECT project_id FROM merchants WHERE id = ?)) = ?
+                     GROUP BY 1, 2, 3 HAVING SUM(cent) > 0
+                ), latest AS (SELECT DISTINCT ON (fee, owner) owner, bill_month, cent FROM fees ORDER BY fee, owner, bill_month DESC)
+                SELECT COALESCE(ROUND(SUM(cent)), 0) FROM latest
+                 WHERE owner IS NOT NULL
+                    OR to_date(bill_month, 'YYYY-MM') >= (SELECT to_date(MAX(bill_month), 'YYYY-MM') - INTERVAL '1 month' FROM latest)
+                """, Long.class, merchantId, merchantId, contractIds.toArray(String[]::new),
+                contractIds.stream().map(owners::get).toArray(String[]::new), merchantId, projectId);
     }
 
     /** E1-R14：追溯调整行名＝根行款项中文名（缺则来源中文名）＋「（所属 2026 年 11 月）」。 */

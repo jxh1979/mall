@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.85
+// 文件版本：V0.86
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -997,6 +997,10 @@ public final class FieldLabels {
         p("warning_months", "预警提前月数");
         p("warning_min_months", "预警提前月数下限");
         p("warning_max_months", "预警提前月数上限");
+        // 第 1119 条 1119-R1 欠费清退月数（BSM:1348）。
+        p("arrears_months", "欠费清退月数");
+        p("min_arrears_months", "欠费清退月数下限");
+        p("max_arrears_months", "欠费清退月数上限");
         // 第十八批 AH 段第 218 条 218-R2 高频出入场预警阈值（BSM:800）。
         p("night_threshold", "一晚出入阈值");
         p("night_min", "一晚阈值下限");

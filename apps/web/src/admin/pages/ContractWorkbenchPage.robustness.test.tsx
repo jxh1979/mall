@@ -28,6 +28,7 @@ describe("ContractWorkbenchPage 副资源降级（副资源加载健壮性批）
       if (url.includes("/contracts/approval-flow")) return Promise.resolve(forbidden());
       if (url.includes("/contracts/expiry-color-rules")) return Promise.resolve(forbidden());
       if (url.includes("/contracts/space-rental-status")) return Promise.resolve(forbidden());
+      if (url.includes("/contracts/eviction-line")) return Promise.resolve(listEnvelope([]));
       if (url.includes("/contracts")) return Promise.resolve(listEnvelope(CONTRACTS));
       return Promise.resolve(listEnvelope([]));
     }));

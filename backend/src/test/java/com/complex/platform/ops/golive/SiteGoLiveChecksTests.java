@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -330,7 +330,7 @@ class SiteGoLiveChecksTests {
         jdbc.update("DELETE FROM approval_deadline_settings");
         List<String> before = missing("parameter_bounds");
         assertThat(before).hasSize(10);
-        assertThat(before.get(0)).startsWith("这些参数还没定上限和下限：").contains("合同押金收取月数", "对账差异停留时限", "分红代扣税率", "补录期限", "通票分账档位比例",
+        assertThat(before.get(0)).startsWith("这些参数还没定上限和下限：").contains("合同押金收取月数", "欠费清退月数", "对账差异停留时限", "分红代扣税率", "补录期限", "通票分账档位比例",
                 "会员等级保护期", "待追回积分豁免线", "证照到期预警提前月数");
         assertThat(before.get(1)).startsWith("「夜色酒吧」还没定上限和下限：").contains("待清台提醒时长", "出酒损耗率", "转台次数", "员工代订爽约率", "到店后保留时长",
                 "账单调整复核层级", "存酒转存顺延天数");
@@ -588,6 +588,7 @@ class SiteGoLiveChecksTests {
                 {"ticket_combo_discount_configs", "rounding_tolerance_min_cent", "rounding_tolerance_max_cent", "rounding_tolerance_cent"},
                 {"ticket_distribution_notice_period", "min_value", "max_value", "period_value"},
                 {"contract_deposit_refund_wait_policy", "min_days", "max_days", "wait_days"},
+                {"contract_deposit_refund_wait_policy", "min_arrears_months", "max_arrears_months", "arrears_months"},
                 {"settlement_objection_period_policy", "min_days", "max_days", "working_days"},
                 {"customer_restriction_settings", "min_days", "max_days", "duration_days"},
                 {"ticket_expiry_reminder_policies", "min_hours", "max_hours", "remind_hours"},

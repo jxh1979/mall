@@ -1,10 +1,11 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.contract.dto.ContractActivateRequest;
@@ -22,6 +23,7 @@ import com.complex.platform.contract.dto.DepositMonthsSettingRequest;
 import com.complex.platform.contract.dto.DepositRefundWaitSettingRequest;
 import com.complex.platform.contract.dto.SpaceExpiryColorRuleRequest;
 import com.complex.platform.evidence.AuditedOperationExecutor;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,13 +44,16 @@ public class ContractController {
     private final ContractService service;
     private final AuthorizationService authorizationService;
     private final AuditedOperationExecutor operations;
+    private final MerchantEvictionLine evictionLine;
 
     // 第十八批 N 段第 124 条 124-R3（PGM L738）：写口任一步失败（权限、校验、状态冲突）经 AuditedOperationExecutor.recordingFailure
     // 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出；成功事件照旧由服务层写。
-    public ContractController(ContractService service, AuthorizationService authorizationService, AuditedOperationExecutor operations) {
+    public ContractController(ContractService service, AuthorizationService authorizationService, AuditedOperationExecutor operations,
+            MerchantEvictionLine evictionLine) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.operations = operations;
+        this.evictionLine = evictionLine;
     }
 
     // ---- 起草 ----
@@ -135,6 +140,15 @@ public class ContractController {
                     requireIdempotencyKey(key);
                     return service.raiseChange(contractId, request);
                 }));
+    }
+
+    /** 1119-R4（BSM:1348「一律清退」「清退按提前终止办理」）：到清退线的商户，现算；带商户归属的账号够得着本综合体，须先过平台口径闸，免得看到别家店的欠费和押金。 */
+    @GetMapping("/eviction-line")
+    public ApiResponse<List<MerchantEvictionLine.Line>> evictionLine() {
+        authorizationService.requirePermission(MerchantEvictionLine.PERM);
+        authorizationService.requirePlatformScope();
+        AuthorizationService.ProjectReach reach = authorizationService.projectReach(authorizationService.currentActor(), MerchantEvictionLine.PERM);
+        return ApiResponse.ok(evictionLine.lines(LocalDate.now(LocalZone.ID)).stream().filter(line -> reach.covers(line.projectId())).toList());
     }
 
     // ---- 超范围下单经营申请（#30）：拦下后可申请，按「变更」类模板走统一审批，通过则放行 ----

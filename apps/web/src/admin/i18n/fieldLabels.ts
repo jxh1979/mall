@@ -1,4 +1,4 @@
-// 文件版本：V1.30
+// 文件版本：V1.31
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3334,6 +3334,12 @@ export const FIELD_LABELS: Record<string, string> = {
   correction: "原来登记错了",
   billable: "能否出账",
   deposit_months: "押金月数",
+  arrears_months: "欠费清退月数",
+  min_arrears_months: "欠费清退月数下限",
+  max_arrears_months: "欠费清退月数上限",
+  arrears_cent: "逾期欠费",
+  monthly_cent: "一个月应缴",
+  contract_ids: "合同",
   frozen_at: "冻结时间",
   increase_from: "递增起算日",
   fitout_deadline: "装修截止日",
@@ -3669,7 +3675,7 @@ export const VALUE_LABELS: Record<string, string> = {
   contract_settlement_documents_checked: "退租结算资料已核验",
   contract_flow_saved: "合同流程已保存",
   contract_deposit_months_saved: "押金月数已保存",
-  contract_deposit_refund_wait_saved: "押金退还等待期已保存",
+  contract_deposit_refund_wait_saved: "押金退还等待期和欠费清退月数已保存",
   sensitive_operation_range_saved: "敏感操作授权范围已保存",
   contract_color_rule_added: "合同颜色规则已添加",
   contract_color_rule_updated: "着色分类已修改",

@@ -1,4 +1,4 @@
-// 文件版本：V0.32
+// 文件版本：V0.33
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
@@ -17,6 +17,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { auditTraceField } from "../components/AuditTrailHint";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { PeriodBillsModal } from "../components/PeriodBillsModal";
+import { ContractEvictionSection } from "./ContractEvictionSection";
 import { RENTAL_LABEL, SpaceFloorPlanBoard, type SpaceRental } from "../components/SpaceFloorPlanBoard";
 import { NO_RENT_FREE_INCREASE, RentFreeAndIncreaseFields, increaseText, rentFreeIncreaseForm, rentFreeIncreaseTerms, rentFreeText,
   type RentFreeIncreaseForm, type RentFreeIncreaseTerms } from "../components/RentFreeAndIncreaseFields";
@@ -53,8 +54,11 @@ const colorRulesPath = (projectId: string) =>
   "/api/v1/contracts/expiry-color-rules" + (projectId ? `?project_id=${encodeURIComponent(projectId)}` : "");
 // HP-C03（BSM L1347）：押金收取月数（全平台统一；出厂 3 个月，上下限未配置为空）。
 type DepositMonths = { value: number; minValue?: number | null; maxValue?: number | null };
-// HP-C06（BSM L1352）：押金退还等待期（按项目；项目未配置时返回出厂行 projectId=__global__、30 日、上下限为空）。
-type RefundWait = { projectId?: string | null; value: number; minValue?: number | null; maxValue?: number | null };
+// HP-C06（BSM L1352）：押金退还等待期（按项目；项目未配置时返回出厂行 projectId=__global__、30 日、上下限为空）；欠费清退月数（BSM:1348）同一处查、同一处存。
+type RefundWait = {
+  projectId?: string | null; value: number; minValue?: number | null; maxValue?: number | null;
+  arrearsMonths: number; minArrearsMonths?: number | null; maxArrearsMonths?: number | null;
+};
 // HP-C02-R6：退租/提前终止变更载荷带退租日 moveOutDate。
 type ChangeRow = {
   id: string; contractId: string; changeType: string; approvalStatus: string; reviewId?: string | null; payload?: { moveOutDate?: string; correction?: boolean; resolvedAreaSqm?: number | string; priorAreaSqm?: number | string | null } | null;
@@ -229,11 +233,12 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [spaceRental, setSpaceRental] = React.useState<SpaceRental[]>([]);
   // HP-C03-1：面积/位置变更录变更后月租（每平米计租不填）与押金补退办理期限；押金由后端按原合同押金月数×变更后月租计算。
   // HP-C03-4（裁决第 4 条）：续租录续租后月租（每平米计租录单价）、新到期日与押金办理期限（depositDeadline 与面积/位置变更共用）。
+  const [evictionRefresh, setEvictionRefresh] = React.useState(0);
   const [changeForm, setChangeForm] = React.useState({ changeType: "rent_change", note: "", allowedCategories: [] as string[], clearScope: false, newRentYuan: "", depositDeadline: "", spaceIds: "", moveOutDate: "", newExpiryDate: "", fitoutDeadline: "", areaSqm: "", correction: false });
   const [depositMonths, setDepositMonths] = React.useState<DepositMonths | null>(null);
   const [depositForm, setDepositForm] = React.useState({ value: "", min: "", max: "" });
   const [refundWait, setRefundWait] = React.useState<RefundWait | null>(null);
-  const [refundWaitForm, setRefundWaitForm] = React.useState({ projectId: "", value: "", min: "", max: "" });
+  const [refundWaitForm, setRefundWaitForm] = React.useState({ projectId: "", value: "", min: "", max: "", months: "", minMonths: "", maxMonths: "" });
   // HP-C01-R5：各类模板主线层级数上下限的编辑值（按合同类型）。
   const [levelsForm, setLevelsForm] = React.useState<Record<string, { min: string; max: string }>>({});
   // #30 超范围下单经营申请（拦下后可申请，走既有审批链）
@@ -556,7 +561,14 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       changeType: changeForm.changeType, payload, ...approvalFor,
     });
     setActionResult({ action: "contract_change_raised", contractId: selectedId, type: changeForm.changeType });
+    setEvictionRefresh((n) => n + 1);
     void selectContract(selectedId);
+  }
+
+  // 1119-R4：把到线商户的合同和原因带进变更表单，退租日留空由人填（BSM:1353）。
+  function startTermination(contractId: string, reason: string) {
+    setChangeForm({ ...changeForm, changeType: "early_termination", note: reason, moveOutDate: "" });
+    void selectContract(contractId).catch((e) => setGlobalError(e instanceof Error ? e.message : String(e)));
   }
 
   async function requestScopeGrant() {
@@ -646,7 +658,13 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   // HP-C06（BSM L1352「业务参数，按项目可配，出厂默认 30 日，须同时配置上下限」）：按项目查询/保存，校验由后端 VALIDATION_FAILED 拒绝。
   async function queryRefundWait() {
     try {
-      setRefundWait(await api.get<RefundWait>(`/api/v1/contracts/deposit-refund-wait?project_id=${encodeURIComponent(refundWaitForm.projectId.trim())}`));
+      const r = await api.get<RefundWait>(`/api/v1/contracts/deposit-refund-wait?project_id=${encodeURIComponent(refundWaitForm.projectId.trim())}`);
+      setRefundWait(r);
+      // 两样一起存：查到的先填回去，只改一样时不用重抄另一样。
+      setRefundWaitForm((f) => ({
+        ...f, value: String(r.value), min: String(r.minValue ?? ""), max: String(r.maxValue ?? ""),
+        months: String(r.arrearsMonths), minMonths: String(r.minArrearsMonths ?? ""), maxMonths: String(r.maxArrearsMonths ?? ""),
+      }));
     } catch (e) {
       setGlobalError(e instanceof Error ? e.message : String(e));
     }
@@ -657,6 +675,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       await api.post("/api/v1/contracts/deposit-refund-wait", {
         projectId: refundWaitForm.projectId.trim(), value: Number(refundWaitForm.value),
         minValue: Number(refundWaitForm.min), maxValue: Number(refundWaitForm.max),
+        arrearsMonths: Number(refundWaitForm.months), minArrearsMonths: Number(refundWaitForm.minMonths), maxArrearsMonths: Number(refundWaitForm.maxMonths),
       });
       setActionResult({ action: "contract_deposit_refund_wait_saved", projectId: refundWaitForm.projectId.trim(), value: Number(refundWaitForm.value) });
       void queryRefundWait();
@@ -1190,7 +1209,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
             data-testid="contract-deposit-months-save" onClick={() => void saveDepositMonths()}>保存押金收取月数及上下限</PermissionButton>
         </div>
 
-        <h3>押金退还等待期（按项目；自最后一个审批完成之日起算，算账晚于等待期完成的顺延至算账完成之日支付）</h3>
+        <h3>押金退还等待期与欠费清退月数（按综合体；等待期自最后一个审批完成之日起算，算账晚于等待期完成的顺延至算账完成之日支付）</h3>
         <div className="admin-inline-form" data-testid="contract-refund-wait-form">
           <input aria-label="等待期项目编号" data-testid="contract-refund-wait-project" placeholder="综合体项目编号"
             value={refundWaitForm.projectId} onChange={(e) => setRefundWaitForm({ ...refundWaitForm, projectId: e.target.value })} />
@@ -1198,6 +1217,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           <span className="admin-muted-action" data-testid="contract-refund-wait-current">
             {refundWait ? `当前 ${refundWait.value} 日（${refundWait.projectId === "__global__" ? "出厂值，本项目未配置" : "本项目配置"}）；${refundWait.minValue != null
               ? `上下限 ${refundWait.minValue}～${refundWait.maxValue} 日`
+              : "上下限未配置（首次配置须同时填写）"}；欠费超过 ${refundWait.arrearsMonths} 个月启动清退；${refundWait.minArrearsMonths != null
+              ? `上下限 ${refundWait.minArrearsMonths}～${refundWait.maxArrearsMonths} 个月`
               : "上下限未配置（首次配置须同时填写）"}` : "未查询"}
           </span>
           <input aria-label="押金退还等待期日数" data-testid="contract-refund-wait-value" type="number" min="0" placeholder="等待期（日）"
@@ -1206,8 +1227,14 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
             value={refundWaitForm.min} onChange={(e) => setRefundWaitForm({ ...refundWaitForm, min: e.target.value })} />
           <input aria-label="押金退还等待期上限" data-testid="contract-refund-wait-max" type="number" min="0" placeholder="上限（日）"
             value={refundWaitForm.max} onChange={(e) => setRefundWaitForm({ ...refundWaitForm, max: e.target.value })} />
+          <input aria-label="欠费清退月数" data-testid="contract-arrears-months-value" type="number" min="1" placeholder="清退月数"
+            value={refundWaitForm.months} onChange={(e) => setRefundWaitForm({ ...refundWaitForm, months: e.target.value })} />
+          <input aria-label="欠费清退月数下限" data-testid="contract-arrears-months-min" type="number" min="1" placeholder="下限（月）"
+            value={refundWaitForm.minMonths} onChange={(e) => setRefundWaitForm({ ...refundWaitForm, minMonths: e.target.value })} />
+          <input aria-label="欠费清退月数上限" data-testid="contract-arrears-months-max" type="number" min="1" placeholder="上限（月）"
+            value={refundWaitForm.maxMonths} onChange={(e) => setRefundWaitForm({ ...refundWaitForm, maxMonths: e.target.value })} />
           <PermissionButton permissionsState={effectivePermissions} permissions={REFUND_WAIT_CFG}
-            data-testid="contract-refund-wait-save" onClick={() => void saveRefundWait()}>保存等待期及上下限</PermissionButton>
+            data-testid="contract-refund-wait-save" onClick={() => void saveRefundWait()}>保存等待期与清退月数</PermissionButton>
         </div>
 
         <h3>铺位到期着色分类（按综合体）</h3>
@@ -1244,6 +1271,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
 
           </>) },
           { key: "changes", label: "③ 变更与结算", forceRender: true, children: (<>
+        {hasPermissions(effectivePermissions, CHANGE_MANAGE) ? <ContractEvictionSection api={api} refreshKey={evictionRefresh} onTerminate={startTermination} /> : null}
         <h3>合同变更（含变更子合同/超范围申请，走同一审批链）{selectedId ? <span className="admin-id-cell" title={selectedId}> · {shortId(selectedId)}</span> : "（点合同『明细』选）"}</h3>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="contract-changes-table">
