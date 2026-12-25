@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -413,12 +413,39 @@ public class JdbcStaffRepository {
     /**
      * 该月派驻人员在各酒吧促成订单的提成，按（酒吧商户 → 人员所属主体）汇总：
      * 提成归属月按开台或下单时点所属营业日（ENUM:187）；只计派驻记录覆盖计提日的员工（派驻起止按计提时点所属该酒吧营业日判定，第十八批裁决 46「派驻提成归集也改按计提时所属营业日」），作废/取消的计提不计。
-     * 行：merchant_id, company_id, project_id, amount_cent, calculation_count, staff_count。
+     * 第 1166 条（BSM:1144、1139）：另出服务点单份额，按完成时点所在营业日的月份归月、按下单时点所属营业日判派驻；所属主体就是这家酒吧自己结算主体的不出。
+     * 行：merchant_id, company_id, component, project_id, amount_cent, calculation_count, staff_count。
      */
     public List<Map<String, Object>> aggregateDispatchedCommissions(String month) {
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        List<Object[]> orderDays = jdbcTemplate.query("""
+                SELECT o.id, o.bar_id, o.created_at FROM staff_commission_ledger l JOIN service_orders o ON o.id = l.source_id
+                 WHERE l.source_type = 'service_order' AND l.month = :month
+                   AND EXISTS (SELECT 1 FROM staff_dispatch_records d WHERE d.user_id = l.user_id AND d.merchant_id = o.bar_id)
+                """, Map.of("month", month), (rs, n) -> new Object[] {rs.getString("id"),
+                dispatchDay(rs.getString("bar_id"), rs.getTimestamp("created_at").toInstant()).toString()});
+        if (!orderDays.isEmpty()) {
+            rows.addAll(jdbcTemplate.queryForList("""
+                    SELECT o.bar_id AS merchant_id, d.company_id, 'service_share' AS component, MAX(d.project_id) AS project_id,
+                           SUM(l.amount_cent)::bigint AS amount_cent, COUNT(*) AS calculation_count, COUNT(DISTINCT l.user_id) AS staff_count
+                      FROM staff_commission_ledger l
+                      JOIN service_orders o ON o.id = l.source_id
+                      JOIN (VALUES :order_days) AS k(id, order_day) ON k.id = o.id
+                      JOIN merchants m ON m.id = o.bar_id
+                      JOIN LATERAL (SELECT company_id, project_id FROM staff_dispatch_records
+                                     WHERE user_id = l.user_id AND merchant_id = o.bar_id AND start_date <= CAST(k.order_day AS date)
+                                       AND (end_date IS NULL OR end_date >= CAST(k.order_day AS date))
+                                     ORDER BY start_date DESC, id LIMIT 1) d ON TRUE
+                     WHERE l.source_type = 'service_order' AND l.month = :month
+                       AND d.company_id IS DISTINCT FROM COALESCE((SELECT b.settlement_entity_id FROM business_entity_bindings b
+                             WHERE b.merchant_id = m.id AND b.status = 'active' ORDER BY b.created_at DESC, b.id LIMIT 1), m.settlement_entity_id)
+                     GROUP BY o.bar_id, d.company_id
+                     ORDER BY 1, 2
+                    """, Map.of("month", month, "order_days", orderDays)));
+        }
         List<String> commissions = businessDays.barCommissionIdsInMonth(java.time.YearMonth.parse(month), null);
         if (commissions.isEmpty()) {
-            return List.of();
+            return rows;
         }
         // 第十八批裁决 46：逐笔求计提时点所属该酒吧营业日（dispatchDay），随汇总查询带入判派驻起止。
         List<Object[]> accrualDays = jdbcTemplate.query("""
@@ -427,8 +454,8 @@ public class JdbcStaffRepository {
                  WHERE c.id IN (:commission_ids)
                 """, Map.of("commission_ids", commissions), (rs, n) -> new Object[] {rs.getString("id"),
                 dispatchDay(rs.getString("merchant_id"), rs.getTimestamp("created_at").toInstant()).toString()});
-        return jdbcTemplate.queryForList("""
-                SELECT COALESCE(b.merchant_id, b.bar_id) AS merchant_id, d.company_id,
+        rows.addAll(jdbcTemplate.queryForList("""
+                SELECT COALESCE(b.merchant_id, b.bar_id) AS merchant_id, d.company_id, 'bar_commission' AS component,
                        MAX(d.project_id) AS project_id,
                        COALESCE(SUM(c.commission_amount_cent), 0) AS amount_cent,
                        COUNT(c.id) AS calculation_count,
@@ -447,27 +474,28 @@ public class JdbcStaffRepository {
                    AND b.settlement_status = 'settled'
                  GROUP BY COALESCE(b.merchant_id, b.bar_id), d.company_id
                  ORDER BY 1, 2
-                """, Map.of("month", month, "commission_ids", commissions, "accrual_days", accrualDays));
+                """, Map.of("month", month, "commission_ids", commissions, "accrual_days", accrualDays)));
+        return rows;
     }
 
     private static final String SETTLEMENT_SELECT = """
-            SELECT id, month, merchant_id, company_id, project_id, amount_cent, calculation_count, staff_count,
+            SELECT id, month, merchant_id, company_id, project_id, component, amount_cent, calculation_count, staff_count,
                    ar_ap_item_id, COALESCE((SELECT i.due_date FROM ar_ap_items i WHERE i.id = ar_ap_item_id), due_date) AS due_date,
                    created_by, created_at
               FROM bar_commission_settlements
             """;
 
-    /** 纯追加：同（月, 酒吧, 主体）已有记录则不覆盖（重复月结不重复挂账）。返回是否新写入。 */
+    /** 纯追加：同（月, 酒吧, 主体, 项目）已有记录则不覆盖（重复月结不重复挂账）。返回是否新写入。 */
     public boolean insertCommissionSettlementIfAbsent(BarCommissionSettlementRecord r) {
         int n = jdbcTemplate.update("""
-                INSERT INTO bar_commission_settlements (id, month, merchant_id, company_id, project_id, amount_cent,
+                INSERT INTO bar_commission_settlements (id, month, merchant_id, company_id, project_id, component, amount_cent,
                         calculation_count, staff_count, ar_ap_item_id, due_date, created_by, created_at)
-                VALUES (:id, :month, :merchant_id, :company_id, :project_id, :amount_cent,
+                VALUES (:id, :month, :merchant_id, :company_id, :project_id, :component, :amount_cent,
                         :calculation_count, :staff_count, :ar_ap_item_id, :due_date, :created_by, :created_at)
-                ON CONFLICT (month, merchant_id, company_id) DO NOTHING
+                ON CONFLICT (month, merchant_id, company_id, component) DO NOTHING
                 """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                 .addValue("id", r.id()).addValue("month", r.month()).addValue("merchant_id", r.merchantId())
-                .addValue("company_id", r.companyId()).addValue("project_id", r.projectId())
+                .addValue("company_id", r.companyId()).addValue("project_id", r.projectId()).addValue("component", r.component())
                 .addValue("amount_cent", r.amountCent()).addValue("calculation_count", r.calculationCount())
                 .addValue("staff_count", r.staffCount()).addValue("ar_ap_item_id", r.arApItemId())
                 .addValue("due_date", java.sql.Date.valueOf(r.dueDate())).addValue("created_by", r.createdBy())
@@ -479,13 +507,13 @@ public class JdbcStaffRepository {
     public List<BarCommissionSettlementRecord> listCommissionSettlements(String month) {
         return jdbcTemplate.query(SETTLEMENT_SELECT + """
                  WHERE month = :month
-                 ORDER BY merchant_id, company_id
+                 ORDER BY merchant_id, company_id, component
                 """, Map.of("month", month), this::mapSettlement);
     }
 
     private BarCommissionSettlementRecord mapSettlement(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
         return new BarCommissionSettlementRecord(rs.getString("id"), rs.getString("month"), rs.getString("merchant_id"),
-                rs.getString("company_id"), rs.getString("project_id"), rs.getLong("amount_cent"),
+                rs.getString("company_id"), rs.getString("project_id"), rs.getString("component"), rs.getLong("amount_cent"),
                 rs.getInt("calculation_count"), rs.getInt("staff_count"), rs.getString("ar_ap_item_id"),
                 rs.getDate("due_date").toLocalDate(), rs.getString("created_by"), rs.getTimestamp("created_at").toInstant());
     }

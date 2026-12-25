@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { payrollDetailFields } from "./StaffPayrollDetail";
 import type { PayrollStatementDetail } from "./staffPayrollTypes";
@@ -15,7 +15,7 @@ import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailE
 
 type PayrollRow = { id: string; userId?: string; month?: string; baseCent?: number; commissionCent?: number; bonusCent?: number; penaltyCent?: number; leaveDeductionCent?: number; taxCent?: number; totalCent?: number; payerCompanyId?: string | null; taxAssessmentId?: string | null; taxVersionId?: string | null };
 // CG-07 提成月结拨付（bar_commission_settlements）：酒吧 → 人员所属主体 → 月，一组一条内部结算应付。
-type CommissionSettlementRow = { id: string; month?: string; merchantId?: string | null; companyId?: string | null; amountCent?: number; calculationCount?: number; staffCount?: number; arApItemId?: string | null; dueDate?: string | null };
+type CommissionSettlementRow = { id: string; month?: string; merchantId?: string | null; companyId?: string | null; component?: string; amountCent?: number; calculationCount?: number; staffCount?: number; arApItemId?: string | null; dueDate?: string | null };
 const cnDay = (value?: string | null) => (value ? value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1年$2月$3日") : "—");
 // 2026-10-18 操作员裁决：销假=本人申请（revoke_requested，revokeRequestReason 为员工申请理由）＋主管批准（revoked）。
 type LeaveRow = { id: string; userId?: string; leaveType?: string; startDate?: string; endDate?: string; reason?: string; status?: string; reviewNote?: string; revokeRequestReason?: string };
@@ -342,15 +342,16 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
           </table>
         </div>
         <h3>提成月结拨付(酒吧 → 人员所属主体，按三个付账日结清)</h3>
-        <p className="admin-muted-action">派驻/营销人员在酒吧促成订单的提成，由该酒吧按月拨付给人员所属主体，列入本人工资单由所属主体统一发放并代扣个人所得税；拨付为内部结算应付，总额收付、不轧差。</p>
+        <p className="admin-muted-action">派驻、营销人员在酒吧促成订单的提成，以及派驻人员的服务点单份额，由该酒吧按月拨付给人员所属主体，列入本人工资单由所属主体统一发放并代扣个人所得税；拨付为内部结算应付，总额收付、不轧差。</p>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="commission-settlement-table">
-            <thead><tr><th>酒吧</th><th>所属主体</th><th>拨付金额</th><th>计提笔数</th><th>人数</th><th>到期付账日</th><th>应付台账项</th></tr></thead>
+            <thead><tr><th>酒吧</th><th>所属主体</th><th>项目</th><th>拨付金额</th><th>计提笔数</th><th>人数</th><th>到期付账日</th><th>应付台账项</th></tr></thead>
             <tbody>
-              {settlements.length === 0 ? <tr><td colSpan={7}>本月尚未执行提成月结拨付</td></tr> : settlements.map((row) => (
+              {settlements.length === 0 ? <tr><td colSpan={8}>本月尚未执行提成月结拨付</td></tr> : settlements.map((row) => (
                 <tr key={row.id} data-testid={`commission-settlement-row-${row.id}`}>
                   <td>{row.merchantId ?? "—"}</td>
                   <td>{row.companyId ?? "—"}</td>
+                  <td>{row.component === "service_share" ? "服务点单份额" : "卡座提成"}</td>
                   <td>{money(row.amountCent)}</td>
                   <td>{row.calculationCount ?? 0}</td>
                   <td>{row.staffCount ?? 0}</td>

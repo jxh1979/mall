@@ -1,9 +1,16 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
+import com.complex.platform.common.api.ApiException;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 第十批 TK-24-R2 / TK-25：台组（当前有效并台链）最低消费的统一口径。
@@ -50,12 +57,53 @@ final class BarMinSpend {
                 repository.listOrderIdsBySessionIds(repository.familySessionIds(rootSessionId(repository, sessionId), true)), false));
     }
 
-    /**
-     * 第十八批 AU 段第 283 条 283-R1（BSM:1064「不足最低消费的要补足」；BSM:1079「各结果台显示差额并按既有规则继续消费或结账补足」）：账单的低消差额（分）
-     * ＝ max(0, 阈值 − 进度)，结账闸与订单列表账单摘要共用（原结账闸算法原样搬入）。有开台会话归属的账单按台组阈值与累计进度；
-     * 无会话归属的按台位低消对本账单 subtotal＋本账单补足；无台位为 0。
-     */
+    /** 收款账单和一路合进它的各张账单。 */
+    static List<String> family(BarRepository repository, String billId) {
+        List<String> family = new ArrayList<>(List.of(billId));
+        for (int i = 0; i < family.size(); i++) {
+            String id = family.get(i);
+            repository.listBillOperations(id).stream()
+                    .filter(operation -> "merge".equals(operation.operationType()) && id.equals(operation.primaryBillId()))
+                    .forEach(operation -> family.add(operation.secondaryBillId()));
+        }
+        return family;
+    }
+
+    /** 第 1167 条（BSM:1065、BSM:1080「各结果台显示差额」）：收款账单和合进来的各桌各还差多少（账单 → 分），收款账单那桌在前；同一台组几张账单只算一次。 */
+    static Map<String, Long> gaps(BarRepository repository, BarBillRecord bill) {
+        Map<String, Long> gaps = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
+        for (String id : family(repository, bill.id())) {
+            BarBillRecord member = id.equals(bill.id()) ? bill : repository.findBillById(id).orElseThrow();
+            Optional<String> session = Optional.ofNullable(member.orderId()).flatMap(repository::findSessionIdByOrderId);
+            if (session.isPresent() ? seen.add(rootSessionId(repository, session.get())) : member == bill) {
+                long gap = ownGapCent(repository, member);
+                if (gap > 0) {
+                    gaps.put(id, gap);
+                }
+            }
+        }
+        return gaps;
+    }
+
+    /** 账单的低消差额（分），合过单的是各桌合计；结账闸与订单列表账单摘要共用。 */
     static long gapCent(BarRepository repository, BarBillRecord bill) {
+        return gaps(repository, bill).values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /** 补足金额须等于当前差额，挡住页面差额过时造成的多收。 */
+    static void requireTopUpAmount(long amountCent, long gapCent) {
+        if (amountCent != gapCent) {
+            throw ApiException.conflict("BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH",
+                    "补足金额须等于当前低消差额 " + BigDecimal.valueOf(gapCent, 2).toPlainString() + " 元，请刷新后重试");
+        }
+    }
+
+    /**
+     * 第十八批 AU 段第 283 条 283-R1（BSM:1064「不足最低消费的要补足」；BSM:1079「各结果台显示差额并按既有规则继续消费或结账补足」）：这张账单自己那桌的低消差额（分）
+     * ＝ max(0, 阈值 − 进度)。有开台会话归属的账单按台组阈值与累计进度；无会话归属的按台位低消对本账单 subtotal＋本账单补足；无台位为 0。
+     */
+    private static long ownGapCent(BarRepository repository, BarBillRecord bill) {
         if (bill.tableId() == null) {
             return 0L;
         }
@@ -89,7 +137,7 @@ final class BarMinSpend {
 
     /** 同上：已结账单所在开台会话仍开台且有低消差额时返回差额（分），否则 null（订单列表账单摘要用）。 */
     static Long openSessionGapCent(BarRepository repository, BarBillRecord bill) {
-        return openRootSession(repository, bill).map(session -> gapCent(repository, bill)).filter(gap -> gap > 0).orElse(null);
+        return openRootSession(repository, bill).map(session -> ownGapCent(repository, bill)).filter(gap -> gap > 0).orElse(null);
     }
 
     /** 当前有效并台链根：被并（merged）/ 整体转台前旧链（merged_transferred）会话沿 source_session_id 上溯到链根。 */

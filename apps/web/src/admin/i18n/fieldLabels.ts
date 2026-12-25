@@ -1,4 +1,4 @@
-// 文件版本：V1.20
+// 文件版本：V1.21
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -319,6 +319,7 @@ export const FIELD_LABELS: Record<string, string> = {
   commission_mode: "分成方式",
   commission_ids: "提成记录编号",
   accrual_days: "计提营业日",
+  order_days: "下单营业日",
   settlement_id: "结算单号",
   settlement_mode: "结算方式",
   settlement_entity_id: "结算主体",

@@ -1,4 +1,4 @@
-# 文件版本：V0.05
+# 文件版本：V0.06
 name: backend-tests
 # 后端全量单测（第 73 条，EV-07c-15）：PR 到 main 时在 GitHub ubuntu runner 上起 PostgreSQL 服务容器（与 160 complex-postgres 同一镜像摘要），
 # 用现有入口 node tools/run-backend-maven.mjs 跑 backend 全部测试（Flyway 全迁 + 真库集成测试）。
@@ -28,6 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         java: ["21", "25"]
+        half: [1, 2] # 一份跑完已超过 45 分钟：测试类按名字排序后一隔一分成两半同时跑，两半合起来是全部
     services:
       postgres:
         image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -60,4 +61,7 @@ jobs:
           docker restart ${{ job.services.postgres.id }}
           timeout 60 bash -c 'until docker exec ${{ job.services.postgres.id }} pg_isready -q -h 127.0.0.1 -U complex; do sleep 1; done'
       - name: 后端全量测试
-        run: node tools/run-backend-maven.mjs -B -ntp test
+        run: |
+          (cd backend/src/test/java && find . -name "Test*.java" -o -name "*Test.java" -o -name "*Tests.java" -o -name "*TestCase.java") | sed 's#^\./##' | sort | awk 'NR % 2 == ${{ matrix.half }} % 2' > "$RUNNER_TEMP/half.txt"
+          wc -l < "$RUNNER_TEMP/half.txt"
+          node tools/run-backend-maven.mjs -B -ntp test "-Dsurefire.includesFile=$RUNNER_TEMP/half.txt"

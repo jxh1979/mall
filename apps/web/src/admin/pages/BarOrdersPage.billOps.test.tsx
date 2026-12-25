@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -170,8 +170,8 @@ describe("BarOrdersPage 账单操作：小费、拆单、合单、补足低消",
 
   // 第十八批 AY 段第 342 条 342-R2（BSM:1079「拆台后低消不足不阻断，各结果台显示差额并按既有规则继续消费或结账补足」；BSM:1064「不足最低消费的要补足」）：
   // 已结清的账单所在台仍有低消差额时照样显示差额与补足入口；后端另开一张补足账单（返回的 bill_id 不是所选账单），页面提示到「办理账单」里选中结账。
-  it("已结清账单差额 300 元时显示「结账或关台前须补足」，补足提交 amount_cent=30000，另开补足账单后提示选中结账", async () => {
-    renderPage(ALL, { gap: 30000, b1: { status: "paid", paid_amount_cent: 50000 }, topUpBillId: "b-topup" });
+  it.each(["paid", "partial_refunded", "refunded"])("已结清账单（%s）差额 300 元时显示「结账或关台前须补足」，补足提交 amount_cent=30000，另开补足账单后提示选中结账", async (status) => {
+    renderPage(ALL, { gap: 30000, b1: { status, paid_amount_cent: 50000 }, topUpBillId: "b-topup" });
     await waitFor(() => expect(screen.getByTestId("bar-bill-min-spend-gap")).toHaveTextContent("关台前须补足"));
     await ready();
     await userEvent.click(screen.getByTestId("bar-bill-min-spend-top-up"));
@@ -179,6 +179,19 @@ describe("BarOrdersPage 账单操作：小费、拆单、合单、补足低消",
     await waitFor(() => expect(calls("/api/v1/bar/bills/b1/adjustments", "POST").length).toBe(1));
     expect(body("/api/v1/bar/bills/b1/adjustments")).toMatchObject({ adjustment_type: "min_spend_top_up", amount_cent: 30000 });
     await waitFor(() => expect(screen.getByTestId("bar-bill-checkout-note")).toHaveTextContent("已另开补足低消账单"));
+  });
+
+  // 第 1167 条（BSM:1080「各结果台显示差额」）：合过单还没付的账单，补足记在差额那桌的账单上（返回的 bill_id 是副单），没有另开账单，不提示。
+  it("合过单的未付账单差额 500 元时写明含各桌，补足记在副单名下，不提示另开补足账单", async () => {
+    renderPage(ALL, { gap: 50000, merged: true, topUpBillId: "b3" });
+    await waitFor(() => expect(screen.getByTestId("bar-bill-min-spend-gap")).toHaveTextContent("低消差额 ¥500.00（合过单的含各桌），结账或关台前须补足"));
+    await ready();
+    const loaded = calls("/api/v1/bar/orders").length;
+    await userEvent.click(screen.getByTestId("bar-bill-min-spend-top-up"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("计入各自台位的消费"));
+    await waitFor(() => expect(calls("/api/v1/bar/orders").length).toBeGreaterThan(loaded));
+    expect(body("/api/v1/bar/bills/b1/adjustments")).toMatchObject({ adjustment_type: "min_spend_top_up", amount_cent: 50000 });
+    expect(screen.queryByTestId("bar-bill-checkout-note")).toBeNull();
   });
 
   // 第十八批 AU 段收尾复核（PGM:287「界面全中文（所有终端零英文）……状态、枚举取值……必须全部为中文」；BSM:1079「账单合并称为“合单”」）：

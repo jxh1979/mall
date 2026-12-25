@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,10 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 const PAYROLL = [{ id: "pay_1", user_id: "u-9", base_cent: 800000, commission_cent: 5000, total_cent: 805000, payer_company_id: "ent-platform", tax_assessment_id: "tax_assessment_locked", tax_version_id: "tax_version_locked" }];
-const SETTLEMENTS = [{ id: "bcs_1", month: "2026-09", merchant_id: "mch-bar", company_id: "ent-platform", amount_cent: 5000, calculation_count: 2, staff_count: 1, ar_ap_item_id: "arap_dct_1", due_date: "2026-10-05" }];
+const SETTLEMENTS = [
+  { id: "bcs_1", month: "2026-09", merchant_id: "mch-bar", company_id: "ent-platform", component: "bar_commission", amount_cent: 5000, calculation_count: 2, staff_count: 1, ar_ap_item_id: "arap_dct_1", due_date: "2026-10-05" },
+  { id: "bcs_2", month: "2026-09", merchant_id: "mch-bar", company_id: "ent-platform", component: "service_share", amount_cent: 40000, calculation_count: 1, staff_count: 1, ar_ap_item_id: "arap_dct_2", due_date: "2026-10-05" },
+];
 
 function dataEnvelope(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -51,6 +54,24 @@ describe("StaffPayrollLeavePage 提成月结拨付（CG-07，BSM「营销人员�
     fireEvent.click(screen.getByRole("button", { name: "查看薪资单详情" }));
     expect(await screen.findByText("tax_assessment_locked")).toBeTruthy();
     expect(screen.getByText("tax_version_locked")).toBeTruthy();
+  });
+
+  // 第 1166 条 1166-R3（BSM:1144「均须分别记录、可分别统计」）：同店同主体两笔拨付，改前看不出各是什么。
+  it("拨付表分开显示卡座提成与服务点单份额；没有数据时提示占满一行", async () => {
+    let rows: unknown[] = SETTLEMENTS;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => Promise.resolve(
+      listEnvelope(String(input).includes("/staff/commission-settlements") ? rows : []))));
+    const props: AdminPageProps = { api: new AdminApi("test-token"), user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions: ADMIN_PERMS };
+    const view = render(<StaffPayrollLeavePage {...props} />);
+    const cells = (id: string) => Array.from(screen.queryByTestId(`commission-settlement-row-${id}`)?.querySelectorAll("td") ?? []).slice(2, 4).map((cell) => cell.textContent);
+    await waitFor(() => expect(cells("bcs_1")).toEqual(["卡座提成", "¥50"]));
+    expect(cells("bcs_2")).toEqual(["服务点单份额", "¥400"]);
+    view.unmount();
+
+    rows = [];
+    render(<StaffPayrollLeavePage {...props} />);
+    const empty = await screen.findByText("本月尚未执行提成月结拨付");
+    expect((empty as HTMLTableCellElement).colSpan).toBe(screen.getByTestId("commission-settlement-table").querySelectorAll("th").length);
   });
 
   // 第十八批 V 段 159-R8（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；PGM:291 报错提示中文）：

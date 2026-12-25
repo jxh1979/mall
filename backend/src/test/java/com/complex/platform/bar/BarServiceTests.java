@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -242,6 +242,14 @@ class BarServiceTests {
                 new com.complex.platform.finance.RefundAuthorizationService(barRefundRepoWithLimit(Long.MAX_VALUE));
         // 第十批 TK-24-R3：定金处置引擎接到下单 / 补足 / 并台转台三处触发点。
         depositSettlements = new BarDepositSettlementService(barRepository, receivableLedgerService, auditEventService);
+        // 付清判断走真库语句（真库用例见 BarDepositRefundAfterSettledProdHttpTests）；内存仓按本单账单全部结清代替。
+        BarPayrollSourceService paidBills = mock(BarPayrollSourceService.class);
+        when(paidBills.paid(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+            List<BarBillRecord> bills = barRepository.listBillsByOrderIds(List.of(call.<BarOrderRecord>getArgument(0).id()));
+            return !bills.isEmpty() && bills.stream().allMatch(bill -> "settled".equals(bill.settlementStatus()));
+        });
+        depositSettlements.payrollSources = paidBills;
+        barOrderService.payrollSources = paidBills;
         barOrderService.depositSettlements = depositSettlements;
         billingService.depositSettlements = depositSettlements;
         BarTableSessionService tableSessionService = new BarTableSessionService(barRepository, authorizationService);

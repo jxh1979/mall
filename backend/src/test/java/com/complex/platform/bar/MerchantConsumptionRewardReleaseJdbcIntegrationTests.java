@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,6 +27,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -210,6 +212,66 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
         assertThat(rewards.release(id)).as("驳回且确定不退：按原完成时点与原等待期发放").isTrue();
         assertThat(balance(member)).isEqualTo(30L);
         assertThat(((Number) reward(bill).get("reversed_points")).longValue()).isZero();
+    }
+
+    /** 第 1170 条：一次退品减了两张账单，撤单上只记第一张；奖励在第二张的同样等退品审完，通过按剩下的 150 元发，驳回按 300 元发。 */
+    @ParameterizedTest
+    @CsvSource({"approved,15", "rejected,30"})
+    void aReturnRecordedOnAnotherBillStillHoldsTheRewardOfTheBillItReduced(String decision, long points) {
+        String member = customer();
+        String bill = bill(member, 30_000L, true, now.minus(31, ChronoUnit.HOURS), now.minus(30, ChronoUnit.HOURS), now.minus(30, ChronoUnit.HOURS), "");
+        String first = bill(customer(), 30_000L, true, now.minus(31, ChronoUnit.HOURS), now.minus(30, ChronoUnit.HOURS), now.minus(30, ChronoUnit.HOURS), "f");
+        rewards.tryCreateForBarBill(bill);
+        String id = (String) reward(bill).get("id");
+        String key = "mcr2-void-" + s;
+        barRepository.saveBillAdjustment(new BarBillAdjustmentRecord("bill_adjustment_void_" + s, bill, "refund", 15_000L, 30_000L, 15_000L, "void item: 客人退品",
+                "usr_admin", true, "applied", key, List.of(), null, "{}", Instant.now(), Instant.now()));
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=15000 WHERE id=?", bill);
+        String voidId = "void_mcr2_" + s;
+        jdbc.update("""
+                INSERT INTO bar_order_item_voids(id,order_item_id,order_id,bar_id,merchant_id,void_type,quantity,amount_cent,was_delivered,
+                  bill_id,reason,requested_by_user_id,status,idempotency_key,created_at,effects_applied_at)
+                VALUES(?,?,?,'bar_mcr2',?,'return',1,15000,true,?,'客人退品','usr_admin','pending',?,now(),now())
+                """, voidId, "item_mcr2_b_" + s, "order_mcr2_" + s, merchant, first, key);
+
+        assertThat(rewards.release(id)).as("退品待审核").isFalse();
+
+        jdbc.update("UPDATE bar_order_item_voids SET status=?,reviewed_by_user_id='usr_reviewer',reviewed_at=now(),review_reason='已核对' WHERE id=?", decision, voidId);
+        if ("rejected".equals(decision)) {
+            barRepository.saveBillAdjustment(new BarBillAdjustmentRecord("bill_adjustment_void_reject_" + s, bill, "refund_reversal", 15_000L, 15_000L, 30_000L,
+                    "void rejected, restore bill: 已核对", "usr_reviewer", true, "applied", key + ":void_reject", List.of(), null, "{}", Instant.now(), Instant.now()));
+            jdbc.update("UPDATE bar_bills SET payable_amount_cent=30000 WHERE id=?", bill);
+        }
+        assertThat(rewards.release(id)).as("审完即发").isTrue();
+        assertThat(balance(member)).isEqualTo(points);
+    }
+
+    /** 第 1170 条（BSM:823「退款申请待审核」）：先审后退的退品待审时还没有减项，拆出的、收在别桌账单上的都要等；驳回后各按原时点发。 */
+    @Test
+    void aReturnAwaitingApprovalHoldsEveryBillCollectingTheOrder() {
+        Instant paid = now.minus(31, ChronoUnit.HOURS), delivered = now.minus(30, ChronoUnit.HOURS);
+        String first = bill(customer(), 50_000L, true, paid, delivered, delivered, "");
+        String split = "bill_split_mcr2_" + s;
+        barRepository.saveBill(new BarBillRecord(split, "BILL-MCR2-" + s + "-S", "order_mcr2_" + s, "bar_mcr2", merchant, "table_mcr2_" + s, null,
+                50_000L, 0L, 0L, 50_000L, 50_000L, "CNY", "paid", "settled", null, null, now, now));
+        String otherTable = bill(customer(), 50_000L, true, paid, delivered, delivered, "o");
+        jdbc.update("INSERT INTO bar_payroll_collection_links(source_bill_id,collection_bill_id) VALUES(?,?)", first, otherTable);
+        List<String> ids = java.util.stream.Stream.of(first, split, otherTable).map(bill -> {
+            rewards.tryCreateForBarBill(bill);
+            return (String) reward(bill).get("id");
+        }).toList();
+        String voidId = "void_mcr2_" + s;
+        jdbc.update("""
+                INSERT INTO bar_order_item_voids(id,order_item_id,order_id,bar_id,merchant_id,void_type,quantity,amount_cent,was_delivered,
+                  bill_id,reason,requested_by_user_id,status,idempotency_key,created_at,approval_mode,reason_code,evidence_attachment_ids)
+                VALUES(?,?,?,'bar_mcr2',?,'return',1,25000,true,?,'客人退品','usr_admin','pending',?,now(),'approval_first',
+                  (SELECT min(code) FROM bar_void_reason_codes),'["att_mcr2"]'::jsonb)
+                """, voidId, "item_mcr2_b_" + s, "order_mcr2_" + s, merchant, first, "mcr2-void-" + s);
+
+        assertThat(ids).as("退品待审核，三张都继续待确认").allSatisfy(id -> assertThat(rewards.release(id)).isFalse());
+
+        jdbc.update("UPDATE bar_order_item_voids SET status='rejected',reviewed_by_user_id='usr_reviewer',reviewed_at=now(),review_reason='不予退品' WHERE id=?", voidId);
+        assertThat(ids).as("驳回后照发").allSatisfy(id -> assertThat(rewards.release(id)).isTrue());
     }
 
     @Test

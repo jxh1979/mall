@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { formatBusinessStatus } from "../i18n/statusLabels";
@@ -79,8 +79,8 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
       done();
       // 第十八批 AY 段第 347 条 347-R1：合单、拆单、补足低消返回的服务端快照 snapshot_json 由结果区组件统一不展示。
       setActionResult(result);
-      // 第十八批 AY 段第 342 条 342-R2：账单已结清的，补足由后端另开一张补足账单（返回的 billId 不是所选账单），提示到「办理账单」里选中结账。
-      if (action === "topUp" && (result as { billId?: unknown }).billId !== billId) setNote("已另开补足低消账单，请在「办理账单」下拉中选中后结账");
+      // 第十八批 AY 段第 342 条 342-R2：账单已结清的，补足由后端另开一张补足账单，提示到「办理账单」里选中结账。没结清的合单账单返回的也可能是别桌的账单，那是记在差额那桌，没有另开。
+      if (action === "topUp" && ["paid", "partial_refunded", "refunded"].includes(bill?.status ?? "") && (result as { billId?: unknown }).billId !== billId) setNote("已另开补足低消账单，请在「办理账单」下拉中选中后结账");
       await onChanged();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : "账单操作失败";
@@ -133,10 +133,10 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
       <p className="admin-muted-action">所选账单：{bill?.id ? `${bill.billNo ?? bill.id} · ${formatBusinessStatus(bill.status)} · 应付 ${yuan(bill.payableAmountCent)} · 已付 ${yuan(bill.paidAmountCent)} · 小费 ${yuan(bill.tipAmountCent)}` : "未生成"}</p>
       {gap > 0 ? (
         <div className="admin-form-row" data-testid="bar-bill-min-spend-form">
-          <span data-testid="bar-bill-min-spend-gap">本台低消差额 {yuan(gap)}，结账或关台前须补足</span>
+          <span data-testid="bar-bill-min-spend-gap">低消差额 {yuan(gap)}（合过单的含各桌），结账或关台前须补足</span>
           <HighRiskConfirm
             label="补足低消差额"
-            impact="按普通消费计入本台消费：未结账单直接加到应付；账单已结清的另开一张补足账单，结清后方可关台。"
+            impact="按普通消费计入各自台位的消费：未结账单直接加到应付；账单已结清的另开一张补足账单，结清后方可关台。"
             disabled={busy}
             onConfirm={() => void submit("topUp", "adjustments", { adjustmentType: "min_spend_top_up", amountCent: gap, reason: "结账补足低消差额" }, () => undefined)}
             permissionsState={effectivePermissions}

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -40,12 +40,12 @@ public class BarOrderService {
     // 第十批 TK-24-R3、第十八批 EI 段 741-R2：扫码点单付款成单即结清，此时判定金退回（字段注入免改构造点；单测手工置位）。
     @Autowired(required = false)
     BarDepositSettlementService depositSettlements;
+    // 第 1168 条：散台、卡座出品前按这一桌的钱判付清（字段注入免改构造点；单测手工置位）。
+    @Autowired
+    BarPayrollSourceService payrollSources;
     // 第十一批 TK-04-R3：全部送达时为已结清账单生成商户消费待确认积分与成长值（字段注入免改构造点；单测未注入即不生成）。
     @Autowired(required = false)
     com.complex.platform.customer.MerchantConsumptionRewardService merchantRewards;
-    // 第十六批第 16 条：已结账单退品退款成功后置部分退款／已退款（单测未注入即不改状态）。
-    @Autowired(required = false)
-    BarBillRefundStatusService refundStatus;
     // 第十八批 T 段第 157 条 157-R6：挂起取消后不得加菜、出品，挂起中已出品的不能经退菜退酒单独退，退菜退酒审批后重判挂起取消
     // （字段注入 + @Lazy 断环；单测未注入即不判）。
     @Autowired(required = false)
@@ -710,18 +710,16 @@ public class BarOrderService {
 
     /**
      * 第十八批 T 段第 157 条 157-R1（第十八批裁决 37「散台、卡座下单必须当场付款、不能挂起」；PGM:931「正式挂起订单是已下单、已出品、已扣库存的
-     * 未付款订单」；BSM:1025「酒水必须先完成付款才能出品上台」）：散台、卡座本单账单（并单、作废的除外）全部结清才能出品，没有账单、挂账或只付了一部分
-     * 都不行。包厢（操作员原话「包厢要求服务人员在客人离开前必须完成收款」）与吧台位（裁决未涉及）不加闸。
+     * 未付款订单」；BSM:1025「酒水必须先完成付款才能出品上台」）：散台、卡座本单付清才能出品，没有账单、挂账或只付了一部分都不行；
+     * 第 1168 条：拆出的、并到别桌的账单都算，见 {@link BarPayrollSourceService#paid}。包厢（操作员原话「包厢要求服务人员在客人离开前
+     * 必须完成收款」）与吧台位（裁决未涉及）不加闸。
      */
     private void requirePaidBeforeDelivery(BarOrderRecord order) {
         String tableType = repository.findTableById(order.tableId()).map(BarTableRecord::tableType).orElse(null);
         if (!"loose_table".equals(tableType) && !"card_seat".equals(tableType)) {
             return;
         }
-        List<BarBillRecord> bills = repository.listBillsByOrderIds(List.of(order.id())).stream()
-                .filter(bill -> !"merged".equals(bill.settlementStatus()) && !"void".equals(bill.settlementStatus()))
-                .toList();
-        if (bills.isEmpty() || bills.stream().anyMatch(bill -> !"settled".equals(bill.settlementStatus()))) {
+        if (!payrollSources.paid(order)) {
             throw ApiException.conflict("BAR_ORDER_PAYMENT_REQUIRED", "散台、卡座须下单当场付款，本单账单付清后才能出品");
         }
     }
@@ -1058,8 +1056,7 @@ public class BarOrderService {
         }
         boolean returnToStock = wasDelivered && Boolean.TRUE.equals(actual.returnToStock());
         Instant now = Instant.now();
-        String billId = trimToNull(actual.billId()) == null ? null
-                : billing.liveBillId(trimToNull(actual.billId()), order.id(), Instant.EPOCH, item.amountCent());
+        String billId = trimToNull(actual.billId());
         List<String> evidenceAttachmentIds = safeList(actual.evidenceAttachmentIds());
         String reasonCode = trimToNull(actual.reasonCode());
         // V351：原因码只认字典里的生效码（传了就校验，不论高低价值）。
@@ -1086,12 +1083,13 @@ public class BarOrderService {
             requireVoidDualEvidence(reasonCode, evidenceAttachmentIds);
             // 资金闸不因「先审后行」丢失：账单归属/跨单守卫与「已结账单退酒须持退款高危权限」
             // 提前到申请时校验（纯校验、零副作用），既 fail fast 又不让申请人凭退酒权限绕过退款把关。
-            preflightVoidBill(billId, item);
+            billId = billing.itemReturns().preview(item, billId);
         } else {
             VoidSideEffects effects = applyVoidSideEffects(
                     order, item, reason, actorId, idempotencyKey, returnToStock, billId, evidenceAttachmentIds, now);
             inventoryMovementId = effects.inventoryMovementId();
-            billAdjustmentId = effects.billAdjustmentId();
+            billId = effects.landed().billId();
+            billAdjustmentId = effects.landed().adjustmentId();
             effectsAppliedAt = now;
         }
 
@@ -1241,27 +1239,6 @@ public class BarOrderService {
     }
 
     /**
-     * 先审后行申请时的账单预检（<b>纯校验、零副作用</b>）：账单归属本单（P1-4 跨单守卫）+
-     * 已结账单退酒须持 {@code bar.bill.refund} 高危权限（C4/P1-3 退款把关不因延后生效而丢失）。
-     */
-    private void preflightVoidBill(String billId, BarOrderItemRecord item) {
-        if (billId == null || item.amountCent() <= 0) {
-            return;
-        }
-        BarBillRecord bill = repository.findBillById(billId).orElse(null);
-        if (bill == null) {
-            return;
-        }
-        checkMerchantOwnership(bill.merchantId());
-        if (!billing.billsOrder(bill, item.orderId())) {
-            throw ApiException.conflict("BAR_BILL_ORDER_MISMATCH", "账单与被作废明细的订单不一致");
-        }
-        if ("settled".equals(bill.settlementStatus())) {
-            authorizationService.requirePermission("bar.bill.refund");
-        }
-    }
-
-    /**
      * 退菜退酒副作用统一施加点（库存回补 + 账单减项/退款过账 + 明细标 voided）。
      *
      * <p>两条调用路径共用同一实现，杜绝「即时路径与审批后路径行为漂移」：
@@ -1317,9 +1294,7 @@ public class BarOrderService {
                     null));
         }
 
-        // 资金：从关联账单扣减（结账前减应付 = waiver 类减项；结账后走 refund 冲正——复用既有账单调整路径）。
-        String billAdjustmentId = handleVoidBillAmount(
-                billId, evidenceAttachmentIds, item, reason, actorId, idempotencyKey);
+        BarItemReturnBilling.Landed landed = billing.itemReturns().reduce(item, billId, idempotencyKey, reason, actorId, evidenceAttachmentIds);
 
         // 标记明细已撤单（保留原金额，撤单状态独立列承载，便于审计与聚合）。
         repository.saveOrderItem(new BarOrderItemRecord(
@@ -1348,11 +1323,11 @@ public class BarOrderService {
             BarOrderFulfillment.closeIfFulfilled(repository, traceabilityService, merchantRewards, order, actorId, idempotencyKey, null,
                     List.of(), now);
         }
-        return new VoidSideEffects(inventoryMovementId, billAdjustmentId);
+        return new VoidSideEffects(inventoryMovementId, landed);
     }
 
-    /** 退菜退酒副作用施加结果：本次生成的库存流水 id 与账单调整 id（未生成为 null）。 */
-    private record VoidSideEffects(String inventoryMovementId, String billAdjustmentId) {
+    /** 退菜退酒副作用施加结果：本次生成的库存流水 id（未生成为 null）与减到的账单。 */
+    private record VoidSideEffects(String inventoryMovementId, BarItemReturnBilling.Landed landed) {
     }
 
     /**
@@ -1397,16 +1372,14 @@ public class BarOrderService {
         String inventoryMovementId = current.inventoryMovementId();
         String billAdjustmentId = current.billAdjustmentId();
         Instant effectsAppliedAt = current.effectsAppliedAt();
-        // 第 925 条：提交撤单时没有账单、或那张账单已作废重开、已合入主单的，审批结果落到现在收这笔钱的账单——驳回把开单时没算的这条补回，
-        // 先审后退的通过后从中减掉（没有账单要减的不记账单）。即时撤单通过不再动账，照记原账单。
-        String billId = "approved".equals(decision) && !approvalFirst ? current.billId()
-                : billing.liveBillId(current.billId(), current.orderId(), current.createdAt(), "approved".equals(decision) ? current.amountCent() : 0L);
+        String billId = current.billId();
 
         // 延期项④：驳回 = 该 void 无效 → 对称冲销已施加的库存/账单/退款副作用，恢复 void 前状态。
         // 仅入口处由 status==pending 守卫保证幂等（再次决策被 BAR_ORDER_ITEM_VOID_NOT_PENDING 拦截，不会重复冲销）。
         // V345：approval_first 从未施加副作用 → 无可冲销，驳回只关闭申请。
         if ("rejected".equals(decision) && !approvalFirst) {
-            reverseVoidSideEffects(current, billId, reviewer, now);
+            // 第 925 条：账单已作废重开、已合入主单的，记成加回去的那张。
+            billId = reverseVoidSideEffects(current, reviewer, now);
         }
 
         // V345 A1 先审后行：审批通过才施加库存/账单/明细副作用（此前一律未动，故也从未进过分账）。
@@ -1428,7 +1401,8 @@ public class BarOrderService {
                     order, item, current.reason(), current.requestedByUserId(), current.idempotencyKey(),
                     current.returnToStock(), billId, safeList(current.evidenceAttachmentIds()), now);
             inventoryMovementId = effects.inventoryMovementId();
-            billAdjustmentId = effects.billAdjustmentId();
+            billId = effects.landed().billId();
+            billAdjustmentId = effects.landed().adjustmentId();
             effectsAppliedAt = now;
         }
 
@@ -1444,7 +1418,7 @@ public class BarOrderService {
                 current.wasDelivered(),
                 current.returnToStock(),
                 inventoryMovementId,
-                billId != null || "approved".equals(decision) ? billId : current.billId(),
+                billId,
                 billAdjustmentId,
                 current.reason(),
                 current.requestedByUserId(),
@@ -1461,10 +1435,7 @@ public class BarOrderService {
                 current.highValueThresholdCent(),
                 effectsAppliedAt);
         BarOrderItemVoidRecord saved = repository.saveOrderItemVoid(resolved);
-        // 第十一批 TK-04-b（BSM L823）：已结账单的退品审批结束（通过即退款生效、驳回即确定不退），对本单商户消费奖励对账。
-        if (saved.billId() != null && merchantRewards != null) merchantRewards.reconcileBarBill(saved.billId());
-        // 第十六批第 16 条（ENUM L101）：退品审批结束后按已成功退款额回写账单部分退款／已退款。
-        if (saved.billId() != null && refundStatus != null) refundStatus.refresh(saved.billId());
+        billing.itemReturns().decided(saved);
         // 第十八批 T 段第 157 条 157-R6：经理已批准取消、等这条高价值退品审批的挂起订单，审批决定后重判（已取消或回到已挂起待付款）。
         if (suspensions != null) suspensions.recheckCancel(saved.orderId());
 
@@ -1501,19 +1472,16 @@ public class BarOrderService {
      * <ol>
      *   <li><b>库存</b>：若 void 时回补过库存（returnToStock + 有 inbound 流水）→ 原子扣减相同数量（atomicDecreaseStock）
      *       并落一条 outbound 冲销流水留痕。</li>
-     *   <li><b>账单</b>：若 void 时减过应付（有 billAdjustmentId）→ 把应付金额加回（恢复到 void 前），
-     *       并落一条反向 BillAdjustment（add_back，beforePayable/afterPayable 记录恢复轨迹）。</li>
-     *   <li><b>退款应付</b>：若 void 时为已结账单过账了 refund 应付（原 adjustment 含 arApItemId）→
-     *       过一条对冲应收，使财务退款台账净额归零。</li>
+     *   <li><b>账单与退款应付</b>：见 {@link BarItemReturnBilling#restore}。</li>
      *   <li><b>明细</b>：把 order_item 的 voided 标记/状态恢复为 void 前（清除 voided=true、deliveryStatus 还原）。</li>
      * </ol>
      * 库存扣减幂等与并发由 repository 原子方法 + 行锁保证；不可负库存按既有口径抛 STOCK_INSUFFICIENT。
      */
-    private void reverseVoidSideEffects(BarOrderItemVoidRecord current, String billId, String reviewer, Instant now) {
+    private String reverseVoidSideEffects(BarOrderItemVoidRecord current, String reviewer, Instant now) {
         BarOrderItemRecord item = repository.findOrderItemById(current.orderItemId())
                 .orElseThrow(() -> ApiException.notFound("BAR_ORDER_ITEM_NOT_FOUND", "订单明细不存在或已被删除"));
 
-        // 1) 库存回滚：void 回补过库存 → 重新扣减并落 outbound 冲销流水。
+        // 库存回滚：void 回补过库存 → 重新扣减并落 outbound 冲销流水。
         if (current.returnToStock() && current.inventoryMovementId() != null) {
             BarProductRecord product = repository.findProductById(item.productId())
                     .orElseThrow(() -> ApiException.notFound("BAR_PRODUCT_NOT_FOUND", "酒吧商品不存在或已被删除"));
@@ -1547,94 +1515,9 @@ public class BarOrderService {
             }
         }
 
-        // 2/3) 账单 + 退款应付回滚：void 减过应付 → 加回应付并落反向 adjustment；已结退款过账则对冲。
-        // 261-B12-R1（PGM:303「同时操作以先成功为准」）：先锁账单行再判结账状态，与结账同时发生时按结账后的账单处理。
-        BarBillRecord bill = billId == null ? null : repository.findBillByIdForUpdate(billId).orElse(null);
-        // 第十批 TK-25：驳回退品时留款一并作废（status→reversed，不再计入低消进度与留款余额）；
-        // 应付加回额取 void 当时实际减掉的额（可退部分），不是明细全额；全额留款时无应付可加回。
-        // 第 1107 条：合到别桌收款的，留款记在这张订单自己的账单上，一起找。
-        List<BarBillAdjustmentRecord> voidAdjustments = current.billId() == null ? List.of() : java.util.stream.Stream.concat(
-                        java.util.stream.Stream.of(current.billId()), repository.listBillsByOrderIds(List.of(current.orderId())).stream().map(BarBillRecord::id))
-                .distinct().flatMap(id -> repository.listBillAdjustments(id).stream()).toList();
-        String retainedId = boundedAdjustmentId("bill_adjustment_void_",
-                current.billId() + ":" + item.id() + ":" + current.idempotencyKey() + ":retained");
-        voidAdjustments.stream()
-                .filter(a -> retainedId.equals(a.id()) && "applied".equals(a.status()))
-                .forEach(a -> repository.saveBillAdjustment(new BarBillAdjustmentRecord(a.id(), a.billId(),
-                        a.adjustmentType(), a.amountCent(), a.beforePayableAmountCent(), a.afterPayableAmountCent(),
-                        a.reason(), a.requestedByUserId(), a.approvalRequired(), "reversed", a.idempotencyKey(),
-                        a.evidenceAttachmentIds(), a.arApItemId(), a.snapshotJson(), a.createdAt(), a.refundedAt())));
-        if (bill != null && current.amountCent() > 0 && (current.billAdjustmentId() != null || !billId.equals(current.billId()))) {
-            checkMerchantOwnership(bill.merchantId());
-            // 第 925、1054 条：撤单时没有账单、或那张（含它并入的主单）已作废的，现在这张账单开出时没算这条。
-            boolean leftOut = current.billId() == null || repository.findBillById(current.billId())
-                    .filter(b -> !billing.collecting(b)).isPresent();
-            if (leftOut && !"settled".equals(bill.settlementStatus())) {
-                billing.addRestoredItem(bill, current.orderId(), current.amountCent(), current.idempotencyKey() + ":void_reject", "撤单被驳回，恢复这条消费");
-            } else {
-                String appliedId = leftOut ? null : current.billAdjustmentId();
-                BarBillAdjustmentRecord applied = voidAdjustments.stream()
-                        .filter(a -> a.id().equals(appliedId)).findFirst().orElse(null);
-                if (applied == null || !retainedId.equals(applied.id())) {
-                    long amount = applied != null ? applied.amountCent() : current.amountCent();
-                    long beforePayable = bill.payableAmountCent();
-                    long afterPayable = beforePayable + amount;
-                    boolean settled = "settled".equals(bill.settlementStatus());
+        String billId = billing.itemReturns().restore(current, reviewer);
 
-                    // 反向 adjustment 用独立幂等键（区别于原 void 减项，避开 uq_bar_bill_adjustments_idempotency 唯一索引冲突）。
-                    String reversalIdempotencyKey = current.idempotencyKey() + ":void_reject";
-                    // 已结退款过账冲正：过一条对冲应收，财务退款台账净额归零。
-                    String reversalArApItemId = null;
-                    String reversalAdjustmentId = boundedAdjustmentId("bill_adjustment_void_reject_", bill.id() + ":" + item.id() + ":" + reversalIdempotencyKey);
-                    if (settled) {
-                        BarOrderRecord refundOrder = repository.findOrderById(bill.orderId())
-                                .orElseThrow(() -> ApiException.notFound("BAR_ORDER_NOT_FOUND", "酒吧订单不存在或已被删除"));
-                        // TK-20-R2：原退款若（部分）回冲到了储值卡，先按同额扣回；剩余才是当时挂出的应付，按原额对冲。
-                        long storedValueReversed = receivableLedgerService.reverseStoredValueRefund(
-                                bill, refundOrder, appliedId, reversalIdempotencyKey,
-                                "void rejected: " + current.reason());
-                        long payableAmount = amount - storedValueReversed;
-                        reversalArApItemId = payableAmount <= 0 ? null : receivableLedgerService.reverseRefundPayable(
-                                bill, refundOrder, reversalAdjustmentId, payableAmount,
-                                reversalIdempotencyKey, "void rejected: " + current.reason(),
-                                safeList(current.evidenceAttachmentIds()));
-                    }
-
-                    repository.saveBill(com.complex.platform.bar.BarBillRecords.billWithAmounts(
-                            bill,
-                            bill.subtotalAmountCent(),
-                            bill.discountAmountCent(),
-                            bill.depositDeductAmountCent(),
-                            afterPayable,
-                            bill.paidAmountCent(),
-                            bill.paymentStatus(),
-                            bill.settlementStatus(),
-                            now));
-                    // 当时减的那张未结账单已合入主单的，应付加回主单，反向减项与减项同记在当时那张原账单上（第 1106 条）。
-                    repository.saveBillAdjustment(new BarBillAdjustmentRecord(
-                            reversalAdjustmentId,
-                            settled ? bill.id() : current.billId(),
-                            settled ? "refund_reversal" : "waiver_reversal",
-                            amount,
-                            beforePayable,
-                            afterPayable,
-                            "void rejected, restore bill: " + current.reason(),
-                            reviewer,
-                            true,
-                            "applied",
-                            reversalIdempotencyKey,
-                            safeList(current.evidenceAttachmentIds()),
-                            reversalArApItemId,
-                            billing.sourced(bill, current.orderId(), amount, com.complex.platform.bar.BarBillRecords.billAdjustmentSnapshot(
-                                    bill, afterPayable, bill.paymentStatus(), bill.settlementStatus(), reversalArApItemId)),
-                            now,
-                            settled ? now : null));
-                    billing.resettleCommission(bill);
-                }
-            }
-        }
-
-        // 4) 明细回滚：清除 voided 标记，恢复 void 前出品状态（已出品→delivered，未出品→pending）。
+        // 明细回滚：清除 voided 标记，恢复 void 前出品状态（已出品→delivered，未出品→pending）。
         String restoredDeliveryStatus = current.wasDelivered() ? "delivered" : "pending";
         // V232：撤单回滚——恢复 delivered 保留原送达时刻，恢复 pending 清空(未送达)。
         Instant restoredDeliveredAt = current.wasDelivered() ? item.deliveredAt() : null;
@@ -1658,113 +1541,11 @@ public class BarOrderService {
                 false,
                 item.isGift(),
                 restoredDeliveredAt));
-    }
-
-    /** 退菜退酒资金回退：在关联账单上做减项（未结=waiver 减应付；已结=refund 冲正）；无账单则仅明细取消不动资金。 */
-    private String handleVoidBillAmount(
-            String requestedBillId,
-            List<String> evidenceAttachmentIds,
-            BarOrderItemRecord item,
-            String reason,
-            String actorId,
-            String idempotencyKey
-    ) {
-        String billId = trimToNull(requestedBillId);
-        if (billId == null || item.amountCent() <= 0) {
-            return null;
-        }
-        // 第十八批 AK 段第 261 条 261-B12-R1（PGM:303「同时操作以先成功为准」；结账 BarBillingService.settleBill 同式）：先锁账单行再判结账状态——
-        // 与收银端结账同时发生时等结账提交，按结账后的账单处理（已结即走退款），不把已结账单整行写回未结。
-        BarBillRecord bill = repository.findBillByIdForUpdate(billId).orElse(null);
-        if (bill == null) {
-            return null;
-        }
-        checkMerchantOwnership(bill.merchantId());
-        // P1-4 修复：billId 由客户端提供，此前仅校验同商户、未校验账单归属本订单，可把退款/冲减作用到任意同商户他单账单。
-        if (!billing.billsOrder(bill, item.orderId())) {
-            throw ApiException.conflict("BAR_BILL_ORDER_MISMATCH", "账单与被作废明细的订单不一致");
-        }
-        // 按整件的金额换，留在台上不退的部分也算：主单作废时留款一并撤回，靠份额判各桌还差多少没人收（第 1108 条）。
-        billing.swapShares(bill, item.orderId(), item.amountCent());
-        boolean settled = "settled".equals(bill.settlementStatus());
-        Instant now = Instant.now();
-        // 第十批 TK-25-R1（BSM L1064「退款后该台位累计消费将低于……最低消费的，不退款——该笔金额留在本台位账上，客人可继续点其他产品」；
-        // DEC-R6-04、Q28）：有开台会话归属时按台组低消进度拆可退/留款；留款记 min_spend_retained（不减应付、不出金），
-        // 仍计入低消进度，供后续账单抵用（BarBillingService.createBill）。无会话归属沿用全额退。
-        long retained = repository.findSessionIdByOrderId(item.orderId())
-                .map(sessionId -> item.amountCent() - BarMinSpend.refundableCent(
-                        BarMinSpend.consumedCent(repository, sessionId),
-                        BarMinSpend.thresholdCent(repository, sessionId), item.amountCent()))
-                .orElse(0L);
-        String retainedAdjustmentId = null;
-        if (retained > 0) {
-            retainedAdjustmentId = boundedAdjustmentId("bill_adjustment_void_",
-                    bill.id() + ":" + item.id() + ":" + idempotencyKey + ":retained");
-            repository.saveBillAdjustment(new BarBillAdjustmentRecord(
-                    retainedAdjustmentId, billing.ownBillId(bill, item.orderId()), "min_spend_retained", retained,
-                    bill.payableAmountCent(), bill.payableAmountCent(), "void item retained (min spend): " + reason,
-                    actorId, true, "applied", idempotencyKey + ":retained", evidenceAttachmentIds, null,
-                    com.complex.platform.bar.BarBillRecords.billAdjustmentSnapshot(
-                            bill, bill.payableAmountCent(), bill.paymentStatus(), bill.settlementStatus(), null),
-                    now, null));
-        }
-        long amount = item.amountCent() - retained;
-        if (amount <= 0) {
-            billing.resettleCommission(bill);
-            return retainedAdjustmentId;
-        }
-        long beforePayable = bill.payableAmountCent();
-        long afterPayable = Math.max(0L, beforePayable - amount);
-        String adjustmentType = settled ? "refund" : "waiver";
-        Instant refundedAt = settled ? now : null;
-        // 已结账单退酒资金回退 → finance refund 应付台账（含 DAY_CLOSE_LOCKED 校验在 finance 层强拦截）。
-        String arApItemId = null;
-        if (settled) {
-            // C4/P1-3 修复：退酒触发真实退款（settled→refund）必须额外持「退款」高危权限，与正规退款入口
-            // (applyBillAdjustment refund) 口径一致，堵住凭「退酒」权限绕过退款审批把关的暗道。
-            authorizationService.requirePermission("bar.bill.refund");
-            BarOrderRecord refundOrder = repository.findOrderById(bill.orderId())
-                    .orElseThrow(() -> ApiException.notFound("BAR_ORDER_NOT_FOUND", "酒吧订单不存在或已被删除"));
-            arApItemId = receivableLedgerService.createRefundPayable(
-                    bill, refundOrder,
-                    boundedAdjustmentId("bill_adjustment_void_", bill.id() + ":" + item.id() + ":" + idempotencyKey),
-                    amount, idempotencyKey, reason, evidenceAttachmentIds);
-        }
-        repository.saveBill(com.complex.platform.bar.BarBillRecords.billWithAmounts(
-                bill,
-                bill.subtotalAmountCent(),
-                bill.discountAmountCent(),
-                bill.depositDeductAmountCent(),
-                afterPayable,
-                bill.paidAmountCent(),
-                bill.paymentStatus(),
-                bill.settlementStatus(),
-                now));
-        String adjustmentId = boundedAdjustmentId("bill_adjustment_void_", bill.id() + ":" + item.id() + ":" + idempotencyKey);
-        repository.saveBillAdjustment(new BarBillAdjustmentRecord(
-                adjustmentId,
-                bill.id(),
-                adjustmentType,
-                amount,
-                beforePayable,
-                afterPayable,
-                "void item: " + reason,
-                actorId,
-                true,
-                "applied",
-                idempotencyKey,
-                evidenceAttachmentIds,
-                arApItemId,
-                billing.sourced(bill, item.orderId(), amount, com.complex.platform.bar.BarBillRecords.billAdjustmentSnapshot(
-                        bill, afterPayable, bill.paymentStatus(), bill.settlementStatus(), arApItemId)),
-                now,
-                refundedAt));
-        billing.resettleCommission(bill);
-        return adjustmentId;
+        return billId == null ? current.billId() : billId;
     }
 
     // ponytail: 退菜/调账 id 由长账单id+商品项id无界拼接会溢出 varchar(64);哈希封顶到 前缀+32 保证 <=64 且 collision-safe。
-    private static String boundedAdjustmentId(String prefix, String seed) {
+    static String boundedAdjustmentId(String prefix, String seed) {
         try {
             java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
             String hex = java.util.HexFormat.of().formatHex(

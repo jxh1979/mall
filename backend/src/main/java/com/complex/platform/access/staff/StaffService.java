@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.41
+// 文件版本：V0.42
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -1529,6 +1529,8 @@ public class StaffService {
      * 娱乐平台公司」；决策台账 §25 Q32「正式提成仅用该项计算依赖的最终确认数据」；第十八批裁决 35「酒吧逐店逐日查」）：拨付按（月, 酒吧, 主体）
      * 只落一次，所以本次要结的各组（范围内、金额大于 0）所在酒吧当月每个营业日的「当日订单与核销记录」「当日退款与冲正记录」须已标最终，
      * 否则整次 409 COMMISSION_DATA_NOT_FINAL、一组都不写。
+     * 第 1166 条（BSM:1144「均须分别记录、可分别统计」）：服务点单份额另成一组，来源用 bar_payroll_transfer——份额是代收代付（第 1104 条），
+     * 用 dispatch_commission_transfer 会被费用归集算进酒吧人工。
      */
     private int doCloseCommissionSettlement(String month, String merchantScope, String ownCompany,
                                             java.util.Set<String> projectIds) {
@@ -1559,30 +1561,34 @@ public class StaffService {
             String companyId = (String) row.get("company_id");
             String projectId = (String) row.get("project_id");
             long amountCent = ((Number) row.get("amount_cent")).longValue();
-            // 结算键：(月, 酒吧, 主体) 的确定性摘要，保证台账 id / 单号 / source_id 落在 64 字符内且重放得到同一键。
-            String key = java.util.UUID.nameUUIDFromBytes((month + "|" + merchantId + "|" + companyId)
+            String component = (String) row.get("component");
+            boolean share = "service_share".equals(component);
+            String source = share ? "bar_payroll_transfer" : "dispatch_commission_transfer";
+            // 结算键：(月, 酒吧, 主体) 的确定性摘要，保证台账 id / 单号 / source_id 落在 64 字符内且重放得到同一键；服务点单份额末尾多拼项目。
+            String key = java.util.UUID.nameUUIDFromBytes((month + "|" + merchantId + "|" + companyId + (share ? "|service_share" : ""))
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
             String settlementId = "bcs_" + month + "_" + key;
             String itemId = "arap_dct_" + month + "_" + key;
             if (settled.contains(settlementId)) {
                 continue;
             }
-            var schedule = internalPayDays.schedule("dispatch_commission_transfer", projectId, yearMonth.atDay(1), now);
+            var schedule = internalPayDays.schedule(source, projectId, yearMonth.atDay(1), now);
             boolean inserted = repository.insertCommissionSettlementIfAbsent(new BarCommissionSettlementRecord(
-                    settlementId, month, merchantId, companyId, projectId, amountCent,
+                    settlementId, month, merchantId, companyId, projectId, component, amountCent,
                     ((Number) row.get("calculation_count")).intValue(), ((Number) row.get("staff_count")).intValue(),
                     itemId, schedule.dueDate(), actor, now));
             if (!inserted) {
                 continue;
             }
             var item = new com.complex.platform.finance.ArApItemRecord(
-                    itemId, "ARAP-DCT-" + month + "-" + key, "payable", companyId,
-                    "dispatch_commission_transfer", settlementId, amountCent, 0L, amountCent, "CNY",
-                    schedule.dueDate(), month, "pending_payment", now, now, merchantId, projectId);
+                    itemId, (share ? "ARAP-DSS-" : "ARAP-DCT-") + month + "-" + key, "payable", companyId,
+                    source, settlementId, amountCent, 0L, amountCent, "CNY",
+                    schedule.dueDate(), month, "pending_payment", now, now, merchantId, projectId, null, null,
+                    share ? "派驻服务点单份额拨付" : null);
             financeRepository.appendArApItem(item);
             internalPayDays.record(item, schedule, projectId);
             financeRepository.saveArApItemSource(new com.complex.platform.finance.ArApItemSourceRecord(
-                    "arap_src_" + itemId, itemId, "dispatch_commission_transfer", settlementId, amountCent, now));
+                    "arap_src_" + itemId, itemId, source, settlementId, amountCent, now));
             created++;
         }
         return created;

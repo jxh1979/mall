@@ -1,4 +1,4 @@
-# P1 酒吧账单调整 API 契约 V0.14
+# P1 酒吧账单调整 API 契约 V0.15
 
 ## 1. 文档定位
 
@@ -34,7 +34,7 @@
 |---|---:|---|
 | `idempotencyKey` | 是 | 幂等键，同一账单同一幂等键只允许形成一次调整结果 |
 | `adjustmentType` | 是 | 支持 `service_fee`、`min_spend_top_up`、`on_account` |
-| `amountCent` | 是 | 金额，单位分；服务费必须大于 0，并等于这张订单按仍在收的消费算出来还没收的服务费（第十八批 GE 段第 1108 条）；低消补差须等于本台当前低消差额（大于 0，第十八批 AY 段第 346 条）；挂账必须为 0 |
+| `amountCent` | 是 | 金额，单位分；服务费必须大于 0，并等于这张订单按仍在收的消费算出来还没收的服务费（第十八批 GE 段第 1108 条）；低消补差须等于当前低消差额（大于 0，第十八批 AY 段第 346 条），合过单的是合进来各桌差额的合计（第十八批 GG 段第 1167 条）；挂账必须为 0 |
 | `reason` | 是 | 调整原因，用于运营复盘和审计 |
 | `evidenceAttachmentIds` | 否 | 凭证、截图、审批附件 ID 列表 |
 
@@ -45,7 +45,7 @@
 | 字段 | 说明 |
 |---|---|
 | `id` | 调整记录 ID |
-| `billId` | 被调整账单 ID；已结账单另开补足账单时为新补足账单 ID |
+| `billId` | 被调整账单 ID；已结账单另开补足账单时为新补足账单 ID；合过单的低消补差按桌各记一条、返回第一条，这里是差额那桌的账单 ID，应付加在请求的那张账单上（第十八批 GG 段第 1167 条） |
 | `adjustmentType` | 调整类型 |
 | `amountCent` | 调整金额 |
 | `beforePayableAmountCent` | 调整前账单应付金额 |
@@ -65,7 +65,7 @@
 | 调整类型 | 金额规则 | 账单应付变化 | 支付状态变化 | 结算状态变化 |
 |---|---|---:|---|---|
 | `service_fee` | `amountCent > 0` | `payable += amountCent` | 不变 | 不变 |
-| `min_spend_top_up` | `amountCent` = 本台当前低消差额（> 0） | `payable += amountCent`（另开补足账单时加在新账单上） | 不变 | 不变 |
+| `min_spend_top_up` | `amountCent` = 当前低消差额，合过单的是各桌合计（> 0） | `payable += amountCent`（另开补足账单时加在新账单上） | 不变 | 不变 |
 | `on_account` | `amountCent = 0` | 不变 | `on_account` | `receivable`，并创建 `direction=receivable`、`source_type=bar_bill` 的 AR/AP 台账 |
 
 已 `settled` 的账单不允许调整；唯一例外是 `min_spend_top_up`：账单所在开台会话仍开台且有低消差额的，在本单另开一张补足账单（台位取会话当前台位，不计服务费、不抵留款，同一幂等键重复提交返回同一结果），会话已关台或无会话归属的照旧 409 `BAR_BILL_NOT_ADJUSTABLE`（第十八批 AY 段第 342 条）。部分支付、未支付、挂账前状态允许按上述规则调整。账单已经处于 `payment_status=on_account` 或 `settlement_status=receivable` 后，不允许使用新的幂等键再次挂账，避免重复生成应收台账；同一账单同一幂等键重复提交仍返回同一结果。
@@ -77,7 +77,7 @@
 | `VALIDATION_FAILED` | 请求体为空、幂等键缺失、必填字段缺失、金额不合法、调整类型不支持 |
 | `BAR_BILL_NOT_FOUND` | 账单不存在 |
 | `BAR_BILL_NOT_ADJUSTABLE` | 账单已结清，不能再调整（低消补差在所在开台会话仍开台时另开补足账单，不报此码） |
-| `BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH` | 低消补差金额不等于本台当前低消差额，应付不变（第十八批 AY 段第 346 条） |
+| `BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH` | 低消补差金额不等于当前低消差额（合过单的是各桌合计），应付不变（第十八批 AY 段第 346 条、第十八批 GG 段第 1167 条） |
 | `BAR_SERVICE_FEE_RULE_MISMATCH` | 服务费金额不等于这张订单还没收的服务费（409，第十八批 GE 段第 1108 条） |
 | `BAR_BILL_ALREADY_ON_ACCOUNT` | 账单已挂账或已进入应收状态，不能再次挂账 |
 

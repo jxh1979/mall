@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -142,9 +142,12 @@ class BarCommissionSnapshotProdHttpTests {
         String changed = configure("sales", 2123);
         String bill = send("orders/" + order + "/bill",Map.of()).path("id").asText();
         String split = send("bills/" + bill + "/split",Map.of("split_amount_cent",1000,"reason","分开付款")).path("generated_bill_id").asText();
-        for (String id : List.of(bill,split)) {
+        // 第 1169 条：两张各点两次，6600 分得 1142 分、1000 分得 173 分，合计仍是整单的 1315 分。
+        for (String id : List.of(bill,split,bill,split)) {
             assertThat(send("bills/" + id + "/commissions/calculate", Map.of()).path("commission_rate_bp").asInt()).isEqualTo(1730);
         }
+        assertThat(jdbc.queryForList("SELECT commission_amount_cent FROM bar_commission_calculations WHERE bill_id IN (?,?) ORDER BY 1",
+                Long.class,bill,split)).containsExactly(173L,1142L);
         String next = order();
         String newBill = send("orders/" + next + "/bill",Map.of()).path("id").asText();
         assertThat(send("bills/" + newBill + "/commissions/calculate",Map.of()).path("commission_rate_bp").asInt()).isEqualTo(2123);
@@ -252,6 +255,32 @@ class BarCommissionSnapshotProdHttpTests {
         assertThat(commission(bill)).isZero();
         assertThat(jdbc.queryForObject("SELECT commission_amount_cent FROM bar_commission_calculations WHERE bill_id=?",
                 Long.class, bill)).isEqualTo(1315L);
+    }
+
+    /**
+     * 第 1166 条。原月只拨过服务点单份额 400 元、提成还没拨的，提成 13.15 元重结成 11.42 元不挂差额，月结照 11.42 元出（改前误挂 1.73 元应收）；
+     * 提成拨过以后再重结，只挂一笔差额。
+     */
+    @Test
+    void aSettledServiceShareDoesNotCountAsATransferredCommission() throws Exception {
+        open();
+        String bill = settledBill(order());
+        dispatched();
+        String month = java.time.YearMonth.from(days.barBillBusinessDate(bill)).toString();
+        settlement("service_share", month, 40_000);
+        refund(bill, "goods", 1000);
+        assertThat(transfers("receivable", month)).isEmpty();
+        assertThat(staffRows.aggregateDispatchedCommissions(month)).filteredOn(row -> merchant.equals(row.get("merchant_id")))
+                .extracting(row -> ((Number) row.get("amount_cent")).longValue()).containsExactly(1142L);
+        settlement("bar_commission", month, 1142);
+        refund(bill, "goods", 600);
+        assertThat(transfers("receivable", month)).containsExactly(104L);
+    }
+
+    private void settlement(String component, String month, long cent) {
+        jdbc.update("INSERT INTO bar_commission_settlements(id,month,merchant_id,company_id,project_id,component,amount_cent,calculation_count,"
+                + "staff_count,due_date,created_at) VALUES(?,?,?,?,?,?,?,1,1,CURRENT_DATE,clock_timestamp())",
+                component+"_"+seq,month,merchant,"company_"+seq,project,component,cent);
     }
 
     /** 第 819 条。退品驳回把退款冲销后，提成按恢复的收入补回。 */

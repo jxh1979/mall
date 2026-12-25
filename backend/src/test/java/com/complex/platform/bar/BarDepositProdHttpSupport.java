@@ -1,10 +1,13 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.support.AdmissionReviewFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -23,6 +26,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -153,6 +157,11 @@ abstract class BarDepositProdHttpSupport {
         return java.util.Arrays.stream(bottles).filter(n -> n > 0).mapToObj(n -> Map.<String, Object>of("product_id", wine, "quantity", n)).toList();
     }
 
+    /** 这个综合体不配收费规则，包厢按出厂 10% 收服务费。 */
+    void chargeTenPercent() {
+        jdbc.update("DELETE FROM bar_payroll_rules WHERE project_id = ?", project);
+    }
+
     // ---------- 收银 ----------
 
     String order(String table, int bottles) throws Exception {
@@ -165,9 +174,23 @@ abstract class BarDepositProdHttpSupport {
     }
 
     void settle(String bill, long amountCent) throws Exception {
+        ok(requestSettle(bill, amountCent));
+    }
+
+    MockHttpServletResponse requestSettle(String bill, long amountCent) throws Exception {
         String key = key("settle");
-        ok(send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key,
-                "settlement_amount_cent", amountCent, "payment_channel", "cash")));
+        return send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key,
+                "settlement_amount_cent", amountCent, "payment_channel", "cash"));
+    }
+
+    /** 补足低消差额，返回补足记录。 */
+    JsonNode topUp(String bill, long amountCent) throws Exception {
+        return ok(requestTopUp(bill, amountCent, key("top-up")));
+    }
+
+    MockHttpServletResponse requestTopUp(String bill, long amountCent, String key) throws Exception {
+        return send(clerk, "/api/v1/bar/bills/" + bill + "/adjustments", Map.of("idempotency_key", key, "adjustment_type", "min_spend_top_up",
+                "amount_cent", amountCent, "reason", "结账补足低消差额"));
     }
 
     /** 把这笔定金改成现金付的。 */
@@ -207,9 +230,12 @@ abstract class BarDepositProdHttpSupport {
                 Map.of("idempotency_key", key("bill-merge"), "merged_bill_id", secondary, "reason", "客人要求合并结账")));
     }
 
-    /** 子单账单号取提交编号的前 6 位作后缀，同一张账单拆几次时编号开头要不同。 */
     String split(String bill, long amountCent) throws Exception {
-        return ok(send(clerk, "/api/v1/bar/bills/" + bill + "/split", Map.of("idempotency_key", seq.incrementAndGet() + key("-split"), "split_amount_cent", amountCent,
+        return split(bill, amountCent, key("split"));
+    }
+
+    String split(String bill, long amountCent, String key) throws Exception {
+        return ok(send(clerk, "/api/v1/bar/bills/" + bill + "/split", Map.of("idempotency_key", key, "split_amount_cent", amountCent,
                 "reason", "客人分开付款"))).path("generated_bill_id").asText();
     }
 
@@ -222,6 +248,32 @@ abstract class BarDepositProdHttpSupport {
         ok(send(clerk, "/api/v1/bar/table-sessions/" + primary.session() + "/merge", Map.of("idempotency_key", key("table-merge"),
                 "merged_session_id", merged.session(), "reason", "两桌拼在一起", "primary_session_version", version(primary.session()),
                 "merged_session_version", version(merged.session()))));
+    }
+
+    /** 店员本人在岗、包厢区此刻有班次。 */
+    void onDuty() {
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,"
+                + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active','employed',false,now(),now()) ON CONFLICT DO NOTHING",
+                "pro_dep_" + s, project, bar, clerkId, "当班服务员" + s, company);
+        jdbc.update("INSERT INTO staff_shift_schedules(id,user_id,work_date,start_at,end_at,point_space_ids,created_by,project_id)"
+                + " VALUES(?,?,current_date,now() - interval '2 hours',now() + interval '4 hours',jsonb_build_array(?::text),?,?) ON CONFLICT DO NOTHING",
+                "sft_dep_" + s, clerkId, space, clerkId, project);
+    }
+
+    /** 把本店的服务收入挪到前月（当月没结束不能月结），办一次报酬月结，返回这次每张账单的结果。 */
+    JsonNode monthlyServicePay() throws Exception {
+        LocalDate month = LocalDate.now(LocalZone.ID).withDayOfMonth(1).minusMonths(2);
+        jdbc.update("UPDATE bar_payroll_bill_components SET business_date = ? WHERE merchant_id = ?", month, bar);
+        RequestPostProcessor payroll = web.staff("usr_dep_pay_" + s, "staff", project, bar, "bar.payroll.manage");
+        return ok(send(payroll, "/api/v1/bar/payroll-runs/close", Map.of("idempotency_key", key("month"), "project_id", project, "merchant_id", bar,
+                "month", month.toString().substring(0, 7))));
+    }
+
+    /** 后台「转台」：接手服务员为本酒吧在岗、目标台位点位此刻有班次的员工。 */
+    void transfer(String session, String target) throws Exception {
+        onDuty();
+        ok(send(clerk, "/api/v1/bar/table-sessions/" + session + "/transfer", Map.of("idempotency_key", key("transfer"),
+                "target_table_id", target, "target_service_staff_id", clerkId, "reason", "客人换大台", "session_version", version(session))));
     }
 
     MockHttpServletResponse close(String session) throws Exception {
@@ -259,11 +311,22 @@ abstract class BarDepositProdHttpSupport {
                         Map.of("source_bill_id", line.getKey(), "component_type", "goods", "amount_cent", line.getValue())).toList()));
     }
 
-    /** 退掉订单里那行 bottles 瓶的干红，钱算在 bill 上；返回撤单编号。 */
+    /** 退掉订单里那行 bottles 瓶的干红，先减 bill 那张（空＝不选账单）；返回撤单编号。 */
     String voidLine(String order, String bill, int bottles) throws Exception {
-        return reviewed("/api/v1/bar/orders/" + order + "/void-item", "bar.order_item_void", Map.of("idempotency_key", key("void"),
+        Map<String, Object> body = new LinkedHashMap<>(Map.of("idempotency_key", key("void"),
                 "order_item_id", jdbc.queryForObject("SELECT id FROM bar_order_items WHERE order_id = ? AND quantity = ?", String.class, order, bottles),
-                "reason", "客人退掉未上的酒", "return_to_stock", false, "bill_id", bill)).path("id").asText();
+                "reason", "客人退掉未上的酒", "return_to_stock", false));
+        if (bill != null) {
+            body.put("bill_id", bill);
+        }
+        return reviewed("/api/v1/bar/orders/" + order + "/void-item", "bar.order_item_void", body).path("id").asText();
+    }
+
+    String upload(String name, String contentType) throws Exception {
+        return ok(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
+                .file(new MockMultipartFile("file", name, contentType, "现场证据".getBytes(StandardCharsets.UTF_8)))
+                .param("business_type", "bar_order_item_void").param("attachment_role", contentType.startsWith("video") ? "video" : "photo")
+                .with(clerk)).andReturn().getResponse()).path("id").asText();
     }
 
     void rejectVoid(String request) throws Exception {
@@ -302,6 +365,32 @@ abstract class BarDepositProdHttpSupport {
 
     // ---------- 断言 ----------
 
+    /** 本店还在收的各张账单应付合计。 */
+    long collected() {
+        return jdbc.queryForObject("SELECT sum(payable_amount_cent) FROM bar_bills WHERE bar_id = ? AND settlement_status NOT IN ('void', 'merged')",
+                Long.class, bar);
+    }
+
+    /** 本店挂出的退款应付合计（不含订台定金）。 */
+    long refundDue() {
+        return jdbc.queryForObject("SELECT COALESCE(sum(amount_cent), 0) FROM ar_ap_items WHERE merchant_id = ? AND direction = 'payable'"
+                + " AND source_type = 'refund'", Long.class, bar);
+    }
+
+    /** 每张原账单名下的留款。 */
+    Map<String, Long> retained() {
+        return applied("min_spend_retained");
+    }
+
+    /** 每张账单名下 type 这一类调整的合计。 */
+    Map<String, Long> applied(String type) {
+        Map<String, Long> kept = new java.util.TreeMap<>();
+        jdbc.query("SELECT a.bill_id, sum(a.amount_cent) AS amount FROM bar_bill_adjustments a JOIN bar_bills b ON b.id = a.bill_id"
+                + " WHERE b.bar_id = ? AND a.adjustment_type = ? AND a.status = 'applied' GROUP BY a.bill_id",
+                rs -> { kept.put(rs.getString("bill_id"), rs.getLong("amount")); }, bar, type);
+        return kept;
+    }
+
     Map<String, Object> deposit(String reservation) {
         return jdbc.queryForMap("SELECT deposit_status, deposit_settlement, deposit_channel, customer_id FROM bar_reservations WHERE id = ?", reservation);
     }
@@ -313,6 +402,17 @@ abstract class BarDepositProdHttpSupport {
     /** 达标原路退款应付的笔数（一笔定金至多一笔）。 */
     int refundPayables(String reservation) {
         return jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type = 'bar_deposit_refund' AND source_id = ?", Integer.class, reservation);
+    }
+
+    /** 订单列表里这张订单的（唯一）账单摘要。 */
+    JsonNode listed(String order) throws Exception {
+        JsonNode orders = ok(mockMvc.perform(get("/api/v1/bar/orders").with(clerk)).andReturn().getResponse()).path("items");
+        for (JsonNode row : orders) {
+            if (order.equals(row.path("id").asText())) {
+                return row.path("bills").path(0);
+            }
+        }
+        throw new AssertionError("订单列表里没有这张订单");
     }
 
     int audits(String event, String reservation) {

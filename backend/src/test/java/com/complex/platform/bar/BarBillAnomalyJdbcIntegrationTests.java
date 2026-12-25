@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -368,9 +368,11 @@ class BarBillAnomalyJdbcIntegrationTests {
      * 第十八批 AQ 段第 242 条 242-R1（第十八批裁决 46「凡判断是否在派驻期内都按酒吧营业日：结束日当天的夜班过零点后、到营业日结束前仍算派驻期内。
      * ……派驻提成归集也改按计提时所属营业日。」）：派驻结束日当晚过零点后、营业日结束前计提的提成已随月结拨付所属主体，账单作废并冲正时
      * 同样向所属主体追加应收冲回（派驻期按计提时点所属该酒吧营业日判，与月结归集同口径）。
+     * 第 1166 条：该月只拨过服务点单份额、45 元提成还没拨的，作废时没有可追回的，不挂应收（改前误挂 45 元）。
      */
-    @Test
-    void voidReversedReversesDispatchCommissionAccruedAfterMidnightOfLastDispatchDay() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"bar_commission", "service_share"})
+    void voidReversedReversesDispatchCommissionAccruedAfterMidnightOfLastDispatchDay(String transferred) throws Exception {
         String bill = deliveredBill(memberWithCard());
         call(cashier, bill + "/settle", "{\"payment_id\":\"pcs_%s\",\"payment_channel\":\"cash\",\"idempotency_key\":\"scs_%s\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.payment_status").value("paid"));
@@ -386,10 +388,10 @@ class BarBillAnomalyJdbcIntegrationTests {
         jdbc.update("INSERT INTO staff_dispatch_records(id,user_id,company_id,merchant_id,project_id,start_date,end_date,status)"
                 + " VALUES(?,'bba_sales',?,?,?,?,?,'ended')", "bba_dsp_" + suffix, company, merchant, project,
                 java.sql.Date.valueOf(day.minusDays(30)), java.sql.Date.valueOf(day.minusDays(1)));
-        // 本月提成已月结拨付所属主体（月结在作废之前、在计提之后）。
-        jdbc.update("INSERT INTO bar_commission_settlements(id,month,merchant_id,company_id,project_id,amount_cent,calculation_count,staff_count,"
-                + "due_date,created_at) VALUES(?,?,?,?,?,4500,1,1,?,clock_timestamp())", "bcs_bba_" + suffix,
-                java.time.YearMonth.from(businessDays.barBillBusinessDate(bill)).toString(), merchant, company, project,
+        // 本月已月结拨付所属主体（月结在作废之前、在计提之后）。
+        jdbc.update("INSERT INTO bar_commission_settlements(id,month,merchant_id,company_id,project_id,component,amount_cent,calculation_count,staff_count,"
+                + "due_date,created_at) VALUES(?,?,?,?,?,?,4500,1,1,?,clock_timestamp())", "bcs_bba_" + suffix,
+                java.time.YearMonth.from(businessDays.barBillBusinessDate(bill)).toString(), merchant, company, project, transferred,
                 java.sql.Date.valueOf(day.plusDays(10)));
 
         call(cashier, bill + "/anomaly", "{\"reason\":\"客人称整单不是本桌消费\",\"idempotency_key\":\"rv_%s\"}").andExpect(status().isOk());
@@ -399,8 +401,8 @@ class BarBillAnomalyJdbcIntegrationTests {
 
         assertThat(jdbc.queryForList("SELECT direction, counterparty_id, amount_cent, status FROM ar_ap_items"
                 + " WHERE source_type='dispatch_commission_transfer' AND source_id=?", commission))
-                .containsExactly(Map.of("direction", "receivable", "counterparty_id", company, "amount_cent", 4_500L,
-                        "status", "pending_collection"));
+                .isEqualTo("service_share".equals(transferred) ? List.of() : List.of(Map.of("direction", "receivable", "counterparty_id", company,
+                        "amount_cent", 4_500L, "status", "pending_collection")));
     }
 
     /** 本商户会员及其本商户储值卡（余额 8000）；商户入册，配全国参数与酒吧业态积分（每 10 元 1 分）、成长值（每 1 元 1 点）规则。 */

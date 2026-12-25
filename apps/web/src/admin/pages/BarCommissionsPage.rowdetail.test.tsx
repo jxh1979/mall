@@ -40,8 +40,8 @@ describe("BarCommissionsPage 行明细抽屉 + 零英文", () => {
 
   it("点提成行 → 抽屉含金额/比例/状态（中文）与中文时间，Esc 关闭", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("bar-commission-row-ord-1")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("bar-commission-row-ord-1"));
+    await waitFor(() => expect(screen.getByTestId("bar-commission-row-bill-1")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("bar-commission-row-bill-1"));
     const drawer = screen.getByTestId("row-detail-drawer");
     expect(drawer.textContent).toContain("¥200.00");
     // 计提比例读台账真实落库值（本例 2000bp=20%），不是页面写死的 15%。
@@ -57,14 +57,16 @@ describe("BarCommissionsPage 行明细抽屉 + 零英文", () => {
 
   it("点行内单选按钮不打开抽屉（stopPropagation）", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("bar-commission-select-ord-1")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("bar-commission-select-ord-1"));
+    await waitFor(() => expect(screen.getByTestId("bar-commission-select-bill-1")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("bar-commission-select-bill-1"));
     expect(screen.queryByTestId("row-detail-drawer")).toBeNull();
   });
 
   it("表格时间列渲染中文（无 ISO 时间戳漏出）", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("bar-commissions-table")).toBeTruthy());
+    // 还没开账单的订单仍占一行。
+    expect(screen.getByTestId("bar-commission-row-ord-2")).toBeTruthy();
     const table = screen.getByTestId("bar-commissions-table").textContent ?? "";
     expect(table).toContain("2026年7月5日");
     expect(table).not.toContain("2026-07-05T");

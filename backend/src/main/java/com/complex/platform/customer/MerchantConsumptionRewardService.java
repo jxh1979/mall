@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -148,7 +148,7 @@ public class MerchantConsumptionRewardService {
         Reward r = locked(id);
         if (!"pending".equals(r.status()) || at.isBefore(r.availableAt())) return false;
         if (BAR_BILL.equals(r.sourceType())) {
-            if (barRefundPending(r.sourceId())) return false;
+            if (barRefundPending(r.sourceId()) || returnAwaitingApproval(r.sourceId())) return false;
             r = reconcile(r, at);
             if (!"pending".equals(r.status())) return false;
         }
@@ -227,18 +227,33 @@ public class MerchantConsumptionRewardService {
     }
 
     /**
-     * 退品待审核，或退款已生效但应付尚未实际退出（含失败仍需办理）；驳回的退品不算。
+     * 退品待审核，或退款已生效但应付尚未实际退出（含失败仍需办理）；驳回的退品不算。一次退品可以减几张账单，按撤单键认（第 1170 条）。
      * 第十七批（操作员裁决补充第 1 条「作废时……冲回已发积分、成长值」）：异常账单作废并冲正的不等退款退出，作废即全额冲回（有效消费按 0）。
      */
     private boolean barRefundPending(String billId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
             SELECT b.payment_status <> 'void' AND (
                 EXISTS (SELECT 1 FROM bar_order_item_voids v WHERE v.bill_id = b.id AND v.status = 'pending')
+                OR EXISTS (SELECT 1 FROM bar_bill_adjustments a JOIN bar_order_item_voids v ON v.idempotency_key = a.idempotency_key
+                            WHERE a.bill_id = b.id AND starts_with(a.id, 'bill_adjustment_void_') AND v.merchant_id = b.merchant_id AND v.status = 'pending')
                 OR EXISTS (SELECT 1 FROM bar_bill_adjustments a JOIN ar_ap_items x ON x.id = a.ar_ap_item_id
                             WHERE a.bill_id = b.id AND a.adjustment_type = 'refund' AND a.status = 'applied' AND x.status <> 'settled'
-                              AND NOT EXISTS (SELECT 1 FROM bar_order_item_voids v WHERE v.bill_adjustment_id = a.id AND v.status = 'rejected')))
+                              AND NOT (starts_with(a.id, 'bill_adjustment_void_') AND EXISTS (SELECT 1 FROM bar_order_item_voids v
+                                        WHERE v.idempotency_key = a.idempotency_key AND v.merchant_id = b.merchant_id AND v.status = 'rejected'))))
             FROM bar_bills b WHERE b.id = ?
             """, Boolean.class, billId));
+    }
+
+    /**
+     * 第 1170 条：先审后退的退品待审时还没有减项，收着这张订单的钱的账单都先等。只拦转为可用、不并进 barRefundPending：
+     * 审完只对减过的账单对账，待审期间到账的别的退款要是也跳过冲回，就没人再冲了。
+     */
+    private boolean returnAwaitingApproval(String billId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM bar_order_item_voids v JOIN bar_bills s ON s.order_id = v.order_id
+                LEFT JOIN bar_payroll_collection_links l ON l.source_bill_id = s.id AND l.active
+                WHERE v.status = 'pending' AND v.approval_mode = 'approval_first' AND (s.id = ? OR l.collection_bill_id = ?))
+            """, Boolean.class, billId, billId));
     }
 
     private Reward reconcile(Reward r, Instant at) {

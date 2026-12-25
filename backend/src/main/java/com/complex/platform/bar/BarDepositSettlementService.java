@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.evidence.AuditEventService;
 import java.time.Instant;
@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
@@ -51,6 +50,10 @@ public class BarDepositSettlementService {
     @org.springframework.context.annotation.Lazy
     BarOrderSuspensionService suspensions;
 
+    // 第 1168 条：一桌付没付清、一张账单收着哪几桌的钱。单测手工置位。
+    @org.springframework.beans.factory.annotation.Autowired
+    BarPayrollSourceService payrollSources;
+
     /** 台组进度达到合计阈值、应付款全部付清且没有转坏账的账单时，把链内（含整体转台前旧链）仍为已支付待判的定金逐笔原路退回；已处置的跳过。 */
     public void evaluate(String sessionId) {
         if (sessionId == null) {
@@ -74,9 +77,10 @@ public class BarDepositSettlementService {
         }
     }
 
-    /** 账单结清后的触发入口：本单与一路并进它的副单，各自所在台组逐个重判（副单可能来自别的台）。 */
-    void onBillSettled(String billId) {
-        List<String> billIds = new ArrayList<>(List.of(billId));
+    /** 账单结清后的触发入口：本单、它收着钱的各张原账单（合过又拆的子单会收着别桌的），与一路并进来的副单，各自所在台组逐个重判。 */
+    void onBillSettled(BarBillRecord bill) {
+        List<String> billIds = new ArrayList<>(List.of(bill.id()));
+        billIds.addAll(payrollSources.shares(bill).keySet());
         for (int i = 0; i < billIds.size(); i++) {
             String primary = billIds.get(i);
             repository.listBillOperations(primary).stream()
@@ -126,17 +130,14 @@ public class BarDepositSettlementService {
     }
 
     /**
-     * 台组全部应付款已付清：每张有消费的订单都开了账单，账单都已结清或作废；并单的看它最终并入的主单，挂账、挂单、只付一部分都不算。
+     * 台组全部应付款已付清：没有哪张账单还欠着台组的钱（{@link BarPayrollSourceService#owed}），有消费的订单都付清了，挂账、挂单、只付一部分都不算。
      * 营业中账单作废、还没重开的算没付清；关台时会话已关，才按作废算清。
      */
     private boolean allSettled(String sessionId) {
         boolean open = repository.findTableSessionById(BarMinSpend.rootSessionId(repository, sessionId))
                 .filter(root -> "open".equals(root.status())).isPresent();
-        Predicate<String> uncollected = open
-                ? id -> hasConsumption(id) && bills(List.of(id)).stream().noneMatch(bill -> "settled".equals(bill.settlementStatus()))
-                : this::unbilled;
-        return familyOrderIds(sessionId).stream().noneMatch(uncollected)
-                && familyBills(sessionId).stream().allMatch(bill -> List.of("settled", "void", "merged").contains(bill.settlementStatus()));
+        return familyOrderIds(sessionId).stream().noneMatch(id -> open && hasConsumption(id)
+                ? !payrollSources.paid(repository.findOrderById(id).orElseThrow()) : payrollSources.owed(id) || unbilled(id));
     }
 
     /** 台组有账单（含并入的主单）已转坏账：组内还没处置的定金都冻结。 */
@@ -153,13 +154,9 @@ public class BarDepositSettlementService {
                 repository.familySessionIds(BarMinSpend.rootSessionId(repository, sessionId), true));
     }
 
-    private List<BarBillRecord> familyBills(String sessionId) {
-        return bills(familyOrderIds(sessionId));
-    }
-
     /** 各单的账单；并单的连同它一路并入的主单（可能在别的台）。 */
-    private List<BarBillRecord> bills(List<String> orderIds) {
-        return repository.listBillsByOrderIds(orderIds).stream()
+    private List<BarBillRecord> familyBills(String sessionId) {
+        return repository.listBillsByOrderIds(familyOrderIds(sessionId)).stream()
                 .flatMap(bill -> Stream.iterate(bill, Objects::nonNull, this::mergedInto)).distinct().toList();
     }
 

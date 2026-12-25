@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -213,7 +213,7 @@ public class BarBillAnomalyService {
                       JOIN bar_bills b ON b.id = c.bill_id
                       JOIN staff_dispatch_records d ON d.user_id = c.sales_staff_id AND d.merchant_id = COALESCE(b.merchant_id, b.bar_id)
                        AND d.start_date <= CAST(? AS date) AND (d.end_date IS NULL OR d.end_date >= CAST(? AS date))
-                      JOIN bar_commission_settlements s ON s.month = ?
+                      JOIN bar_commission_settlements s ON s.month = ? AND s.component = 'bar_commission'
                        AND s.merchant_id = COALESCE(b.merchant_id, b.bar_id) AND s.company_id = d.company_id AND s.created_at >= c.created_at
                      WHERE c.id = ?""", accrual[1], accrual[1], month.toString(), accrual[0])) {
                 String commission = (String) row.get("id");

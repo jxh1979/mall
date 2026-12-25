@@ -29,7 +29,7 @@ const TEXT = {
   orderNo: "订单号",
   table: "卡座",
   bill: "账单",
-  amount: "消费额",
+  amount: "订单消费额",
   sellerRole: "销售角色",
   rate: "计提比例",
   status: "状态",
@@ -69,24 +69,41 @@ function sellerLabel(order: BarOrderRow | undefined) {
   return order ? salesRoleLabel(order) : "-";
 }
 
+// 第十八批 I 段 86-R4（BSM 第 1070 行「自来客不产生销售提成」）：非销售费率只计有销售归属、归属人不是销售岗的单；没有销售归属的单不计提成。
+const isNonSalesOrder = (order: BarOrderRow) => Boolean(order.salesStaffId) && !isSalesOrder(order);
+
+// 第 1169 条（BSM:1071「一张账单的提成只计一次」）：提成按账单计，拆出的和原单各占一行，作废的不列；没有可用账单的订单留一行。
+type CommissionRow = BarOrderRow & { orderId: string };
+function commissionRows(order: BarOrderRow): CommissionRow[] {
+  const bills = (order.bills ?? []).filter((bill) => bill.status !== "void");
+  return (bills.length ? bills : [undefined]).map((bill) => ({ ...order, id: bill?.id ?? order.id, orderId: order.id, bills: bill ? [bill] : [] }));
+}
+
 export function BarCommissionsPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
   const [orders, setOrders] = React.useState<BarOrderRow[]>([]);
-  const { selectedId: selectedOrderId, setSelectedId: setSelectedOrderId, selected: selectedOrder } = useSelectedRow(orders);
   const [formError, setFormError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [kpiFocus, setKpiFocus] = React.useState<KpiTarget | null>(readKpiFocusFromUrl);
+  // 聚焦时对提成表做客户端筛选：sales=销售岗归属、non_sales=其余；仅过滤已加载内存数组，不发后端查询。
+  const visibleOrders = React.useMemo(() => (kpiFocus === "sales"
+    ? orders.filter((order) => isSalesOrder(order))
+    : kpiFocus === "non_sales"
+      ? orders.filter(isNonSalesOrder)
+      : orders), [orders, kpiFocus]);
+  const rows = React.useMemo(() => visibleOrders.flatMap(commissionRows), [visibleOrders]);
+  const { setSelectedId, selected: selectedRow } = useSelectedRow(rows);
   // 行明细抽屉：整行可点 → 该提成单完整字段（角色/比例/状态中文·金额¥·时间中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
-  function openCommissionDetail(order: BarOrderRow) {
+  function openCommissionDetail(order: CommissionRow) {
     const rowBill = firstBill(order);
     setDetail({
-      title: `提成单明细 · ${order.id}`,
+      title: `提成单明细 · ${order.orderId}`,
       fields: [
-        { label: "订单号", value: order.id },
+        { label: "订单号", value: order.orderId },
         { label: "卡座", value: order.tableId ?? "—" },
         { label: "账单", value: rowBill?.id ?? "—" },
-        { label: "消费额", value: formatAmount(order.totalAmountCent ?? order.totalAmount) },
+        { label: TEXT.amount, value: formatAmount(order.totalAmountCent ?? order.totalAmount) },
         { label: "销售角色", value: sellerLabel(order) },
         { label: "计提比例", value: commissionRate(order) },
         { label: "状态", value: formatBusinessStatus(rowBill?.status ?? order.status) },
@@ -127,10 +144,8 @@ export function BarCommissionsPage({ api, setActionResult, setGlobalError, effec
   );
 
 
-  const billId = firstBillId(selectedOrder);
+  const billId = firstBillId(selectedRow);
   const salesOrders = orders.filter((order) => isSalesOrder(order)).length;
-  // 第十八批 I 段 86-R4（BSM 第 1070 行「自来客不产生销售提成」）：非销售费率只计有销售归属、归属人不是销售岗的单；没有销售归属的单不计提成。
-  const isNonSalesOrder = (order: BarOrderRow) => Boolean(order.salesStaffId) && !isSalesOrder(order);
   const nonSalesOrders = orders.filter(isNonSalesOrder).length;
   // 列表接口返回 totalAmountCent（旧 totalAmount 字段兼容保留）：此前读幽灵字段恒为 0。
   const totalAmount = orders.reduce((sum, order) => sum + Number(order.totalAmountCent ?? order.totalAmount ?? 0), 0);
@@ -141,15 +156,9 @@ export function BarCommissionsPage({ api, setActionResult, setGlobalError, effec
   const orderAmountKpi = useMetricKpiValue(api, "bar.order_amount", {});
   const orderCountDisplay = orderCountKpi.status === "ready" && orderCountKpi.value !== null ? orderCountKpi.value : orders.length;
   const orderAmountDisplay = orderAmountKpi.status === "ready" && orderAmountKpi.value !== null ? orderAmountKpi.value : totalAmount;
-  // 聚焦时对提成表做客户端筛选：sales=销售岗归属、non_sales=其余；仅过滤已加载内存数组，不发后端查询。
-  const visibleOrders = kpiFocus === "sales"
-    ? orders.filter((order) => isSalesOrder(order))
-    : kpiFocus === "non_sales"
-      ? orders.filter(isNonSalesOrder)
-      : orders;
 
   async function calculateCommission() {
-    if (!selectedOrder || !billId) {
+    if (!selectedRow || !billId) {
       setFormError(TEXT.noBill);
       return;
     }
@@ -161,13 +170,13 @@ export function BarCommissionsPage({ api, setActionResult, setGlobalError, effec
     setGlobalError(null);
     try {
       const result = await api.post(`/api/v1/bar/bills/${billId}/commissions/calculate`, requestBody);
-      setActionResult({ action: "bar_commission_calculated", orderId: selectedOrder.id, billId, requestBody, result });
+      setActionResult({ action: "bar_commission_calculated", orderId: selectedRow.orderId, billId, requestBody, result });
       await reload();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : TEXT.actionFailed;
       setFormError(message);
       setGlobalError(message);
-      setActionResult({ action: "bar_commission_calculated", orderId: selectedOrder.id, billId, status: "failed", message });
+      setActionResult({ action: "bar_commission_calculated", orderId: selectedRow.orderId, billId, status: "failed", message });
     } finally {
       setSubmitting(false);
     }
@@ -189,7 +198,7 @@ export function BarCommissionsPage({ api, setActionResult, setGlobalError, effec
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>{TEXT.salesRate}</span><button type="button" className="admin-kpi-value" data-testid="bar-commissions-kpi-sales" onClick={() => enterKpiFocus("sales")}>{salesOrders}</button><small>{salesOrders} 单 · 按销售人员费率</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>{TEXT.nonSalesRate}</span><button type="button" className="admin-kpi-value" data-testid="bar-commissions-kpi-non-sales" onClick={() => enterKpiFocus("non_sales")}>{nonSalesOrders}</button><small>{nonSalesOrders} 单 · 按非销售人员费率</small></div>
           <div className="admin-kpi-card"><span>{TEXT.excludeTickets}</span><strong>是</strong><small>{TEXT.excludeTicketsHelp}</small></div>
-          <div className="admin-kpi-card"><span>{TEXT.selectedBill}</span><strong className="admin-kpi-value--text" title={billId || "-"}>{billId || "-"}</strong><small>{selectedOrder?.id ?? "-"}</small></div>
+          <div className="admin-kpi-card"><span>{TEXT.selectedBill}</span><strong className="admin-kpi-value--text" title={billId || "-"}>{billId || "-"}</strong><small>{selectedRow?.orderId ?? "-"}</small></div>
         </div>
 
         <div className="admin-form-row">
@@ -206,14 +215,14 @@ export function BarCommissionsPage({ api, setActionResult, setGlobalError, effec
               <tr><th>{TEXT.select}</th><th>{TEXT.orderNo}</th><th>{TEXT.table}</th><th>{TEXT.bill}</th><th>{TEXT.amount}</th><th>{TEXT.sellerRole}</th><th>{TEXT.rate}</th><th>{TEXT.status}</th><th>{TEXT.time}</th><th>详情</th></tr>
             </thead>
             <tbody>
-              {visibleOrders.map((order) => {
+              {rows.map((order) => {
                 const rowBill = firstBill(order);
                 return (
                   <tr key={order.id} className="admin-row-clickable" tabIndex={0} data-testid={`bar-commission-row-${order.id}`}
                     onClick={() => openCommissionDetail(order)}
                     onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCommissionDetail(order); } }}>
-                    <td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择此提成单 ${order.id}`} data-testid={`bar-commission-select-${order.id}`} checked={(selectedOrder?.id ?? "") === order.id} onChange={() => setSelectedOrderId(order.id)} /></td>
-                    <td>{order.id}</td>
+                    <td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择此提成单 ${order.id}`} data-testid={`bar-commission-select-${order.id}`} checked={(selectedRow?.id ?? "") === order.id} onChange={() => setSelectedId(order.id)} /></td>
+                    <td>{order.orderId}</td>
                     <td>{order.tableId ?? "-"}</td>
                     <td>{rowBill?.id ?? "-"}</td>
                     <td>{formatAmount(order.totalAmountCent ?? order.totalAmount)}</td>

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -93,8 +94,14 @@ class BarMinSpendTopUpJdbcIntegrationTests {
                 "pro_mst_" + s, project, bar, waiter, "接手服务员" + s, company);
     }
 
+    /** 留库的综合体不停用，会被别的用例跑的定时任务扫到。 */
+    @AfterEach
+    void suspendProject() {
+        jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", project);
+    }
+
     /**
-     * 包厢 A（低消 100 元）开台下单 100 元并生成未付账单，转到低消 400 元的空包厢 B：摘要差额 300 元、结账 409「请先加购消费或补足低消差额再结账」；
+     * 包厢 A（低消 100 元）开台下单 100 元并生成未付账单，转到低消 400 元的空包厢 B：摘要差额 300 元、结账 409「请先补足再结账」；
      * 补足 300 元后差额 0、应付 400 元，全额结账成功；结清后摘要不带差额。
      * 第十八批 AY 段第 346 条 346-R1（BSM:1064「不足最低消费的要补足」「结账时累计消费多出的不退」；BSM:1069「账单调整只用于纠正漏记、多记的数量」）：
      * 补足不经账单调整准入复核（bar.bill_waiver），首次提交即生效、不建复核单；金额须等于当前差额，补 200 元 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH、

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -89,6 +89,7 @@ class BarCommissionResettlement {
         for (Map<String,Object> row : jdbc.queryForList("""
                 SELECT d.company_id, d.project_id FROM staff_dispatch_records d
                   LEFT JOIN bar_commission_settlements s ON s.month=? AND s.merchant_id=d.merchant_id AND s.company_id=d.company_id
+                                                       AND s.component='bar_commission'
                  WHERE d.merchant_id=? AND d.user_id=? AND d.start_date<=? AND (d.end_date IS NULL OR d.end_date>=?)
                    AND COALESCE(s.created_at>=?, ?)
                 """, soldMonth.toString(), bar, previous.salesStaffId(), accrual, accrual,

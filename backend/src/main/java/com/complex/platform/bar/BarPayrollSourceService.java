@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.common.money.MoneyRounding;
@@ -22,7 +22,7 @@ public class BarPayrollSourceService {
     }
     /** 这张账单还该收多少服务费。 */
     long requiredCharge(BarBillRecord bill) {
-        return chargeDue(bill.orderId(),bill.tableId(),chargeBase(bill));
+        return chargeDue(bill.orderId(),bill.tableId(),collected(bill.orderId()));
     }
     /** 第 1108 条（BSM:1077「消费额的固定比例」；PGM:303「不会因为重试就重复扣款」）：这张订单按在收的消费该收、还没记进在收账单的服务费。 */
     long chargeDue(String order,String table,long base) {
@@ -35,37 +35,56 @@ public class BarPayrollSourceService {
             """,Long.class,order);
         return Math.max(0L,MoneyRounding.bpsOf(base,chargeRateBps(chargeRule(origin(order))))-charged);
     }
-    /** 服务费的消费基数：账单里本订单的商品额，加本订单在别的在收账单里的（服务费不随拆单走，拆出去的仍由原单收）。 */
-    private long chargeBase(BarBillRecord bill) {
-        return goods(bill.id(),bill.orderId(),bill.subtotalAmountCent(),bill.orderId())
-            +covered(bill.orderId()).entrySet().stream().filter(c->!c.getKey().equals(bill.id())).mapToLong(Map.Entry::getValue).sum();
+    /** 服务费的消费基数：这张订单在各张在收账单里的商品额（服务费不随拆单走，拆出去的仍由原单收）。 */
+    private long collected(String order) {
+        return covered(order).values().stream().mapToLong(Long::longValue).sum();
     }
     /**
      * 第 1108 条：这张订单的消费，还在收的各张账单各收着多少（按开单先后）。没付、挂账、异常待处置的都还在收。
-     * ＝在那张账单里占的商品额 − 记在它（含并进来的）上的撤单 ＋ 它结清后才驳回、另挂应收的撤单（开单时没算进商品额）；免单、用券、账单级退款是定下来不收的，不减。
+     * ＝在那张账单里占的商品额 − 这张订单的撤单从它（含并进来的）身上减掉的 ＋ 驳回撤单加回的，按撤单键认（一次退品可以减几张，第 1170 条）；
+     * 应付不够减的按快照里的商品额；免单、用券、账单级退款是定下来不收的，不减。
      */
     Map<String,Long> covered(String order) {
         Map<String,Long> covered=new LinkedHashMap<>();
         p.jdbc.queryForList("""
-            WITH RECURSIVE collecting(id) AS (
+            WITH collecting(id) AS (
                 SELECT l.collection_bill_id FROM bar_bills s JOIN bar_payroll_collection_links l ON l.source_bill_id=s.id AND l.active WHERE s.order_id=?
                 UNION SELECT b.id FROM bar_bills b WHERE b.order_id=?
-                  AND NOT EXISTS (SELECT 1 FROM bar_payroll_collection_links l WHERE l.collection_bill_id=b.id AND l.active)),
-            family(collection,id) AS (
-                SELECT id,id FROM collecting
-                UNION SELECT f.collection,o.secondary_bill_id FROM bar_bill_operations o JOIN family f ON f.id=o.primary_bill_id WHERE o.operation_type='merge')
+                  AND NOT EXISTS (SELECT 1 FROM bar_payroll_collection_links l WHERE l.collection_bill_id=b.id AND l.active))
             SELECT b.id,b.order_id,b.subtotal_amount_cent,
-              (SELECT COALESCE(sum(v.amount_cent),0) FROM bar_order_item_voids v JOIN family f ON f.id=v.bill_id
-                WHERE f.collection=b.id AND v.order_id=? AND v.effects_applied_at IS NOT NULL AND v.status<>'rejected') voided_cent,
-              (SELECT COALESCE(sum(v.amount_cent),0) FROM bar_order_item_voids v JOIN family f ON f.id=v.bill_id
-                 JOIN bar_bill_adjustments r ON r.bill_id=v.bill_id AND r.adjustment_type='refund_reversal' AND r.idempotency_key=v.idempotency_key||':void_reject'
-                WHERE f.collection=b.id AND v.order_id=? AND v.status='rejected'
-                  AND NOT EXISTS (SELECT 1 FROM bar_bill_adjustments a JOIN family g ON g.id=a.bill_id WHERE g.collection=b.id AND a.id=v.bill_adjustment_id)) restored_cent
+              (SELECT COALESCE(sum(COALESCE((a.snapshot_json->>'returned_goods_cent')::bigint,a.amount_cent)
+                    *CASE WHEN a.adjustment_type IN ('waiver_reversal','refund_reversal') THEN -1 ELSE 1 END),0)
+                 FROM bar_collection_adjustments(b.id) a WHERE a.status='applied' AND starts_with(a.id,'bill_adjustment_void_')
+                  AND EXISTS (SELECT 1 FROM bar_order_item_voids v WHERE v.order_id=?
+                    AND (a.idempotency_key=v.idempotency_key OR starts_with(a.idempotency_key,v.idempotency_key||':')))) returned_cent
             FROM collecting c JOIN bar_bills b ON b.id=c.id WHERE b.settlement_status NOT IN ('void','merged') ORDER BY b.created_at,b.id
-            """,order,order,order,order).forEach(b->covered.put((String)b.get("id"),Math.max(0L,
-                goods((String)b.get("id"),(String)b.get("order_id"),(long)b.get("subtotal_amount_cent"),order)
-                    -((Number)b.get("voided_cent")).longValue()+((Number)b.get("restored_cent")).longValue())));
+            """,order,order,order).forEach(b->covered.put((String)b.get("id"),Math.max(0L,
+                goods((String)b.get("id"),(String)b.get("order_id"),(long)b.get("subtotal_amount_cent"),order)-((Number)b.get("returned_cent")).longValue())));
         return covered;
+    }
+    /** 第 1108 条：这张订单还有消费没有账单在收，或作废过的账单带走的服务费还没补上。 */
+    boolean uncollected(BarOrderRecord order) {
+        long covered=collected(order.id());
+        return p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_order_items WHERE order_id=? AND NOT voided",Long.class,order.id())>covered
+            || p.jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM bar_bills s LEFT JOIN bar_payroll_collection_links l ON l.source_bill_id=s.id AND l.active
+                    LEFT JOIN bar_bills c ON c.id=l.collection_bill_id WHERE s.order_id=? AND 'void' IN (s.settlement_status,c.settlement_status))
+                """,Boolean.class,order.id()) && chargeDue(order.id(),order.tableId(),covered)>0;
+    }
+    /** 第 1168 条（BSM:1063「该台位优惠后的应付款已全部结清」）：还有没结清、欠着钱的账单收着这张订单的商品、服务费、小费、低消补足或留款；账单上只剩别桌的钱不算。 */
+    boolean owed(String order) {
+        return covered(order).entrySet().stream().anyMatch(bill->p.jdbc.queryForObject("""
+            SELECT b.settlement_status<>'settled' AND b.payable_amount_cent+b.tip_amount_cent>b.paid_amount_cent AND (?>0
+              OR EXISTS (SELECT 1 FROM bar_payroll_bill_components c JOIN bar_bills s ON s.id=c.source_bill_id WHERE c.collection_bill_id=b.id AND s.order_id=?)
+              OR EXISTS (SELECT 1 FROM bar_collection_adjustments(b.id) a JOIN bar_bills s ON s.id=a.bill_id
+                WHERE s.order_id=? AND a.status='applied' AND a.adjustment_type IN ('min_spend_top_up','min_spend_retained')))
+            FROM bar_bills b WHERE b.id=?
+            """,Boolean.class,bill.getValue(),order,order,bill.getKey()));
+    }
+    /** 第 1168 条（BSM:1025「酒水必须先完成付款才能出品上台」）：这张订单付清了——都有账单在收、至少结清过一张（免到 0 的也要结账关单）、没有还欠着的。 */
+    boolean paid(BarOrderRecord order) {
+        return !uncollected(order) && !owed(order.id()) && covered(order.id()).keySet().stream()
+            .anyMatch(bill->p.jdbc.queryForObject("SELECT settlement_status='settled' FROM bar_bills WHERE id=?",Boolean.class,bill));
     }
     /** 一张收款账单的商品额里，这张订单占多少。 */
     private long goods(String bill,String billOrder,long subtotal,String order) {
@@ -79,21 +98,22 @@ public class BarPayrollSourceService {
     private static int chargeRateBps(Optional<BarPayrollRequests.Rule> rule) {
         return rule.map(r->r.values().rateBps()).orElse(BarPayrollRuleService.FACTORY_CHARGE_RATE_BPS);
     }
-    void recordComponent(BarBillRecord bill,String type,long amount,String event) {
+    /** from 是客人原账单，管哪一桌、哪天、按哪条规则；collection 是收这笔钱的账单，没合过单的就是同一张。 */
+    void recordComponent(BarBillRecord from,BarBillRecord collection,String type,long amount,String event) {
         event=eventKey(event);
         if(amount<=0)throw invalid("服务收入必须为正数");
-        var source=origin(bill.orderId());
+        var source=origin(from.orderId());
         String ruleId=null;
-        long base="tip".equals(type)?amount:chargeBase(bill);
+        long base="tip".equals(type)?amount:collected(from.orderId());
         if("service_fee".equals(type)) {
             ruleId=chargeRule(source).map(BarPayrollRequests.Rule::id).orElse(null);
-            if(amount!=chargeDue(bill.orderId(),bill.tableId(),base))
+            if(amount!=chargeDue(from.orderId(),from.tableId(),base))
                 throw conflict("BAR_SERVICE_FEE_RULE_MISMATCH","服务费须等于折前消费乘已批准费率，不得任意重复加收");
         }
         if(base<=0)throw conflict("BAR_PAYROLL_BASE_REQUIRED","须先明确该收入的真实消费基数");
         p.jdbc.update("INSERT INTO bar_payroll_bill_components(id,source_bill_id,session_id,source_table_id,project_id,merchant_id,business_date,component_type,amount_cent,original_base_cent,charge_rule_id,source_event_id,source_snapshot,collection_bill_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?)",
-            id("bpc"),bill.id(),source.session(),source.table(),source.project(),source.merchant(),source.date(),type,amount,base,ruleId,event,p.encode(crewSnapshot(source)),bill.id());
-        link(bill.id(),bill.id());
+            id("bpc"),from.id(),source.session(),source.table(),source.project(),source.merchant(),source.date(),type,amount,base,ruleId,event,p.encode(crewSnapshot(source)),collection.id());
+        link(from.id(),collection.id());
     }
     private List<Map<String,Object>> crewSnapshot(Origin origin) {
         return p.jdbc.queryForList("""
@@ -115,14 +135,7 @@ public class BarPayrollSourceService {
         }
         if(!selected.equals(collection.id()) && !sources.contains(selected))throw invalid("小费原账单不属于本收款账单");
         var source=bars.findBillById(selected).orElseThrow(()->invalid("小费原账单不存在"));
-        boolean collectsItself=sourceBills(selected).contains(selected);
-        recordComponent(source,"tip",amount,event);
-        if(!selected.equals(collection.id())) {
-            // recordComponent 会把原账单连到它自己；它本来就还在收自己那份的（拆单），这条关联要留着。
-            if(!collectsItself)p.jdbc.update("UPDATE bar_payroll_collection_links SET active=false WHERE source_bill_id=? AND collection_bill_id=?",selected,selected);
-            link(selected,collection.id());
-            p.jdbc.update("UPDATE bar_payroll_bill_components SET collection_bill_id=? WHERE source_event_id=?",collection.id(),eventKey(event));
-        }
+        recordComponent(source,collection,"tip",amount,event);
     }
     void validateCashCollection(BarBillRecord bill,long amount) {
         long cash=p.jdbc.queryForObject("SELECT COALESCE(sum(settlement_amount_cent),0) FROM bar_bill_settlements WHERE bill_id=? AND settle_channel='cash' AND NOT reversed",Long.class,bill.id());

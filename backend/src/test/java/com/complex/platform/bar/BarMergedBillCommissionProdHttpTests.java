@@ -1,9 +1,8 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -116,6 +115,35 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
         calculate(a.bill());
 
         assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 13_500L, yi, 8_100L));
+    }
+
+    /** 第 1167 条（BSM:1065「结账补足的差额按普通消费计入……销售提成基数」）：B 桌点了 900 元、低消 1000 元，合单后补的 100 元算乙的，两人各按 1000 元拿。 */
+    @Test
+    void theTopUpAfterTheMergeCountsForTheSalesOfTheTableThatWasShort() throws Exception {
+        Side a = side(jia, 100_000L, 10);
+        Side b = side(yi, 0, 9);
+        transfer(b.session(), table(100_000L));
+        mergeBills(a.bill(), b.bill());
+        assertThat(topUp(a.bill(), 10_000L).path("bill_id").asText()).as("补足记在哪张账单").isEqualTo(b.bill());
+        settle(a.bill(), 200_000L);
+        calculate(a.bill());
+
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L, yi, 15_000L));
+    }
+
+    /** 同上，两桌各点 900 元、低消 1000 和 1300 元，一次补 500 元：甲按 1000 元、乙按 1300 元算。 */
+    @Test
+    void theTopUpOfTwoTablesIsSharedByWhatEachWasShort() throws Exception {
+        Side a = side(jia, 0, 9);
+        Side b = side(yi, 0, 9);
+        transfer(a.session(), table(100_000L));
+        transfer(b.session(), table(130_000L));
+        mergeBills(a.bill(), b.bill());
+        topUp(a.bill(), 50_000L);
+        settle(a.bill(), 230_000L);
+        calculate(a.bill());
+
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L, yi, 19_500L));
     }
 
     /** 赠品成本 50 元只扣一次：1000 元拆出 400 元分两张收，提成合计仍按 950 元算。 */
@@ -376,6 +404,44 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(bing, 15_000L, waiter, 6_000L));
     }
 
+    // ── 1170-R1 一次退品减几张账单，提成跟着走 ─────────────────────────────────────────
+
+    /** BSM:1071「对应的销售提成按订单最终保留收入重新计算并冲回差额」：1000 元拆两张都付清，甲拿 150 元；退 800 元后按剩下的 200 元拿 30 元，驳回后回到 150 元。 */
+    @Test
+    void theCommissionFollowsAReturnSpreadOverTwoBills() throws Exception {
+        Side side = side(jia, 0, 8, 2);
+        String part = split(side.bill(), 50_000L);
+        settle(side.bill(), 50_000L);
+        settle(part, 50_000L);
+        calculate(side.bill());
+        calculate(part);
+        assertThat(commissions()).as("前置").containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L));
+        String request = voidLine(side.order(), side.bill(), 8);
+
+        assertThat(commissions()).as("退掉 800 元").containsExactlyInAnyOrderEntriesOf(Map.of(jia, 3_000L));
+        rejectVoid(request);
+        assertThat(commissions()).as("驳回后").containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L));
+    }
+
+    /** 拆两张没付就退 800 元，子单再并回原单、付清 200 元，这时退品被驳回：补成一条 800 元的应收，提成按 1000 元拿。 */
+    @Test
+    void theReductionsOfBillsMergedLaterAreRestoredTogether() throws Exception {
+        Side side = side(jia, 0, 8, 2);
+        String part = split(side.bill(), 50_000L);
+        String request = voidLine(side.order(), side.bill(), 8);
+        mergeBills(side.bill(), part);
+        settle(side.bill(), 20_000L);
+        calculate(side.bill());
+        rejectVoid(request);
+
+        assertThat(payable(side.bill())).isEqualTo(100_000L);
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM bar_bill_adjustments WHERE bill_id = ? AND adjustment_type = 'refund_reversal'",
+                Long.class, side.bill())).as("补回").containsExactly(80_000L);
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE merchant_id = ? AND direction = 'receivable' AND source_type = 'refund'",
+                Long.class, bar)).as("应收").containsExactly(80_000L);
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L));
+    }
+
     // ---------- 造数 ----------
 
     /** 直接到店、现场选定销售开的一桌（sales 为空即自来客），首单每个数字一行，单子已开账单。 */
@@ -470,16 +536,5 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
     private List<String> adjusted() {
         return jdbc.queryForList("SELECT c.sales_staff_id FROM bar_bill_commission_adjustments a JOIN bar_commission_calculations c ON c.id = a.commission_id"
                 + " JOIN bar_bills b ON b.id = c.bill_id WHERE b.bar_id = ?", String.class, bar);
-    }
-
-    /** 订单列表里这张订单的（唯一）账单摘要。 */
-    private JsonNode listed(String order) throws Exception {
-        JsonNode orders = ok(mockMvc.perform(get("/api/v1/bar/orders").with(clerk)).andReturn().getResponse()).path("items");
-        for (JsonNode row : orders) {
-            if (order.equals(row.path("id").asText())) {
-                return row.path("bills").path(0);
-            }
-        }
-        throw new AssertionError("订单列表里没有这张订单");
     }
 }

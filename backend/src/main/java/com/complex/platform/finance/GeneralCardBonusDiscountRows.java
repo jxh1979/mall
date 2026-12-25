@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -323,12 +323,11 @@ final class GeneralCardBonusDiscountRows {
              WHERE account_id IN (:accounts) AND created_at < :to_exclusive
             """;
 
-    /** 退品驳回追回（refund_reversal，幂等键＝退品申请键＋':void_reject'）所撤的那笔退款（BarOrderService 驳回退品）。 */
+    /** 退品驳回追回（refund_reversal，幂等键＝原退款的键＋':void_reject'）所撤的那笔退款（BarItemReturnBilling 驳回退品）。 */
     private static final String REJECTED_REFUNDS = """
-            SELECT r.id, v.bill_adjustment_id refund_id
+            SELECT r.id, o.id refund_id
               FROM bar_bill_adjustments r
-              JOIN bar_order_item_voids v ON r.idempotency_key = v.idempotency_key || ':void_reject'
-              JOIN bar_bill_adjustments o ON o.id = v.bill_adjustment_id AND o.bill_id = r.bill_id
+              JOIN bar_bill_adjustments o ON o.bill_id = r.bill_id AND r.idempotency_key = o.idempotency_key || ':void_reject'
              WHERE r.id IN (:ids)
             """;
 }
