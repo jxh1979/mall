@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.57
+// 文件版本：V0.58
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -1170,7 +1170,8 @@ public class SupervisorReviewService {
                 "ticketing.refund_approve", "ticketing.verification_reverse",
                 BAR_UNPAID_CLOSE_ACTION, "parking.release.waive", "bar.bill_reopen", "ticket.type.rule.publish",
                 // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「本金与赠送金一并扣回，钱当面退还」）：柜台充值撤销涉钱；第 1184 条更正同。
-                "customer.stored_value.counter_topup_reversal", "customer.stored_value.counter_topup_correction").contains(type);
+                "customer.stored_value.counter_topup_reversal", "customer.stored_value.counter_topup_correction").contains(type)
+                || SingleStepApproval.isMoney(type);   // 第十八批 GU 段 1182-R1：单步审批涉钱与否逐类定在枚举里
     }
 
     /** 204-R1：审批时限清单的一行（工作日）；money＝出厂是否按涉钱，customized＝后台是否改过。 */
@@ -1183,7 +1184,8 @@ public class SupervisorReviewService {
 
     /**
      * 204-R1（PGM:529「按审批类型可配」；PGM:536 合同三类随清单一并可改）：审批类型＝代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3，
-     * 它们不是被审批的动作）∪ 准入闸策略表启用中的阻断策略的动作类型 ∪ 授权侧四个授权动作 ∪ 包厢关台未付清确认 ∪ 楼宇巡检主管确认（第十八批裁决 97②），按动作类型排序；
+     * 它们不是被审批的动作）∪ 准入闸策略表启用中的阻断策略的动作类型 ∪ 授权侧四个授权动作 ∪ 包厢关台未付清确认 ∪ 楼宇巡检主管确认（第十八批裁决 97②）
+     * ∪ 35 类单步审批（第十八批 GU 段 1182-R1，见 {@link SingleStepApproval}），按动作类型排序；
      * 后台改过的取所存时限与上下限，否则出厂（上下限 1～30）。
      */
     public List<ApprovalDeadline> listApprovalDeadlines() {
@@ -1194,6 +1196,7 @@ public class SupervisorReviewService {
         types.addAll(ACCESS_REVIEW_ACTIONS);
         types.add(BAR_UNPAID_CLOSE_ACTION);
         types.add(FACILITY_INSPECTION_CONFIRM_ACTION);
+        java.util.Arrays.stream(SingleStepApproval.values()).map(SingleStepApproval::actionType).forEach(types::add);
         return types.stream().map(type -> {
             int factory = factoryWorkingDays(type);
             SupervisorReviewRepository.ApprovalDeadlineSetting setting = saved.get(type);

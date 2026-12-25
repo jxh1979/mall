@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -163,6 +163,8 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/evidence/manual-backfill-policies", "governance"),
                     // 第十八批 AD 段第 204 条：主管复核页审批时限（GET 清单、PUT 带 {action_type}）。
                     Map.entry("/api/v1/platform/approval-deadlines", "governance"),
+                    // 第十八批 GU 段 1182-R3：超时待批页（GET 清单、POST 带 {todo_id}/decision）。
+                    Map.entry("/api/v1/platform/escalated-approvals", "governance"),
                     Map.entry("/api/v1/platform/business-entity-bindings", "governance"),
                     // 247-R1、R2：商户列表、经营项目被几组共用，商户页独用的子路径照判。
                     Map.entry("/api/v1/platform/merchants/{merchant_id}/archive", "governance"),

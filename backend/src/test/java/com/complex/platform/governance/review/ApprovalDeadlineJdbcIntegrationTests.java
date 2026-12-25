@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -112,6 +112,18 @@ class ApprovalDeadlineJdbcIntegrationTests {
         factory.put("finance.locked_backfill.review", 1);
         // 第十八批 CV 段第 427 条（第十八批裁决 97②）：楼宇巡检轻记录待主管确认的待办按此类型定提醒与升级期限，不涉钱出厂 3 个工作日。
         factory.put("facility.inspection.supervisor_confirm", 3);
+        // 第十八批 GU 段 1182-R1（PGM:529「及其他一切业务审批」）：35 类单步审批都进清单，涉钱 19 类出厂 1 个工作日、其余 16 类出厂 3 个。
+        List.of("ticketing.refund_approve", "ticketing.safety_exception_approve", "bar.order_item.void_decide", "bar.order_suspension.cancel_decide",
+                "inventory.saved_bottle_remedy.approve", "inventory.high_value.review", "inventory.stocktake.variance_review",
+                "inventory.transfer_disposition.review", "dealer.price_catalog.decide", "dealer.inquiry.decide", "dealer.order.review",
+                "dealer.order.cancel_decide", "dealer.return.decide", "settlement.incentive.decide", "settlement.retro_incentive.decide",
+                "settlement.pass_pool_overflow.decide", "settlement.internal_pay_day.decide", "finance.dividend_statement.approve",
+                "bar.frozen_deposit.decide").forEach(type -> factory.put(type, 1));
+        List.of("staff.leave.review", "staff.leave.revoke_review", "staff.registration.review", "staff.device.rebind_review",
+                "inventory.saved_bottle_renewal.review", "inventory.manual_pickup.review", "inventory.handover_exception.review",
+                "inventory.transfer_order.supplier_review", "amusement.group_booking_approve", "amusement.reopen", "customer.blacklist.decide",
+                "customer.student_cert.review", "dealer.admission.review", "facility.site_entry.review", "governance.data_cleanup.approve",
+                "governance.entity_delete.approve").forEach(type -> factory.put(type, 3));
         factory.forEach((type, days) -> assertThat(rows.get(type)).as(type)
                 .containsEntry("money", days == 1).containsEntry("factory_working_days", days)
                 .containsEntry("deadline_working_days", days).containsEntry("min_working_days", 1)
@@ -212,6 +224,16 @@ class ApprovalDeadlineJdbcIntegrationTests {
                 Integer.class, type)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'governance.approval_deadline.change_failed'"
                 + " AND event_result = 'failure' AND idempotency_key = ?", Integer.class, "r204-denied-" + suffix)).isEqualTo(1);
+    }
+
+    // ⑤ 1182-R1：请假的审批时限改为 2 个工作日（下限 1、上限 5）后读回；没有时限管理权的 403。
+    @Test
+    void leaveApprovalDeadlineIsConfigurable() throws Exception {
+        change(manager, "staff.leave.review", "leave", 2, 1, 5).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.factory_working_days").value(3));
+        assertThat(list(viewer).get("staff.leave.review")).containsEntry("deadline_working_days", 2).containsEntry("min_working_days", 1)
+                .containsEntry("max_working_days", 5).containsEntry("customized", true);
+        change(viewer, "staff.leave.review", "leave-denied", 3, 1, 30).andExpect(status().isForbidden());
     }
 
     /** 后台主管复核页「审批时限」区块的清单：按 action_type 取行。 */

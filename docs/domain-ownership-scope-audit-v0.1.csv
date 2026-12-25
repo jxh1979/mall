@@ -482,6 +482,7 @@ single_bar_service_fee_adjustments,single_complex_default,P0_SINGLE_COMPLEX,sing
 single_bar_service_fee_months,direct,project_id,project_id column on single_bar_service_fee_months,ready for project/merchant scoped query enforcement,V0.10,covered
 single_bar_service_fee_ticket_retros,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 single_bar_service_fee_tickets,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
+single_step_approval_todos,direct,project_id,project_id column on single_step_approval_todos,ready for project/merchant scoped query enforcement,V0.10,covered
 site_entry_report_history,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 site_entry_reports,direct,project_id,project_id column on site_entry_reports,ready for project/merchant scoped query enforcement,V0.10,covered
 space_expiry_color_rules,direct,project_id,project_id column on space_expiry_color_rules,ready for project/merchant scoped query enforcement,V0.10,covered

@@ -1,4 +1,4 @@
-// 文件版本：V0.31
+// 文件版本：V0.32
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -137,6 +137,7 @@ const NotificationWindowsPage = React.lazy(() => import("./pages/NotificationWin
 const SpaceTypesPage = React.lazy(() => import("./pages/SpaceTypesPage").then((m) => ({ default: m.SpaceTypesPage })));
 const VenueBusinessHoursPage = React.lazy(() => import("./pages/VenueBusinessHoursPage").then((m) => ({ default: m.VenueBusinessHoursPage })));
 const MerchantPenaltyPage = React.lazy(() => import("./pages/MerchantPenaltyPage").then((m) => ({ default: m.MerchantPenaltyPage })));
+const EscalatedApprovalsPage = React.lazy(() => import("./pages/EscalatedApprovalsPage").then((m) => ({ default: m.EscalatedApprovalsPage })));
 const VendorSubordinatesPage = React.lazy(() => import("./pages/VendorSubordinatesPage").then((m) => ({ default: m.VendorSubordinatesPage })));
 const SmsNotificationSwitchesPage = React.lazy(() => import("./pages/SmsNotificationSwitchesPage").then((m) => ({ default: m.SmsNotificationSwitchesPage })));
 const LeasingRentalStatusPage = React.lazy(() => import("./pages/LeasingRentalStatusPage").then((m) => ({ default: m.LeasingRentalStatusPage })));
@@ -412,6 +413,8 @@ function renderPage(route: AdminRoute, props: AdminPageProps) {
       return <VenueBusinessHoursPage {...props} />;
     case "ADM-GOV-010":
       return <MerchantPenaltyPage {...props} />;
+    case "ADM-GOV-011":
+      return <EscalatedApprovalsPage {...props} />;
     case "ADM-VND-004":
       return <VendorSubordinatesPage {...props} />;
     case "ADM-INT-004":

@@ -1,5 +1,5 @@
-// 文件版本：V0.02
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.03
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StaffPayrollLeavePage } from "./StaffPayrollLeavePage";
@@ -37,8 +37,8 @@ function stubFetch(posts: { url: string; body: Record<string, unknown> }[]) {
   }));
 }
 
-function renderPage() {
-  const props: AdminPageProps = { api: new AdminApi("test-token"), user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions: ADMIN_PERMS };
+function renderPage(user: AdminPageProps["user"] = { id: "u1", username: "admin", accountType: "platform_admin" }) {
+  const props: AdminPageProps = { api: new AdminApi("test-token"), user, setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions: ADMIN_PERMS };
   render(<StaffPayrollLeavePage {...props} />);
 }
 
@@ -64,6 +64,20 @@ describe("StaffPayrollLeavePage 销假审批（本人申请＋主管批准）", 
     expect(posts[0]?.url).toContain("/api/v1/staff/leaves/lv_rr/revoke");
     expect(posts[0]?.url).not.toContain("revoke-request");
     expect(posts[0]?.body.decision).toBe("approve");
+  });
+
+  // 第十八批 GU 段 1027-R1（PGM:529「申请人与直接受益人仍不得审批与自己相关的申请」；最高权限除外）。
+  it("本人的请假、销假行不出按钮，写明由上一级审批；最高权限本人照旧能批", async () => {
+    stubFetch([]);
+    renderPage({ id: "u-9", username: "supervisor", accountType: "staff" });
+    await waitFor(() => expect(screen.queryByTestId("leave-row-lv_rr")?.textContent).toContain("由上一级审批"));
+    expect(screen.queryByTestId("leave-actions-lv_rr")).toBeNull();
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => Promise.resolve(listEnvelope(
+      String(input).includes("/staff/leaves?status=revoke_requested") ? [{ ...REVOKE_REQUESTED, user_id: "usr_master_authority" }] : []))));
+    renderPage({ id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+    await waitFor(() => expect(screen.queryByTestId("leave-actions-lv_rr")).not.toBeNull());
   });
 
   it("驳回销假走 revoke 端点 decision=reject（假仍有效）", async () => {

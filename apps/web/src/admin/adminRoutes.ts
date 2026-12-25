@@ -1,4 +1,4 @@
-// 文件版本：V0.32
+// 文件版本：V0.33
 import type { AdminAccountForm, AdminNavGroup, AdminRoute, PermissionDefinitionRow } from "./types";
 
 export const adminRoutes: AdminRoute[] = [
@@ -77,6 +77,8 @@ export const adminRoutes: AdminRoute[] = [
   { pageId: "ADM-GOV-008", label: "场地营业时间", module: "治理", group: "governance", route: "/admin/governance/venue-business-hours", requiredPermissions: ["governance.space.view"] },
   { pageId: "ADM-GOV-009", label: "审批链与节点裁决", module: "治理", group: "governance", route: "/admin/governance/approval-chain", requiredPermissions: ["governance.supervisor_review.view"] },
   { pageId: "ADM-GOV-010", label: "商户处罚记录", module: "治理", group: "governance", route: "/admin/governance/merchant-penalties", requiredPermissions: ["merchant.penalty.record"] },
+  // 第十八批 GU 段 1182-R3（PGM:529「催办不成功，代批」）：升级后的上一级多半没有原审批的权限码，登录即可进，后端只列升级给本人的单。
+  { pageId: "ADM-GOV-011", label: "超时待批", module: "治理", group: "governance", route: "/admin/governance/escalated-approvals", requiredPermissions: [], accountForms: ["platform", "merchant"] },
   { pageId: "ADM-VND-004", label: "外包下属账号", module: "外包工作台", group: "vendor", route: "/admin/vendor/subordinates", requiredPermissions: ["partner.subordinate.view"], accountForms: ["vendor"] },
   { pageId: "ADM-TER-001", label: "终端开关矩阵", module: "终端", group: "integration", route: "/admin/terminals/switch-matrix", requiredPermissions: ["terminal.switch.view"] },
   { pageId: "ADM-TER-002", label: "终端设备", module: "终端", group: "integration", route: "/admin/terminals/devices", requiredPermissions: ["terminal.switch.view"] },

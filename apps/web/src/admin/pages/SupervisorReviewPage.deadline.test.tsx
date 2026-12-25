@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -29,13 +29,23 @@ const DEADLINES = [
   deadline("staff.payroll.adjustment.add", true),
 ];
 
+// 第十八批 GU 段 1182-R1（PGM:529「及其他一切业务审批」）：35 类单步审批，前 19 类涉钱（同后端 SingleStepApproval）。
+const SINGLE_STEP = ["ticketing.refund_approve", "ticketing.safety_exception_approve", "bar.order_item.void_decide", "bar.order_suspension.cancel_decide",
+  "inventory.saved_bottle_remedy.approve", "inventory.high_value.review", "inventory.stocktake.variance_review", "inventory.transfer_disposition.review",
+  "dealer.price_catalog.decide", "dealer.inquiry.decide", "dealer.order.review", "dealer.order.cancel_decide", "dealer.return.decide",
+  "settlement.incentive.decide", "settlement.retro_incentive.decide", "settlement.pass_pool_overflow.decide", "settlement.internal_pay_day.decide",
+  "finance.dividend_statement.approve", "bar.frozen_deposit.decide", "staff.leave.review", "staff.leave.revoke_review", "staff.registration.review",
+  "staff.device.rebind_review", "inventory.saved_bottle_renewal.review", "inventory.manual_pickup.review", "inventory.handover_exception.review",
+  "inventory.transfer_order.supplier_review", "amusement.group_booking_approve", "amusement.reopen", "customer.blacklist.decide",
+  "customer.student_cert.review", "dealer.admission.review", "facility.site_entry.review", "governance.data_cleanup.approve", "governance.entity_delete.approve"];
+
 const INVALID = "审批时限须在上下限之间，下限不小于 1 个工作日";
 
 function raw(data: unknown, status = 200): Response {
   return new Response(JSON.stringify({ success: status < 400, code: "OK", message: "success", data }), { status, headers: { "content-type": "application/json" } });
 }
 
-function makeApi(options: { rejectPut?: boolean } = {}): AdminApi {
+function makeApi(options: { rejectPut?: boolean; deadlines?: ReturnType<typeof deadline>[] } = {}): AdminApi {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("supervisor-review-policies")) return Promise.resolve(raw(POLICIES));
@@ -46,7 +56,7 @@ function makeApi(options: { rejectPut?: boolean } = {}): AdminApi {
       }
       return Promise.resolve(raw({ ...deadline("staff.payroll.adjustment.add", true), deadline_working_days: 5, min_working_days: 2, max_working_days: 10, customized: true }));
     }
-    if (url.includes("/approval-deadlines")) return Promise.resolve(raw(DEADLINES));
+    if (url.includes("/approval-deadlines")) return Promise.resolve(raw(options.deadlines ?? DEADLINES));
     return Promise.resolve(raw([]));
   }));
   return new AdminApi("test-token");
@@ -156,5 +166,15 @@ describe("SupervisorReviewPage 第十八批 AD 段 204-R2：审批时限区块",
     await waitFor(() => expect(screen.queryByTestId("approval-deadline-row-bar.bill_waiver")).not.toBeNull());
     expect(cells("bill_waiver")[0]).toBe("免单");
     expect(cells("bar.bill_waiver")[0]).toBe("酒吧账单免单");
+  });
+
+  it("⑦ 1182-R1：35 类单步审批都有中文名、互不重名", async () => {
+    renderPage(ADMIN_PERMS, { deadlines: SINGLE_STEP.map((type, i) => deadline(type, i < 19)) });
+    await waitFor(() => expect(screen.queryByTestId("approval-deadline-row-staff.leave.review")).not.toBeNull());
+    const names = SINGLE_STEP.map((type) => cells(type)[0] ?? "");
+    names.forEach((name, i) => expect(name, SINGLE_STEP[i]).not.toMatch(/[A-Za-z]|未识别类型/));
+    expect(new Set(names).size).toBe(35);
+    expect(cells("staff.leave.review")).toEqual(["请假审批", "否", "3", "3", "1", "30", "修改"]);
+    expect(cells("bar.order_item.void_decide").slice(0, 3)).toEqual(["退菜退酒审批", "是", "1"]);
   });
 });

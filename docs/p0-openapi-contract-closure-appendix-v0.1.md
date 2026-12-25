@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.11
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.12
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1571 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1575 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3142 | 人工事件矩阵正文未覆盖 3093 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1571 | 人工任务映射正文未逐项覆盖 1565 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 966 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3150 | 人工事件矩阵正文未覆盖 3101 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1575 | 人工任务映射正文未逐项覆盖 1569 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 969 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 37 | changeOwnPassword, getMasterKey, issueMasterKeyChangeChallenge, changeMasterKey, setMasterKeyReminder, acknowledgeMasterKeyReminder, getPlatformAdmins, setPlatformAdminLimit, appointPlatformAdmin, disablePlatformAdmin, logout, refreshToken ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 39 | changeOwnPassword, getMasterKey, issueMasterKeyChangeChallenge, changeMasterKey, setMasterKeyReminder, acknowledgeMasterKeyReminder, getPlatformAdmins, setPlatformAdminLimit, appointPlatformAdmin, disablePlatformAdmin, logout, refreshToken ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar, project-bar-table | 3 | resolveBarBillAnomaly, listBarInvitationEntryReviews, resolveBarInvitationEntryReview | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -278,7 +278,7 @@
 | `finance.property_fee.manage` | staff-token | project, project-merchant | 4 | listPropertyFeeRates, createPropertyFeeRate, listPropertyFeeAreas, billPropertyFee | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.difference.create` | staff-token | project-entity | 1 | createFinanceReconciliationDifference | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.policy.manage` | staff-token | project | 2 | listFinanceReconciliationStageLimits, saveFinanceReconciliationStageLimit | OpenAPI 补充，以本附录为准 |
-| `finance.reconciliation.resolve` | staff-token | project-entity | 2 | closeFinanceReconciliationDifference, identifyFinanceReconciliationDifference | OpenAPI 补充，以本附录为准 |
+| `finance.reconciliation.resolve` | staff-token | project-entity | 4 | closeFinanceReconciliationDifference, identifyFinanceReconciliationDifference, requestFinanceReconciliationExplanation, recordFinanceReconciliationExplanation | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.view` | staff-token | project-entity | 2 | listReconciliationBatches, listReconciliationDifferences | 已在权限矩阵正文出现 |
 | `finance.refund.create` | staff-token | project-order | 5 | createFinanceRefund, retryFinanceRefund, recordFinanceRefundExecution, createFinanceRefundPaymentConfirmation, confirmFinanceRefundResult | 已在权限矩阵正文出现 |
 | `finance.settlement.view` | staff-token | platform, project | 3 | listSettlementBills, getSettlementBillReview, listSettlementTransactions | OpenAPI 补充，以本附录为准 |
@@ -1831,6 +1831,10 @@
 | `finance.reconciliation_stage_limit.saved` | success | `saveFinanceReconciliationStageLimit` | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | FIN-财务台账 | `finance.reconciliation.policy.manage` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_create_failed` | failure | `createFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences` | FIN-财务台账 | `finance.reconciliation.difference.create` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_created` | success | `createFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences` | FIN-财务台账 | `finance.reconciliation.difference.create` | 接口级事件，以本附录为准 |
+| `finance.reconciliation.difference_explanation_record_failed` | failure | `recordFinanceReconciliationExplanation` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
+| `finance.reconciliation.difference_explanation_recorded` | success | `recordFinanceReconciliationExplanation` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
+| `finance.reconciliation.difference_explanation_request_failed` | failure | `requestFinanceReconciliationExplanation` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation-request` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
+| `finance.reconciliation.difference_explanation_requested` | success | `requestFinanceReconciliationExplanation` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation-request` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_identified` | success | `identifyFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/identify` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_identify_failed` | failure | `identifyFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/identify` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_review_submit_failed` | failure | `closeFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/close` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
@@ -1856,6 +1860,10 @@
 | `go_live.viewed` | success | `getGoLiveOverview` | `GET` | `/api/v1/ops/go-live` | OPS-生产前置 | `ops.production_readiness.view` | 接口级事件，以本附录为准 |
 | `governance.approval_deadline.change_failed` | failure | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | GOV-平台治理 | `admission.policy.manage` | 接口级事件，以本附录为准 |
 | `governance.approval_deadline.changed` | success | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | GOV-平台治理 | `admission.policy.manage` | 接口级事件，以本附录为准 |
+| `governance.escalated_approval.decide_failed` | failure | `decideEscalatedApproval` | `POST` | `/api/v1/platform/escalated-approvals/{todo_id}/decision` | GOV-平台治理 | `authenticated` | 接口级事件，以本附录为准 |
+| `governance.escalated_approval.decided` | success | `decideEscalatedApproval` | `POST` | `/api/v1/platform/escalated-approvals/{todo_id}/decision` | GOV-平台治理 | `authenticated` | 接口级事件，以本附录为准 |
+| `governance.escalated_approval.view_failed` | failure | `listEscalatedApprovals` | `GET` | `/api/v1/platform/escalated-approvals` | GOV-平台治理 | `authenticated` | 接口级事件，以本附录为准 |
+| `governance.escalated_approval.viewed` | success | `listEscalatedApprovals` | `GET` | `/api/v1/platform/escalated-approvals` | GOV-平台治理 | `authenticated` | 接口级事件，以本附录为准 |
 | `governance.supervisor_review.chain_regenerated` | success | `regenerateSupervisorReviewChain` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/chain/regenerate` | GOV-平台治理 | `governance.supervisor_review.manage` | 接口级事件，以本附录为准 |
 | `governance.supervisor_review.decide_failed` | failure | `approveSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/approve` | GOV-平台治理 | `governance.supervisor_review.approve` | 接口级事件，以本附录为准 |
 | `governance.supervisor_review.decided` | success | `approveSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/approve` | GOV-平台治理 | `governance.supervisor_review.approve` | 接口级事件，以本附录为准 |
@@ -4229,7 +4237,7 @@
 | FIN-财务台账 | `listEntityTaxDeclarations` | `GET` | `/api/v1/finance/entity-taxes` | 税费申报登记分页查询（按经营主体、所属月、税种、状态筛选） | `finance.entity_tax.view` | `entity_tax.listed` / `entity_tax.list_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listEntityTaxRates` | `GET` | `/api/v1/finance/entity-taxes/rates` | 税率版本列表（按经营主体 × 收入类型 × 税种，含待审批与已驳回） | `finance.entity_tax.view` | `entity_tax.rates_listed` / `entity_tax.rates_list_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listFinancePeriodCloses` | `GET` | `/api/v1/finance/period-closes` | 查询已封账月份 | `finance.period_close.execute` | `finance_period.viewed` / `finance_period.view_failed` | web | operation 级补充 |
-| FIN-财务台账 | `listFinanceReconciliationStageLimits` | `GET` | `/api/v1/finance/reconciliation/stage-limits` | 查询对账差异停留时限（按项目） | `finance.reconciliation.policy.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| FIN-财务台账 | `listFinanceReconciliationStageLimits` | `GET` | `/api/v1/finance/reconciliation/stage-limits` | 查询对账差异停留时限与渠道说明期限（按项目） | `finance.reconciliation.policy.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `listFinanceRefunds` | `GET` | `/api/v1/finance/refunds` | 读取退款台账及未结状态 | `finance.ar_ap.view` | `finance_refund.listed` / `finance_refund.list_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listFourFlowConfigs` | `GET` | `/api/v1/finance/four-flow-configs` | 查询封账四流核对配置（今天生效的版本、全部版本与业务类型目录） | `finance.four_flow_config.manage` | `finance.four_flow_config.viewed` / `finance.four_flow_config.view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listMerchantExpenseDispatchCosts` | `GET` | `/api/v1/finance/merchant-expenses/dispatch-costs` | 派驻人员非报酬费用逐人统计（酒吧承担） | `finance.merchant_expense.view` | `merchant_expense.dispatch_costs_viewed` / `merchant_expense.dispatch_costs_view_failed` | web | operation 级补充 |
@@ -4252,6 +4260,7 @@
 | FIN-财务台账 | `queryFinanceRefund` | `POST` | `/api/v1/finance/refunds/{refund_id}/query` | 查询原退款单的渠道权威结果 | `finance.ar_ap.view` | `finance_refund.queried` / `finance_refund.query_failed` | web | operation 级补充 |
 | FIN-财务台账 | `recordDepositAction` | `POST` | `/api/v1/finance/deposits/actions` | 押金台账动作（收取/退还/抵扣/没收） | `finance.deposit.manage` | `finance.deposit.action_recorded` / `finance.deposit.action_failed` | web | operation 级补充 |
 | FIN-财务台账 | `recordDividendPeriodHold` | `POST` | `/api/v1/finance/dividends/holds` | 登记整期暂不分红或暂缓分红（原因、协商结果必填，不另走审批；该期正式草稿随登记作废） | `finance.dividend.manage` | `dividend.hold_recorded` / `dividend.hold_record_failed` | web | operation 级补充 |
+| FIN-财务台账 | `recordFinanceReconciliationExplanation` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation` | 登记渠道对差异的说明 | `finance.reconciliation.resolve` | `finance.reconciliation.difference_explanation_recorded` / `finance.reconciliation.difference_explanation_record_failed` | web | operation 级补充 |
 | FIN-财务台账 | `recordFinanceRefundExecution` | `POST` | `/api/v1/finance/refunds/{refund_id}/execution` | 实际支付经办人本人登记原路执行凭证 | `finance.refund.create` | `finance_refund.execution_recorded` / `finance_refund.execution_failed` | web | operation 级补充 |
 | FIN-财务台账 | `recordInternalPaymentFailure` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | 登记内部应付付款明确失败(付款失败待处理) | `finance.payment.register` | `finance.internal_payment.failed` / `finance.internal_payment.fail_record_failed` | web | operation 级补充 |
 | FIN-财务台账 | `registerDividendBarLoan` | `POST` | `/api/v1/finance/dividends/loans` | 登记公司向酒吧的借款（只适用于酒吧；同事务挂酒吧应付，还款走付款确认与登记付款） | `finance.dividend.manage` | `dividend.loan_registered` / `dividend.loan_register_failed` | web | operation 级补充 |
@@ -4262,11 +4271,12 @@
 | FIN-财务台账 | `rejectDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/reject` | 驳回：pending_review → rejected（理由必填；驳回后可重算） | `finance.dividend.manage` | `dividend.rejected` / `dividend.reject_failed` | web | operation 级补充 |
 | FIN-财务台账 | `releaseDividendReserve` | `POST` | `/api/v1/finance/dividends/statements/{id}/release-reserve` | 手动释放该计算单的发放保护线留存（re-tag 待释放留存应付为已释放，使主理人可真正拿到该笔钱） | `finance.dividend.manage` | `dividend.reserve_released` / `dividend.reserve_release_failed` | web | operation 级补充 |
 | FIN-财务台账 | `requestArApAdjustment` | `POST` | `/api/v1/finance/ar-ap-adjustments` | 锁定后补录审批申请 | `finance.locked_backfill.request` | `finance.locked_backfill_requested` / `finance.locked_backfill_request_failed` | web, mobile_admin | operation 级补充 |
+| FIN-财务台账 | `requestFinanceReconciliationExplanation` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation-request` | 请渠道限期说明对账差异 | `finance.reconciliation.resolve` | `finance.reconciliation.difference_explanation_requested` / `finance.reconciliation.difference_explanation_request_failed` | web | operation 级补充 |
 | FIN-财务台账 | `retryFinanceRefund` | `POST` | `/api/v1/finance/refunds/{refund_id}/retry` | 明确失败或尚未发起的退款在原单重试 | `finance.refund.create` | `finance_refund.retried` / `finance_refund.retry_failed` | web | operation 级补充 |
 | FIN-财务台账 | `reverseMerchantExpenseEntry` | `POST` | `/api/v1/finance/merchant-expenses/{id}/reverse` | 红字冲销费用台账行（负金额新行，不改历史行，理由必填） | `finance.merchant_expense.manage` | `merchant_expense.reversed` / `merchant_expense.reverse_failed` | web | operation 级补充 |
 | FIN-财务台账 | `reviewDividendCloseoutExit` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | 财务复核退租驳回后保留的关停单 | `finance.dividend.manage` | `dividend.closeout_exit_reviewed` / `dividend.closeout_exit_review_failed` | web | operation 级补充 |
 | FIN-财务台账 | `revokeStaffRetroBadDebt` | `POST` | `/api/v1/finance/ar-ap-items/{id}/bad-debts/{bad_debt_id}/revoke` | 最高权限撤销转坏账 | `finance.ar_ap.manage` | `staff.commission_retro.receivable_bad_debt_revoked` / `staff.commission_retro.receivable_bad_debt_revoke_failed` | web | operation 级补充 |
-| FIN-财务台账 | `saveFinanceReconciliationStageLimit` | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | 配置对账差异停留时限（按项目、按阶段，时限与上下限同配） | `finance.reconciliation.policy.manage` | `finance.reconciliation_stage_limit.saved` / `finance.reconciliation_stage_limit.save_failed` | web | operation 级补充 |
+| FIN-财务台账 | `saveFinanceReconciliationStageLimit` | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | 配置对账差异停留时限与渠道说明期限（按项目、按阶段或渠道，时限与上下限同配） | `finance.reconciliation.policy.manage` | `finance.reconciliation_stage_limit.saved` / `finance.reconciliation_stage_limit.save_failed` | web | operation 级补充 |
 | FIN-财务台账 | `saveFourFlowChecks` | `POST` | `/api/v1/finance/period-closes/four-flow-checks` | 保存一类业务的封账四流核对结果 | `finance.period_close.execute` | `finance.four_flow_check.saved` / `finance.four_flow_check.save_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/submit` | 关停结算提交财务、法务核实（本次分红出单后逐条填法律性质与处理方式，进统一审批） | `finance.dividend.manage` | `dividend.closeout_submitted` / `dividend.closeout_submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/submit` | 提交审阅：draft → pending_review（预览单不可提交） | `finance.dividend.manage` | `dividend.submitted` / `dividend.submit_failed` | web | operation 级补充 |
@@ -4303,6 +4313,7 @@
 | GOV-平台治理 | `createProject` | `POST` | `/api/v1/platform/projects` | 创建项目 | `governance.project.manage` | `project.created` / `project.create_failed` | web | operation 级补充 |
 | GOV-平台治理 | `createSpace` | `POST` | `/api/v1/platform/spaces` | 创建场馆、区域、点位 | `governance.space.manage` | `space.updated` / `space.update_failed` | web | operation 级补充 |
 | GOV-平台治理 | `createSpaceType` | `POST` | `/api/v1/platform/space-types` | 录入/修改空间类型字典 | `governance.space.manage` | `space_type.updated` / `space_type.update_failed` | web | operation 级补充 |
+| GOV-平台治理 | `decideEscalatedApproval` | `POST` | `/api/v1/platform/escalated-approvals/{todo_id}/decision` | 催办不成功，由上一级代批 | `authenticated` | `governance.escalated_approval.decided` / `governance.escalated_approval.decide_failed` | web | operation 级补充 |
 | GOV-平台治理 | `deleteSpaceType` | `DELETE` | `/api/v1/platform/space-types/{id}` | 直接删除空间种类（已停用） | `governance.space.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `evaluateSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/evaluate` | 评估业务动作是否需要主管复核 | `governance.supervisor_review.manage` | `governance.supervisor_review.evaluated` / `governance.supervisor_review.evaluate_failed` | web | operation 级补充 |
 | GOV-平台治理 | `forwardSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/forward` | 把待复核单的当前节点转交给指定人 | `governance.supervisor_review.approve` | `governance.supervisor_review.forwarded` / `not_applicable` | web | operation 级补充 |
@@ -4321,6 +4332,7 @@
 | GOV-平台治理 | `listBusinessEntityBindings` | `GET` | `/api/v1/platform/business-entity-bindings` | 查询四类主体绑定 | `entity.binding.view` | `entity_binding.viewed` / `entity_binding.view_failed` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntityProjects` | `GET` | `/api/v1/platform/business-entities/{entity_id}/projects` | 一家公司管哪些综合体 | `entity.binding.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listBusinessEntityStatusRequests` | `GET` | `/api/v1/platform/business-entities/status-requests` | 公司改状态申请清单 | `entity.binding.view` | `business_entity.viewed` / `not_applicable` | web | operation 级补充 |
+| GOV-平台治理 | `listEscalatedApprovals` | `GET` | `/api/v1/platform/escalated-approvals` | 查询升级给我的超时单步审批 | `authenticated` | `governance.escalated_approval.viewed` / `governance.escalated_approval.view_failed` | web | operation 级补充 |
 | GOV-平台治理 | `listMerchants` | `GET` | `/api/v1/platform/merchants` | 查询商户 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | GOV-平台治理 | `listPendingSupervisorReviews` | `GET` | `/api/v1/platform/supervisor-review/pending` | 待复核清单（到期与升级、转交状态） | `governance.supervisor_review.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `listProjects` | `GET` | `/api/v1/platform/projects` | 查询综合体项目 | `governance.project.view` | `project.viewed` / `not_applicable` | web | operation 级补充 |

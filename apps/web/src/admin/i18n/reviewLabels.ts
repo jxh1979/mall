@@ -1,4 +1,4 @@
-// 文件版本：V0.32
+// 文件版本：V0.33
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -137,6 +137,22 @@ export const REVIEW_LABELS: Record<string, string> = {
   "settlement.invoice.registration_correction": "改正开票登记", settlement_invoice_correction: "开票登记改正申请",
   // 第十八批 ET 段第 753 条 753-R1（BSM:1804「由财务按业务类型逐类配置，经审批后生效」）：封账四流核对配置版本，提交人的直接上级批准。
   "finance.four_flow_config.adjust": "调整封账四流核对配置", finance_four_flow_config: "封账四流核对配置",
+  // 第十八批 GU 段 1182-R1（PGM:529「及其他一切业务审批」）：各业务页上一步批的单步审批（同后端 SingleStepApproval）；
+  // 门票退款、游乐团体预订、游乐复开三类沿用上面已有的名字。
+  "ticketing.safety_exception_approve": "通票安全例外审批", "bar.order_item.void_decide": "退菜退酒审批",
+  "bar.order_suspension.cancel_decide": "挂起订单取消审批", "inventory.saved_bottle_remedy.approve": "存酒赔付审批",
+  "inventory.high_value.review": "高价值物料复核", "inventory.stocktake.variance_review": "盘点差异复核",
+  "inventory.transfer_disposition.review": "要货差异处理财务复核", "dealer.price_catalog.decide": "经销价格目录审批",
+  "dealer.inquiry.decide": "经销报价审批", "dealer.order.review": "经销订单审核", "dealer.order.cancel_decide": "经销订单取消审批",
+  "dealer.return.decide": "经销退货审批", "settlement.incentive.decide": "短期经营激励审批", "settlement.retro_incentive.decide": "追溯激励审批",
+  "settlement.pass_pool_overflow.decide": "超池审批", "settlement.internal_pay_day.decide": "付账日规则审批",
+  "finance.dividend_statement.approve": "分红单审批", "bar.frozen_deposit.decide": "坏账冻结定金处置",
+  "staff.leave.review": "请假审批", "staff.leave.revoke_review": "销假审批", "staff.registration.review": "员工注册审批",
+  "staff.device.rebind_review": "员工换机审批", "inventory.saved_bottle_renewal.review": "代办存酒转存复核",
+  "inventory.manual_pickup.review": "人工例外取酒复核", "inventory.handover_exception.review": "溯源交接异常复核",
+  "inventory.transfer_order.supplier_review": "要货单供货主体审核", "customer.blacklist.decide": "客人黑名单审批",
+  "customer.student_cert.review": "学生认证审核", "dealer.admission.review": "经销商准入审批", "facility.site_entry.review": "进场审批",
+  "governance.data_cleanup.approve": "数据清理审批", "governance.entity_delete.approve": "资料删除审批",
 };
 
 export function formatReviewValue(value?: string | null) {

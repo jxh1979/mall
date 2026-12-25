@@ -1,10 +1,11 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.support.AppendOnlyTestBypass;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -115,6 +116,42 @@ class StaffLeaveRevokeJdbcIntegrationTests {
         assertThat(corrections()).isZero();
     }
 
+    /** 第十八批 GU 段 1027-R1（PGM:529「申请人与直接受益人仍不得审批与自己相关的申请」；规矩 14 最高权限除外）：主管批不了自己的请假和销假，单据不变、留失败痕迹。 */
+    @Test
+    void supervisorCannotDecideHisOwnLeave() throws Exception {
+        String supervisor = "usr_slr_a_" + s;
+        jdbc.update("INSERT INTO staff_profiles (id, project_id, user_id, name, company_id, registration_status, status, employment_status, created_at,"
+                + " updated_at) VALUES (?, ?, ?, ?, ?, 'approved', 'active', 'employed', now(), now())", "stf_slr_a_" + s, company, supervisor, "销假并发主管" + s,
+                company);
+        jdbc.update("INSERT INTO staff_leave_requests (id, user_id, leave_type, start_date, end_date, reason, status, project_id) VALUES"
+                + " (?, ?, 'personal', DATE '2099-07-16', DATE '2099-07-16', '事假', 'pending', ?)", "lv_own_" + s, supervisor, company);
+        try {
+            assertThat(call(first, "lv_own_" + s, "review", "approve")).isEqualTo("403 SELF_APPROVAL_FORBIDDEN");
+            jdbc.update("UPDATE staff_leave_requests SET status = 'revoke_requested' WHERE id = ?", "lv_own_" + s);
+            assertThat(call(first, "lv_own_" + s, "revoke", "reject")).isEqualTo("403 SELF_APPROVAL_FORBIDDEN");
+            assertThat(jdbc.queryForObject("SELECT status FROM staff_leave_requests WHERE id = ?", String.class, "lv_own_" + s)).isEqualTo("revoke_requested");
+            assertThat(jdbc.queryForList("SELECT event_name FROM audit_events WHERE business_id = ?", String.class, "lv_own_" + s))
+                    .containsExactlyInAnyOrder("staff.leave.review_failed", "staff.leave.revoke_review_failed");
+            assertThat(call(second, "lv_own_" + s, "revoke", "reject")).as("别的主管照批").isEqualTo("200 ");
+        } finally {
+            jdbc.update("DELETE FROM staff_leave_requests WHERE user_id = ?", supervisor);
+            jdbc.update("DELETE FROM staff_profiles WHERE user_id = ?", supervisor);
+        }
+    }
+
+    /** 最高权限本人的请假自己能批。 */
+    @Test
+    void masterDecidesHisOwnLeave() throws Exception {
+        jdbc.update("INSERT INTO staff_leave_requests (id, user_id, leave_type, start_date, end_date, reason, status, project_id) VALUES"
+                + " (?, ?, 'personal', DATE '2099-07-16', DATE '2099-07-16', '事假', 'pending', ?)", "lv_own_" + s, SessionIssuer.MASTER_USER_ID, company);
+        try {
+            assertThat(call(new WebLoginFixture(mockMvc, jdbc).master(), "lv_own_" + s, "review", "approve")).isEqualTo("200 ");
+        } finally {
+            jdbc.update("DELETE FROM staff_leave_requests WHERE id = ?", "lv_own_" + s);
+            jdbc.update("DELETE FROM access_users WHERE id = ?", SessionIssuer.MASTER_USER_ID); // 不清，后面直接拼最高权限会话的用例会被判成账号归属已变更
+        }
+    }
+
     /** 甲办完未提交时乙办相反的结论，等乙卡在这张单的行锁上再提交甲；返回乙的状态码与错误码。 */
     private String race(String firstDecision, String secondDecision) throws Exception {
         CompletableFuture<String> late = new TransactionTemplate(transactions).execute(tx -> {
@@ -132,8 +169,12 @@ class StaffLeaveRevokeJdbcIntegrationTests {
     }
 
     private String decide(RequestPostProcessor supervisor, String decision) {
+        return call(supervisor, leave, "revoke", decision);
+    }
+
+    private String call(RequestPostProcessor supervisor, String leave, String action, String decision) {
         try {
-            var response = mockMvc.perform(post("/api/v1/staff/leaves/" + leave + "/revoke").with(supervisor).contentType(MediaType.APPLICATION_JSON)
+            var response = mockMvc.perform(post("/api/v1/staff/leaves/" + leave + "/" + action).with(supervisor).contentType(MediaType.APPLICATION_JSON)
                     .content(json.writeValueAsString(Map.of("idempotency_key", "slr-" + decision + "-" + s, "decision", decision, "review_note", "已核对"))))
                     .andReturn().getResponse();
             JsonNode body = json.readTree(response.getContentAsByteArray());

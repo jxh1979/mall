@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -394,8 +394,10 @@ class StaffJdbcIntegrationTests {
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
                         key(), "personal", java.time.LocalDate.parse("2099-09-10"),
                         java.time.LocalDate.parse("2099-09-12"), "事假"));
+        actAsLeaveSupervisor();
         service.reviewLeave(first.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(
                 key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
         // 09-11 落在 09-10..12 内 → 重叠拒绝
         assertThatThrownBy(() -> service.submitLeave(
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
@@ -423,8 +425,10 @@ class StaffJdbcIntegrationTests {
         assertThatThrownBy(() -> service.requestLeaveRevoke(leave.id(),
                 new com.complex.platform.access.staff.dto.StaffLeaveRevokeRequest(key(), "未批准不能申请销假")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
+        actAsLeaveSupervisor();
         service.reviewLeave(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(
                 key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
         // 他人（持 staff.leave.submit 的真实员工）不能替本人申请销假。
         String other = "usr_leave_other_" + key();
         StaffTestActors.grant(jdbcTemplate, accessRepository, other, "project_main");
@@ -469,10 +473,10 @@ class StaffJdbcIntegrationTests {
         com.complex.platform.access.staff.StaffLeaveRequestRecord revoked = service.revokeLeave(leave.id(),
                 new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", "已到岗属实"));
         assertThat(revoked.status()).isEqualTo("revoked");
-        assertThat(revoked.reviewedBy()).as("销假不得覆盖原审批人").isEqualTo("usr_admin");
+        assertThat(revoked.reviewedBy()).as("销假不得覆盖原审批人").isEqualTo("usr_leave_reviewer");
         assertThat(revoked.reviewNote()).as("销假不得覆盖原审批意见").isEqualTo("准");
         assertThat(jdbcTemplate.queryForMap("SELECT reviewed_by, review_note FROM staff_leave_requests WHERE id = ?", leave.id()))
-                .containsEntry("reviewed_by", "usr_admin").containsEntry("review_note", "准");
+                .containsEntry("reviewed_by", "usr_leave_reviewer").containsEntry("review_note", "准");
         assertThat(revoked.revokeRequestedBy()).isEqualTo("usr_admin");
         assertThat(revoked.revokeRequestReason()).isEqualTo("计划取消，已到岗");
         assertThat(revoked.revokedBy()).isEqualTo(supervisor);
@@ -507,8 +511,11 @@ class StaffJdbcIntegrationTests {
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
                         key(), "personal", java.time.LocalDate.parse("2099-12-10"),
                         java.time.LocalDate.parse("2099-12-11"), "事假"));
+        actAsLeaveSupervisor();
         service.reviewLeave(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
         service.requestLeaveRevoke(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveRevokeRequest(key(), "计划有变"));
+        actAsLeaveSupervisor();
         com.complex.platform.access.staff.StaffLeaveRequestRecord rejected = service.revokeLeave(leave.id(),
                 new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "reject", "当日仍需休假"));
         assertThat(rejected.status()).isEqualTo("approved");
@@ -516,7 +523,7 @@ class StaffJdbcIntegrationTests {
         assertThat(rejected.revokedAt()).isNull();
         assertThat(rejected.revokeRequestedBy()).as("驳回后申请留痕保留").isEqualTo("usr_admin");
         assertThat(rejected.revokeRequestReason()).isEqualTo("计划有变");
-        assertThat(rejected.reviewedBy()).isEqualTo("usr_admin");
+        assertThat(rejected.reviewedBy()).isEqualTo("usr_leave_reviewer");
         assertThat(rejected.reviewNote()).isEqualTo("准");
         assertThat(repository.approvedLeaveDates("usr_admin", java.time.LocalDate.parse("2099-12-01"),
                 java.time.LocalDate.parse("2099-12-31")))
@@ -529,6 +536,7 @@ class StaffJdbcIntegrationTests {
         assertThatThrownBy(() -> service.revokeLeave(leave.id(),
                 new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", null)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
+        authenticateAsPlatformAdmin();
         assertThat(service.requestLeaveRevoke(leave.id(),
                 new com.complex.platform.access.staff.dto.StaffLeaveRevokeRequest(key(), "再次申请")).status())
                 .isEqualTo("revoke_requested");
@@ -543,8 +551,11 @@ class StaffJdbcIntegrationTests {
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
                         key(), "personal", java.time.LocalDate.parse("2099-10-10"),
                         java.time.LocalDate.parse("2099-10-11"), "事假"));
+        actAsLeaveSupervisor();
         service.reviewLeave(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
         service.requestLeaveRevoke(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveRevokeRequest(key(), "计划取消"));
+        actAsLeaveSupervisor();
         service.revokeLeave(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", "准予销假"));
         Integer held = jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM pg_locks
@@ -563,7 +574,9 @@ class StaffJdbcIntegrationTests {
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
                         key(), "personal", java.time.LocalDate.parse("2099-11-10"),
                         java.time.LocalDate.parse("2099-11-11"), "事假"));
+        actAsLeaveSupervisor();
         service.reviewLeave(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", "准"));
+        actAsLeaveSupervisor();
         assertThatThrownBy(() -> service.revokeLeave(leave.id(),
                 new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(), "approve", "未经本人申请直接销假")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
@@ -620,8 +633,10 @@ class StaffJdbcIntegrationTests {
                         key(), "annual", java.time.LocalDate.parse("2099-08-10"),
                         java.time.LocalDate.parse("2099-08-11"), "年假"));
         assertThat(leave.status()).isEqualTo("pending");
+        actAsLeaveSupervisor();
         service.reviewLeave(leave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(
                 key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
 
         // 排班一天(2099-08-05)不打卡=缺勤;请假日=leave;其余无排班=rest。
         seedPublishedShift(new com.complex.platform.access.staff.dto.StaffShiftRequest(
@@ -646,14 +661,18 @@ class StaffJdbcIntegrationTests {
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
                         key(), "personal", java.time.LocalDate.parse("2099-08-15"),
                         java.time.LocalDate.parse("2099-08-16"), "私事"));
+        actAsLeaveSupervisor();
         service.reviewLeave(personalLeave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(
                 key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
         com.complex.platform.access.staff.StaffLeaveRequestRecord sickLeave = service.submitLeave(
                 new com.complex.platform.access.staff.dto.StaffLeaveRequest(
                         key(), "sick", java.time.LocalDate.parse("2099-08-18"),
                         java.time.LocalDate.parse("2099-08-18"), "感冒"));
+        actAsLeaveSupervisor();
         service.reviewLeave(sickLeave.id(), new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(
                 key(), "approve", "准"));
+        authenticateAsPlatformAdmin();
 
         com.complex.platform.access.staff.StaffPayrollStatementRecord withLeave = service.listMyPayroll(month).items().stream()
                 .filter(row -> row.id().equals(statement.id())).findFirst().orElseThrow();
@@ -861,6 +880,13 @@ class StaffJdbcIntegrationTests {
 
     private String key() {
         return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** 第十八批 GU 段 1027-R1：本人的请假、销假由另一名主管审。 */
+    private void actAsLeaveSupervisor() {
+        StaffTestActors.grant(jdbcTemplate, accessRepository, "usr_leave_reviewer", "project_main");
+        StaffTestActors.actor("usr_leave_reviewer", "platform_admin", "seed-org", null);
+        StaffTestActors.alignRowToSession(jdbcTemplate);
     }
 
     private void authenticateAsPlatformAdmin() {

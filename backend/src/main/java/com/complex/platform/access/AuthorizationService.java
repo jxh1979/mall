@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import com.complex.platform.auth.AuthService;
 import com.complex.platform.common.api.ApiException;
@@ -95,6 +95,9 @@ public class AuthorizationService implements CallerScopeResolver {
      */
     public void requirePermissions(String... permissionCodes) {
         AccessActor actor = currentActor();
+        if (EscalatedApprovalPass.of(actor.id(), permissionCodes).isPresent()) {
+            return; // 第十八批 GU 段 1182-R3：上一级代批这一张单，不碰单次授权
+        }
         Optional<AccessRepository.UserIdentity> identity = identityAtStart(actor); // M722-F05：读能力之前
         Instant checkedAt = Instant.now();
         IdempotentReplayContext request = IdempotentReplayContext.current();
@@ -718,6 +721,9 @@ public class AuthorizationService implements CallerScopeResolver {
         try {
             Instant checkedAt = Instant.now();
             AccessActor actor = currentActor();
+            if (EscalatedApprovalPass.of(actor.id(), permissionCode).isPresent()) {
+                return true; // 1182-R3，同 requirePermissions
+            }
             Optional<AccessRepository.UserIdentity> identity = identityAtStart(actor); // M722-F05：读能力之前
             IdempotentReplayContext request = IdempotentReplayContext.current();
             List<AccessRepository.PermissionEffect> all = accessRepository.findPermissionEffects(actor.id(), checkedAt);
@@ -843,6 +849,12 @@ public class AuthorizationService implements CallerScopeResolver {
             // platformAdmin 位为真，reach.platformAdmin() 的各分支对他一并按平台管理员走（含本人授出可跨项目角色不走高风险档）；
             // projects 填当时的全部项目，先判 isPlatformAdmin(actor) 再取 organizationIds() 的列表对他也取到全部项目。
             return new ProjectReach(true, true, actor.organizationId(), true, projectOrganizationIds());
+        }
+        Optional<EscalatedApprovalPass> pass = EscalatedApprovalPass.of(actor.id(), permissionCodes);
+        if (pass.isPresent()) {
+            // 1182-R3：代批只到单上那个项目；单上没有项目的（全国通用的结算配置、学生认证等）按全部项目
+            String project = pass.get().projectId();
+            return new ProjectReach(false, project == null, actor.organizationId(), false, project == null ? projectOrganizationIds() : Set.of(project));
         }
         String ownProject = requireProjectScope(actor);
         ProjectReach ownOnly = ProjectReach.ownOnly(ownProject);
@@ -1188,6 +1200,10 @@ public class AuthorizationService implements CallerScopeResolver {
      */
     public Optional<String> currentMerchantScope() {
         AccessActor actor = currentActor();
+        Optional<EscalatedApprovalPass> pass = EscalatedApprovalPass.of(actor.id());
+        if (pass.isPresent()) {
+            return Optional.ofNullable(pass.get().merchantId()); // 1182-R3：代批按单上的商户，单上没有的为空
+        }
         if (isPlatformAdminBridge(actor)) {
             return Optional.empty();
         }
@@ -1232,6 +1248,10 @@ public class AuthorizationService implements CallerScopeResolver {
     public Optional<String> currentMerchantIdQuietly() {
         try {
             AccessActor actor = currentActor();
+            Optional<EscalatedApprovalPass> pass = EscalatedApprovalPass.of(actor.id());
+            if (pass.isPresent()) {
+                return Optional.ofNullable(pass.get().merchantId()); // 1182-R3，同 currentMerchantScope
+            }
             if (isPlatformAdminBridge(actor)) {
                 return Optional.empty();
             }

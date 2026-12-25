@@ -1,12 +1,13 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.EscalatedApprovalPass;
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -375,7 +376,9 @@ public class CustomerAccountStatusService {
             throw ApiException.forbidden("CUSTOMER_BLACKLIST_SELF_APPROVAL", "申请人与各级批准人须为不同的人");
         }
         if (request.nightManagerApprovedBy() == null) {
-            if (staffRepository.findCurrentNightDuty(actor.id(), request.projectId(), Instant.now()).isEmpty()) {
+            // 1182-R3：值班经理超时不批的，由他的上一级代批（放行只对这张单的这一步）
+            if (staffRepository.findCurrentNightDuty(actor.id(), request.projectId(), Instant.now()).isEmpty()
+                    && EscalatedApprovalPass.of(actor.id(), "night_duty").isEmpty()) {
                 throw ApiException.forbidden("NIGHT_DUTY_MANAGER_REQUIRED", "须由申请所在项目当前在班的夜班值班经理批准");
             }
         } else {

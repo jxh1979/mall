@@ -1,4 +1,4 @@
-// 文件版本：V0.65
+// 文件版本：V0.66
 export type AdminUser = {
   id: string;
   username: string;
@@ -836,6 +836,12 @@ export type ReconciliationDifferenceRow = {
   // 第十八批 AL 段第 223 条 223-R1：提交复核时是否认定结果入应收应付台账；复核通过后入账的台账编号，未入账为空。
   ledgerEntry?: boolean;
   postedArApItemId?: string | null;
+  // 第 1121 条：请哪个渠道说明、什么时候请、什么时候到期、渠道怎么说（没请过、没说明为空），以及处理结论。
+  explanationChannel?: string | null;
+  explanationRequestedAt?: string | null;
+  explanationDueAt?: string | null;
+  channelExplanation?: string | null;
+  closeReason?: string | null;
 };
 
 export type MerchantWorkOrderRow = {

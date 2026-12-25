@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import React from "react";
 import { payrollDetailFields } from "./StaffPayrollDetail";
 import type { PayrollStatementDetail } from "./staffPayrollTypes";
@@ -381,6 +381,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
                   <td>{STATUS_LABELS[row.status ?? ""] ?? row.status ?? "—"}</td>
                   <td onClick={(event) => event.stopPropagation()}>
                     {(() => {
+                      if (row.userId === user.id && user.id !== "usr_master_authority") return "由上一级审批"; // 第十八批 GU 段 1027-R1
                       const acts: RowAction[] = row.status === "revoke_requested" ? [
                         { key: "revoke-approve", label: "批准销假", onClick: () => void reviewRevoke(row.id, "approve"), testId: `leave-revoke-approve-${row.id}` },
                         { key: "revoke-reject", label: "驳回销假", danger: true, onClick: () => void reviewRevoke(row.id, "reject"), testId: `leave-revoke-reject-${row.id}` },

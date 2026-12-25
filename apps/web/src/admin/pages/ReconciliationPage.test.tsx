@@ -198,7 +198,7 @@ describe("ReconciliationPage 日结区块", () => {
 
 // 第十八批 Y 段第 180 条 180-R2（ENUM:189「金额差异、数量差异、状态差异、缺失差异（单边缺失）」；BSM:1746「平台侧金额必须系统自动取数、不许手填；
 // 第三方侧接入前可人工录入但须标记并强制复核」；ENUM:202「渠道接入前的人工录入必须同时上传渠道提供的对账单原件作为凭证」）：
-// 页面按后端财务记录字段显示；「登记差异」表单未上传原件不能提交，上传后以蛇形键提交。走真实客户端，假响应用文本体。
+// 页面按后端财务记录字段显示；「登记差异」以蛇形键提交，没有原件的也能登记、提示只能挂为待补凭证（第 1121 条）。走真实客户端，假响应用文本体。
 describe("ReconciliationPage 180-R2 后端字段与登记差异", () => {
   const SNAKE_BATCHES = [{ id: "rb-1", batch_no: "RB-0001", scope_type: "bar", scope_id: "bar_a", business_date: "2026-07-01", status: "open", created_at: "2026-07-02T01:00:00Z" }];
   const SNAKE_DIFFERENCES = [
@@ -259,7 +259,26 @@ describe("ReconciliationPage 180-R2 后端字段与登记差异", () => {
     expect(screen.getByTestId("reconciliation-summary").textContent).toContain("未处理: 1");
   });
 
-  it("登记差异：未上传对账单原件不能提交；上传后以蛇形键提交 batch_id、difference_type、business_ref、source、actual_amount_cent、evidence_attachment_ids", async () => {
+  // 第 1121 条 1121-R3（ENUM:202「无原件的录入不得进入对账结论，只能挂为待补凭证」；ENUM:191「含挂为待补凭证的录入」）。
+  it("登记差异：没有对账单原件也能登记，提示只能挂为待补凭证，evidence_attachment_ids 为空", async () => {
+    const posts: Array<{ url: string; body: unknown }> = [];
+    stubFetch(posts);
+    renderReal();
+    await waitFor(() => expect((screen.queryByTestId("reconciliation-register-batch") as HTMLSelectElement | null)?.options.length).toBe(2));
+
+    fireEvent.change(screen.getByTestId("reconciliation-register-batch"), { target: { value: "rb-1" } });
+    fireEvent.change(screen.getByTestId("reconciliation-register-ref"), { target: { value: "pay-9" } });
+    fireEvent.change(screen.getByTestId("reconciliation-register-actual"), { target: { value: "12.34" } });
+    expect((screen.getByTestId("reconciliation-register-submit") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId("reconciliation-register-form").textContent).toContain("没有原件的只能挂为待补凭证，补上原件或单方认定后才能关闭");
+    // 页面说明与口径提示两处都不能只写「须同时上传」，否则看着像没有原件就不能登记
+    expect(screen.getByTestId("reconciliation-page").textContent?.split("须同时上传渠道对账单原件，没有原件的只能挂为待补凭证。")).toHaveLength(3);
+    fireEvent.click(screen.getByTestId("reconciliation-register-submit"));
+    await waitFor(() => expect(posts.some((post) => post.url.endsWith("/api/v1/finance/reconciliation/differences"))).toBe(true));
+    expect(JSON.parse(String(posts[0]!.body))).toMatchObject({ batch_id: "rb-1", business_ref: "pay-9", source: "manual", actual_amount_cent: 1234, evidence_attachment_ids: [] });
+  });
+
+  it("登记差异：上传对账单原件后以蛇形键提交 batch_id、difference_type、business_ref、source、actual_amount_cent、evidence_attachment_ids", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     stubFetch(posts);
     renderReal();
@@ -270,9 +289,9 @@ describe("ReconciliationPage 180-R2 后端字段与登记差异", () => {
     fireEvent.change(screen.getByTestId("reconciliation-register-ref"), { target: { value: "pay-9" } });
     fireEvent.change(screen.getByTestId("reconciliation-register-actual"), { target: { value: "12.34" } });
     const submit = screen.getByTestId("reconciliation-register-submit") as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
 
     fireEvent.change(screen.getByTestId("reconciliation-register-statement"), { target: { files: [new File(["x"], "statement.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(screen.getByTestId("reconciliation-register-form").querySelector("li")?.textContent).toBe("statement.jpg"));
     await waitFor(() => expect(submit.disabled).toBe(false));
     const upload = posts.find((post) => post.url.includes("/api/v1/evidence/attachments/upload"));
     expect((upload?.body as FormData).get("business_type")).toBe("finance_reconciliation_difference");
@@ -453,7 +472,7 @@ describe("ReconciliationPage 181-R1 差异四态", () => {
 });
 
 // 第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限；
-// 超时未推进的，系统自动提醒并升级到上一级负责人。」）：持 finance.reconciliation.policy.manage 才出「差异停留时限（按项目）」，填项目编号查询、
+// 超时未推进的，系统自动提醒并升级到上一级负责人。」）：持 finance.reconciliation.policy.manage 才出「差异停留与渠道说明时限（按项目）」，填项目编号查询、
 // 按阶段以蛇形键 PUT 时限与上下限；本阶段已超时升级的差异在状态后标「已超时升级」。走真实客户端，假响应用文本体。
 describe("ReconciliationPage 181-R2 差异停留时限", () => {
   const BATCHES_R2 = [{ id: "rb-1", batch_no: "RB-0001", scope_type: "bar", scope_id: "bar_a", business_date: "2026-07-01", status: "open", created_at: "2026-07-02T01:00:00Z" }];
@@ -528,6 +547,27 @@ describe("ReconciliationPage 181-R2 差异停留时限", () => {
     expect(sent).toMatchObject({ stage: "pending_handling", working_days: 3, min_working_days: 1, max_working_days: 5 });
   });
 
+  // 第 1121 条 1121-R1（ENUM:202「由渠道限期说明（限期为业务参数，按渠道可配，出厂默认 1 个工作日，须同时配置上下限）」）：说明期限按渠道配在同一处。
+  it("阶段下拉里有十个渠道的说明期限，按渠道保存时 stage 为 channel:渠道码", async () => {
+    const calls: Array<{ url: string; method?: string; body: unknown }> = [];
+    stub(calls);
+    renderReal();
+    await waitFor(() => expect(screen.queryByTestId("reconciliation-difference-row-rd-e")).not.toBeNull());
+    const stage = screen.getByTestId("reconciliation-stage-limit-stage") as HTMLSelectElement;
+    expect(Array.from(stage.options).map((option) => option.text)).toEqual(["待识别", "待处理", ...["微信", "支付宝", "银联", "聚合支付", "刷卡",
+      "美团", "大众点评", "抖音", "口碑", "饿了么"].map((name) => `渠道说明期限（${name}）`)]);
+
+    fireEvent.change(screen.getByTestId("reconciliation-stage-limit-project"), { target: { value: "proj_1" } });
+    fireEvent.change(stage, { target: { value: "channel:meituan" } });
+    fireEvent.change(screen.getByTestId("reconciliation-stage-limit-days"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("reconciliation-stage-limit-min"), { target: { value: "1" } });
+    fireEvent.change(screen.getByTestId("reconciliation-stage-limit-max"), { target: { value: "5" } });
+    fireEvent.click(screen.getByTestId("reconciliation-stage-limit-save"));
+    await waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
+    expect(JSON.parse(String(calls.find((call) => call.method === "PUT")!.body)))
+      .toMatchObject({ stage: "channel:meituan", working_days: 2, min_working_days: 1, max_working_days: 5 });
+  });
+
   it("没有 finance.reconciliation.policy.manage 不出时限小节", async () => {
     stub([]);
     renderReal({ status: "ready", value: { grants: ["finance.reconciliation.view", "finance.reconciliation.resolve"], denies: [], wildcard: false } });
@@ -541,6 +581,120 @@ describe("ReconciliationPage 181-R2 差异停留时限", () => {
     await waitFor(() => expect(screen.queryByTestId("reconciliation-difference-row-rd-f")).not.toBeNull());
     expect(screen.getByTestId("reconciliation-difference-row-rd-e").textContent).toContain("待处理（已超时升级）");
     expect(screen.getByTestId("reconciliation-difference-row-rd-f").textContent).not.toContain("已超时升级");
+  });
+});
+
+// 第 1121 条（ENUM:202「两者与渠道对账单不符的由渠道限期说明……渠道逾期未说明的，按本表「差异处理状态」条的终局出口处理」；ENUM:191「长期无法取得渠道凭证或
+// 渠道逾期不说明的差异（含挂为待补凭证的录入），经审批后……单方认定后关闭，关闭原因与依据永久留痕」）：选中差异请渠道说明、登记说明；逾期没说明的在表里标出；
+// 过了期限又没说明或没有原件的才出「单方认定」勾选。走真实客户端，假响应用文本体。
+describe("ReconciliationPage 第 1121 条 渠道说明与单方认定", () => {
+  const BATCHES_1121 = [{ id: "rb-1", batch_no: "RB-0001", scope_type: "bar", scope_id: "bar_a", business_date: "2026-07-01", status: "open", created_at: "2026-07-02T01:00:00Z" }];
+  const row = (id: string, extra: Record<string, unknown>) => ({ id, batch_id: "rb-1", difference_type: "amount", business_ref: `pay-${id}`, amount_cent: 1000,
+    expected_amount_cent: 10000, actual_amount_cent: 9000, source: "manual", status: "pending_handling", created_at: "2026-07-02T02:00:00Z", evidence_attachment_ids: [],
+    responsible_user_id: "usr-fin-1", stage_entered_at: "2026-07-02T02:00:00Z", ...extra });
+  const asked = { explanation_channel: "meituan", explanation_requested_at: "2026-07-02T03:00:00Z", explanation_due_at: "2026-07-03T03:00:00Z" };
+  const ROWS_1121 = [
+    row("rd-new", {}),
+    row("rd-late", asked),
+    row("rd-wait", { ...asked, explanation_due_at: "2099-07-03T03:00:00Z" }),
+    row("rd-told", { ...asked, channel_explanation: "渠道漏传一笔", evidence_attachment_ids: ["att-0"] }),
+    row("rd-done", { ...asked, status: "closed", close_reason: "单方认定（美团，2026-07-02 请其说明，期限 2026-07-03，逾期未说明，未取得对账单原件）：以银行到账为准" }),
+  ];
+
+  function body(data: unknown, status = 200): Response {
+    return new Response(JSON.stringify(status < 400 ? { success: true, code: "OK", message: "success", data } : { success: false, code: "FORBIDDEN", message: "无权限" }),
+      { status, headers: { "content-type": "application/json" } });
+  }
+
+  function open(posts: Array<{ url: string; body: unknown }> = []) {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push({ url, body: init.body });
+        return Promise.resolve(body({ id: url.split("/").at(-2), status: url.endsWith("/close") ? "pending_review" : "pending_handling" }));
+      }
+      if (url.includes("/analytics/metric-detail")) return Promise.resolve(body(null, 403));
+      if (url.includes("/reconciliation/batches")) return Promise.resolve(body({ items: BATCHES_1121, page: 1, page_size: 50, total: 1 }));
+      if (url.includes("/reconciliation/differences")) return Promise.resolve(body({ items: ROWS_1121, page: 1, page_size: 50, total: 5 }));
+      return Promise.resolve(body({ items: [], page: 1, page_size: 20, total: 0 }));
+    }));
+    render(<ReconciliationPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+  }
+
+  // 等列表画出来再选中这一行，直到勾上。
+  async function pick(id: string) {
+    await waitFor(() => {
+      const radio = screen.queryByTestId(`reconciliation-select-${id}`) as HTMLInputElement | null;
+      expect(radio).not.toBeNull();
+      if (!radio!.checked) fireEvent.click(radio!);
+      expect(radio!.checked).toBe(true);
+    });
+  }
+
+  const sent = (posts: Array<{ url: string; body: unknown }>, path: string) =>
+    JSON.parse(String(posts.find((post) => post.url.endsWith(`/api/v1/finance/reconciliation/differences/${path}`))?.body ?? "null"));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/finance/reconciliation");
+  });
+
+  it("没请过的选渠道点「请渠道说明」，请求体为 channel；请过的换成「登记渠道说明」，请求体为 explanation", async () => {
+    const posts: Array<{ url: string; body: unknown }> = [];
+    open(posts);
+    await pick("rd-new");
+    await waitFor(() => expect(screen.queryByTestId("reconciliation-explanation-channel")).not.toBeNull());
+    expect((screen.getByTestId("reconciliation-explanation-request") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("reconciliation-explanation-channel"), { target: { value: "meituan" } });
+    fireEvent.click(screen.getByTestId("reconciliation-explanation-request"));
+    await waitFor(() => expect(sent(posts, "rd-new/channel-explanation-request")).toMatchObject({ channel: "meituan", idempotency_key: expect.any(String) }));
+
+    await pick("rd-late");
+    await waitFor(() => expect(screen.queryByTestId("reconciliation-explanation-text")).not.toBeNull());
+    expect(screen.queryByTestId("reconciliation-explanation-channel")).toBeNull();
+    fireEvent.change(screen.getByTestId("reconciliation-explanation-text"), { target: { value: "渠道漏传一笔" } });
+    await waitFor(() => expect((screen.getByTestId("reconciliation-explanation-record") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("reconciliation-explanation-record"));
+    await waitFor(() => expect(sent(posts, "rd-late/channel-explanation")).toMatchObject({ explanation: "渠道漏传一笔" }));
+  });
+
+  it("逾期没说明的标「渠道逾期未说明」，没有原件的人工录入标「待补凭证」；没到期、已说明、已关闭的不标", async () => {
+    open();
+    await waitFor(() => expect(screen.queryByTestId("reconciliation-difference-row-rd-late")).not.toBeNull());
+    const text = (id: string) => screen.getByTestId(`reconciliation-difference-row-${id}`).textContent ?? "";
+    expect(text("rd-late")).toContain("渠道逾期未说明");
+    expect(text("rd-late")).toContain("待补凭证");
+    for (const id of ["rd-wait", "rd-told", "rd-done"]) expect(text(id)).not.toContain("渠道逾期未说明");
+    for (const id of ["rd-told", "rd-done"]) expect(text(id)).not.toContain("待补凭证");
+  });
+
+  it("「单方认定」只在过了期限又没说明的待处理差异上出现，勾了提交体带 unilateral: true", async () => {
+    const posts: Array<{ url: string; body: unknown }> = [];
+    open(posts);
+    for (const id of ["rd-new", "rd-wait", "rd-told"]) {
+      await pick(id);
+      await waitFor(() => expect(screen.queryByTestId("reconciliation-review-reason")).not.toBeNull());
+      expect(screen.queryByTestId("reconciliation-review-unilateral")).toBeNull();
+    }
+    await pick("rd-late");
+    await waitFor(() => expect(screen.queryByTestId("reconciliation-review-unilateral")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("reconciliation-review-unilateral"));
+    fireEvent.change(screen.getByTestId("reconciliation-review-reason"), { target: { value: "以银行到账为准" } });
+    fireEvent.click(screen.getByTestId("reconciliation-review-submit"));
+    await waitFor(() => expect(sent(posts, "rd-late/close")).toMatchObject({ close_reason: "以银行到账为准", unilateral: true, evidence_attachment_ids: [] }));
+  });
+
+  it("详情显示说明渠道、期限、渠道说明与处理结论", async () => {
+    open();
+    await waitFor(() => expect(screen.queryByTestId("reconciliation-difference-row-rd-done")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("reconciliation-difference-row-rd-done"));
+    const drawer = screen.getByTestId("row-detail-drawer").textContent ?? "";
+    for (const text of ["说明渠道美团", "请渠道说明时间2026年7月2日 11:00", "渠道说明期限2026年7月3日 11:00", "处理结论（关闭原因与依据）单方认定（美团"]) expect(drawer).toContain(text);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")).toBeNull());
+    fireEvent.click(screen.getByTestId("reconciliation-difference-row-rd-told"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("渠道说明渠道漏传一笔");
   });
 });
 

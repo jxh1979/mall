@@ -1,6 +1,6 @@
 package com.complex.platform.complaint;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -14,8 +14,12 @@ import com.complex.platform.access.staff.StaffProfileRecord;
 import com.complex.platform.common.api.ApiException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,21 +36,27 @@ public class ComplaintRecipients {
     private final AccessRepository accessRepository;
     private final AuthorizationService authorizationService;
     private final JdbcStaffRepository staffRepository;
+    private final NamedParameterJdbcTemplate jdbc;
 
-    ComplaintRecipients(AccessRepository accessRepository, AuthorizationService authorizationService, JdbcStaffRepository staffRepository) {
+    public ComplaintRecipients(AccessRepository accessRepository, AuthorizationService authorizationService, JdbcStaffRepository staffRepository,
+            NamedParameterJdbcTemplate jdbc) {
         this.accessRepository = accessRepository;
         this.authorizationService = authorizationService;
         this.staffRepository = staffRepository;
+        this.jdbc = jdbc;
     }
 
     /** 在用、有效持该码、有员工档案的账号；平台员工另须非外包、有项目归属（够不到任何项目的跳过）。 */
     public List<Recipient> holders(String permissionCode) {
+        // 先筛有档案的账号：逐个算有效权限一次要查十来条，没档案的不必算（第十八批 GU 段审批待办每分钟按多个权限码取人）
+        Set<String> staffed = new HashSet<>(jdbc.queryForList(
+                "SELECT user_id FROM staff_profiles WHERE user_id IS NOT NULL AND delete_status <> 'approved'", Map.of(), String.class));
         List<Recipient> result = new ArrayList<>();
         for (AccessUser user : accessRepository.listUsers()) {
             AccessActor actor = new AccessActor(user.id(), user.username(), user.accountType(), user.organizationId(),
                     user.merchantId(), user.status());
             String merchantId = trimToNull(user.merchantId());
-            if (!"active".equals(user.status()) || !authorizationService.hasEffectivePermission(actor, permissionCode)
+            if (!"active".equals(user.status()) || !staffed.contains(user.id()) || !authorizationService.hasEffectivePermission(actor, permissionCode)
                     || (merchantId == null && authorizationService.isOutsourcedVendor(actor))) {
                 continue;
             }

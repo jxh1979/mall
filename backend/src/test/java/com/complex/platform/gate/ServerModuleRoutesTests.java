@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +32,9 @@ class ServerModuleRoutesTests {
     @Test
     void approvalDeadlinesBelongToGovernance() {
         assertThat(ServerModuleRoutes.moduleOf("web", "GET", "/api/v1/platform/approval-deadlines")).as("GET 清单").isEqualTo("governance");
+        // 第十八批 GU 段 1182-R3：超时待批清单与代批。
+        assertThat(ServerModuleRoutes.moduleOf("web", "GET", "/api/v1/platform/escalated-approvals")).as("超时待批清单").isEqualTo("governance");
+        assertThat(ServerModuleRoutes.moduleOf("web", "POST", "/api/v1/platform/escalated-approvals/ssat_1/decision")).as("代批").isEqualTo("governance");
         assertThat(ServerModuleRoutes.moduleOf("web", "GET", "/api/v1/platform/approval-deadlines/staff.payroll.adjustment.add"))
                 .as("PUT 带 {action_type}").isEqualTo("governance");
     }
