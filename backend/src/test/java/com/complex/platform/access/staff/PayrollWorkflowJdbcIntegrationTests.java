@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.*;
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
@@ -208,7 +208,7 @@ class PayrollWorkflowJdbcIntegrationTests {
     @Test void schemeReallyRequiresThreeSuperiorsHrAndFinanceWithUploadedOriginal() {
         var draft=config.draftScheme(new SchemeDraftRequest(key(),user,LocalDate.of(2025,7,1),null,"test_position",
             List.of(new Component("base","基础工资","base","fixed_monthly",500000,"month","proportional","测试合同月薪")),
-            null,new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试核定工时制度","测试计薪基数"),
+            new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试核定工时制度","测试计薪基数"),
             "约定每月5日发薪","本次真实薪资方案审批"));
         assertThatThrownBy(()->config.submitScheme(draft.id(),new SubmitRequest(key(),List.of("not-uploaded"),List.of(new SupervisorReviewEvaluateRequest.ParallelLine("finance_review",finance)))))
             .isInstanceOf(ApiException.class);
@@ -221,33 +221,55 @@ class PayrollWorkflowJdbcIntegrationTests {
         act(finance);reviews.approve(submitted.reviewId(),decision());assertThat(config.scheme(draft.id()).status()).isEqualTo("approved");
     }
 
-    /** 1100-R1（BSM:1490、ENUM:283「须同时配置上下限」）：绩效倍率、次数、周期四组上下限缺一不可、取值须在内；填齐的经审批读回一致。 */
+    /** 1100-R1（BSM:1490、ENUM:283「须同时配置上下限」）：绩效倍率、次数、周期四组上下限缺一不可、取值须在内；填齐的读回一致。 */
     @Test void performanceRulesNeedBoundsAroundEveryConfiguredValue() {
         Object[] full={new BigDecimal("1.0"),new BigDecimal("1.5"),new BigDecimal("0.5"),new BigDecimal("0.9"),1,3,1,2};
-        for(int i=0;i<8;i++){var missing=full.clone();missing[i]=null;refusedScheme(missing);}
-        refusedScheme(new BigDecimal("1.0"),new BigDecimal("1.1"),full[2],full[3],1,3,1,2);
-        refusedScheme(full[0],full[1],new BigDecimal("-0.1"),full[3],1,3,1,2);
-        refusedScheme(full[0],full[1],full[2],full[3],0,3,1,2);
-        refusedScheme(full[0],full[1],full[2],full[3],1,3,0,2);
-        assertThat(config.schemes(user)).isEmpty();
-        var draft=config.draftScheme(performanceScheme(full));
+        for(int i=0;i<8;i++){var missing=full.clone();missing[i]=null;refusedRules(missing);}
+        refusedRules(new BigDecimal("1.0"),new BigDecimal("1.1"),full[2],full[3],1,3,1,2);
+        refusedRules(full[0],full[1],new BigDecimal("-0.1"),full[3],1,3,1,2);
+        refusedRules(full[0],full[1],full[2],full[3],0,3,1,2);
+        refusedRules(full[0],full[1],full[2],full[3],1,3,0,2);
+        assertThat(config.scoreRules(null,project)).isEmpty();
+        assertThat(config.draftScoreRule(performanceRules(full)).rules()).isEqualTo(performanceRules(full).rules());
+    }
+    private void refusedRules(Object... bounds) {
+        assertThatThrownBy(()->config.draftScoreRule(performanceRules(bounds))).as(Arrays.toString(bounds))
+            .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(400));
+    }
+    private ScoreRuleDraftRequest performanceRules(Object... b) {
+        return new ScoreRuleDraftRequest(key(),null,project,LocalDate.of(2025,7,1),
+            new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),Map.of("A",new BigDecimal("1.2"),"B",BigDecimal.ONE,"C",new BigDecimal("0.8")),
+                "全勤且达标",2,1,(BigDecimal)b[0],(BigDecimal)b[1],(BigDecimal)b[2],(BigDecimal)b[3],(Integer)b[4],(Integer)b[5],(Integer)b[6],(Integer)b[7]),
+            Map.of("late",BigDecimal.ONE),"绩效参数带上下限");
+    }
+
+    /** 1141-R1（BSM:1490「按经营主体可配」）：带绩效项目的方案只填金额，不带规则也能起草、送审、批准。 */
+    @Test void aPerformanceSchemeIsApprovedWithoutItsOwnRules() {
+        var draft=config.draftScheme(new SchemeDraftRequest(key(),user,LocalDate.of(2025,7,1),null,"test_position",
+            List.of(new Component("base","基础工资","base","fixed_monthly",500000,"month","proportional","测试合同月薪"),
+                new Component("performance","绩效工资","performance","performance",100000,"month","proportional","测试绩效公式")),
+            new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试核定工时制度","测试计薪基数"),"次月发薪日发放","绩效金额逐人约定"));
         var pending=config.submitScheme(draft.id(),new SubmitRequest(key(),List.of(upload("staff_payroll_scheme",draft.id())),List.of(new SupervisorReviewEvaluateRequest.ParallelLine("finance_review",finance))));
         for(String who:leaders){act(who);reviews.approve(pending.reviewId(),decision());}
         act(hr);reviews.approve(pending.reviewId(),decision());act(finance);reviews.approve(pending.reviewId(),decision());
         assertThat(config.scheme(draft.id()).status()).isEqualTo("approved");
-        assertThat(config.scheme(draft.id()).performanceRules()).isEqualTo(performanceScheme(full).performanceRules());
     }
-    private void refusedScheme(Object... bounds) {
-        assertThatThrownBy(()->config.draftScheme(performanceScheme(bounds))).as(Arrays.toString(bounds))
-            .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(400));
-    }
-    private SchemeDraftRequest performanceScheme(Object... b) {
-        return new SchemeDraftRequest(key(),user,LocalDate.of(2025,7,1),null,"test_position",
-            List.of(new Component("base","基础工资","base","fixed_monthly",500000,"month","proportional","测试合同月薪"),
-                new Component("performance","绩效工资","performance","performance",100000,"month","proportional","测试绩效公式")),
-            new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),Map.of("A",new BigDecimal("1.2"),"B",BigDecimal.ONE,"C",new BigDecimal("0.8")),
-                "全勤且达标",2,1,Map.of(),null,(BigDecimal)b[0],(BigDecimal)b[1],(BigDecimal)b[2],(BigDecimal)b[3],(Integer)b[4],(Integer)b[5],(Integer)b[6],(Integer)b[7]),
-            new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试核定工时制度","测试计薪基数"),"次月发薪日发放","绩效参数带上下限");
+
+    /** 1141-R2（ENUM:283「重新月结只重算金额、不改动单据上已锁定的配置版本」）：定格后又批了新版本，再算不多不少；撤掉扣分按原版本补差。 */
+    @Test void aLockedStatementKeepsTheRuleVersionItWasPaidUnder() {
+        prepare(500000,100000);String deduction=key();
+        jdbc.update("INSERT INTO staff_performance_score_adjustments(id,user_id,month,project_id,points,rule_code,scheme_version_id,reason,review_id,status,created_by,approved_at) VALUES(?,?,?,?,20,'late',?,'测试已批准扣分原件',?,'approved',?,now())",deduction,user,month,project,source.scheme(),key(),actor);
+        var r=request("monthly");var calc=payroll.calculate(r);assertThat(calc.beforeTaxCent()).isEqualTo(580000);
+        var original=settle(r,calc,tax(calc,0));
+        // 新版本基础分改成 50：若按它算，撤 20 分会补 40000。
+        jdbc.update("INSERT INTO staff_performance_rule_versions(id,merchant_id,owner_company_id,version,effective_from,rules,deductions,reason,status,created_by,approved_at) SELECT ?,merchant_id,owner_company_id,'V0.02',effective_from,jsonb_set(rules,'{basePoints}','50'),deductions,'后批的一份','approved',created_by,clock_timestamp() FROM staff_performance_rule_versions WHERE owner_company_id=?",key(),project);
+        assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isZero();
+        act(user);
+        var appeal=config.appealScore(deduction,new com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest(key(),"撤销原20分扣分"));
+        for(String who:leaders){act(who);reviews.approve(appeal.reviewId(),decision());}
+        act(hr);reviews.approve(appeal.reviewId(),decision());act(actor);
+        assertThat(jdbc.queryForObject("SELECT sum(amount_cent) FROM staff_payroll_corrections WHERE original_statement_id=?",Long.class,original.statement().id())).isEqualTo(20000);
+        assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isEqualTo(20000);
     }
 
     /** 1102-R2（BSM:1071）：本综合体没有已批准的发薪日就登记不了，不落行。 */
@@ -631,7 +653,7 @@ class PayrollWorkflowJdbcIntegrationTests {
 
     @Test void scoreDeductionTakesEffectOnlyAfterThreeSuperiorsAndHr() {
         // BSM L1489：绩效扣分与其他涉及员工的人力操作一样，须经 HR 平行会签及以该员工直属领导为第一级的向上三个组织层级复核后生效。
-        // 已批方案夹具内含已批分值表 late_points=20 分（基础分 100、B 档系数 1.0）。
+        // 夹具已造本主体已批绩效规则，扣分标准 late_points=20 分（基础分 100、B 档系数 1.0）。
         source=PayrollApprovedFactsFixture.create(jdbc,json,user,project,actor,month,500000,100000,Map.of("late_points",BigDecimal.valueOf(20)));
         var deduction=config.deductScore(new ScoreRequest(key(),user,month,"late_points","测试违规扣分"));
         assertThat(deduction.status()).isEqualTo("pending_review");assertThat(deduction.points()).isEqualByComparingTo("20");
@@ -682,7 +704,7 @@ class PayrollWorkflowJdbcIntegrationTests {
     @Test void currentReviewerMustAlsoHaveEvidencePermissionForTheOriginalSubject() {
         var draft=config.draftScheme(new SchemeDraftRequest(key(),user,LocalDate.of(2025,7,1),null,"test_position",
             List.of(new Component("base","基础工资","base","fixed_monthly",500000,"month","proportional","合同月薪")),
-            null,new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"已核制度","已核计薪"),
+            new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"已核制度","已核计薪"),
             "每月5日发薪","验证真实当前审批人的附件权限交集"));
         var pending=config.submitScheme(draft.id(),new SubmitRequest(key(),List.of(upload("staff_payroll_scheme",draft.id())),
             List.of(new SupervisorReviewEvaluateRequest.ParallelLine("finance_review",finance))));

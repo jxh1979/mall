@@ -520,7 +520,7 @@ staff_payroll_statement_lines,single_complex_default,P0_SINGLE_COMPLEX,single-co
 staff_payroll_statements,direct,project_id,project_id column on staff_payroll_statements,ready for project/merchant scoped query enforcement,V0.10,covered
 staff_payroll_worktime_runs,direct,project_id,project_id column on staff_payroll_worktime_runs,ready for project/merchant scoped query enforcement,V0.10,covered
 staff_penalty_cap_revisions,global_reference,global_reference,global reference/configuration table,safe as global reference; tenant-specific overrides require separate scoped table,V0.10,covered
-staff_performance_rule_versions,direct,project_id,project_id column on staff_performance_rule_versions,ready for project/merchant scoped query enforcement,V0.10,covered
+staff_performance_rule_versions,direct,merchant_id,merchant_id for a bar's own rules; rows without merchant_id belong to the paying company in owner_company_id; the two never stand in for each other,one set of rules per company or bar across all complexes; merchant accounts reach only their own bar,V0.10,covered
 staff_performance_score_adjustments,direct,project_id,project_id column on staff_performance_score_adjustments,ready for project/merchant scoped query enforcement,V0.10,covered
 staff_policy_settings,direct,scope_id,"shift_visible_days: scope_id = employer business entity; payroll_penalty_cap_bps, platform_admin_limit: scope_id = global","employer visibility settings scoped at source; global cap changes require HR, finance, legal and top authority approval; platform admin limit is set by top authority only",V0.10,covered
 staff_profiles,direct,project_id,project_id column on staff_profiles,ready for project/merchant scoped query enforcement,V0.10,covered

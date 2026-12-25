@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.dividend.DividendRepository;
@@ -239,15 +239,14 @@ class SettlementGoLiveChecks implements GoLiveChecks {
         jdbc.queryForList("SELECT category FROM payroll_tax_versions WHERE status IN ('pending_review', 'approved') GROUP BY category"
                 + " HAVING NOT bool_or(status = 'approved' AND effective_from <= ?) ORDER BY category", String.class, today())
                 .forEach(category -> missing.add("税目「" + category + "」还没有已生效的税表"));
-        missing.addAll(scoreRules(projectId, month.plusMonths(1)));
+        missing.addAll(scoreRules(projectId, month));
         return missing;
     }
 
     /**
-     * 在职员工所在的每家商户（按经营主体）、每家公司各要一份扣分分值表，键同 StaffPayrollRuleService；首份被驳回后第二份最早从下个月 1 日起，所以放到下个月。
-     * 商户、公司都没登记的员工上面已列薪资方案。
+     * 在职员工所在的每家商户、每家公司各要一份覆盖本月的已批准绩效规则（同算工资的取法，互不顶替）。商户、公司都没登记的员工上面已列薪资方案。
      */
-    private List<String> scoreRules(String projectId, LocalDate latestStart) {
+    private List<String> scoreRules(String projectId, LocalDate month) {
         record Employer(String merchantId, String name, String owner) {
         }
         List<Employer> employers = jdbc.query("""
@@ -258,13 +257,13 @@ class SettlementGoLiveChecks implements GoLiveChecks {
                 (rs, n) -> new Employer(rs.getString("merchant_id"), rs.getString("name"), rs.getString("owner")), projectId);
         List<String> missing = new ArrayList<>();
         String without = employers.stream().filter(one -> one.owner() != null)
-                .filter(one -> none("staff_performance_rule_versions WHERE project_id = ? AND merchant_id IS NOT DISTINCT FROM ? AND owner_company_id = ?"
-                        + " AND status = 'approved' AND effective_from <= ?", projectId, one.merchantId(), one.owner(), latestStart))
+                .filter(one -> none("staff_performance_rule_versions WHERE merchant_id IS NOT DISTINCT FROM ? AND (merchant_id IS NOT NULL OR owner_company_id = ?)"
+                        + " AND status = 'approved' AND effective_from <= ?", one.merchantId(), one.owner(), month))
                 .map(one -> "「" + one.name() + "」").collect(Collectors.joining("、"));
         if (!without.isEmpty()) {
-            missing.add("这些公司、商户还没有已批准的扣分分值表：" + without);
+            missing.add("这些公司、酒吧还没有已批准、覆盖本月的绩效规则：" + without);
         }
-        employers.stream().filter(one -> one.owner() == null).forEach(one -> missing.add("「" + one.name() + "」还没写明经营主体，扣分分值表建不了"));
+        employers.stream().filter(one -> one.owner() == null).forEach(one -> missing.add("「" + one.name() + "」还没写明经营主体，绩效规则建不了"));
         return missing;
     }
 

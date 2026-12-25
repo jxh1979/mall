@@ -1,7 +1,8 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
+import com.complex.platform.access.staff.JdbcStaffRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -364,6 +365,12 @@ class JdbcServiceOrderRepository {
                  WHERE user_id = :performer AND source_type = 'service_order' AND month = :month
                 """, new MapSqlParameterSource().addValue("performer", performerUserId).addValue("month", month),
                 (rs, n) -> new long[] {rs.getLong("cnt"), rs.getLong("total")});
+    }
+
+    /** 这家酒吧自己的结算公司；没有填为空。 */
+    public String findBarSettlementCompany(String barId) {
+        return jdbcTemplate.queryForObject("SELECT " + JdbcStaffRepository.BAR_SETTLEMENT_COMPANY + " FROM merchants m WHERE m.id = :id",
+                new MapSqlParameterSource("id", barId), String.class);
     }
 
     /** 桌台所属酒吧；查不到为空。 */

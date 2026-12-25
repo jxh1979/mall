@@ -1,11 +1,12 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 第 1085 条 1085-R1、1085-R2（BSM:1130「客人扫公司统一收款码付款，钱直接进公司账户（即该服务发生地所属酒吧商户的账户），财务可对账」）：公司收款码每家酒吧一个，
- * 服务单先定下是哪家酒吧，出示、应收和抽成都按那家。
+ * 服务单先定下是哪家酒吧，出示、应收和抽成都按那家。第 1193 条（BSM:1144、PGM:582）：别家公司的人先由平台登记派驻，才能指派到这家店的单上。
  *
  * <p>prod 档真实网页登录、蛇形键真实请求；点单员在现场用工作手机下单（商户账号经网页即商户专区，下单只开放公司终端）。随测试事务回滚。
  */
@@ -67,6 +69,7 @@ class ServiceOrderPayCodeProdHttpTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private FinanceRepository finance;
+    @Autowired private JdbcStaffRepository staff;
 
     private final String s = Long.toString(System.nanoTime());
     private final String project = "pay_prj_a_" + s;
@@ -99,10 +102,7 @@ class ServiceOrderPayCodeProdHttpTests {
         outside = merchant("外店", "bar", otherProject);
         yiTable = table(yi);
         jdbc.update("INSERT INTO service_catalog_items(id,name,price_cent,duration_minutes,active,mgmt_fee_mode,mgmt_fee_value) VALUES(?,'点舞',30000,15,TRUE,'none',0)", item);
-        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())",
-                performer, performer, project);
-        jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,company_id,registration_status,status,employment_status,created_at,updated_at)"
-                + " VALUES(?,?,?,'服务提供人',?,'approved','active','employed',now(),now())", "pro_pay_" + s, project, performer, company);
+        performer(performer, null, company);
         jdbc.update("INSERT INTO terminal_devices(id,device_id,device_code,terminal_type,binding_scope,status,bound_at,created_at,updated_at)"
                 + " VALUES(?,?,?,'staff_work_phone','venue','bound',now(),now(),now())", "td_pay_" + s, device, device);
         web = new WebLoginFixture(mvc, jdbc);
@@ -222,12 +222,87 @@ class ServiceOrderPayCodeProdHttpTests {
         assertThat(barOf(ok(order(clerk, null, null)).path("id").asText())).isEqualTo(jia);
     }
 
+    // ---------- 1193-R1：别家公司的人先登记派驻 ----------
+
+    /**
+     * 同一综合体里别家公司的人：没登记派驻时派不了，不建单、留下失败痕迹；登记后马上能派，300 元份额由本店拨付给他的公司；派驻结束后又派不了，
+     * 派驻期内下的单照常收款、完成。
+     */
+    @Test
+    void outsideStaffCanOnlyBeAssignedWhileDispatched() throws Exception {
+        String other = "pay_be_o_" + s, outsider = "usr_pay_o_" + s, dispatch = "dsp_pay_" + s;
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,?,'management_company','active',now(),now())",
+                other, "别家公司" + s);
+        performer(outsider, null, other);
+        RequestPostProcessor clerk = clerk("jia", jia);
+
+        notDispatched(orderFor(clerk, null, outsider));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM service_orders WHERE performer_user_id=?", Integer.class, outsider)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='service.order.create_failed' AND actor_id=?"
+                + " AND metadata->>'error_code'='SERVICE_PERFORMER_NOT_DISPATCHED'", Integer.class, "usr_pay_jia_" + s)).isEqualTo(1);
+
+        LocalDate today = LocalDate.now();
+        jdbc.update("INSERT INTO staff_dispatch_records(id,user_id,company_id,merchant_id,project_id,start_date,status,note,created_by,created_at)"
+                + " VALUES(?,?,?,?,?,?,'active','派驻甲店','fixture',now())", dispatch, outsider, other, jia, project, java.sql.Date.valueOf(today.minusDays(5)));
+        String placed = ok(orderFor(clerk, null, outsider)).path("id").asText();
+        jdbc.update("UPDATE service_orders SET created_at=now()-interval '4 days' WHERE id=?", placed);
+        jdbc.update("UPDATE staff_dispatch_records SET status='ended', end_date=? WHERE id=?", java.sql.Date.valueOf(today.minusDays(2)), dispatch);
+
+        notDispatched(orderFor(clerk, null, outsider));
+        ok(act(clerk, placed, "mark-paid"));
+        ok(act(clerk, placed, "complete"));
+        assertThat(shares()).containsExactly(other + "|30000");
+    }
+
+    /** 本店员工、同一家公司别的店的员工不用登记派驻，两家之间没有账；没有员工档案的账号，最高权限本人下单也派不了。 */
+    @Test
+    void ownAndSameCompanyStaffNeedNoDispatchButAProfileIsRequired() throws Exception {
+        String own = "usr_pay_own_" + s, peer = "usr_pay_peer_" + s;
+        performer(own, jia, null);
+        performer(peer, yi, company);
+        RequestPostProcessor clerk = clerk("jia", jia);
+        for (String user : List.of(own, peer)) {
+            String order = ok(orderFor(clerk, null, user)).path("id").asText();
+            ok(act(clerk, order, "mark-paid"));
+            ok(act(clerk, order, "complete"));
+        }
+        assertThat(shares()).isEmpty();
+
+        notDispatched(orderFor(web.master(), jia, "usr_pay_none_" + s));
+    }
+
     // ---------- 夹具与请求 ----------
+
+    private void performer(String user, String merchant, String companyId) {
+        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())",
+                user, user, project);
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,created_at,"
+                + "updated_at) VALUES(?,?,?,?,'服务提供人',?,'approved','active','employed',now(),now())", "pro_" + user, project, merchant, user, companyId);
+    }
+
+    private MockHttpServletResponse orderFor(RequestPostProcessor who, String bar, String user) throws Exception {
+        Map<String, Object> body = orderBody(bar, null);
+        body.put("performer_user_id", user);
+        return send(who, body(post(ORDERS), body));
+    }
+
+    private void notDispatched(MockHttpServletResponse response) throws Exception {
+        rejected(response, 409, "SERVICE_PERFORMER_NOT_DISPATCHED");
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains("这位员工不是本店员工，也没有派驻到本店，请先由平台登记派驻");
+    }
+
+    /** 本月甲店要按派驻拨付的服务点单份额：对方公司｜金额。 */
+    private List<String> shares() {
+        String month = jdbc.queryForObject("SELECT max(l.month) FROM staff_commission_ledger l JOIN service_orders o ON o.id = l.source_id WHERE o.bar_id=?",
+                String.class, jia);
+        return staff.aggregateDispatchedCommissions(month).stream().filter(row -> jia.equals(row.get("merchant_id")))
+                .map(row -> row.get("company_id") + "|" + row.get("amount_cent")).toList();
+    }
 
     private String merchant(String name, String type, String projectId) {
         String id = "pay_m" + (++seq) + "_" + s;
-        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at) VALUES(?,?,?,?,'active',now(),now())",
-                id, name + s, type, projectId);
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,settlement_entity_id,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,'active',now(),now())", id, name + s, type, projectId, company);
         return id;
     }
 

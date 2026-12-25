@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest;
@@ -26,7 +26,7 @@ public class StaffPayrollController {
     @GetMapping("/period-facts") public ApiResponse<List<PeriodFacts>> periods(@RequestParam("user_id") String user,@RequestParam String month){return call("period_list","staff_payroll_period",user,()->config.periods(user,month));}
     @PostMapping("/period-facts") public ApiResponse<PeriodFacts> period(@RequestBody PeriodDraftRequest r){return call("period_draft","staff_payroll_period",null,()->config.draftPeriod(r));}
     @PostMapping("/period-facts/{id}/submit") public ApiResponse<PeriodFacts> submitPeriod(@PathVariable String id,@RequestBody SubmitRequest r){return call("period_submit","staff_payroll_period",id,()->config.submitPeriod(id,r));}
-    @GetMapping("/performance-rules") public ApiResponse<List<ScoreRuleVersion>> rules(@RequestParam("project_id") String project,@RequestParam(value="merchant_id",required=false) String merchant,@RequestParam("owner_company_id") String owner){return call("rule_list","staff_performance_rule",project,()->config.scoreRules(project,merchant,owner));}
+    @GetMapping("/performance-rules") public ApiResponse<List<ScoreRuleVersion>> rules(@RequestParam(value="merchant_id",required=false) String merchant,@RequestParam(value="owner_company_id",required=false) String owner){return call("rule_list","staff_performance_rule",merchant==null?owner:merchant,()->config.scoreRules(merchant,owner));}
     @PostMapping("/performance-rules") public ApiResponse<ScoreRuleVersion> rule(@RequestBody ScoreRuleDraftRequest r){return call("rule_draft","staff_performance_rule",null,()->config.draftScoreRule(r));}
     @PostMapping("/performance-rules/{id}/submit") public ApiResponse<ScoreRuleVersion> submitRule(@PathVariable String id,@RequestBody SubmitRequest r){return call("rule_submit","staff_performance_rule",id,()->config.submitScoreRule(id,r));}
     @GetMapping("/performance-adjustments") public ApiResponse<List<ScoreAdjustment>> scores(@RequestParam("user_id") String user,@RequestParam String month){return call("score_list","staff_performance_score",user,()->config.scores(user,month));}

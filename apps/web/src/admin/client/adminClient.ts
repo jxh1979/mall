@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import { apiErrorFromResponse } from "../../shared/apiError";
 import { announceReplayed, beginWriteOperation } from "../../shared/operationKey";
 import type { DownloadedFile } from "../types";
@@ -45,7 +45,7 @@ function mapKeys(value: unknown, convertKey: (key: string) => string): JsonValue
         .filter(([, item]) => item !== undefined)
         .map(([key, item]) => [convertKey(key),
           // 商品、绩效等级及扣分规则的字典键是业务标识，不能按接口字段名转换。
-          ["unitPrices", "unit_prices", "gradeCoefficients", "grade_coefficients", "deductionRules", "deduction_rules", "deductions"].includes(key) && isPlainObject(item)
+          ["unitPrices", "unit_prices", "gradeCoefficients", "grade_coefficients", "deductions"].includes(key) && isPlainObject(item)
             ? Object.fromEntries(Object.entries(item).map(([id, amount]) => [id, mapKeys(amount, convertKey)]))
             : mapKeys(item, convertKey)]),
     );

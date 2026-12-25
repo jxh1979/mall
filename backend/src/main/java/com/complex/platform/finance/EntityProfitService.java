@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -169,11 +169,18 @@ public class EntityProfitService {
                 + " AND ? IN (s.payer_company_id, l.calculation_snapshot->>'former_payer_id')", entityId, from, to, entityId));
         // 第十八批 DH 段第 395 条 EC-R3 二（2026-12-02 EC-Q5「没扣到手的由发薪公司向员工追」）：卡座提成追溯扣回转成的离职员工应收在挂应收当月冲减工资成本，
         //   作废取消的加回；转坏账另列一行（EC-R10 六，EC-Q5a-8「确认当月加回工资成本，单列一行」，撤销当月减回）。
+        // 第 1017 条（BSM:1490、1775）：账单作废、退款重算后向离职员工追收的卡座提成同样在挂应收当月冲减，记当时发这笔提成的公司；
+        //   小费与服务费代收代付（BSM:1720），上面①本来就没计，不冲。
         cost.put("payroll_retro_receivable", sum("SELECT COALESCE(SUM(CASE WHEN l.amount_cent < 0 THEN -src.amount_cent ELSE src.amount_cent END), 0)"
                 + " FROM ar_ap_item_sources src JOIN staff_commission_ledger l ON l.id = src.source_id"
                 + " JOIN ar_ap_items i ON i.id = src.ar_ap_item_id AND i.source_type = 'staff_retro_recovery'"
                 + " JOIN staff_payroll_statements s ON s.id = split_part(i.source_id, ':', 1)"
-                + " WHERE src.source_type = 'staff_commission_ledger' AND s.payer_company_id = ? AND i.accounting_period BETWEEN ? AND ?", entityId, from, to));
+                + " WHERE src.source_type = 'staff_commission_ledger' AND s.payer_company_id = ? AND i.accounting_period BETWEEN ? AND ?", entityId, from, to)
+                - sum("SELECT COALESCE(SUM(src.amount_cent), 0) FROM ar_ap_item_sources src"
+                + " JOIN ar_ap_items i ON i.id = src.ar_ap_item_id AND i.source_type = 'staff_bar_recovery'"
+                + " JOIN staff_payroll_statement_lines l ON l.source_type = 'bar_commission' AND l.source_id = src.source_id"
+                + " JOIN staff_payroll_statements s ON s.id = l.statement_id"
+                + " WHERE src.source_type = 'bar_commission_reversal' AND s.payer_company_id = ? AND i.accounting_period BETWEEN ? AND ?", entityId, from, to));
         cost.put("payroll_retro_bad_debt", sum("SELECT COALESCE(SUM(CASE WHEN i.accounting_period BETWEEN ? AND ? THEN b.amount_cent ELSE 0 END)"
                 + " - SUM(CASE WHEN v.accounting_period BETWEEN ? AND ? THEN b.amount_cent ELSE 0 END), 0) FROM staff_retro_bad_debts b"
                 + " JOIN ar_ap_items r ON r.id = b.receivable_item_id JOIN staff_payroll_statements s ON s.id = split_part(r.source_id, ':', 1)"

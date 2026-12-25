@@ -1,4 +1,4 @@
-// 文件版本：V1.34
+// 文件版本：V1.35
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -988,7 +988,6 @@ export const FIELD_LABELS: Record<string, string> = {
   c_missed_periods_max: "C档连续未达标周期上限",
   assessment_period_months_min: "绩效周期月数下限",
   assessment_period_months_max: "绩效周期月数上限",
-  deduction_rule_review_id: "扣分规则审批单",
   professional_calculation_reference: "专业计算参考",
   owner_company_id: "经营主体",
   payer_company_id: "发薪主体",
@@ -1567,7 +1566,6 @@ export const FIELD_LABELS: Record<string, string> = {
   decided_at: "审批时间",
   decided_by: "审批人",
   deduction_amount_cent: "扣减金额",
-  deduction_rules: "扣减规则",
   deductions: "扣减项",
   deduplicated: "已去重",
   default_final_approver_id: "默认最终审批人",
@@ -2305,7 +2303,6 @@ export const FIELD_LABELS: Record<string, string> = {
   pending_stage: "待确认阶段",
   per_guest_cent: "每位金额",
   performance_facts: "绩效依据",
-  performance_rules: "绩效规则",
   performer_user_id: "履约人",
   period_end: "期末",
   period_end_month: "所属期末月",

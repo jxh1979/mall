@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -398,6 +398,7 @@ public class ServiceOrderService {
                 .orElseThrow(() -> ApiException.notFound("SERVICE_ITEM_NOT_FOUND", "服务项不存在或已停用"));
         var actor = authorizationService.currentActor();
         Instant now = Instant.now();
+        requirePerformerOfBar(request.performerUserId().trim(), bar, now);
         // TK-23-R3(BSM L1070「费率变更形成新版本并指定生效日期,只对生效日之后发生的单据有效;每笔提成在下单时锁定当时的费率版本」):
         // 已复核草案到了生效营业日 → 先翻为现行版本(fee_version+1、清空草案)再快照;WHERE 条件保证并发下单只翻一次。
         // 第十八批第 1 条：生效营业日按本单酒吧（1085-R2 起每张单都有酒吧）。
@@ -419,6 +420,18 @@ public class ServiceOrderService {
                 Map.of("item", saved.itemName(), "performer", saved.performerUserId(),
                         "price_cent_company_collect", saved.priceCent(), "snap_fee_version", item.feeVersion()));
         return saved;
+    }
+
+    /**
+     * 第 1193 条（BSM:1144、PGM:582）：别家公司的人先由平台登记派驻，才归本店调度、份额才拨得到他的公司；同一家结算公司的两家之间没有账（第 1194 条），
+     * 不用登记。只在下单时核，已下的单照常收款、完成（第十八批裁决 46）。
+     */
+    private void requirePerformerOfBar(String performer, String bar, Instant at) {
+        boolean own = staffRepository.findProfileByUserId(performer).filter(profile -> bar.equals(profile.merchantId())
+                || profile.companyId() != null && profile.companyId().equals(repository.findBarSettlementCompany(bar))).isPresent();
+        if (!own && staffRepository.dispatchAt(performer, bar, at).isEmpty()) {
+            throw ApiException.conflict("SERVICE_PERFORMER_NOT_DISPATCHED", "这位员工不是本店员工，也没有派驻到本店，请先由平台登记派驻");
+        }
     }
 
     public PageResponse<ServiceOrderRecord> listAssignedToMe() {

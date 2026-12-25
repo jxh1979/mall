@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -364,7 +364,7 @@ class SettlementGoLiveChecksTests {
         assertThat(missing("salary_plans")).isEmpty();
     }
 
-    /** 1091-R7（BSM:1490「扣分的分值表由各经营公司自行配置、须经该公司总经理批准后生效」）：在职员工所在的每家公司、每家商户各要一份。 */
+    /** 1141-R4（BSM:1490「按经营主体可配，酒吧商户作为独立经营主体同样适用」；规矩 112「只要没配就不能过」）：在职员工所在的每家公司、每家商户各要一份覆盖本月的。 */
     @Test
     void everyEmployerNeedsAnApprovedScoreRule() {
         String owner = "b200_own_" + s;
@@ -376,23 +376,33 @@ class SettlementGoLiveChecksTests {
         employee("1", "张三", bar, owner);
         employee("2", "李四", null, company);
         employee("3", "王五", "b200_ba3_" + s, owner);
-        LocalDate next = TODAY.withDayOfMonth(1).plusMonths(1);
-        String all = "这些公司、商户还没有已批准的扣分分值表：「夜色酒吧」、「长沙项目公司」";
-        String ownerless = "「月色酒吧」还没写明经营主体，扣分分值表建不了";
+        LocalDate month = TODAY.withDayOfMonth(1);
+        String all = "这些公司、酒吧还没有已批准、覆盖本月的绩效规则：「夜色酒吧」、「长沙项目公司」";
+        String ownerless = "「月色酒吧」还没写明经营主体，绩效规则建不了";
 
-        scoreRule(bar, owner, "draft", next.minusMonths(1));
-        scoreRule(null, company, "pending_review", next.minusMonths(1));
+        scoreRule(bar, owner, "draft", month);
+        scoreRule(null, company, "pending_review", month);
+        // 公司自己的那份顶替不了它名下的酒吧。
+        scoreRule(null, owner, "approved", month);
         assertThat(missing("salary_plans")).contains(all, ownerless)
                 .contains("这些在职员工还没有覆盖本月的已批准薪资方案：「张三」、「李四」、「王五」");
-        // 首份被驳回后，第二份最早只能从下个月 1 日起。
-        scoreRule(bar, owner, "rejected", next.minusMonths(1));
-        scoreRule(bar, owner, "approved", next);
-        scoreRule(null, company, "approved", next.plusMonths(1));
-        assertThat(missing("salary_plans")).contains("这些公司、商户还没有已批准的扣分分值表：「长沙项目公司」", ownerless);
-        scoreRule(null, company, "approved", next.minusMonths(1));
+        // 只批了下个月 1 日起的，本月仍没有。
+        scoreRule(bar, owner, "approved", month.plusMonths(1));
+        scoreRule(null, company, "approved", month.plusMonths(1));
+        assertThat(missing("salary_plans")).contains(all, ownerless);
+        scoreRule(bar, owner, "approved", month);
+        assertThat(missing("salary_plans")).contains("这些公司、酒吧还没有已批准、覆盖本月的绩效规则：「长沙项目公司」", ownerless);
+        scoreRule(null, company, "approved", month);
         jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", company, "b200_ba3_" + s);
-        scoreRule("b200_ba3_" + s, company, "approved", next.minusMonths(1));
-        assertThat(missing("salary_plans")).noneMatch(line -> line.contains("分值表"));
+        scoreRule("b200_ba3_" + s, company, "approved", month);
+        assertThat(missing("salary_plans")).noneMatch(line -> line.contains("绩效规则"));
+
+        // 同一家公司的员工分在另一个综合体，还是用这一份。
+        String second = "b200_pr2_" + s;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','第二综合体','active',now(),now())", second);
+        employee("4", "赵六", null, company);
+        jdbc.update("UPDATE staff_profiles SET project_id = ? WHERE id = ?", second, "b200_prf4_" + s);
+        assertThat(checks.byKey().get("salary_plans").apply(second)).anyMatch(line -> line.contains("「赵六」")).noneMatch(line -> line.contains("绩效规则"));
     }
 
     /** 只有查看权限的人打开整页：门店与现场、月底结账与发薪两类自动项都查得出结果，没有一项「没查成」。 */
@@ -464,8 +474,8 @@ class SettlementGoLiveChecksTests {
 
     private void scoreRule(String merchantId, String owner, String status, LocalDate from) {
         String id = "b200_psr_" + System.nanoTime();
-        jdbc.update("INSERT INTO staff_performance_rule_versions(id,project_id,merchant_id,owner_company_id,version,effective_from,deductions,reason,status,created_by)"
-                + " VALUES(?,?,?,?,'V0.01',?,'{\"迟到\":2}','上线核对',?,'b200')", id, project, merchantId, owner, from, status);
+        jdbc.update("INSERT INTO staff_performance_rule_versions(id,merchant_id,owner_company_id,version,effective_from,rules,deductions,reason,status,created_by)"
+                + " VALUES(?,?,?,'V0.01',?,'{}','{\"迟到\":2}','上线核对',?,'b200')", id, merchantId, owner, from, status);
     }
 
     private void table(String name, String type) {

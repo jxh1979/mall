@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -260,8 +260,8 @@ class MerchantAccountCrossProjectSweepReadsJdbcIntegrationTests {
         String id = "pss_mcs_" + tag + "_" + suffix;
         jdbcTemplate.update("""
                 INSERT INTO staff_payroll_scheme_versions (id, user_id, project_id, merchant_id, payer_company_id, version, effective_from,
-                    position_code, components, performance_rules, worktime_terms, payment_basis, reason, status, created_by)
-                VALUES (?, ?, ?, ?, ?, 'V0.01', DATE '2099-03-01', 'waiter', '[]'::jsonb, 'null'::jsonb, '{}'::jsonb, '夹具', '夹具', 'draft', ?)
+                    position_code, components, worktime_terms, payment_basis, reason, status, created_by)
+                VALUES (?, ?, ?, ?, ?, 'V0.01', DATE '2099-03-01', 'waiter', '[]'::jsonb, '{}'::jsonb, '夹具', '夹具', 'draft', ?)
                 """, id, userId, projectId, merchantId, projectId, acct);
         return id;
     }

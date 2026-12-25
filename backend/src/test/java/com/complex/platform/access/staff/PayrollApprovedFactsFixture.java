@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,13 +12,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** 仅测试计算/银行边界的已批准原件夹具；真实方案审批在 PayrollWorkflowJdbcIntegrationTests 单独覆盖。 */
 final class PayrollApprovedFactsFixture {
     record Source(String scheme,String calendar,String facts) {}
+    /** 基础分 100（可填 0～200），A 120%、B 100%、C 80%。 */
+    private static final PerformanceRules RULES=new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),
+        Map.of("A",BigDecimal.valueOf(1.2),"B",BigDecimal.ONE,"C",BigDecimal.valueOf(.8)),"测试条件",2,1,
+        BigDecimal.ONE,BigDecimal.valueOf(1.5),BigDecimal.valueOf(.5),BigDecimal.ONE,1,3,1,3);
     static Source create(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String actor,String month,long base,long performance) {
         return create(jdbc,json,user,project,actor,month,base,performance,new PerformanceFact(false,true,"测试目标达成事实"));
     }
     static Source create(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String actor,String month,long base,long performance,PerformanceFact performanceFact) {
         return createForSubject(jdbc,json,user,project,null,project,actor,month,base,performance,performanceFact);
     }
-    /** 已批方案内含已批分值表条目（rule_code→扣分）；分值表自身的总经理审批不在该夹具范围。 */
+    /** 有绩效金额时给这家商户（没有商户的给发薪公司）造一份当月起已批的绩效规则，deductions 是其中的扣分标准；规则自身的总经理审批不在该夹具范围。 */
     static Source create(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String actor,String month,long base,long performance,Map<String,BigDecimal> deductions) {
         return createForSubject(jdbc,json,user,project,null,project,actor,month,base,performance,new PerformanceFact(false,true,"测试目标达成事实"),deductions,List.of());
     }
@@ -37,13 +41,12 @@ final class PayrollApprovedFactsFixture {
         components.add(new Component("base","基础工资","base","fixed_monthly",base,"month","proportional","测试批准月薪依据"));
         if(performance>0)components.add(new Component("performance","绩效工资","performance","performance",performance,"month","proportional","测试批准绩效公式"));
         components.addAll(extra);
-        var rule=performance>0?new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),
-            Map.of("A",BigDecimal.valueOf(1.2),"B",BigDecimal.ONE,"C",BigDecimal.valueOf(.8)),"测试条件",2,1,deductions,null,
-            BigDecimal.ONE,BigDecimal.valueOf(1.5),BigDecimal.valueOf(.5),BigDecimal.ONE,1,3,1,3):null;
+        if(performance>0)jdbc.update("INSERT INTO staff_performance_rule_versions(id,merchant_id,owner_company_id,version,effective_from,rules,deductions,reason,status,created_by,approved_at) VALUES(?,?,COALESCE((SELECT business_entity_id FROM merchants WHERE id=?),?),'V0.01',?,?::jsonb,?::jsonb,'测试已批绩效规则','approved',?,clock_timestamp())",
+            "psr_"+suffix,merchant,merchant,payer,ym.atDay(1),encode(json,RULES),encode(json,deductions),actor);
         var terms=new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试依法核定制度，不作法律默认值","测试计薪依据");
         String version=StaffPayrollConfigurationService.version(jdbc.queryForObject("SELECT count(*)+1 FROM staff_payroll_scheme_versions WHERE user_id=?",Integer.class,user));
-        jdbc.update("INSERT INTO staff_payroll_scheme_versions(id,user_id,project_id,merchant_id,payer_company_id,version,effective_from,position_code,components,performance_rules,worktime_terms,payment_basis,reason,status,created_by,approved_at) VALUES(?,?,?,?,?,?,?,'test_position',?::jsonb,?::jsonb,?::jsonb,'测试支付约定','测试已批原件','approved',?,now())",
-            scheme,user,project,merchant,payer,version,ym.atDay(1),encode(json,components),encode(json,rule),encode(json,terms),actor);
+        jdbc.update("INSERT INTO staff_payroll_scheme_versions(id,user_id,project_id,merchant_id,payer_company_id,version,effective_from,position_code,components,worktime_terms,payment_basis,reason,status,created_by,approved_at) VALUES(?,?,?,?,?,?,?,'test_position',?::jsonb,?::jsonb,'测试支付约定','测试已批原件','approved',?,now())",
+            scheme,user,project,merchant,payer,version,ym.atDay(1),encode(json,components),encode(json,terms),actor);
         var days=new ArrayList<CalendarDay>();
         for(LocalDate d=ym.atDay(1).minusDays(7);!d.isAfter(ym.plusMonths(1).atDay(10));d=d.plusDays(1))days.add(new CalendarDay(d,"workday"));
         jdbc.update("INSERT INTO staff_payroll_calendar_versions(id,project_id,version,start_date,end_date,days,source_basis,reason,status,created_by,approved_at) VALUES(?,?,'V0.01',?,?,?::jsonb,'测试日历事实','测试已批日历','approved',?,now())",

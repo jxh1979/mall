@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.37
+// 文件版本：V0.38
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -68,7 +68,10 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
             Map.entry("staff_payroll_scheme", "SELECT project_id FROM staff_payroll_scheme_versions WHERE id = :id"),
             Map.entry("staff_payroll_period", "SELECT project_id FROM staff_payroll_period_facts WHERE id = :id"),
             Map.entry("staff_payroll_calendar", "SELECT project_id FROM staff_payroll_calendar_versions WHERE id = :id"),
-            Map.entry("staff_performance_rule", "SELECT project_id FROM staff_performance_rule_versions WHERE id = :id"),
+            // 第 1141 条：绩效规则不挂综合体，酒吧的取这家店各经营项目（同 listMerchantOperatingProjectIds），公司的为空、照旧按发起人。
+            Map.entry("staff_performance_rule", "SELECT m.project_id FROM staff_performance_rule_versions r JOIN merchants m ON m.id = r.merchant_id"
+                    + " WHERE r.id = :id UNION SELECT p.project_id FROM staff_performance_rule_versions r JOIN merchant_projects p"
+                    + " ON p.merchant_id = r.merchant_id WHERE r.id = :id"),
             Map.entry("staff_performance_score", "SELECT project_id FROM staff_performance_score_adjustments WHERE id = :id"),
             Map.entry("staff_attendance_receipt_review", "SELECT (SELECT p.project_id FROM staff_profiles p WHERE p.user_id = e.user_id"
                     + " ORDER BY p.created_at DESC LIMIT 1) FROM staff_attendance_receipt_reviews r JOIN staff_work_phone_events e ON e.id = r.event_id"

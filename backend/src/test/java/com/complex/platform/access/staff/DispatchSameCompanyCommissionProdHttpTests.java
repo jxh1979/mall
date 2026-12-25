@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.access.staff.StaffPayrollModels.SettleRequest;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,7 +39,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 第 1194 条（BSM:1144）：派驻人员所属公司就是酒吧自己结算公司的，卡座提成哪一步都不挂往来，改从工资行记进促成订单那家酒吧的人工。 */
+/**
+ * 第 1194 条（BSM:1144）：派驻人员所属公司就是酒吧自己结算公司的，卡座提成哪一步都不挂往来，改从工资行记进促成订单那家酒吧的人工。
+ * 第 1017 条（BSM:1490、1775）：离职结算办完后账单作废、向员工追收的卡座提成，在挂应收那个月减那家店的人工和发薪公司的成本。
+ */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
 @SpringBootTest(properties = {
@@ -58,6 +61,7 @@ import org.springframework.transaction.annotation.Transactional;
 class DispatchSameCompanyCommissionProdHttpTests {
 
     private static final String JUNE = "2025-06";
+    private static final String JULY = "2025-07";
     private static final LocalDate SOLD = LocalDate.of(2025, 6, 15);
 
     @DynamicPropertySource
@@ -70,6 +74,7 @@ class DispatchSameCompanyCommissionProdHttpTests {
     @Autowired private ObjectMapper json;
     @Autowired private AccessRepository access;
     @Autowired private StaffPayrollService payroll;
+    @Autowired private StaffApprovalService approvals;
     @Autowired private MerchantExpenseRepository expenses;
     @Autowired private EntityProfitService profits;
     @Autowired private BusinessDayResolver days;
@@ -145,10 +150,7 @@ class DispatchSameCompanyCommissionProdHttpTests {
     void sameCompanyCommissionIsNotTransferredAndCostsTheBarThatSold() throws Exception {
         String home = shop("mer_same_a_" + seq, company, company), outside = shop("mer_same_c_" + seq, other, other);
         String closed = shop("mer_same_d_" + seq, company, company), managed = shop("mer_same_e_" + seq, other, company);
-        String colleague = "usr_same_" + seq;
-        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())",
-                colleague, colleague, project);
-        profile(colleague, home, true);
+        String colleague = colleague(home);
         dispatch(colleague, bar);
         for (String shop : List.of(outside, closed, managed)) dispatch(sales, shop);
         commission(bar, sales, 30_000);
@@ -159,7 +161,7 @@ class DispatchSameCompanyCommissionProdHttpTests {
         retro(managedCommission, -1_000);
         commission(bar, colleague, 10_000);
         commission(home, colleague, 5_000);
-        closeBooks(closed);
+        closeBooks(closed, JUNE);
 
         assertThat(close()).isEqualTo(1);
         assertThat(transfers()).containsExactly("payable|" + company + "|" + outside + "|20000");
@@ -176,12 +178,8 @@ class DispatchSameCompanyCommissionProdHttpTests {
         }
         assertThat(jdbc.queryForList("SELECT DISTINCT source||'|'||expense_type FROM merchant_expense_entries WHERE merchant_id=?", String.class, bar))
                 .containsExactly("auto_payroll|labor");
-        jdbc.update("INSERT INTO settlement_bills(id,project_id,period_start,period_end,status)"
-                + " VALUES(?,?,DATE '2025-06-01',DATE '2025-06-30','confirmed')", "sb_" + seq, project);
         // 工资单合计：1000＋300＋200＋40＋60－10 元，加 1000＋100＋50 元。
-        assertThat(profits.profit(company, YearMonth.parse(JUNE), YearMonth.parse(JUNE)).costItems())
-                .filteredOn(item -> List.of("payroll", "expense_labor").contains(item.costType()))
-                .extracting(item -> item.costType() + "|" + item.amountCent()).containsExactly("payroll|274000");
+        assertThat(costs(company, JUNE)).containsExactly("payroll|274000");
 
         // 后来转成那家店自己的员工、改由店的公司发工资，7 月替平台公司扣回多发的 10 元，照样减这家店的人工。
         jdbc.update("UPDATE bar_commission_calculations SET commission_amount_cent=5000 WHERE id=?", managedCommission);
@@ -221,14 +219,78 @@ class DispatchSameCompanyCommissionProdHttpTests {
                 Long.class, application, sales)).containsExactly(205L, -27L);
         assertThat(transfers()).isEmpty();
 
-        send("bills/" + bill + "/anomaly", Map.of("reason", "客人称整单不是本桌消费"));
-        mockMvc.perform(post("/api/v1/bar/bills/" + bill + "/anomaly/resolve")
-                        .with(web.staff("sup_same_" + seq, "staff", project, bar, "bar.bill.anomaly.resolve")).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsBytes(Map.of("idempotency_key", "void_" + seq, "resolution", "voided_reversed", "reason", "核实整单记错"))))
-                .andExpect(status().isOk());
+        voidBill(bar, bill);
         assertThat(jdbc.queryForObject("SELECT sum(amount_cent) FROM staff_commission_ledger WHERE source_id=? AND user_id=?",
                 Long.class, application, sales)).isZero();
         assertThat(transfers()).isEmpty();
+    }
+
+    /** 自营店 6 月卖出 76 元、提成 13.15 元，人离职后整单作废：挂应收那个月这家店的人工和公司成本各减一次 13.15 元；多发的小费 50 元两边都不动，已关账的店不写。 */
+    @Test
+    void commissionChasedFromALeaverLowersTheBarThatSoldAndTheCompanyOnce() throws Exception {
+        String home = shop("mer_same_a_" + seq, company, company), closed = shop("mer_same_d_" + seq, company, company);
+        dispatch(sales, closed);
+        String bill = soldInJune(), closedBill = billOf(commission(closed, sales, 4_000));
+        pay(sales, home, company, JUNE);
+        pay(sales, home, company, JULY);
+        leave(sales);
+        overpaidTip(sales, bar);
+        voidBill(bar, bill);
+        voidBill(closed, closedBill);
+
+        String month = chased(sales, 1_315L, 4_000L, 5_000L);
+        closeBooks(closed, month);
+        for (int round = 0; round < 2; round++) {
+            for (String period : List.of(JUNE, month)) expenses.attachPayrollLabor(period, clerk, Instant.now());
+            assertThat(labor(bar, JUNE)).containsExactly("mex_ads_|1315");
+            assertThat(labor(bar, month)).containsExactly("mex_abr_|-1315");
+            assertThat(labor(home, month)).isEmpty();
+            assertThat(labor(closed, month)).isEmpty();
+        }
+        assertThat(costs(company, JUNE)).containsExactly("payroll|105315");
+        assertThat(costs(company, month)).containsExactly("payroll_retro_receivable|-5315");
+    }
+
+    /** 派到别家公司店里拿的 1000 元提成：那家店经拨付冲回减过，不再减；平台公司在挂应收那个月冲 1000 元，和提成率追溯追收的 300 元并成一项。 */
+    @Test
+    void commissionChasedFromALeaverIsNotCutTwiceAtAnotherCompanysBar() throws Exception {
+        String outside = shop("mer_same_c_" + seq, other, other);
+        dispatch(sales, outside);
+        String bill = billOf(commission(outside, sales, 100_000)), adjusted = commission(outside, sales, 50_000);
+        assertThat(close()).isEqualTo(1);
+        pay(sales, null, company, JUNE);
+        pay(sales, null, company, JULY);
+        leave(sales);
+        retro(adjusted, -30_000);
+        voidBill(outside, bill);
+
+        String month = chased(sales, 100_000L);
+        for (String period : List.of(JUNE, month)) expenses.attachPayrollLabor(period, clerk, Instant.now());
+        assertThat(labor(outside, JUNE)).containsExactly("mex_adc_|-100000", "mex_adc_|150000");
+        assertThat(labor(outside, month)).isEmpty();
+        assertThat(costs(company, JUNE)).containsExactly("commission_transfer_reversal|100000", "payroll|250000");
+        assertThat(costs(company, JULY)).containsExactly("payroll|100000");
+        assertThat(costs(company, month)).containsExactly("payroll_retro_receivable|-130000");
+    }
+
+    /** 在别家公司店里拿的 1700 元提成，人转到平台公司后账单作废：平台公司工资先扣回 1000 元，离职后剩 700 元挂应收，只再减原来那家店 700 元。 */
+    @Test
+    void onlyTheRestChasedFromALeaverLowersTheShopOfTheFormerPayer() throws Exception {
+        String home = shop("mer_same_a_" + seq, company, company), outside = shop("mer_same_c_" + seq, other, other);
+        String colleague = colleague(home), bill = billOf(commission(outside, colleague, 170_000));
+        pay(colleague, outside, other, JUNE);
+        voidBill(outside, bill);
+        pay(colleague, home, company, JULY);
+        leave(colleague);
+
+        String month = chased(colleague, 70_000L);
+        for (String period : List.of(JUNE, JULY, month)) expenses.attachPayrollLabor(period, clerk, Instant.now());
+        assertThat(labor(outside, JUNE)).containsExactly("mex_apy_|270000");
+        assertThat(labor(outside, JULY)).containsExactly("mex_afp_|-100000");
+        assertThat(labor(outside, month)).containsExactly("mex_abr_|-70000");
+        assertThat(labor(home, month)).isEmpty();
+        assertThat(costs(other, month)).containsExactly("expense_labor|-70000");
+        assertThat(costs(company, month)).isEmpty();
     }
 
     /** 建一家酒吧（operator 经营、settlement 结算；平台公司经营的标自营），6 月各营业日都已标最终。 */
@@ -244,6 +306,15 @@ class DispatchSameCompanyCommissionProdHttpTests {
         jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,"
                 + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,'在岗员工',?,'approved','active','employed',?,now(),now())",
                 "prof_" + user, project, merchant, user, company, salesPosition);
+    }
+
+    /** 平台公司另一名员工，档案在 home 店。 */
+    private String colleague(String home) {
+        String user = "usr_same_" + seq;
+        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())",
+                user, user, project);
+        profile(user, home, true);
+        return user;
     }
 
     private void dispatch(String user, String merchant) {
@@ -290,15 +361,50 @@ class DispatchSameCompanyCommissionProdHttpTests {
         return "ra_" + key;
     }
 
-    /** 这家店 6 月已有批准的正式分红单（关账）。 */
-    private void closeBooks(String merchant) {
+    private static String billOf(String commission) {
+        return commission.replaceFirst("^c_", "b_");
+    }
+
+    /** 7 月 28 日离职生效；7 月工资已定格，离职结算随之办完。 */
+    private void leave(String user) {
+        String review = "dep_" + user;
+        jdbc.update("INSERT INTO supervisor_review_decisions(review_id,policy_code,action_type,object_type,object_id,blocked,review_status,required_level,"
+                + "evaluated_at,initiated_by) VALUES(?,'fixture','fixture','fixture',?,false,'approved',1,now(),?)", review, review, hr);
+        jdbc.update("INSERT INTO staff_employment_status_revisions(review_id,profile_id,user_id,before_status,after_status,reason,initiated_by,"
+                + "effective_at) SELECT ?,id,user_id,'employed','departed','批准离职',?,TIMESTAMPTZ '2025-07-28 13:00:00+08' FROM staff_profiles"
+                + " WHERE user_id=?", review, hr, user);
+        approvals.applyEmploymentStatus(review, Instant.parse("2025-07-28T07:00:00Z"));
+    }
+
+    /** 离职后才确认的一条 6 月小费差额：多发 50 元，由平台公司发薪。 */
+    private void overpaidTip(String user, String merchant) {
+        String run = key();
+        jdbc.update("INSERT INTO bar_payroll_runs(id,project_id,merchant_id,month,source_fingerprint,source_snapshot,collected_tip_cent,"
+                + "collected_service_fee_cent,payable_tip_cent,payable_service_fee_cent,withheld_service_fee_cent,rounding_residual_cent,"
+                + "settlement_entity_id,status,created_by) VALUES(?,?,?,?,?,'{}'::jsonb,0,0,0,0,0,0,?,'confirmed',?)",
+                run, project, merchant, JUNE, key(), company, hr);
+        jdbc.update("INSERT INTO bar_payroll_allocations(id,run_id,user_id,month,component_type,amount_cent,merchant_id,project_id,payer_company_id,"
+                + "source_bill_ids,rule_version_id,status) VALUES(?,?,?,?,'tip',-5000,?,?,?,'[]'::jsonb,?,'confirmed')",
+                key(), run, user, JUNE, merchant, project, company, key());
+    }
+
+    /** 向这名离职员工追收的酒吧收入正好是这几笔；返回挂应收的会计月份。 */
+    private String chased(String user, Long... cents) {
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE counterparty_id=? AND source_type='staff_bar_recovery' ORDER BY 1",
+                Long.class, user)).containsExactly(cents);
+        return jdbc.queryForObject("SELECT DISTINCT accounting_period FROM ar_ap_items WHERE counterparty_id=? AND source_type='staff_bar_recovery'",
+                String.class, user);
+    }
+
+    /** 这家店该月已有批准的正式分红单（关账）。 */
+    private void closeBooks(String merchant, String month) {
         jdbc.update("INSERT INTO dividend_plans(id,merchant_id,principal_user_id,period_type,revenue_domains,payout_pay_slot,status,effective_from)"
                 + " VALUES(?,?,?,'monthly','bar',1,'active',DATE '2000-01-01')", "divp_" + merchant, merchant, clerk);
         jdbc.update("INSERT INTO dividend_statements(id,merchant_id,plan_id,kind,period_label,period_start,period_end,principal_user_id,"
                 + "platform_share_bps,tax_rate_bps,revenue_domains,include_inventory_cost,expense_types,revenue_cent,cost_cent,expense_cent,"
                 + "net_profit_cent,distributable_cent,platform_share_cent,principal_gross_cent,tax_cent,principal_net_cent,status)"
-                + " VALUES(?,?,?,'official',?,DATE '2025-06-01',DATE '2025-06-30',?,8000,2000,'bar',TRUE,'labor',0,0,0,0,0,0,0,0,0,'approved')",
-                "divs_" + merchant, merchant, "divp_" + merchant, JUNE, clerk);
+                + " VALUES(?,?,?,'official',?,?,?,?,8000,2000,'bar',TRUE,'labor',0,0,0,0,0,0,0,0,0,'approved')",
+                "divs_" + merchant, merchant, "divp_" + merchant, month, YearMonth.parse(month).atDay(1), YearMonth.parse(month).atEndOfMonth(), clerk);
     }
 
     /** 真实开台、点单、收款、计提的一张 76 元账单（提成 13.15 元），营业日改到 6 月 15 日；返回账单编号。 */
@@ -348,6 +454,17 @@ class DispatchSameCompanyCommissionProdHttpTests {
         mockMvc.perform(post(path).with(actor).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
     }
 
+    /** 店里登记异常，再处置成作废并冲正。 */
+    private void voidBill(String merchant, String bill) throws Exception {
+        var manager = web.staff("sup_" + merchant, "staff", project, merchant, "bar.bill.adjust", "bar.bill.anomaly.resolve");
+        for (var step : List.of(Map.of("reason", "客人称整单不是本桌消费"), Map.of("resolution", "voided_reversed", "reason", "核实整单记错"))) {
+            var body = new LinkedHashMap<String, Object>(step);
+            body.put("idempotency_key", key());
+            mockMvc.perform(post("/api/v1/bar/bills/" + bill + "/anomaly" + (step.size() > 1 ? "/resolve" : "")).with(manager)
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body))).andExpect(status().isOk());
+        }
+    }
+
     private JsonNode send(String path, Map<String, Object> request) throws Exception {
         var payload = new LinkedHashMap<>(request);
         payload.put("idempotency_key", key());
@@ -367,6 +484,16 @@ class DispatchSameCompanyCommissionProdHttpTests {
     private List<String> labor(String merchant, String month) {
         return jdbc.queryForList("SELECT left(id,8)||'|'||amount_cent FROM merchant_expense_entries WHERE merchant_id=? AND period=?"
                 + " AND source='auto_payroll' AND expense_type='labor' ORDER BY left(id,8), amount_cent", String.class, merchant, month);
+    }
+
+    /** 这家公司该月利润里与工资、人工有关的成本：项目｜金额。 */
+    private List<String> costs(String entity, String month) {
+        YearMonth period = YearMonth.parse(month);
+        jdbc.update("INSERT INTO settlement_bills(id,project_id,period_start,period_end,status) VALUES(?,?,?,?,'confirmed') ON CONFLICT DO NOTHING",
+                "sb_" + month + seq, project, period.atDay(1), period.atEndOfMonth());
+        return profits.profit(entity, period, period).costItems().stream()
+                .filter(item -> List.of("payroll", "payroll_retro_receivable", "commission_transfer_reversal", "expense_labor").contains(item.costType()))
+                .map(item -> item.costType() + "|" + item.amountCent()).sorted().toList();
     }
 
     private static String key() {

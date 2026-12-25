@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import type { AdminApiClient } from "../types";
@@ -14,6 +14,7 @@ export function StaffPayrollPeriodForm({ api, open, userId, month, schemes, cale
   const [error, setError] = React.useState("");
   const requestKey = React.useRef("");
   const scheme = schemes.find(row => row.id === form.schemeVersionId);
+  const hasPerformance = scheme?.components.some(row => row.method === "performance");
   React.useEffect(() => { if (open) { setError(""); requestKey.current = crypto.randomUUID(); } }, [open]);
   function selectScheme(id: string) {
     setForm(old => ({ ...old, schemeVersionId: id }));
@@ -30,10 +31,10 @@ export function StaffPayrollPeriodForm({ api, open, userId, month, schemes, cale
       if (embeddedLeaveCent > 0 && !appliedLeaveIds.length) throw new Error("公式内已扣事假须关联实际请假单号");
       return { componentCode: row.componentCode, quantity: payrollNumber(row.quantity, "已核实数量"), denominator: payrollNumber(row.denominator, "计算分母"), embeddedLeaveCent, appliedLeaveIds, evidenceBasis: row.evidenceBasis };
     });
-    if (scheme.performanceRules && (!performance.aConditionMet || !performance.targetMet || !performance.evidenceBasis.trim())) throw new Error("请明确绩效条件、达标情况和事实依据");
+    if (hasPerformance && (!performance.aConditionMet || !performance.targetMet || !performance.evidenceBasis.trim())) throw new Error("请明确绩效条件、达标情况和事实依据");
     if (rest.some(row => !row.date) || new Set(rest.map(row => row.date)).size !== rest.length) throw new Error("已补休日期须明确且不能重复");
     return { ...form, idempotencyKey: requestKey.current, userId: userId.trim(), month, cycleStandardMinutes: payrollNumber(form.cycleStandardMinutes, "周期标准分钟", true), statutoryDueDate: form.statutoryDueDate || null, componentFacts,
-      performanceFacts: scheme.performanceRules ? { aConditionMet: performance.aConditionMet === "yes", targetMet: performance.targetMet === "yes", evidenceBasis: performance.evidenceBasis } : null,
+      performanceFacts: hasPerformance ? { aConditionMet: performance.aConditionMet === "yes", targetMet: performance.targetMet === "yes", evidenceBasis: performance.evidenceBasis } : null,
       restCompensatedMinutes: Object.fromEntries(rest.map(row => [row.date, payrollNumber(row.minutes, "已补休分钟", true)])) };
   }
   function validate() { try { body(); return null; } catch (e) { return (e as Error).message; } }
@@ -53,7 +54,7 @@ export function StaffPayrollPeriodForm({ api, open, userId, month, schemes, cale
       {facts.map((row, i) => <fieldset key={row.componentCode}><legend>{scheme?.components.find(item => item.code === row.componentCode)?.label ?? row.componentCode}</legend>
         {(["quantity", "denominator", "embeddedLeave", "appliedLeaveIds", "evidenceBasis"] as const).map((key, j) => <label key={key}>{["已核实数量", "计算分母", "公式内已扣事假（元，未扣填0）", "对应请假单号（多个用逗号分隔）", "数量及事假核实依据"][j]}<input aria-label={`事实${i + 1}${["数量", "分母", "已扣事假", "请假单号", "依据"][j]}`} value={row[key]} onChange={e => setFacts(old => old.map((item, n) => n === i ? { ...item, [key]: e.target.value } : item))} /></label>)}
       </fieldset>)}
-      {scheme?.performanceRules ? <fieldset><legend>本期绩效事实</legend>{([["aConditionMet", "是否满足A档条件"], ["targetMet", "本期是否达标"]] as const).map(([key, label]) => <label key={key}>{label}<select aria-label={label} value={performance[key]} onChange={e => setPerformance(old => ({ ...old, [key]: e.target.value }))}><option value="">请选择已核实结果</option><option value="yes">是</option><option value="no">否</option></select></label>)}<label>绩效事实依据<input aria-label="绩效事实依据" value={performance.evidenceBasis} onChange={e => setPerformance(old => ({ ...old, evidenceBasis: e.target.value }))} /></label></fieldset> : null}
+      {hasPerformance ? <fieldset><legend>本期绩效事实</legend>{([["aConditionMet", "是否满足A档条件"], ["targetMet", "本期是否达标"]] as const).map(([key, label]) => <label key={key}>{label}<select aria-label={label} value={performance[key]} onChange={e => setPerformance(old => ({ ...old, [key]: e.target.value }))}><option value="">请选择已核实结果</option><option value="yes">是</option><option value="no">否</option></select></label>)}<label>绩效事实依据<input aria-label="绩效事实依据" value={performance.evidenceBasis} onChange={e => setPerformance(old => ({ ...old, evidenceBasis: e.target.value }))} /></label></fieldset> : null}
       {rest.map((row, i) => <fieldset key={i}><legend>已补休记录 {i + 1}</legend><label>对应休息日<input aria-label={`补休${i + 1}日期`} type="date" value={row.date} onChange={e => setRest(old => old.map((item, n) => n === i ? { ...item, date: e.target.value } : item))} /></label><label>已补休分钟<input aria-label={`补休${i + 1}分钟`} value={row.minutes} onChange={e => setRest(old => old.map((item, n) => n === i ? { ...item, minutes: e.target.value } : item))} /></label><button type="button" onClick={() => setRest(old => old.filter((_, n) => n !== i))}>移除补休记录 {i + 1}</button></fieldset>)}
       <button type="button" onClick={() => setRest(old => [...old, { date: "", minutes: "" }])}>增加已核实补休记录</button>
     </> }]} summary={[{ label: "员工及月份", value: `${userId} · ${month}` }, { label: "锁定方案", value: form.schemeVersionId }, { label: "锁定日历", value: form.calendarVersionId }, { label: "生效条件", value: "事实原件上传凭证并审批通过后，才能用于正式计薪" }]} />;

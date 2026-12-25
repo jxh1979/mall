@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V2.14
+  version: V2.15
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -34444,7 +34444,7 @@ paths:
         - finance
       operationId: getEntityTaxProfit
       summary: 经营主体所属期收入、成本与利润汇总
-      description: 第十八批 AR 段第 233 条 233-R6（BSM:1760；第十八批裁决 60）：按经营主体与起止月份现算收入、成本与利润，只读、不落库。收入为按收入归属配置归到该主体的各类含税收入（与系统计算金额同一收入归集）；成本：平台主体（basis=platform）取该主体在平台内作为付款方的内部结算应付与作为发放主体的工资单税前应发，名下有酒吧商户的主体（basis=dividend）沿用持股分红税前口径取销货成本与费用，不扣税费；利润＝收入−成本，可为负。第十八批 CC 段第 401 条 401-R1（ENUM:297）：名下有游乐项目或有过游乐域内结算行的游乐商户（引进参股的游乐项目经营主体；有过游乐域内结算行的由第十八批 DA 段第 435 条依第十八批裁决 99②「之前的不动」补上，项目改正所属商户后原商户改前的收入仍算在其经营主体）的主体同为 basis=dividend，收入为游乐域内结算收入（game），成本分项同酒吧经营主体。第十八批 DQ 段第 620 条 620-R1、第 530 条 530-R1、第 717 条 717-R1（与持股分红正式单 computeDividendStatements 的酒吧域、门票域同口径）：basis=dividend 的酒吧经营主体逐店取数，catering 另含没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日，不设冲正），已结账单退品（只取商品部分，一起退的服务费不算，第十八批 GP 段第 1191 条 1191-R2）在退成当月减、退品被驳回追回的在追回当月加回；spv_service 另含通票送酒结算款（按台账所属月，兑付挂的应付为正、冲正挂的对冲应收为负，追溯台账行不在内）与通票送酒内部结算价追溯调整（含冲回，计执行或冲回当月）。第十八批 DQ 段第 716 条 716-R1、716-R2 与第 552 条 552-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的酒吧与游乐商户不算上文的名下酒吧商户与游乐商户，其经营主体走平台口径（basis=platform），并入该自营酒吧的整单已确认商品收入减已退成商品分项与没收的订台定金（catering）、月结服务费扣留（nonstd_service）、单一酒吧门票直付及其追溯与追收（ticket）；可分配池分账、通票送酒结算款、通票指定本店套餐与零元专属直付（按内部结算价）及它们的内部结算价追溯、单一酒吧门票综合服务费（含追溯、退票调整与渠道晚到补收）是本主体付给自己的，收入与成本两边都不计；成本另加自营店（酒吧与游乐商户）的销货成本 cost_inventory 与费用台账各类 expense_*（不含单一酒吧门票综合服务费四项；人工只计别的主体派驻人员的提成拨付与手工录入的，本主体发薪的已在 payroll）。自营游乐商户不做游乐域内结算（见 createAmusementVerification），其游乐收入照平台口径计、不另取。第十八批 EE 段第 720 条（BSM:1464 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的餐饮、零售、其他类店，店内收入与销货成本不并入，只从成本扣掉本主体付给自己的部分——有价的指定店套餐（exclusive_direct_settlement）在当月该业态份额行归本主体时扣（其他类只扣核销那一刻由本主体主管的），零元的指定店权益（gift_redemption，含跨月撤销追回）在当月结算单的赠送权益收款主体是本主体时扣，内部结算价追溯差额（internal_price_retro）按承担主体扣；两家公司之间真付的照计。三个查询参数都必填（服务层校验）：缺参数、月份不是年-月格式、截止月份早于起始月份返回 400 VALIDATION_FAILED；所属期内任一月没有已确认或已结清的月度分账单返回 409 TICKET_SETTLEMENT_PENDING，主体名下酒吧（含并入的自营酒吧）收入、退款或服务费扣留来源未定返回 409 BAR_REVENUE_PENDING。响应 data：revenue_cent（int64）、revenue_items（数组，每项 income_type、amount_cent、note，income_type 同税率版本闭集；note 为第十八批 DQ 段第 711 条该类收入里追溯调整与跨月撤销冲减的说明——门票追溯调整写费种、类别与所属原月，内部结算价追溯调整（通票指定本店套餐、通票送酒、游乐入场）写所属原月，单一酒吧门票综合服务费追溯调整或冲回、退票调整（第十八批 DU 段第 517 条）与渠道晚到补收（第 513 条）写所属月，「跨月撤销核销按原月重算之差在当期冲减」写所属原月，同类多条以「；」连接、去重；第 716 条并入了自营店的末尾写「含自营店：店名」（多家用「、」连接；只写本店在该类收入净额不为 0 的，同成本项）；都没有为空）、cost_cent（int64）、cost_items（数组，每项 cost_type、amount_cent、note（第十八批 DH 段第 395 条 E1-R11：追溯成本项写所属原月，如「所属 2026 年 11 月」；第十八批 DQ 段第 711 条：gift_redemption、channel_fee 并入了跨月撤销追回的写「含跨月撤销追回（所属 2026 年 11 月）」，多个原月用「、」连接；第 716 条起 gift_redemption 的跨月撤销追回与 internal_price_retro 的所属原月，都只写扣出付给本主体自营酒吧（第十八批 EE 段第 720 条起另含自营餐饮、零售、其他类店）那部分之后仍有的原月；第 716 条并入了自营店的末尾写「含自营店：店名」，与前文以「；」连接；其余为空））、profit_cent（int64）、basis（platform 平台主体口径 / dividend 持股分红税前口径）；金额为 0 的分项不列。cost_type：平台主体 payroll 工资单税前应发、payroll_former_payer 原公司提成往来（第 889 条（规矩 102）：员工换公司后新公司工资单扣回或补发的原公司提成，新公司加回、原公司冲减，记工资所属月；名下有酒吧的原公司只在原单那家酒吧已不由它经营时单列，仍由它经营的进「费用·人工」）、payroll_retro_receivable 离职员工提成追收（冲减工资；只在平台主体口径，挂应收当月记负）、payroll_retro_bad_debt 离职员工提成追收转坏账（加回工资；转坏账当月记正、撤销当月记负，名下有酒吧的发薪公司从「费用·人工」挪出单列）、pool_distribution 通票分账池内分配、pool_distribution_retro 通票分账追溯调整（已确认分账单上付给酒吧的池分账追溯行，按通票归属主体认，记执行当月；超池贴补不另列）、exclusive_direct_settlement 专属直付按内部结算价应直付、channel_fee 渠道费（通路费与销售渠道费；跨月撤销核销按原月重算之差在撤销所在月冲减，并入的 note 写所属原月）、channel_fee_retro 渠道费追溯调整（已确认分账单上受益主体为本主体的渠道费追溯行，记执行当月）、gift_redemption 赠送权益兑付（第十八批 DQ 段第 711 条 711-R1：另并入本期已确认或已结清月度分账单上跨月撤销追收行的赠付实付之差，与结算单表头赠付实付同口径）、compensation_fulfillment 游乐故障补偿履约、amusement_domain_settlement 游乐域内结算（游乐公司作为付款方的游乐域内结算应付减跨月撤销追收应收，第十八批 BR 段 357-R4）、commission_transfer_reversal 提成与报酬拨付冲回、media_ticket_share 传媒演出门票分成、points_issuance 积分发行费、internal_price_retro 内部结算价追溯调整（第十八批 DH 段第 395 条 E1P-R7：本主体承担的内部结算价追溯差额，含冲回，记执行或冲回当月、note 写所属原月）、points_voucher_settlement 积分兑换券内部结算（积分兑换券核销按内部结算价记出钱公司，按核销营业日，只计挂了应付的；积分兑换的停车抵免券取挂出的应付，按应付所属月，第十八批 FQ 段第 886 条 886-R10）、gift_voucher_settlement 营销赠券内部结算（第十八批 EE 段第 531 条：营销赠券核销按内部结算价记券定义的出资公司，按核销营业日，只计挂了应付的）；酒吧经营主体 cost_inventory 销货成本、expense_rent_allocation 房租分摊、expense_energy 能耗、expense_property_fee 物业费、expense_labor 人工、expense_amortization 摊销、expense_other 其他费用、expense_ticket_service_fee 单一酒吧门票综合服务费（不含改计到别的月的追溯部分、跨月退票的原锁定费部分与渠道晚到补收部分）、expense_ticket_service_fee_retro 单一酒吧门票综合服务费追溯（追溯差额计执行当月、退票里的追溯部分计退票当月，第十八批 DH 段第 395 条 SVC-R7）、expense_ticket_service_fee_refund_adjust 单一酒吧门票综合服务费退票调整（跨月整张退票即退款成功时刻所属该酒吧营业月不是计费月的，原锁定费部分（不含追溯）计退票当月、减少记负，原计费月的数不动，第十八批 DU 段第 517 条）、expense_ticket_service_fee_late_arrival 单一酒吧门票综合服务费渠道晚到补收（美团、抖音回流按客人付款时刻落进已过账计费月的单，月额增加的部分计收到那个月，原计费月的数不动，第十八批 DU 段第 513 条）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 FY 段第 511 条 511-R3、511-R11（BSM:749「通路费由收款的一方承担，计入其成本，计算净利润与分红时扣除」；规矩 111）：成本分项 channel_fee 另含本公司自己收到的全部第三方支付收款的通路费，取应收应付台账上归本公司收的款项及其原路退款、App 与小程序停车缴费、客人购买停车抵免券及其退款（第十八批 FQ 段第 886 条 886-R15；没有用于本次停车而退回的缴费不计收款，也不计退款）、停车系统自己收的（没写通路或认不出通路的按聚合支付，平台已收过又回报的不重算）、经销线上支付及其退款（归销售主体）；费率取收款那一刻生效的，没配费率的不计，退款在退成那个月冲回，所以某个月的 channel_fee 可以为负。basis=dividend 的主体同样计入。名下酒吧自己收款的通路费在费用台账里（expense_other），不在 channel_fee，不会算两次。 第十八批 GE 段第 1104 条（BSM:1715「管理费部分归该酒吧商户收入并计入其净利润基数」；BSM:1139「服务点单份额与管理费的归属月份按服务完成时点所在营业日确定」）：名下有酒吧的主体（含并入的自营酒吧），nonstd_service 另含服务点单管理费；服务人员的服务点单份额不计入 payroll，也不计入 expense_labor。 第十八批 GF 段第 1109、1111 条（BSM:1446「停车费收入归城市项目公司，进入收入归属与对账」；BSM:1761「跨月退款和调整在当期生成冲正」）：parking 另含停车系统自己收、平台没有代收的停车费，平台已收又回报的不重算；场地租金（rent）与车位月租（parking）按当月收款减当月退成的退款计。第十八批 GF 段第 1110 条（BSM:1246「经销货款属于销售主体的批发收入……计入销售主体自身收入和分红净利润基数」）：income_type 新增 dealer_goods 经销货款，本主体作销售主体的经销订单（含运费），财务核实的到账按到账时刻计，退成的退款按退成时刻减，名下有没有酒吧都计。第十八批 GF 段第 1118 条（BSM:863「放弃的储值卡余额归发卡主体」；ENUM:86「均按其固化的费率计扣」）：income_type 新增 card_waiver 放弃的储值卡余额，客人注销时放弃的通用卡本金计在放弃那个月，归城市项目公司，赠送金与商户级卡不计；这部分本金的充值手续费按各充值批次固化的费率同月计入 channel_fee。第十八批 GF 段第 1113 条 1113-R4（BSM:749；规矩 5；追-61）：channel_fee_retro 另含本公司自己收的门票以外款项的手续费追溯差额，记执行当月，note 的所属原月与票款追溯合并去重；执行后又退款的按比例冲回，记退成当月；basis=dividend 的主体同样计入。第十八批 GF 段第 1114 条 1114-R3：data 另有必有字段 unattributed_revenues（数组），列在用综合体里既没有本综合体、也没有全平台默认归属到某一家公司、因而没算进任何公司的收入，每项 project_id、project_name、revenue_stream（all_pass_ticket、ticket_service_fee、pass_gift_cost、amusement_ticket、supply_goods、performance_ticket、venue_rent 七值）；都配好了为空数组，basis 不是 platform 时恒为空数组。 第十八批 GO 段第 1199 条 1199-R1（ENUM:199「不作为城市项目公司的物业费收入或普通经营收入」；BSM:1761）：income_type 新增 property_fee 物业费，按单价出的物业费，当月收款减当月退成的退款，归城市项目公司；能源费是代收代缴，不算收入，收款手续费照记 channel_fee。第十八批 GO 段第 1200 条 1200-R1（ENUM:86「充值赠送金额与赠送权益的成本一律由长沙项目公司承担」）：cost_type 新增 card_bonus 通用卡赠送金成本，客人当月用通用卡消费扣掉的赠送金，归城市项目公司；退回原卡的赠送金在退回那个月冲减，所以某个月可以为负；商户级卡、撤销充值、关卡作废的赠送金不算。第十八批 GO 段第 1201 条 1201-R3（BSM:1446；BSM:1761）：parking 里停车抵免成本收款后又退成的，在退成当月冲减。第十八批 GO 段第 1202 条 1202-R2（PGM:498「所有调整一律只对生效时间之后的业务有效，不追溯改变历史」；BSM:521「已发生的业务一律按当时生效的版本计算」）：场地租金、门店要货货款、单一酒吧门票综合服务费（含退票调整、晚到补收与追溯）、公司自己收款的手续费与追溯差额，按这笔账所属时刻在用的收入归属认公司，换了归属公司后旧账期仍列在原公司，退款跟着原单走；所属时刻取最初那笔应收应付的挂账时刻与计费月月末中较早的一个，归属在月中换的，按计费月算的收入整月归月末那家。
+      description: 第十八批 AR 段第 233 条 233-R6（BSM:1760；第十八批裁决 60）：按经营主体与起止月份现算收入、成本与利润，只读、不落库。收入为按收入归属配置归到该主体的各类含税收入（与系统计算金额同一收入归集）；成本：平台主体（basis=platform）取该主体在平台内作为付款方的内部结算应付与作为发放主体的工资单税前应发，名下有酒吧商户的主体（basis=dividend）沿用持股分红税前口径取销货成本与费用，不扣税费；利润＝收入−成本，可为负。第十八批 CC 段第 401 条 401-R1（ENUM:297）：名下有游乐项目或有过游乐域内结算行的游乐商户（引进参股的游乐项目经营主体；有过游乐域内结算行的由第十八批 DA 段第 435 条依第十八批裁决 99②「之前的不动」补上，项目改正所属商户后原商户改前的收入仍算在其经营主体）的主体同为 basis=dividend，收入为游乐域内结算收入（game），成本分项同酒吧经营主体。第十八批 DQ 段第 620 条 620-R1、第 530 条 530-R1、第 717 条 717-R1（与持股分红正式单 computeDividendStatements 的酒吧域、门票域同口径）：basis=dividend 的酒吧经营主体逐店取数，catering 另含没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日，不设冲正），已结账单退品（只取商品部分，一起退的服务费不算，第十八批 GP 段第 1191 条 1191-R2）在退成当月减、退品被驳回追回的在追回当月加回；spv_service 另含通票送酒结算款（按台账所属月，兑付挂的应付为正、冲正挂的对冲应收为负，追溯台账行不在内）与通票送酒内部结算价追溯调整（含冲回，计执行或冲回当月）。第十八批 DQ 段第 716 条 716-R1、716-R2 与第 552 条 552-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的酒吧与游乐商户不算上文的名下酒吧商户与游乐商户，其经营主体走平台口径（basis=platform），并入该自营酒吧的整单已确认商品收入减已退成商品分项与没收的订台定金（catering）、月结服务费扣留（nonstd_service）、单一酒吧门票直付及其追溯与追收（ticket）；可分配池分账、通票送酒结算款、通票指定本店套餐与零元专属直付（按内部结算价）及它们的内部结算价追溯、单一酒吧门票综合服务费（含追溯、退票调整与渠道晚到补收）是本主体付给自己的，收入与成本两边都不计；成本另加自营店（酒吧与游乐商户）的销货成本 cost_inventory 与费用台账各类 expense_*（不含单一酒吧门票综合服务费四项；人工只计别的主体派驻人员的提成拨付与手工录入的，本主体发薪的已在 payroll）。自营游乐商户不做游乐域内结算（见 createAmusementVerification），其游乐收入照平台口径计、不另取。第十八批 EE 段第 720 条（BSM:1464 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）：合作方式为自营的餐饮、零售、其他类店，店内收入与销货成本不并入，只从成本扣掉本主体付给自己的部分——有价的指定店套餐（exclusive_direct_settlement）在当月该业态份额行归本主体时扣（其他类只扣核销那一刻由本主体主管的），零元的指定店权益（gift_redemption，含跨月撤销追回）在当月结算单的赠送权益收款主体是本主体时扣，内部结算价追溯差额（internal_price_retro）按承担主体扣；两家公司之间真付的照计。三个查询参数都必填（服务层校验）：缺参数、月份不是年-月格式、截止月份早于起始月份返回 400 VALIDATION_FAILED；所属期内任一月没有已确认或已结清的月度分账单返回 409 TICKET_SETTLEMENT_PENDING，主体名下酒吧（含并入的自营酒吧）收入、退款或服务费扣留来源未定返回 409 BAR_REVENUE_PENDING。响应 data：revenue_cent（int64）、revenue_items（数组，每项 income_type、amount_cent、note，income_type 同税率版本闭集；note 为第十八批 DQ 段第 711 条该类收入里追溯调整与跨月撤销冲减的说明——门票追溯调整写费种、类别与所属原月，内部结算价追溯调整（通票指定本店套餐、通票送酒、游乐入场）写所属原月，单一酒吧门票综合服务费追溯调整或冲回、退票调整（第十八批 DU 段第 517 条）与渠道晚到补收（第 513 条）写所属月，「跨月撤销核销按原月重算之差在当期冲减」写所属原月，同类多条以「；」连接、去重；第 716 条并入了自营店的末尾写「含自营店：店名」（多家用「、」连接；只写本店在该类收入净额不为 0 的，同成本项）；都没有为空）、cost_cent（int64）、cost_items（数组，每项 cost_type、amount_cent、note（第十八批 DH 段第 395 条 E1-R11：追溯成本项写所属原月，如「所属 2026 年 11 月」；第十八批 DQ 段第 711 条：gift_redemption、channel_fee 并入了跨月撤销追回的写「含跨月撤销追回（所属 2026 年 11 月）」，多个原月用「、」连接；第 716 条起 gift_redemption 的跨月撤销追回与 internal_price_retro 的所属原月，都只写扣出付给本主体自营酒吧（第十八批 EE 段第 720 条起另含自营餐饮、零售、其他类店）那部分之后仍有的原月；第 716 条并入了自营店的末尾写「含自营店：店名」，与前文以「；」连接；其余为空））、profit_cent（int64）、basis（platform 平台主体口径 / dividend 持股分红税前口径）；金额为 0 的分项不列。cost_type：平台主体 payroll 工资单税前应发、payroll_former_payer 原公司提成往来（第 889 条（规矩 102）：员工换公司后新公司工资单扣回或补发的原公司提成，新公司加回、原公司冲减，记工资所属月；名下有酒吧的原公司只在原单那家酒吧已不由它经营时单列，仍由它经营的进「费用·人工」）、payroll_retro_receivable 离职员工提成追收（冲减工资；只在平台主体口径，挂应收当月记负；第十八批 GX 段第 1017 条 1017-R1 起，另含离职结算办完后账单作废、退款重算向离职员工追收的卡座提成，记当时发这笔提成的公司，不含小费与服务费）、payroll_retro_bad_debt 离职员工提成追收转坏账（加回工资；转坏账当月记正、撤销当月记负，名下有酒吧的发薪公司从「费用·人工」挪出单列）、pool_distribution 通票分账池内分配、pool_distribution_retro 通票分账追溯调整（已确认分账单上付给酒吧的池分账追溯行，按通票归属主体认，记执行当月；超池贴补不另列）、exclusive_direct_settlement 专属直付按内部结算价应直付、channel_fee 渠道费（通路费与销售渠道费；跨月撤销核销按原月重算之差在撤销所在月冲减，并入的 note 写所属原月）、channel_fee_retro 渠道费追溯调整（已确认分账单上受益主体为本主体的渠道费追溯行，记执行当月）、gift_redemption 赠送权益兑付（第十八批 DQ 段第 711 条 711-R1：另并入本期已确认或已结清月度分账单上跨月撤销追收行的赠付实付之差，与结算单表头赠付实付同口径）、compensation_fulfillment 游乐故障补偿履约、amusement_domain_settlement 游乐域内结算（游乐公司作为付款方的游乐域内结算应付减跨月撤销追收应收，第十八批 BR 段 357-R4）、commission_transfer_reversal 提成与报酬拨付冲回、media_ticket_share 传媒演出门票分成、points_issuance 积分发行费、internal_price_retro 内部结算价追溯调整（第十八批 DH 段第 395 条 E1P-R7：本主体承担的内部结算价追溯差额，含冲回，记执行或冲回当月、note 写所属原月）、points_voucher_settlement 积分兑换券内部结算（积分兑换券核销按内部结算价记出钱公司，按核销营业日，只计挂了应付的；积分兑换的停车抵免券取挂出的应付，按应付所属月，第十八批 FQ 段第 886 条 886-R10）、gift_voucher_settlement 营销赠券内部结算（第十八批 EE 段第 531 条：营销赠券核销按内部结算价记券定义的出资公司，按核销营业日，只计挂了应付的）；酒吧经营主体 cost_inventory 销货成本、expense_rent_allocation 房租分摊、expense_energy 能耗、expense_property_fee 物业费、expense_labor 人工、expense_amortization 摊销、expense_other 其他费用、expense_ticket_service_fee 单一酒吧门票综合服务费（不含改计到别的月的追溯部分、跨月退票的原锁定费部分与渠道晚到补收部分）、expense_ticket_service_fee_retro 单一酒吧门票综合服务费追溯（追溯差额计执行当月、退票里的追溯部分计退票当月，第十八批 DH 段第 395 条 SVC-R7）、expense_ticket_service_fee_refund_adjust 单一酒吧门票综合服务费退票调整（跨月整张退票即退款成功时刻所属该酒吧营业月不是计费月的，原锁定费部分（不含追溯）计退票当月、减少记负，原计费月的数不动，第十八批 DU 段第 517 条）、expense_ticket_service_fee_late_arrival 单一酒吧门票综合服务费渠道晚到补收（美团、抖音回流按客人付款时刻落进已过账计费月的单，月额增加的部分计收到那个月，原计费月的数不动，第十八批 DU 段第 513 条）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 FY 段第 511 条 511-R3、511-R11（BSM:749「通路费由收款的一方承担，计入其成本，计算净利润与分红时扣除」；规矩 111）：成本分项 channel_fee 另含本公司自己收到的全部第三方支付收款的通路费，取应收应付台账上归本公司收的款项及其原路退款、App 与小程序停车缴费、客人购买停车抵免券及其退款（第十八批 FQ 段第 886 条 886-R15；没有用于本次停车而退回的缴费不计收款，也不计退款）、停车系统自己收的（没写通路或认不出通路的按聚合支付，平台已收过又回报的不重算）、经销线上支付及其退款（归销售主体）；费率取收款那一刻生效的，没配费率的不计，退款在退成那个月冲回，所以某个月的 channel_fee 可以为负。basis=dividend 的主体同样计入。名下酒吧自己收款的通路费在费用台账里（expense_other），不在 channel_fee，不会算两次。 第十八批 GE 段第 1104 条（BSM:1715「管理费部分归该酒吧商户收入并计入其净利润基数」；BSM:1139「服务点单份额与管理费的归属月份按服务完成时点所在营业日确定」）：名下有酒吧的主体（含并入的自营酒吧），nonstd_service 另含服务点单管理费；服务人员的服务点单份额不计入 payroll，也不计入 expense_labor。 第十八批 GF 段第 1109、1111 条（BSM:1446「停车费收入归城市项目公司，进入收入归属与对账」；BSM:1761「跨月退款和调整在当期生成冲正」）：parking 另含停车系统自己收、平台没有代收的停车费，平台已收又回报的不重算；场地租金（rent）与车位月租（parking）按当月收款减当月退成的退款计。第十八批 GF 段第 1110 条（BSM:1246「经销货款属于销售主体的批发收入……计入销售主体自身收入和分红净利润基数」）：income_type 新增 dealer_goods 经销货款，本主体作销售主体的经销订单（含运费），财务核实的到账按到账时刻计，退成的退款按退成时刻减，名下有没有酒吧都计。第十八批 GF 段第 1118 条（BSM:863「放弃的储值卡余额归发卡主体」；ENUM:86「均按其固化的费率计扣」）：income_type 新增 card_waiver 放弃的储值卡余额，客人注销时放弃的通用卡本金计在放弃那个月，归城市项目公司，赠送金与商户级卡不计；这部分本金的充值手续费按各充值批次固化的费率同月计入 channel_fee。第十八批 GF 段第 1113 条 1113-R4（BSM:749；规矩 5；追-61）：channel_fee_retro 另含本公司自己收的门票以外款项的手续费追溯差额，记执行当月，note 的所属原月与票款追溯合并去重；执行后又退款的按比例冲回，记退成当月；basis=dividend 的主体同样计入。第十八批 GF 段第 1114 条 1114-R3：data 另有必有字段 unattributed_revenues（数组），列在用综合体里既没有本综合体、也没有全平台默认归属到某一家公司、因而没算进任何公司的收入，每项 project_id、project_name、revenue_stream（all_pass_ticket、ticket_service_fee、pass_gift_cost、amusement_ticket、supply_goods、performance_ticket、venue_rent 七值）；都配好了为空数组，basis 不是 platform 时恒为空数组。 第十八批 GO 段第 1199 条 1199-R1（ENUM:199「不作为城市项目公司的物业费收入或普通经营收入」；BSM:1761）：income_type 新增 property_fee 物业费，按单价出的物业费，当月收款减当月退成的退款，归城市项目公司；能源费是代收代缴，不算收入，收款手续费照记 channel_fee。第十八批 GO 段第 1200 条 1200-R1（ENUM:86「充值赠送金额与赠送权益的成本一律由长沙项目公司承担」）：cost_type 新增 card_bonus 通用卡赠送金成本，客人当月用通用卡消费扣掉的赠送金，归城市项目公司；退回原卡的赠送金在退回那个月冲减，所以某个月可以为负；商户级卡、撤销充值、关卡作废的赠送金不算。第十八批 GO 段第 1201 条 1201-R3（BSM:1446；BSM:1761）：parking 里停车抵免成本收款后又退成的，在退成当月冲减。第十八批 GO 段第 1202 条 1202-R2（PGM:498「所有调整一律只对生效时间之后的业务有效，不追溯改变历史」；BSM:521「已发生的业务一律按当时生效的版本计算」）：场地租金、门店要货货款、单一酒吧门票综合服务费（含退票调整、晚到补收与追溯）、公司自己收款的手续费与追溯差额，按这笔账所属时刻在用的收入归属认公司，换了归属公司后旧账期仍列在原公司，退款跟着原单走；所属时刻取最初那笔应收应付的挂账时刻与计费月月末中较早的一个，归属在月中换的，按计费月算的收入整月归月末那家。
       x-auth-context: staff-token
       x-permission: finance.entity_tax.view
       x-data-scope: platform
@@ -34880,7 +34880,7 @@ paths:
         - finance
       operationId: syncMerchantExpenseAuto
       summary: 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费/停车抵免券成本到费用台账（按期幂等可重跑）
-      description: 把所选月份已出账的能耗费、物业费（按综合体单价出的物业费账单）、租金（合同租金与营业额抽成）汇入费用台账，并挂接人工成本（第 210 条 210-R1）：该月已定格、发放主体就是该店经营主体的本店员工工资单（税前应发去掉小费与服务费），以及派驻、营销人员提成拨付（作废冲回取负），来源 auto_payroll、类型 labor；已关账（被已审批或已发放正式分红单覆盖）的商户月份不挂。响应 data：period、energy_inserted、property_inserted、rent_inserted、payroll_inserted（本次新挂接的人工成本行数）、route_fee_inserted（本次新挂接的收款通路费行数，整数，含冲回的负数行）、parking_inserted（本次新挂接的停车抵免券成本行数，整数）、drift（金额漂移清单，不含 auto_payroll、auto_route_fee 与退款冲减行）、locked_merchants。第十八批 DH 段第 395 条 EC-R1 三、EC-R3、EC-R10 五（2026-12-02 EC-Q5、EC-Q5b、EC-Q5c；2026-12-03 EC-Q5a、EC-Q5a-6）：卡座提成追溯补扣记在原单（被追溯账单）所在的酒吧——本店员工（当时发这笔提成的公司是原单酒吧经营主体或结算公司，第十八批 GP 段第 1194 条 1194-R2；还没发过的，按该月发薪公司，第十八批 FF 段第 889 条）的追溯台账行在所属月（执行或作废冲回当月）一次计足额，以后工资里接着扣的不再计，工资单那张店的人工不含追溯行；派驻到别家挂过拨付的由那家经拨付计。执行时已离职结算完、整笔记成员工应收的，在挂应收当月记原单酒吧（说明尾「（离职员工应收单 …）」）。财务把离职员工提成追收转坏账的，在转坏账当月按原减项的店加回人工（「离职员工提成追收转坏账，加回人工（离职员工应收单 …）」）；最高权限撤销的，在撤销当月把加回过的减回（「离职员工提成追收撤销转坏账，减回人工（…）」）。 第十八批 FF 段第 889 条（规矩 102）。员工换过发薪公司的，新公司工资单里替原公司扣回、补发的提成不计入新公司那家店的人工，另记到原公司当时那张工资单所在的店，这家店仍由原公司经营的才记。 第十八批 FY 段第 511 条 511-R1、511-R2、511-R6（BSM:749「通路费由收款的一方承担，计入其成本，计算净利润与分红时扣除；退款时，退掉部分的通路费一并冲回」；规矩 111）。另挂接酒吧自己收到的第三方支付款的通路费，来源 auto_route_fee、类型 other，范围是账单、扫码点单、订台定金、挂账回款、服务点单、收银短款补足、通用卡付账单，以及应收应付台账上归这家酒吧收的其他款项。按每店、每营业月、每版费率算出应记额，减去已自动记过的，差额记一行，重跑不重记。费率取收款那一刻生效的，没配费率的不记；退款在付清那个月按原收款的费率冲回，记负数行。所选月份已关账的店跳过；紧挨在前面的连续已关账月份后来出的差额，并进所选的这个没关账的月份，备注写明含哪几个已关账月份的调整。公司自己收款的通路费不在这里，见 getEntityTaxProfit 的 channel_fee。 第十八批 GE 段第 1104 条：人工成本不含服务人员的服务点单份额。第十八批 GE 段第 1105 条（BSM:749）：服务点单的通路费在取消后退成的那个时刻冲回，没退成的不冲。 第十八批 GF 段第 1112 条 1112-R1（BSM:1437「获赠券的成本由该卡座所属酒吧承担，按内部结算价与城市项目公司按月结算」）：另挂接酒吧获赠停车抵免券的月结成本，来源 auto_parking、类型 other，按应收单的会计期间归月，一笔应收一行，同月后补齐的券另有一笔应收、另记一行；已关账月份不挂，重跑不重记。第十八批 GF 段第 1113 条 1113-R3（BSM:749；追-61；规矩 5）：手续费费率追溯的差额也由这里挂接，来源仍是 auto_route_fee，每店、每月、每份追溯申请一行，记执行当月，说明写通路、原费率改新费率、所属原月与追溯申请编号；执行当月已关账的顺延到后面第一个没关账的月；执行后又退款的按比例冲回，记退款付清那个月。 第十八批 GP 段第 1194 条 1194-R2（BSM:1144「除此之外的一切费用一律由使用方酒吧承担」「均须分别记录、可分别统计」；BSM:1775）：派驻人员所属公司就是酒吧自己结算公司的没有拨付，卡座提成从该月工资行逐条记进促成订单那家酒吧的人工，来源仍是 auto_payroll，计入 payroll_inserted；退款、作废扣回的记负数，记在扣回那个月；0 元不记，已关账的月份不记，重跑不重记。第十八批 GO 段第 1201 条 1201-R1（BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」；BSM:1693）：能耗费、物业费、合同租金与营业额抽成、停车抵免券成本收款后又退成的，每笔退款在退成的那个营业月挂一行负数（按综合体营业日归月），费用类型与来源随原费用，说明写原应收单号与所属账期，行数计进上述对应的 inserted；办理中、失败的不挂，已关账月份不挂，重跑不多行，原来那个月的行不动。车位月租没进过费用台账，不冲。
+      description: 把所选月份已出账的能耗费、物业费（按综合体单价出的物业费账单）、租金（合同租金与营业额抽成）汇入费用台账，并挂接人工成本（第 210 条 210-R1）：该月已定格、发放主体就是该店经营主体的本店员工工资单（税前应发去掉小费与服务费），以及派驻、营销人员提成拨付（作废冲回取负），来源 auto_payroll、类型 labor；已关账（被已审批或已发放正式分红单覆盖）的商户月份不挂。响应 data：period、energy_inserted、property_inserted、rent_inserted、payroll_inserted（本次新挂接的人工成本行数）、route_fee_inserted（本次新挂接的收款通路费行数，整数，含冲回的负数行）、parking_inserted（本次新挂接的停车抵免券成本行数，整数）、drift（金额漂移清单，不含 auto_payroll、auto_route_fee 与退款冲减行）、locked_merchants。第十八批 DH 段第 395 条 EC-R1 三、EC-R3、EC-R10 五（2026-12-02 EC-Q5、EC-Q5b、EC-Q5c；2026-12-03 EC-Q5a、EC-Q5a-6）：卡座提成追溯补扣记在原单（被追溯账单）所在的酒吧——本店员工（当时发这笔提成的公司是原单酒吧经营主体或结算公司，第十八批 GP 段第 1194 条 1194-R2；还没发过的，按该月发薪公司，第十八批 FF 段第 889 条）的追溯台账行在所属月（执行或作废冲回当月）一次计足额，以后工资里接着扣的不再计，工资单那张店的人工不含追溯行；派驻到别家挂过拨付的由那家经拨付计。执行时已离职结算完、整笔记成员工应收的，在挂应收当月记原单酒吧（说明尾「（离职员工应收单 …）」）。财务把离职员工提成追收转坏账的，在转坏账当月按原减项的店加回人工（「离职员工提成追收转坏账，加回人工（离职员工应收单 …）」）；最高权限撤销的，在撤销当月把加回过的减回（「离职员工提成追收撤销转坏账，减回人工（…）」）。 第十八批 FF 段第 889 条（规矩 102）。员工换过发薪公司的，新公司工资单里替原公司扣回、补发的提成不计入新公司那家店的人工，另记到原公司当时那张工资单所在的店，这家店仍由原公司经营的才记。 第十八批 FY 段第 511 条 511-R1、511-R2、511-R6（BSM:749「通路费由收款的一方承担，计入其成本，计算净利润与分红时扣除；退款时，退掉部分的通路费一并冲回」；规矩 111）。另挂接酒吧自己收到的第三方支付款的通路费，来源 auto_route_fee、类型 other，范围是账单、扫码点单、订台定金、挂账回款、服务点单、收银短款补足、通用卡付账单，以及应收应付台账上归这家酒吧收的其他款项。按每店、每营业月、每版费率算出应记额，减去已自动记过的，差额记一行，重跑不重记。费率取收款那一刻生效的，没配费率的不记；退款在付清那个月按原收款的费率冲回，记负数行。所选月份已关账的店跳过；紧挨在前面的连续已关账月份后来出的差额，并进所选的这个没关账的月份，备注写明含哪几个已关账月份的调整。公司自己收款的通路费不在这里，见 getEntityTaxProfit 的 channel_fee。 第十八批 GE 段第 1104 条：人工成本不含服务人员的服务点单份额。第十八批 GE 段第 1105 条（BSM:749）：服务点单的通路费在取消后退成的那个时刻冲回，没退成的不冲。 第十八批 GF 段第 1112 条 1112-R1（BSM:1437「获赠券的成本由该卡座所属酒吧承担，按内部结算价与城市项目公司按月结算」）：另挂接酒吧获赠停车抵免券的月结成本，来源 auto_parking、类型 other，按应收单的会计期间归月，一笔应收一行，同月后补齐的券另有一笔应收、另记一行；已关账月份不挂，重跑不重记。第十八批 GF 段第 1113 条 1113-R3（BSM:749；追-61；规矩 5）：手续费费率追溯的差额也由这里挂接，来源仍是 auto_route_fee，每店、每月、每份追溯申请一行，记执行当月，说明写通路、原费率改新费率、所属原月与追溯申请编号；执行当月已关账的顺延到后面第一个没关账的月；执行后又退款的按比例冲回，记退款付清那个月。 第十八批 GP 段第 1194 条 1194-R2（BSM:1144「除此之外的一切费用一律由使用方酒吧承担」「均须分别记录、可分别统计」；BSM:1775）：派驻人员所属公司就是酒吧自己结算公司的没有拨付，卡座提成从该月工资行逐条记进促成订单那家酒吧的人工，来源仍是 auto_payroll，计入 payroll_inserted；退款、作废扣回的记负数，记在扣回那个月；0 元不记，已关账的月份不记，重跑不重记。第十八批 GX 段第 1017 条 1017-R2（BSM:1490；BSM:1775）：离职结算办完后，账单作废、退款重算多发的卡座提成向离职员工追收的，在挂应收当月减当初计这笔人工的店，来源仍是 auto_payroll，计入 payroll_inserted，说明写「离职员工卡座提成追收（离职员工应收单 …）」——所属公司就是酒吧自己结算公司的派驻人员减促成订单那家酒吧，没派驻的减当初那张工资单的店；派驻到别家公司店里的已由拨付冲回减过，不记；追收的小费、服务费不记。第十八批 GO 段第 1201 条 1201-R1（BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」；BSM:1693）：能耗费、物业费、合同租金与营业额抽成、停车抵免券成本收款后又退成的，每笔退款在退成的那个营业月挂一行负数（按综合体营业日归月），费用类型与来源随原费用，说明写原应收单号与所属账期，行数计进上述对应的 inserted；办理中、失败的不挂，已关账月份不挂，重跑不多行，原来那个月的行不动。车位月租没进过费用台账，不冲。
       x-auth-context: staff-token
       x-permission: finance.merchant_expense.manage
       x-data-scope: platform
@@ -46809,6 +46809,7 @@ paths:
       description: G批口径②③(H批修订):服务员代客点(客人App自点预留 app 终端);下单即指定履约人,价格/名称取目录快照;H批公司代收:下单后向客人出示本单酒吧的公司收款码,不再要求履约人预录个人收款码。
         18E：履约人员工档案的项目须在 service.order.create 可触及的项目内（持可跨项目角色的含该角色可查看的项目），否则 403（CROSS_PROJECT_FORBIDDEN），在进入幂等之前判；新单项目照旧取履约人档案项目。
         第十八批 FY 段第 1085 条 1085-R2（BSM:1130「客人扫公司统一收款码付款，钱直接进公司账户（即该服务发生地所属酒吧商户的账户），财务可对账」）：每张服务单都记在一家酒吧名下，返回的 bar_id 恒有值。下单人自己有店的记本店，派驻期内记派驻的那家；没有店的取 bar_id，没填的取 table_id 所属的酒吧。定不下来 400 VALIDATION_FAILED「请填写服务所在的桌台」，table_id 查得到而不是这家店的 400 VALIDATION_FAILED「桌台不属于本店」，对应商户不是酒吧的 400 VALIDATION_FAILED「服务点单只能记在酒吧名下」；bar_id 不是本店 403 CROSS_MERCHANT_FORBIDDEN，酒吧所在综合体不在 service.order.create 可触及范围内 403 CROSS_PROJECT_FORBIDDEN。同样在进入幂等之前判。费率的生效营业日按本单酒吧的营业日取。
+        第十八批 GX 段第 1193 条 1193-R1（BSM:1144「派驻仅由平台侧获授权人员登记」；PGM:582）：履约人须是本店员工，或下单这一刻有效派驻在本店，或所属公司就是本店的结算公司（第 1194 条，同一家公司之间不挂往来），都不是的 409 SERVICE_PERFORMER_NOT_DISPATCHED「这位员工不是本店员工，也没有派驻到本店，请先由平台登记派驻」，不建单。只在下单时核，派驻结束后，期内下的单照常收款、完成、取消（第十八批裁决 46）。
       x-permission: service.order.create
       x-data-scope: platform
       x-terminal-allowed:
@@ -46862,6 +46863,8 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -69945,7 +69948,7 @@ paths:
         - staff
       operationId: staffPayrollSchemeDraft
       summary: 保存薪资方案草案
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 GC 段第 1100 条 1100-R1（BSM:1490、ENUM:283）：方案含绩效时，A 档倍率、C 档倍率、C 档连续未达标周期、绩效周期月数都须同时填上下限，取值在上下限内，倍率下限不小于 0，周期与月数下限不小于 1，否则 400 VALIDATION_FAILED；随方案一起审批。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 GX 段第 1141 条 1141-R1（BSM:1490、ENUM:283「业务参数，按经营主体可配，酒吧商户作为独立经营主体同样适用」）：方案只填绩效金额，基础分、三档系数、升降档条件、评定周期与扣分标准按公司或酒吧统一配，见 staffPayrollRuleDraft。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -70537,8 +70540,8 @@ paths:
       tags:
         - staff
       operationId: staffPayrollRuleList
-      summary: 读取经营主体扣分分值表
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。
+      summary: 读取经营主体绩效规则
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。第十八批 GX 段第 1141 条 1141-R1（BSM:1490、ENUM:283「业务参数，按经营主体可配，酒吧商户作为独立经营主体同样适用」）：绩效规则一家公司或一家酒吧一份，不分综合体。公司的规则按本人够不够得着该公司判，酒吧的规则按够不够得着这家店的任一经营项目判，商户账号只限本店；够不着 403 PAYROLL_SCOPE_MISMATCH。merchant_id、owner_company_id 至少给一个，都没给 400 VALIDATION_FAILED；给了 merchant_id 只按这家店取，没给按 owner_company_id 取该公司的，两边互不顶替。生效日近的在前，同一生效日最后批准的在前。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -70599,30 +70602,26 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       parameters:
-        - name: project_id
-          in: query
-          required: true
-          schema:
-            type: string
-            minLength: 1
         - name: merchant_id
           in: query
           required: false
           schema:
             type: string
             minLength: 1
+          description: 酒吧商户编号；给了只按这家店取。
         - name: owner_company_id
           in: query
-          required: true
+          required: false
           schema:
             type: string
             minLength: 1
+          description: 公司编号；没给 merchant_id 时必填。
     post:
       tags:
         - staff
       operationId: staffPayrollRuleDraft
-      summary: 保存经营主体扣分分值表草案
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。
+      summary: 保存经营主体绩效规则草案
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。第十八批 GX 段第 1141 条 1141-R1（BSM:1490、ENUM:283「业务参数，按经营主体可配，酒吧商户作为独立经营主体同样适用」）：绩效规则一家公司或一家酒吧一份，不分综合体。公司的规则按本人够不够得着该公司判，酒吧的规则按够不够得着这家店的任一经营项目判，商户账号只限本店；够不着 403 PAYROLL_SCOPE_MISMATCH。整份规则（基础分、三档系数、升降档条件、评定周期与扣分标准）一张审批单。owner_company_id 须是这家店档案上的经营主体；effective_from 须是某月 1 日；deductions 至少一项、都大于零；基础分须在上下限内，B 档固定为 1；不合规 400 PAYROLL_INPUT_INVALID。A 档倍率、C 档倍率、C 档连续未达标周期、绩效周期月数都须同时填上下限，取值在上下限内，倍率下限不小于 0，周期与月数下限不小于 1，否则 400 VALIDATION_FAILED（第十八批 GC 段第 1100 条 1100-R1）。「只对后续周期生效」：这家已有生效日不晚于该日的已批准规则时，新的最早从下月 1 日起，否则 400 PAYROLL_INPUT_INVALID「绩效规则变更只适用于未来计分周期，请重新填写生效月份」；首份不限，被驳回的不算；批准时再核一次。同一个未来生效月可以再批一份更正，取最后批准的。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -70691,8 +70690,8 @@ paths:
       tags:
         - staff
       operationId: staffPayrollRuleSubmit
-      summary: 提交经营主体扣分分值表审批
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 EV 段第 771 条 771-R1（BSM:1490「扣分的分值表由各经营公司自行配置、须经该公司总经理批准后生效」）：审批通过、分值表生效时另核每个主线批准人，不挂商户的批准人须能触及分值表的经营公司（owner_company_id），商户账号须是本店的，否则审批接口返回 403 PAYROLL_SCOPE_MISMATCH、分值表不生效。
+      summary: 提交经营主体绩效规则审批
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。第十八批 GX 段第 1141 条 1141-R1（BSM:1490、ENUM:283「业务参数，按经营主体可配，酒吧商户作为独立经营主体同样适用」）：绩效规则一家公司或一家酒吧一份，不分综合体。公司的规则按本人够不够得着该公司判，酒吧的规则按够不够得着这家店的任一经营项目判，商户账号只限本店；够不着 403 PAYROLL_SCOPE_MISMATCH。第十八批 EV 段第 771 条 771-R1（BSM:1490「扣分的分值表由各经营公司自行配置、须经该公司总经理批准后生效」）：审批通过、绩效规则生效时另核每个主线批准人，不挂商户的批准人须能触及绩效规则的经营公司（owner_company_id），商户账号须是本店的，否则审批接口返回 403 PAYROLL_SCOPE_MISMATCH、绩效规则不生效。第 1141 条 1141-R1（规矩 3「它是可以做所有操作的」）：最高权限本人提交的直接生效，返回 status=approved；最高权限本人替总经理批准的，不核角色与范围。批准时生效月份已经开始（含当月）、这家又已有生效日不晚于它的已批准规则的，审批接口返回 400 PAYROLL_INPUT_INVALID，规则仍待审批。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -70847,7 +70846,7 @@ paths:
         - staff
       operationId: staffPayrollScoreDeduct
       summary: 按批准分值表发起绩效扣分
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 FG 段第 830 条：往上不足三级或由商户老板本人发起的，主线取法同 setStaffEmploymentStatus；持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 status=approved。审批原件写员工姓名（账号）、月份、违规事项、分值与事由（第十八批 ER 段第 477 条）。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 FG 段第 830 条：往上不足三级或由商户老板本人发起的，主线取法同 setStaffEmploymentStatus；持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 status=approved。审批原件写员工姓名（账号）、月份、违规事项、分值与事由（第十八批 ER 段第 477 条）。第十八批 GX 段第 1141 条 1141-R2：分值取被扣月份那份薪资方案所属酒吧当月生效的绩效规则，方案没有挂商户的取发薪公司的；方案没有绩效项目，或违规事项不在那份规则里的，400 PAYROLL_INPUT_INVALID「须选择已批准分值表内的违规事项」；这家还没有覆盖该月的已批准绩效规则，409 PAYROLL_REVIEW_REQUIRED，写明是哪家。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -71150,7 +71149,7 @@ paths:
         - staff
       operationId: staffPayrollCalculate
       summary: 生成完整工资税前原件
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。 第十八批 V 段第 159 条 159-R7（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；决策台账 §25 Q32「不要求无关五类数据全最终」）：已结算酒吧账单的提成只在账单所属营业日该酒吧「当日订单与核销记录」「当日退款与冲正记录」已标记为最终时计入；服务点单份额只在服务完成时点所在营业日（有酒吧按该酒吧，没有按服务单所属综合体）「当日订单与核销记录」已标记为最终时计入。未最终的不计入本单，记待结 BAR_COMMISSION_PENDING 或 SERVICE_COMMISSION_PENDING（calculation_snapshot 的 pending，定格后进工资待结来源），message 以「所属营业日数据尚未标记为最终，提成保留预计数：」开头并列出营业日、单位与缺的类别；这不是错误码、不拒绝请求，补标后经补发（statement_kind=supplemental）计入并结清该待结。关联不到服务单的手录提成不判。第十八批 DH 段第 395 条 EC-R1、EC-R2（已-6「追溯扣回随工资分期扣」、已-7；2026-12-02 EC-Q1、EC-Q3）：卡座提成追溯扣回（提成台账 settlement_retro 负额行）有多少先扣多少（可发＝本单各项之和减处罚，小费、服务费一起算进可发，不受各类扣除合计 20% 上限），没扣完的下个月接着扣，待处理 RETRO_RECOVERY_PENDING（「卡座提成追溯扣回还剩 X 元，下个月工资接着扣」），接着扣的工资行来源编号带「#已扣额」；作废冲回行名「卡座提成追溯冲回」。离职的在离职结算里扣、不分月份，扣不完的或离职结算已办完的定格后记成对该员工的应收（source_type=staff_retro_recovery），由财务追。 第十八批 FF 段第 889 条（规矩 102）。员工换了发薪公司后，原公司多发的由新公司工资接着扣、少发的由新公司补发，行名写明「原公司＋公司名＋多发的／少发的＋提成、小费或服务费」。当时没有由另一家公司的工资单发过的，仍记待结 BAR_ALLOCATION_PAYER_PENDING。补发以前月份的工资单，提成差额算到该员工已定格的最后一个月（第 819 条）。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。 第十八批 V 段第 159 条 159-R7（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；决策台账 §25 Q32「不要求无关五类数据全最终」）：已结算酒吧账单的提成只在账单所属营业日该酒吧「当日订单与核销记录」「当日退款与冲正记录」已标记为最终时计入；服务点单份额只在服务完成时点所在营业日（有酒吧按该酒吧，没有按服务单所属综合体）「当日订单与核销记录」已标记为最终时计入。未最终的不计入本单，记待结 BAR_COMMISSION_PENDING 或 SERVICE_COMMISSION_PENDING（calculation_snapshot 的 pending，定格后进工资待结来源），message 以「所属营业日数据尚未标记为最终，提成保留预计数：」开头并列出营业日、单位与缺的类别；这不是错误码、不拒绝请求，补标后经补发（statement_kind=supplemental）计入并结清该待结。关联不到服务单的手录提成不判。第十八批 DH 段第 395 条 EC-R1、EC-R2（已-6「追溯扣回随工资分期扣」、已-7；2026-12-02 EC-Q1、EC-Q3）：卡座提成追溯扣回（提成台账 settlement_retro 负额行）有多少先扣多少（可发＝本单各项之和减处罚，小费、服务费一起算进可发，不受各类扣除合计 20% 上限），没扣完的下个月接着扣，待处理 RETRO_RECOVERY_PENDING（「卡座提成追溯扣回还剩 X 元，下个月工资接着扣」），接着扣的工资行来源编号带「#已扣额」；作废冲回行名「卡座提成追溯冲回」。离职的在离职结算里扣、不分月份，扣不完的或离职结算已办完的定格后记成对该员工的应收（source_type=staff_retro_recovery），由财务追。 第十八批 FF 段第 889 条（规矩 102）。员工换了发薪公司后，原公司多发的由新公司工资接着扣、少发的由新公司补发，行名写明「原公司＋公司名＋多发的／少发的＋提成、小费或服务费」。当时没有由另一家公司的工资单发过的，仍记待结 BAR_ALLOCATION_PAYER_PENDING。补发以前月份的工资单，提成差额算到该员工已定格的最后一个月（第 819 条）。第十八批 GX 段第 1141 条 1141-R2（BSM:1490「当月实拿绩效＝分数 ÷ 基础分 × 所处档次的档次系数 × 绩效金额」；规矩 112）：绩效按当月薪资方案所属酒吧当月生效的绩效规则算，方案没有挂商户的按发薪公司的，两边互不顶替；分数是基础分减扣分，低于 0 按 0，不垫到基础分的下限。这家还没有覆盖当月的已批准规则时，只有绩效项目不计入本单，记待结 PERFORMANCE_BASIS_PENDING 并写明是哪家，其余照常；规则批准后按原月份补发。用的那一版规则记在 calculation_snapshot 的 score_rule，没有绩效项目的为空。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -71220,7 +71219,7 @@ paths:
         - staff
       operationId: staffPayrollSettle
       summary: 引用批准专业税额定格工资
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。 第十八批 V 段第 159 条 159-R7（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；决策台账 §25 Q32「不要求无关五类数据全最终」）：已结算酒吧账单的提成只在账单所属营业日该酒吧「当日订单与核销记录」「当日退款与冲正记录」已标记为最终时计入；服务点单份额只在服务完成时点所在营业日（有酒吧按该酒吧，没有按服务单所属综合体）「当日订单与核销记录」已标记为最终时计入。未最终的不计入本单，记待结 BAR_COMMISSION_PENDING 或 SERVICE_COMMISSION_PENDING（calculation_snapshot 的 pending，定格后进工资待结来源），message 以「所属营业日数据尚未标记为最终，提成保留预计数：」开头并列出营业日、单位与缺的类别；这不是错误码、不拒绝请求，补标后经补发（statement_kind=supplemental）计入并结清该待结。关联不到服务单的手录提成不判。第十八批 DH 段第 395 条 EC-R1、EC-R2（已-6「追溯扣回随工资分期扣」、已-7；2026-12-02 EC-Q1、EC-Q3）：卡座提成追溯扣回（提成台账 settlement_retro 负额行）有多少先扣多少（可发＝本单各项之和减处罚，小费、服务费一起算进可发，不受各类扣除合计 20% 上限），没扣完的下个月接着扣，待处理 RETRO_RECOVERY_PENDING（「卡座提成追溯扣回还剩 X 元，下个月工资接着扣」），接着扣的工资行来源编号带「#已扣额」；作废冲回行名「卡座提成追溯冲回」。离职的在离职结算里扣、不分月份，扣不完的或离职结算已办完的定格后记成对该员工的应收（source_type=staff_retro_recovery），由财务追。 第十八批 FF 段第 889 条（规矩 102）。员工换了发薪公司后，原公司多发的由新公司工资接着扣、少发的由新公司补发，行名写明「原公司＋公司名＋多发的／少发的＋提成、小费或服务费」。当时没有由另一家公司的工资单发过的，仍记待结 BAR_ALLOCATION_PAYER_PENDING。补发以前月份的工资单，提成差额算到该员工已定格的最后一个月（第 819 条）。定格时新公司与原公司之间按实际扣下、补出的钱挂往来 former_payer_transfer，收付两个方向各记一笔，不轧差；财务没给这条钱路定付账日规则的返回 409 PAY_DAY_NOT_CONFIGURED，整张工资单不定格。离职结算后仍不足的应收记在原公司名下。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。 第十八批 V 段第 159 条 159-R7（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；决策台账 §25 Q32「不要求无关五类数据全最终」）：已结算酒吧账单的提成只在账单所属营业日该酒吧「当日订单与核销记录」「当日退款与冲正记录」已标记为最终时计入；服务点单份额只在服务完成时点所在营业日（有酒吧按该酒吧，没有按服务单所属综合体）「当日订单与核销记录」已标记为最终时计入。未最终的不计入本单，记待结 BAR_COMMISSION_PENDING 或 SERVICE_COMMISSION_PENDING（calculation_snapshot 的 pending，定格后进工资待结来源），message 以「所属营业日数据尚未标记为最终，提成保留预计数：」开头并列出营业日、单位与缺的类别；这不是错误码、不拒绝请求，补标后经补发（statement_kind=supplemental）计入并结清该待结。关联不到服务单的手录提成不判。第十八批 DH 段第 395 条 EC-R1、EC-R2（已-6「追溯扣回随工资分期扣」、已-7；2026-12-02 EC-Q1、EC-Q3）：卡座提成追溯扣回（提成台账 settlement_retro 负额行）有多少先扣多少（可发＝本单各项之和减处罚，小费、服务费一起算进可发，不受各类扣除合计 20% 上限），没扣完的下个月接着扣，待处理 RETRO_RECOVERY_PENDING（「卡座提成追溯扣回还剩 X 元，下个月工资接着扣」），接着扣的工资行来源编号带「#已扣额」；作废冲回行名「卡座提成追溯冲回」。离职的在离职结算里扣、不分月份，扣不完的或离职结算已办完的定格后记成对该员工的应收（source_type=staff_retro_recovery），由财务追。 第十八批 FF 段第 889 条（规矩 102）。员工换了发薪公司后，原公司多发的由新公司工资接着扣、少发的由新公司补发，行名写明「原公司＋公司名＋多发的／少发的＋提成、小费或服务费」。当时没有由另一家公司的工资单发过的，仍记待结 BAR_ALLOCATION_PAYER_PENDING。补发以前月份的工资单，提成差额算到该员工已定格的最后一个月（第 819 条）。定格时新公司与原公司之间按实际扣下、补出的钱挂往来 former_payer_transfer，收付两个方向各记一笔，不轧差；财务没给这条钱路定付账日规则的返回 409 PAY_DAY_NOT_CONFIGURED，整张工资单不定格。离职结算后仍不足的应收记在原公司名下。第十八批 GX 段第 1141 条 1141-R2（ENUM:283「重新月结只重算金额、不改动单据上已锁定的配置版本」）：定格后绩效规则再改，本单不变；扣罚或扣分撤销后的补差，按本单锁定的那一版规则算。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -100964,10 +100963,13 @@ components:
       properties:
         base_points:
           type: number
+          description: 绩效基础分，大于 0，须在 min_points 与 max_points 之间；出厂默认 100 分。
         min_points:
           type: number
+          description: 基础分能填的下限，不小于 0；不是员工实得分的下限。
         max_points:
           type: number
+          description: 基础分能填的上限；不是员工实得分的上限。
         grade_coefficients:
           type: object
           additionalProperties: false
@@ -100994,58 +100996,34 @@ components:
         assessment_period_months:
           type: integer
           format: int32
-        deduction_rules:
-          type: object
-          additionalProperties:
-            type: number
-        deduction_rule_review_id:
-          type:
-            - string
-            - "null"
         a_coefficient_min:
-          type:
-            - number
-            - "null"
-          description: A 档倍率下限；保存方案时必填，早先保存的方案读回可为空。
+          type: number
+          description: A 档倍率下限，必填。
         a_coefficient_max:
-          type:
-            - number
-            - "null"
-          description: A 档倍率上限；保存方案时必填，早先保存的方案读回可为空。
+          type: number
+          description: A 档倍率上限，必填。
         c_coefficient_min:
-          type:
-            - number
-            - "null"
-          description: C 档倍率下限；保存方案时必填，早先保存的方案读回可为空。
+          type: number
+          description: C 档倍率下限，必填。
         c_coefficient_max:
-          type:
-            - number
-            - "null"
-          description: C 档倍率上限；保存方案时必填，早先保存的方案读回可为空。
+          type: number
+          description: C 档倍率上限，必填。
         c_missed_periods_min:
-          type:
-            - integer
-            - "null"
+          type: integer
           format: int32
-          description: C 档连续未达标周期下限；保存方案时必填，早先保存的方案读回可为空。
+          description: C 档连续未达标周期下限，必填。
         c_missed_periods_max:
-          type:
-            - integer
-            - "null"
+          type: integer
           format: int32
-          description: C 档连续未达标周期上限；保存方案时必填，早先保存的方案读回可为空。
+          description: C 档连续未达标周期上限，必填。
         assessment_period_months_min:
-          type:
-            - integer
-            - "null"
+          type: integer
           format: int32
-          description: 绩效周期月数下限；保存方案时必填，早先保存的方案读回可为空。
+          description: 绩效周期月数下限，必填。
         assessment_period_months_max:
-          type:
-            - integer
-            - "null"
+          type: integer
           format: int32
-          description: 绩效周期月数上限；保存方案时必填，早先保存的方案读回可为空。
+          description: 绩效周期月数上限，必填。
       required:
         - base_points
         - min_points
@@ -101054,6 +101032,15 @@ components:
         - a_condition
         - c_missed_periods
         - assessment_period_months
+        - a_coefficient_min
+        - a_coefficient_max
+        - c_coefficient_min
+        - c_coefficient_max
+        - c_missed_periods_min
+        - c_missed_periods_max
+        - assessment_period_months_min
+        - assessment_period_months_max
+      description: 绩效规则里的计分部分；扣分标准在同一份规则的 deductions。
     StaffPayrollWorkTimeTerms:
       type: object
       additionalProperties: false
@@ -101120,10 +101107,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StaffPayrollComponent"
-        performance_rules:
-          anyOf:
-            - $ref: "#/components/schemas/StaffPayrollPerformanceRules"
-            - type: "null"
         worktime_terms:
           $ref: "#/components/schemas/StaffPayrollWorkTimeTerms"
         payment_basis:
@@ -101139,7 +101122,7 @@ components:
         - worktime_terms
         - payment_basis
         - reason
-      description: 生效日期须为月首；至少含基础工资。启用绩效须完整三档规则，扣分表引用真实已批准原件；保存不生效。
+      description: 生效日期须为月首；至少含基础工资。绩效项目只填金额，计分规则按公司或酒吧的绩效规则；保存不生效。
     StaffPayrollSubmitRequest:
       type: object
       additionalProperties: false
@@ -101160,7 +101143,7 @@ components:
       required:
         - idempotency_key
         - evidence_attachment_ids
-      description: 真实已上传证据须绑定本草案。方案和期间事实：直属共三级+自动HR+finance_review（往上不足三级或由商户老板本人提交的，主线取法同 setStaffEmploymentStatus；最高权限本人提交直接生效）；日历：经办上一级+finance_review；扣分表：经营主体GM正式授权主线，parallel_lines为空。自动HR不能由用户删除。
+      description: 真实已上传证据须绑定本草案。方案和期间事实：直属共三级+自动HR+finance_review（往上不足三级或由商户老板本人提交的，主线取法同 setStaffEmploymentStatus；最高权限本人提交直接生效）；日历：经办上一级+finance_review；绩效规则：经营主体GM正式授权主线，parallel_lines为空，最高权限本人提交直接生效。自动HR不能由用户删除。
     StaffPayrollScheme:
       type: object
       additionalProperties: false
@@ -101194,10 +101177,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StaffPayrollComponent"
-        performance_rules:
-          anyOf:
-            - $ref: "#/components/schemas/StaffPayrollPerformanceRules"
-            - type: "null"
         worktime_terms:
           $ref: "#/components/schemas/StaffPayrollWorkTimeTerms"
         payment_basis:
@@ -101235,7 +101214,6 @@ components:
         - effective_to
         - position_code
         - components
-        - performance_rules
         - worktime_terms
         - payment_basis
         - reason
@@ -101560,8 +101538,6 @@ components:
           type: string
           minLength: 1
           description: 同一意图重试保留同一键和正文；结果未明不能换键重试。
-        project_id:
-          type: string
         merchant_id:
           type:
             - string
@@ -101571,20 +101547,22 @@ components:
         effective_from:
           type: string
           format: date
+        rules:
+          $ref: "#/components/schemas/StaffPayrollPerformanceRules"
         deductions:
           type: object
           minProperties: 1
           additionalProperties:
             type: number
             exclusiveMinimum: 0
-          description: 规则编号到正分值；键名原样保留。商户必须同时绑定真实经营主体。
+          description: 扣分标准：规则编号到正分值；键名原样保留。
         reason:
           type: string
       required:
         - idempotency_key
-        - project_id
         - owner_company_id
         - effective_from
+        - rules
         - deductions
         - reason
     StaffPayrollScoreRuleVersion:
@@ -101592,8 +101570,6 @@ components:
       additionalProperties: false
       properties:
         id:
-          type: string
-        project_id:
           type: string
         merchant_id:
           type:
@@ -101607,6 +101583,8 @@ components:
         effective_from:
           type: string
           format: date
+        rules:
+          $ref: "#/components/schemas/StaffPayrollPerformanceRules"
         deductions:
           type: object
           additionalProperties:
@@ -101635,11 +101613,11 @@ components:
           format: date-time
       required:
         - id
-        - project_id
         - merchant_id
         - owner_company_id
         - version
         - effective_from
+        - rules
         - deductions
         - reason
         - status
@@ -102291,6 +102269,11 @@ components:
         before_tax_cent:
           type: integer
           format: int64
+        score_rule:
+          anyOf:
+            - $ref: "#/components/schemas/StaffPayrollScoreRuleVersion"
+            - type: "null"
+          description: 本次算绩效用的绩效规则版本；没有绩效项目或这家还没有已批准规则的为空。
       description: 后端冻结的完整计算依据。现金处罚上限仅按基础工资，绩效减少不占额度；待办不作为0元结清。
     StaffPayrollLegacyPayRequest:
       type: object
