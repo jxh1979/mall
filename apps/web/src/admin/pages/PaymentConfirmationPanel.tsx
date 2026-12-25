@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { withBase } from "../../basePath";
 import { ApiError } from "../../shared/apiError";
@@ -51,7 +51,7 @@ export function PaymentConfirmationPanel({ api, effectivePermissions, setActionR
   if (hidden || (!view && !error)) return null;
   const items = view?.confirmations ?? [];
   const required = view?.requiredLineCodes ?? [];
-  const optional = Object.keys(LINE_LABELS).filter((code) => !required.includes(code));
+  const optional = Object.keys(LINE_LABELS).filter((code) => code !== "merchant_finance_review" && !required.includes(code)); // 商户财务复核只用于商户卡更正
   const lineName = (code: string) => LINE_LABELS[code] ?? `审批线 ${code}`;
   const approver = (code: string) => (approvers[code] ?? "").trim();
   const open = items.some((item) => item.status === "pending_review" || item.status === "approved");

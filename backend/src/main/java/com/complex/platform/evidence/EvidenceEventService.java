@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -96,6 +96,8 @@ public class EvidenceEventService {
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.inventory.InventoryProjectScope> stocktakeScopes;
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.inventory.InventoryDamageReportService> damageReports;
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.beans.factory.ObjectProvider<com.complex.platform.customer.StoredValueCounterTopupCorrectionService> counterTopupCorrections;
 
     public EvidenceEventService(
             EvidenceEventRepository repository,
@@ -210,8 +212,9 @@ public class EvidenceEventService {
         // 18Y 复核修复：对账单原件上传时差异还没建、不带业务编号，按附件编号找引用它的差异过范围闸。
         // 第十八批 AL 段 253-R1：锁账补录凭证同样先于补录上传、不带业务编号。
         // 第十八批 AV 段 307-R1：人工补录凭证同上。
-        // 第 794 条：报损照片视频先于报损单上传，同上。
-        String scopeId = java.util.Set.of("finance_reconciliation_difference", "finance_locked_backfill", "manual_backfill", "dividend_closeout", "inventory_stock_adjustment")
+        // 第 794 条：报损照片视频先于报损单上传，同上。第 1184 条：柜台充值更正的原收款凭据同上。
+        String scopeId = java.util.Set.of("finance_reconciliation_difference", "finance_locked_backfill", "manual_backfill", "dividend_closeout", "inventory_stock_adjustment",
+                "stored_value_counter_topup_correction")
                 .contains(attachment.businessType()) ? attachment.id() : attachment.businessId();
         evidenceScope(attachment.businessType(), scopeId, "dealer.view", "evidence.timeline.view").ifPresent(scope -> {
             if (!scope.equals(attachment.merchantId())) {
@@ -687,6 +690,15 @@ public class EvidenceEventService {
                 && damageReports.getObject().canViewEvidence(businessId)) {
             return Optional.empty();
         }
+        // 第 1184 条（BSM:833「凭原收款凭据发起」）：柜台充值更正的凭据，不挂商户的账号也可上传；回读时挂商户的只看本商户的，不挂商户的（含最高权限，
+        //   第十八批裁决 79 看不到商户卡单据）只看通用卡更正申请所附、且与本人有关的，其余一律不放行，不走下方「最高权限不按商户」。
+        if ("stored_value_counter_topup_correction".equals(type)) {
+            Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
+            if (reading && merchant.isEmpty() && !counterTopupCorrections.getObject().canViewEvidence(businessId)) {
+                throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "只有该更正申请的发起人、审批人和本综合体储值办理人可以查看该凭据");
+            }
+            return merchant;
+        }
         // 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」；BSM:1687；
         //   PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」）：盘点差异证据带盘点单编号时，先核盘点码与附件码，再按两码可触及
         //   盘点库房所在综合体过盘点单范围闸（商户账号只限本商户的）；上传记上传人商户（不挂商户的记空），回读不再比附件商户
@@ -735,7 +747,7 @@ public class EvidenceEventService {
     }
 
     private void requireDirectUpload(String businessType) {
-        if (java.util.Set.of("supply_contract", "inventory_purchase_request", "purchase_quantity_resolution", "purchase_return", "purchase_prepayment_resolution", "amusement_session", "amusement_business_day_config", "bar_business_day_config", "dealer_delivery", "dealer_return", "dealer_invoice", "energy_meter", "payroll_tax_version", "payroll_tax_assessment", "staff_payroll_scheme", "staff_payroll_calendar", "staff_payroll_period", "staff_performance_rule", "bar_payroll_rule", "staff_payroll_payment", "facility_site_entry_report", "inventory_quarantine", "ticket_sales_contract", "facility_equipment_scrap", "manual_backfill", "finance_locked_backfill").contains(businessType == null ? "" : businessType.trim())) {
+        if (java.util.Set.of("supply_contract", "inventory_purchase_request", "purchase_quantity_resolution", "purchase_return", "purchase_prepayment_resolution", "amusement_session", "amusement_business_day_config", "bar_business_day_config", "dealer_delivery", "dealer_return", "dealer_invoice", "energy_meter", "payroll_tax_version", "payroll_tax_assessment", "staff_payroll_scheme", "staff_payroll_calendar", "staff_payroll_period", "staff_performance_rule", "bar_payroll_rule", "staff_payroll_payment", "facility_site_entry_report", "inventory_quarantine", "ticket_sales_contract", "facility_equipment_scrap", "manual_backfill", "finance_locked_backfill", "stored_value_counter_topup_correction").contains(businessType == null ? "" : businessType.trim())) {
             throw ApiException.badRequest("REAL_UPLOAD_REQUIRED", "该业务凭证须通过文件上传接口提交实际文件");
         }
     }

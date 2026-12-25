@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.56
+// 文件版本：V0.57
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -219,6 +219,9 @@ public class SupervisorReviewService {
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「办理人填理由、本店主管（直接上级）批准后撤销该笔」）：柜台充值撤销由申请人的直接上级复核。
             new SupervisorReviewPolicyRecord("stored_value_counter_topup_reversal", "customer.stored_value.counter_topup_reversal", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
+            // 第 1184 条（BSM:833「经再上一级批准、财务复核后」）：录错手机号更正由发起人的直接上级复核，另一条线是发起人指定的财务。
+            new SupervisorReviewPolicyRecord("stored_value_counter_topup_correction", "customer.stored_value.counter_topup_correction", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 EC 段第 638 条（看-26「冻结、解冻客人通用卡必须填原因并经批准。」）：冻结、解冻通用卡由提交人的直接上级复核；冻结不动钱，不按涉钱时限。
             new SupervisorReviewPolicyRecord("stored_value_freeze_change", "customer.stored_value.freeze_change", 0, 1, true,
@@ -1166,8 +1169,8 @@ public class SupervisorReviewService {
                 || List.of("bill_waiver", "refund", "ar_ap_adjustment", "bar.bill_waiver",
                 "ticketing.refund_approve", "ticketing.verification_reverse",
                 BAR_UNPAID_CLOSE_ACTION, "parking.release.waive", "bar.bill_reopen", "ticket.type.rule.publish",
-                // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「本金与赠送金一并扣回，钱当面退还」）：柜台充值撤销涉钱。
-                "customer.stored_value.counter_topup_reversal").contains(type);
+                // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「本金与赠送金一并扣回，钱当面退还」）：柜台充值撤销涉钱；第 1184 条更正同。
+                "customer.stored_value.counter_topup_reversal", "customer.stored_value.counter_topup_correction").contains(type);
     }
 
     /** 204-R1：审批时限清单的一行（工作日）；money＝出厂是否按涉钱，customized＝后台是否改过。 */

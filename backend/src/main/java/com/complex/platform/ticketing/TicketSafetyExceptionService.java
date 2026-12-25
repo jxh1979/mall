@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -165,6 +165,20 @@ public class TicketSafetyExceptionService {
                 .addValue("at", Timestamp.from(now)).addValue("basis", basis).addValue("refund_id", refundId)
                 .addValue("batch_id", batchId));
         return find(event.id());
+    }
+
+    /** 第 1183 条（BSM:804「之前的退款还没到账或者失败的，先处理完再办理」）：这张票按安全例外已到账的退款合计；还有没到账的直接拦下。 */
+    long settledRefundCent(TicketInstanceRecord ticket) {
+        return jdbc.query("""
+                SELECT r.status, r.refund_amount_cent FROM ticket_safety_events e JOIN ticket_refunds r ON r.id = e.refund_id
+                 WHERE e.parent_ticket_id = :parent
+                """, new MapSqlParameterSource("parent", ticket.id()), (rs, n) -> {
+            if (!"success".equals(rs.getString("status"))) {
+                throw ApiException.conflict("TICKET_SAFETY_REFUND_UNSETTLED",
+                        "票 " + ticket.ticketNo() + " 按安全例外退的钱还没到账，先处理完再办理");
+            }
+            return rs.getLong("refund_amount_cent");
+        }).stream().mapToLong(Long::longValue).sum();
     }
 
     /**

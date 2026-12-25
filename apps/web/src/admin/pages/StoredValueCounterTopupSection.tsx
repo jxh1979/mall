@@ -1,9 +1,10 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { ApiError } from "../../shared/apiError";
 import { PermissionButton } from "../security/Can";
 import { hasPermissions } from "../security/PermissionGate";
+import { StoredValueCounterTopupCorrectionList } from "./StoredValueCounterTopupCorrectionList";
 import { StoredValueCounterTopupReversalList } from "./StoredValueCounterTopupReversalList";
 import type { AdminPageProps } from "../types";
 
@@ -49,11 +50,11 @@ function topupErrorText(error: unknown) {
  * 第十八批裁决 105：A3（操作员选「服务台可办」）不挂商户的账号办综合体通用卡，先选可办综合体（只有一个自动选中）再读该综合体规则，提交带综合体；
  * 挂商户的账号办本商户卡。D6（BSM:581～582）「＋柜台开卡充值」→ 分步弹窗 → 确认页列出手机号（掩码）、金额、收款方式、POS 流水号、本笔赠送金 → 确认提交，
  * 失败在弹窗内显示、弹窗留开；D7 商户卡进开卡区即知发卡状态，发不了的按钮变灰；D8 写明当前充值赠送；判-7 酒吧商户不发行商户级卡，开卡区不出。
- * A4：下方列本人近期办理的柜台充值，录错的申请撤销（StoredValueCounterTopupReversalList）。
+ * A4：下方列本人近期办理的柜台充值，录错的申请撤销（StoredValueCounterTopupReversalList）；第 1184 条：再下方列下属办错手机号、待其直接上级更正的。
  * 424-D9（J424-124 推出项，同 18CX 第 451 条「灰的、不藏」，规矩 36）：不持充值码只显示标题与变灰的开卡充值按钮，不读可办综合体、规则与本人办理列表。
  */
-export function StoredValueCounterTopupSection({ api, effectivePermissions, setActionResult, setGlobalError, reportViewedObjects, merchantAccount }:
-  Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult" | "setGlobalError" | "reportViewedObjects"> & { merchantAccount: boolean }) {
+export function StoredValueCounterTopupSection({ api, effectivePermissions, setActionResult, setGlobalError, reportViewedObjects, merchantAccount, master }:
+  Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult" | "setGlobalError" | "reportViewedObjects"> & { merchantAccount: boolean; master: boolean }) {
   const [projects, setProjects] = React.useState<TopupProject[]>([]);
   const [projectId, setProjectId] = React.useState("");
   const [rules, setRules] = React.useState<CounterTopupRules | null>(null);
@@ -215,6 +216,8 @@ export function StoredValueCounterTopupSection({ api, effectivePermissions, setA
       />
       {allowed && <StoredValueCounterTopupReversalList api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult}
         setGlobalError={setGlobalError} reportViewedObjects={reportViewedObjects} reloadKey={reloadKey} />}
+      {allowed && <StoredValueCounterTopupCorrectionList api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult}
+        setGlobalError={setGlobalError} reportViewedObjects={reportViewedObjects} reloadKey={reloadKey} master={master} />}
     </div>
   );
 }

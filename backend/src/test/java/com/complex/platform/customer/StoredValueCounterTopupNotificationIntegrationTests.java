@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,6 +44,7 @@ class StoredValueCounterTopupNotificationIntegrationTests {
     @Autowired private PiiCipher piiCipher;
 
     private CustomerTicketPaymentFixture f;
+    private String rightPhone;
 
     @BeforeEach
     void seed() {
@@ -57,7 +58,14 @@ class StoredValueCounterTopupNotificationIntegrationTests {
     @AfterEach
     void tearDown() {
         if (f != null) {
-            NotificationSendLogRows.delete(jdbc, NotificationSendLogRows.ids(jdbc, piiCipher, "stored_value", null, f.phone::equals));
+            NotificationSendLogRows.delete(jdbc, NotificationSendLogRows.ids(jdbc, piiCipher, "stored_value", null,
+                    to -> to != null && (to.equals(f.phone) || to.equals(rightPhone))));
+            // 本类不回滚：加密手机号留库会让别的用例解不开，自建的综合体、商户、票种、账号一并停用。
+            jdbc.update("UPDATE customers SET phone = NULL, phone_hash = NULL WHERE id IN (?, ?)", f.customerId, "cus_ctn_right_" + f.suffix);
+            jdbc.update("UPDATE ticket_types SET status = 'draft' WHERE id = ?", f.ticketTypeId);
+            jdbc.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", f.merchantId);
+            jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", f.projectId);
+            jdbc.update("UPDATE access_users SET status = 'disabled' WHERE id LIKE ?", "usr\\_ctn\\_%\\_" + f.suffix);
         }
         setSwitch("sms_notification", false);
         setSwitch("sms.notify.stored_value", true);
@@ -109,6 +117,45 @@ class StoredValueCounterTopupNotificationIntegrationTests {
         assertThat(jdbc.queryForMap("SELECT request_id, template_code FROM notification_send_log WHERE id = ?", logs.get(0)))
                 .containsEntry("request_id", "svtopuprev:" + requestId)
                 .containsEntry("template_code", "sms.stored_value.counter_topup_reversal");
+    }
+
+    /** 第 1184 条（BSM:1596、BSM:1598）：录错手机号更正生效后，原号码收到扣回短信、正确的充值人收到充值到账短信，去重键带申请编号。 */
+    @Test
+    void counterTopupCorrectionNotifiesBothCustomers() throws Exception {
+        String deskId = "usr_ctn_gone_" + f.suffix;
+        RequestPostProcessor desk = new StaffRequestFixture(jdbc).staff(deskId, "staff", f.projectId, null, "customer.stored_value.topup");
+        rightPhone = "136" + f.phone.substring(3);
+        java.time.Instant now = java.time.Instant.now();
+        customers.saveCustomer(new CustomerRecord("cus_ctn_right_" + f.suffix, rightPhone, "136****" + rightPhone.substring(7), "active", null, null, now, now));
+        String txnId = CustomerTicketPaymentFixture.read(send(desk, "/api/v1/loyalty/stored-value/counter-topup", Map.of("idempotency_key",
+                "ctn-fix-" + f.suffix, "phone", f.phone, "amount_cent", 10000, "payment_method", "cash", "project_id", f.projectId))
+                .andExpect(status().isOk()), "$.data.id");
+        jdbc.update("UPDATE access_users SET status = 'disabled' WHERE id = ?", deskId);
+        RequestPostProcessor master = request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(new com.complex.platform.access.AccessActor(
+                            com.complex.platform.auth.SessionIssuer.MASTER_USER_ID, com.complex.platform.auth.SessionIssuer.MASTER_USERNAME,
+                            com.complex.platform.auth.SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active"), null,
+                            List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
+        byte[] png = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        String proof = CustomerTicketPaymentFixture.read(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .multipart("/api/v1/evidence/attachments/upload").file(new org.springframework.mock.web.MockMultipartFile("file", "收款凭据.png", "image/png", png))
+                .param("business_type", "stored_value_counter_topup_correction").with(master)).andExpect(status().isOk()), "$.data.id");
+        String requestId = CustomerTicketPaymentFixture.read(send(master, "/api/v1/loyalty/stored-value/counter-topups/" + txnId + "/correction-requests",
+                Map.of("idempotency_key", "ctn-fixreq-" + f.suffix, "correct_phone", rightPhone, "reason", "手机号录错", "evidence_attachment_ids",
+                        List.of(proof))).andExpect(status().isOk()), "$.data.id");
+
+        List<String> wrong = NotificationSendLogRows.ids(jdbc, piiCipher, "stored_value", "counter_topup_reversal", f.phone::equals);
+        assertThat(jdbc.queryForMap("SELECT request_id, template_code FROM notification_send_log WHERE id = ?", wrong.get(0)))
+                .containsEntry("request_id", "svtopupfix:" + requestId + ":out")
+                .containsEntry("template_code", "sms.stored_value.counter_topup_reversal");
+        List<String> right = NotificationSendLogRows.ids(jdbc, piiCipher, "stored_value", StoredValueService.NOTIFICATION_EVENT_TOPUP, rightPhone::equals);
+        assertThat(right).hasSize(1);
+        assertThat(jdbc.queryForMap("SELECT request_id, template_code FROM notification_send_log WHERE id = ?", right.get(0)))
+                .containsEntry("request_id", "svtopupfix:" + requestId + ":in").containsEntry("template_code", "sms.stored_value.topup");
     }
 
     private org.springframework.test.web.servlet.ResultActions send(RequestPostProcessor who, String path, Map<String, Object> body)

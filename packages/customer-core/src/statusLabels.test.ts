@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { describe, it, expect } from "vitest";
 import { formatBusinessStatus } from "./statusLabels";
 
@@ -105,7 +105,6 @@ describe("formatBusinessStatus KPI前置批全局补充", () => {
     expect(formatBusinessStatus("ticket_channel")).toBe("票务渠道");
     expect(formatBusinessStatus("wecom")).toBe("企业微信");
     expect(formatBusinessStatus("not_ready")).toBe("未就绪");
-    expect(formatBusinessStatus("staff_level")).toBe("职级");
     expect(formatBusinessStatus("cash")).toBe("现金");
     expect(formatBusinessStatus("pos")).toBe("POS刷卡");
   });

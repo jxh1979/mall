@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { FormModal } from "../components/FormModal";
@@ -264,9 +264,10 @@ export function StoredValueRefundPage({ api, user, setActionResult, setGlobalErr
     <section data-testid="stored-value-refund-page">
       <AdminPageHeader
         title="储值开卡与退卡"
-        description="按手机号查客人储值卡。综合体通用卡由长沙项目公司服务台退卡：一次退还全部剩余本金、赠送金不退现、卡关闭，应退本金由财务按原收款路径办理；也可在此为客人办综合体通用卡柜台开卡充值。商户卡由发卡商户柜台退款，按各笔充值当时的退款规则退，公示中的退场公告更有利时按公告，须填兑付凭证号；商户账号可在此为客人开本商户储值卡并登记柜台收款。申请同时销卡的须退清本金。办退卡须客人短信验证码或动态退卡码确认。柜台充值录错由办理人申请、直接上级批准后撤销。也可在此冻结、解冻：通用卡须填原因、直接上级批准后生效，已冻结的先解冻再退卡；商户卡确认后当场生效。"
+        description="按手机号查客人储值卡。综合体通用卡由长沙项目公司服务台退卡：一次退还全部剩余本金、赠送金不退现、卡关闭，应退本金由财务按原收款路径办理；也可在此为客人办综合体通用卡柜台开卡充值。商户卡由发卡商户柜台退款，按各笔充值当时的退款规则退，公示中的退场公告更有利时按公告，须填兑付凭证号；商户账号可在此为客人开本商户储值卡并登记柜台收款。申请同时销卡的须退清本金。办退卡须客人短信验证码或动态退卡码确认。柜台充值录错由办理人申请、直接上级批准后撤销；录错手机号而办理人已无法办理的，由其直接上级更正到正确的客人名下。也可在此冻结、解冻：通用卡须填原因、直接上级批准后生效，已冻结的先解冻再退卡；商户卡确认后当场生效。"
       />
       <StoredValueCounterTopupSection api={api} effectivePermissions={effectivePermissions} merchantAccount={merchantAccount}
+        master={user.id === "usr_master_authority" && user.username === "master-authority"}
         reportViewedObjects={reportViewedObjects} setActionResult={setActionResult} setGlobalError={setGlobalError} />
       <div className="admin-inline-form" data-testid="stored-value-refund-search">
         <input aria-label="客人手机号" placeholder="客人手机号（完整精确匹配）" value={phone} onChange={(e) => setPhone(e.target.value)} />

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -94,7 +94,7 @@ class SettlementPoolTrialJdbcIntegrationTests {
     }
 
     /**
-     * 最不利的一张票逐项取值（409 消息里逐票种写明）：最低实付价＝会员价 9000 叠动态 −20% 后被最低价夹到 75.00 元（不是 72.00）；
+     * 最不利的一张票逐项取值（409 消息里逐票种写明）：最低实付价＝平日价 10000 叠动态 −30% 后被最低价夹到 75.00 元（不是 70.00）；
      * 最不利一份池 31.23 元＝按 60bps（费率最高的支付通路，不是 30bps 的 31.36）、销售渠道费取 meituan 固定额 600（大于比例 450）、
      * 综合服务费 10% 足额 450（不套 1 分的月封顶）、赠送 300。
      */

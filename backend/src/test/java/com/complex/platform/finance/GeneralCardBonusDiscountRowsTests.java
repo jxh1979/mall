@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -87,6 +87,19 @@ class GeneralCardBonusDiscountRowsTests {
         consume(-80_000L, 0L, 40_000L);
         closeByRefund(-20_000L, 20_000L, 20_000L);
         topup(50_000L, 10_000L, 60_000L);
+        String again = consume(-30_000L, 0L, 30_000L);
+        Replay replay = GeneralCardBonusDiscountRows.replay(txns);
+        assertThat(replay.discounts().get(again)).isEqualTo(5_000L);
+        assertThat(replay.makeups()).hasSize(1);
+    }
+
+    /** 第 1184 条（BSM:833 录错手机号更正）：退卡关卡后，更正转进来的正调整流水同柜台再充值一样另起一轮（转入 500 送 100，花 300 折 50），已出的补回不变。 */
+    @Test
+    void correctionMovedIntoAClosedCardStartsANewRound() {
+        topup(100_000L, 20_000L, 120_000L);
+        consume(-80_000L, 0L, 40_000L);
+        closeByRefund(-20_000L, 20_000L, 20_000L);
+        add("adjust", 60_000L, 10_000L, 60_000L, "svctr_1|in", null);
         String again = consume(-30_000L, 0L, 30_000L);
         Replay replay = GeneralCardBonusDiscountRows.replay(txns);
         assertThat(replay.discounts().get(again)).isEqualTo(5_000L);

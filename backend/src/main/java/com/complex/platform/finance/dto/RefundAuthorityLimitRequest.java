@@ -6,8 +6,8 @@ package com.complex.platform.finance.dto;
  */
 public record RefundAuthorityLimitRequest(
         String idempotencyKey,
-        String subjectType,        // staff | staff_level
-        String subjectId,          // 员工 id 或职级 code
+        String subjectType,        // 只收 staff
+        String subjectId,          // 员工 id
         String refundDomain,       // ticket | bar | finance | all
         Long limitAmountCent,      // >= 0（分）
         Long minLimitAmountCent,

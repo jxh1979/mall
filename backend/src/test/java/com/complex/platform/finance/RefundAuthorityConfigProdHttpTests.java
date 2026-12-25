@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -173,6 +173,22 @@ class RefundAuthorityConfigProdHttpTests {
         data(mockMvc.perform(get(LIMITS + "?project_id=" + a).with(financeA))).path("items").forEach(row -> rows.add(row.path("subject_id").asText()
                 + "|" + row.path("limit_amount_cent").asText() + "|" + row.path("subject_name").asText("无") + "|" + row.path("updated_by_name").asText("无")));
         assertThat(rows).contains(user("clerk") + "|50000|张小满|无", user("clerk") + "|60000|张小满|李会计", user("nofile") + "|60000|无|李会计");
+    }
+
+    /**
+     * 1197-R1（BSM:1035 同类写法「额度由后台按店按人配置」；PGM:672～675 职级「不能替代功能权限点」）：退款额度只按员工配，直调接口传职级 400、不落草案；
+     * 传员工照旧成功。修前职级额度存得下、却没人读：断言红。
+     */
+    @Test
+    void limitIsPerStaffOnly() throws Exception {
+        MvcResult refused = isolated(() -> postJson(financeA, LIMITS, """
+                {"idempotency_key": "%s", "subject_type": "staff_level", "subject_id": "M5", "refund_domain": "ticket", "limit_amount_cent": 50000,
+                 "min_limit_amount_cent": 0, "max_limit_amount_cent": 1000000, "project_id": "%s", "effective_from": "%s"}""".formatted(key(), a, today)));
+        assertRefused(refused, 400, "VALIDATION_FAILED");
+        assertThat(body(refused).path("message").asText()).isEqualTo("退款额度按员工配");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refund_authority_limits WHERE project_id = ?", Integer.class, a)).isZero();
+        data(limit(financeA, user("clerk"), 50000, a, today));
+        assertThat(limits()).containsExactly("50000|active|true");
     }
 
     /** 1136-R3③：生效日填明天的，转正后当天仍按旧额度，到日才换。 */

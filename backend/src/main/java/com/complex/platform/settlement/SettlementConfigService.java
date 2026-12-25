@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AuthorizationService.ProjectReach;
@@ -201,11 +201,8 @@ public class SettlementConfigService {
         if (!SingleRowConfig.REFUND_AUTHORITY_LIMIT.configType().equals(d.configGroup())) {
             return d;
         }
-        return jdbcTemplate.queryForObject("SELECT subject_type, subject_id FROM refund_authority_limits WHERE id = ?", (r, n) -> {
-            String subject = r.getString(2);
-            String who = "staff_level".equals(r.getString(1)) ? "职级 " + subject : names.person(subject) + "（" + subject + "）";
-            return new PendingConfigDraft(d.id(), d.configGroup(), who + " " + d.summary(), d.updatedBy());
-        }, d.id());
+        String subject = jdbcTemplate.queryForObject("SELECT subject_id FROM refund_authority_limits WHERE id = ?", String.class, d.id());
+        return new PendingConfigDraft(d.id(), d.configGroup(), names.person(subject) + "（" + subject + "） " + d.summary(), d.updatedBy());
     }
 
     public record CommissionNoticePeriod(String merchantId, String merchantName, Integer noticeDays, Integer minDays, Integer maxDays) {}

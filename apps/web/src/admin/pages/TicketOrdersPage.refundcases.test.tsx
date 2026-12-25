@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,22 @@ describe("TicketOrdersPage 退款理由闭集与通票安全例外（TK-05）", 
     await userEvent.click(screen.getByTestId("ticket-refund-request"));
     await waitFor(() => expect(screen.queryByTestId("ticket-orders-error")?.textContent ?? "").toContain("责任主体"));
     expect(post).not.toHaveBeenCalled();
+  });
+
+  // 第 1183 条（BSM:804「其余客人的余额按普通退款审批一次退清……之前的退款还没到账或者失败的，先处理完再办理」）。
+  it("写明多人通票退过部分客人后余额怎么退；安全例外的钱没到账时显示服务端原文", async () => {
+    const post = renderPage(["ticket.refund.request", "ticket.refund.view"]);
+    await waitFor(() => expect(screen.queryByTestId("ticket-refund-cases-panel")?.textContent ?? "").toContain(
+      "多人通票退过部分客人后，整票从未核销又遇到五种退款情形的，其余客人的余额按普通退款一次退清；安全例外退的钱没到账的先处理完。"));
+    const message = "票 TN-1 按安全例外退的钱还没到账，先处理完再办理";
+    post.mockRejectedValueOnce(Object.assign(new Error(message), { detail: { status: 409 }, code: "STATE_CONFLICT", detailCode: "TICKET_SAFETY_REFUND_UNSETTLED" }));
+
+    await userEvent.selectOptions(screen.getByTestId("ticket-refund-reason-code"), "event_cancelled");
+    await userEvent.type(screen.getByTestId("ticket-refund-responsible-entity"), "be_x");
+    await userEvent.type(screen.getByTestId("ticket-refund-reason"), "演出取消");
+    await userEvent.click(screen.getByTestId("ticket-refund-request"));
+
+    await waitFor(() => expect(screen.getByTestId("ticket-orders-error").textContent).toContain(message));
   });
 
   it("待审批退款显示理由类别，审批人填意见后批准或驳回", async () => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 文件版本：V0.06
+// 文件版本：V0.07
 // 门禁：操作留痕（audit_events）写入的业务类型与事件名都要在 backend/src/main/resources/audit/audit-labels.json 里有中文名
 // （业务类型在 business_types，事件名在 event_names）。
 // 依据：PGM:287「全局原则 · 界面全中文（所有终端零英文）……字段名、状态、枚举取值……必须全部为中文……」；第十八批 AN 段第 227 条
@@ -230,8 +230,8 @@ const DECLARED = [
       "facility_equipment_scrap", "facility_site_entry_report", "finance_locked_backfill", "finance_reconciliation_difference", "finance_refund",
       "inventory_purchase_request", "inventory_quarantine", "inventory_transfer_order", "manual_backfill", "payroll_tax_assessment",
       "payroll_tax_version", "purchase_prepayment_resolution", "purchase_return", "saved_bottle_registration", "staff_payroll_calendar",
-      "staff_payroll_payment", "staff_payroll_period", "staff_payroll_scheme", "staff_performance_rule", "supply_contract",
-      "ticket_sales_contract"]],
+      "staff_payroll_payment", "staff_payroll_period", "staff_payroll_scheme", "staff_performance_rule",
+      "stored_value_counter_topup_correction", "supply_contract", "ticket_sales_contract"]],
   ["business", `${J}evidence/EvidenceEventService.java:452、:463（证据时间线查看留痕，业务类型取路径 object_type：工资依据、工资付款、个税页所传）`,
     ["staff_payroll_scheme", "staff_payroll_calendar", "staff_payroll_period", "staff_performance_rule", "staff_payroll_payment",
       "payroll_tax_version", "payroll_tax_assessment"]],

@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 // 3.8 业务枚举中文化：展示层把后端状态码翻成中文业务口径；提交/请求仍用原码。
 // 未知码原样返回（不阻断展示），新增码逐步补此表即可。
 const STATUS_LABELS: Record<string, string> = {
@@ -95,7 +95,6 @@ const STATUS_LABELS: Record<string, string> = {
   restored: "已恢复",
   // 员工账号类型 / 账号状态
   staff: "普通员工",
-  staff_level: "职级",
   sales: "销售人员",
   supervisor: "主管",
   platform_admin: "平台管理员",

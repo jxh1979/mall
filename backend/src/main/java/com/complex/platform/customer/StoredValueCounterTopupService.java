@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Strings;
@@ -127,30 +127,18 @@ public class StoredValueCounterTopupService {
         String posNo = "pos".equals(method) ? Strings.requireText(request.posTransactionNo(), "pos_transaction_no") : null;
         // 收款人一律取办理这一笔的那一次登录会话的操作人（同酒吧结账）。
         String cashier = authorizationService.currentActor().id();
-        // 与客人端充值同一账号状态口径：拉黑、注销的不办；后台不建会员。
-        CustomerRecord customer = repository.findCustomerByPhone(request.phone().trim())
-                .filter(found -> "active".equals(found.status()) || "suspended".equals(found.status()))
-                .orElseThrow(() -> ApiException.notFound("CUSTOMER_NOT_FOUND", "该手机号未注册会员或账户不可用，请客人先在客人端注册"));
+        CustomerRecord customer = requireTopupCustomer(repository.findCustomerByPhone(request.phone().trim()));
         if (merchantId != null) {
             storedValueService.requireCardIssuanceEnabled(merchantId);
         }
         Instant now = Instant.now();
-        CustomerStoredValueAccountRecord account = storedValueService.loadOrCreateAccountForUpdate(customer.id(), projectId, merchantId);
+        CustomerStoredValueAccountRecord account = openCard(customer.id(), projectId, merchantId);
         Optional<CustomerRepository.StoredValueBonusVersion> bonus = storedValueService.bonusVersion(projectId, merchantId, now);
         long principalCent = request.amountCent();
         long bonusCent = bonus.map(version -> MoneyRounding.bpsOf(principalCent, version.bps())).orElse(0L);
         long principalAfter = account.principalCent() + principalCent;
         long bonusAfter = account.bonusCent() + bonusCent;
-        // 退卡并销卡的老客人再办：卡范围唯一，同一张卡恢复正常后入账（销卡时本金已退清、赠送金已作废）；冻结卡照旧入账、状态不变。
-        boolean reopened = "closed".equals(account.status());
-        if (reopened && merchantId == null) {
-            // 通用卡销卡时本金已退清：旧批次剩余本金一并清零，此后消费只按本次及以后的批次分摊通路费（TK-19）。
-            for (StoredValueTopupBatchRecord batch : repository.listOpenStoredValueTopupBatchesForUpdate(account.id())) {
-                repository.addStoredValueTopupBatchRemaining(batch.id(), -batch.remainingPrincipalCent());
-            }
-        }
-        repository.saveStoredValueAccount(storedValueService.withSplit(account, principalAfter, bonusAfter,
-                reopened ? "active" : account.status(), now));
+        repository.saveStoredValueAccount(storedValueService.withSplit(account, principalAfter, bonusAfter, account.status(), now));
         CustomerStoredValueTransactionRecord txn = repository.saveStoredValueTransaction(new CustomerStoredValueTransactionRecord(
                 "svtxn_" + UUID.randomUUID().toString().replace("-", ""), account.id(), customer.id(), "topup",
                 principalCent + bonusCent, principalAfter + bonusAfter, null, "柜台充值",
@@ -182,6 +170,30 @@ public class StoredValueCounterTopupService {
         storedValueService.notifyStoredValueAfterCommit(txn, account, StoredValueService.NOTIFICATION_EVENT_TOPUP,
                 StoredValueService.STORED_VALUE_TOPUP_TEMPLATE, "svtopup:" + txn.id(), principalCent, principalAfter + bonusAfter);
         return txn;
+    }
+
+    /** 与客人端充值同一账号状态口径：拉黑、注销的不办；后台不建会员。 */
+    CustomerRecord requireTopupCustomer(Optional<CustomerRecord> customer) {
+        return customer.filter(found -> "active".equals(found.status()) || "suspended".equals(found.status()))
+                .orElseThrow(() -> ApiException.notFound("CUSTOMER_NOT_FOUND", "该手机号未注册会员或账户不可用，请客人先在客人端注册"));
+    }
+
+    /**
+     * 锁住要入账的卡，没有就新建。退卡并销卡的老客人再入账：卡范围唯一，同一张卡恢复正常后入账（销卡时本金已退清、赠送金已作废）；冻结卡照旧入账、
+     * 状态不变。
+     */
+    CustomerStoredValueAccountRecord openCard(String customerId, String projectId, String merchantId) {
+        CustomerStoredValueAccountRecord account = storedValueService.loadOrCreateAccountForUpdate(customerId, projectId, merchantId);
+        if (!"closed".equals(account.status())) {
+            return account;
+        }
+        if (merchantId == null) {
+            // 通用卡销卡时本金已退清：旧批次剩余本金一并清零，此后消费只按本次及以后的批次分摊通路费（TK-19）。
+            for (StoredValueTopupBatchRecord batch : repository.listOpenStoredValueTopupBatchesForUpdate(account.id())) {
+                repository.addStoredValueTopupBatchRemaining(batch.id(), -batch.remainingPrincipalCent());
+            }
+        }
+        return storedValueService.withSplit(account, account.principalCent(), account.bonusCent(), "active", Instant.now());
     }
 
     /**

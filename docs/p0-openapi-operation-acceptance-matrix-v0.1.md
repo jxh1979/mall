@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.09
+# P0 OpenAPI Operation 验收矩阵 V2.10
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1568 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1570 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1118,7 +1118,9 @@
 | customer | `GET` | `/api/v1/loyalty/stored-value/counter-topup-projects` | `listStoredValueCounterTopupProjects` | 柜台开卡充值可选综合体（不挂商户的账号办综合体通用卡时选综合体） | `-` | `customer.stored_value.topup` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | customer | `GET` | `/api/v1/loyalty/stored-value/counter-topups/mine` | `listMyStoredValueCounterTopups` | 我办理的柜台开卡充值（最近 50 笔，供申请撤销） | `-` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/counter-topups/{txn_id}/reversal-requests` | `requestStoredValueCounterTopupReversal` | 申请撤销本人办理的一笔柜台开卡充值（直接上级批准后撤销） | `StoredValueCounterTopupReversalRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup_reversal_requested` | `stored_value.counter_topup_reversal_request_failed` |
-| customer | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | `withdrawStoredValueCounterTopupReversal` | 撤回本人待审批的柜台充值撤销申请 | `StoredValueCounterTopupReversalWithdrawRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup_reversal_withdrawn` | `stored_value.counter_topup_reversal_withdraw_failed` |
+| customer | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | `withdrawStoredValueCounterTopupReversal` | 撤回本人待审批的柜台充值撤销或更正申请 | `StoredValueCounterTopupReversalWithdrawRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup_reversal_withdrawn` | `stored_value.counter_topup_reversal_withdraw_failed` |
+| customer | `GET` | `/api/v1/loyalty/stored-value/counter-topup-corrections/candidates` | `listStoredValueCounterTopupCorrectionCandidates` | 可由当前账号更正的柜台开卡充值（原办理人已无法办理的，最近 50 笔） | `-` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 否 | `not_applicable` | `not_applicable` |
+| customer | `POST` | `/api/v1/loyalty/stored-value/counter-topups/{txn_id}/correction-requests` | `requestStoredValueCounterTopupCorrection` | 申请把录错手机号的一笔柜台开卡充值更正到正确的充值人名下（再上一级批准、财务复核后生效） | `StoredValueCounterTopupCorrectionRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup_correction_requested` | `stored_value.counter_topup_correction_request_failed` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/refund-cards/lookup` | `lookupStoredValueRefundCards` | 储值退卡查卡（按手机号列出当前账号可办理退卡的卡；手机号走请求体不进 URL） | `object` | `customer.stored_value.refund` | `staff-token` | `project-merchant` | web, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/ledger/query` | `queryStoredValueLedger` | 储值台账查询（按客人、商户、期间查储值逐笔明细与余额构成；手机号走请求体不进 URL） | `StoredValueLedgerQueryRequest` | `customer.stored_value.view` | `staff-token` | `project-merchant` | web, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | partner | `POST` | `/api/v1/partner/orgs/{org_id}/bind-user` | `bindUserToPartnerOrg` | 账号绑定外部协作机构 | `PartnerOrgUserBindRequest` | `partner.org.manage` | `staff-token` | `platform` | web | 是 | `partner.org.user_bound` | `partner.org.user_bind_failed` |

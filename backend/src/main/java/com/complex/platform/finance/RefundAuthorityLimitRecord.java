@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * 退款自助额度（refund_authority_limits，V156）：某主体（员工/职级）在某退款域的单笔自助额度（分）。
- * 退款金额 ≤ limitAmountCent 时该主体可自助自动退（无需人工复核）；超过则进复核。min、max 为额度的下限、上限（分），空＝还没填。
+ * 退款自助额度（refund_authority_limits，V156）：某员工在某退款域的单笔自助额度（分）。
+ * 退款金额 ≤ limitAmountCent 时该员工可自助自动退（无需人工复核）；超过则进复核。min、max 为额度的下限、上限（分），空＝还没填。
  * 第 1136 条起按版本留存：effectiveFrom 生效起始日期（空＝自始有效），status 为 active 在用或在审草案、scheduled 待生效、inactive 已被替换，updatedBy 起草人（批准后为批准人）。
  */
 public record RefundAuthorityLimitRecord(
