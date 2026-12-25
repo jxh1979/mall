@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -25,6 +25,8 @@ import com.complex.platform.finance.dto.CloseReconciliationDifferenceRequest;
 import com.complex.platform.finance.dto.IdentifyReconciliationDifferenceRequest;
 import com.complex.platform.finance.dto.ReconciliationDifferenceRequest;
 import com.complex.platform.finance.dto.ReconciliationStageLimitRequest;
+import com.complex.platform.finance.dto.RecordReconciliationExplanationRequest;
+import com.complex.platform.finance.dto.RequestReconciliationExplanationRequest;
 import com.complex.platform.finance.dto.RefundRequest;
 import com.complex.platform.finance.dto.RefundOperationRequest;
 import com.complex.platform.finance.dto.RefundExecutionRequest;
@@ -310,9 +312,31 @@ public class FinanceController implements com.complex.platform.security.ExportFi
         return ApiResponse.ok(reconciliationDifferences.identify(differenceId, request));
     }
 
+    /** 第 1121 条 1121-R2（ENUM:202「两者与渠道对账单不符的由渠道限期说明」）：差异上请渠道说明，记当刻与到期时刻。 */
+    @PostMapping("/reconciliation/differences/{difference_id}/channel-explanation-request")
+    public ApiResponse<ReconciliationDifferenceRecord> requestReconciliationExplanation(
+            @PathVariable("difference_id") String differenceId,
+            @RequestBody @jakarta.validation.Valid RequestReconciliationExplanationRequest request
+    ) {
+        authorizationService.requirePermission("finance.reconciliation.resolve");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(reconciliationDifferences.requestExplanation(differenceId, request));
+    }
+
+    /** 1121-R2：登记渠道的说明，逾期后才回的也收，提交复核后不收。 */
+    @PostMapping("/reconciliation/differences/{difference_id}/channel-explanation")
+    public ApiResponse<ReconciliationDifferenceRecord> recordReconciliationExplanation(
+            @PathVariable("difference_id") String differenceId,
+            @RequestBody @jakarta.validation.Valid RecordReconciliationExplanationRequest request
+    ) {
+        authorizationService.requirePermission("finance.reconciliation.resolve");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(reconciliationDifferences.recordExplanation(differenceId, request));
+    }
+
     /**
      * 第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限」）：
-     * 查项目两阶段停留时限，未配置的按出厂默认 1 个工作日、上下限为空；权限与项目范围在服务层校验。
+     * 查项目两阶段停留时限与十个渠道的说明期限（1121-R1），未配置的按出厂默认 1 个工作日、上下限为空；权限与项目范围在服务层校验。
      */
     @GetMapping("/reconciliation/stage-limits")
     public ApiResponse<List<FinanceRepository.ReconciliationStageLimit>> listReconciliationStageLimits(

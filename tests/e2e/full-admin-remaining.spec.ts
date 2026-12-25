@@ -1,4 +1,4 @@
-// 文件版本：V0.44
+// 文件版本：V0.45
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -40,6 +40,7 @@ const remainingRoutes: RouteSpec[] = [
   { pageId: "ADM-GOV-008", label: "场地营业时间", route: "/admin/governance/venue-business-hours" },
   { pageId: "ADM-GOV-009", label: "审批链与节点裁决", route: "/admin/governance/approval-chain" },
   { pageId: "ADM-GOV-010", label: "商户处罚记录", route: "/admin/governance/merchant-penalties" },
+  { pageId: "ADM-GOV-011", label: "超时待批", route: "/admin/governance/escalated-approvals" },
   { pageId: "ADM-ACC-004", label: "组织层级与审批线", route: "/admin/access/org-hierarchy" },
   { pageId: "ADM-CUS-001", label: "客人账号管理", route: "/admin/customers/accounts" },
   { pageId: "ADM-TKT-005", label: "学生认证审核", route: "/admin/ticketing/student-certifications" },
@@ -307,6 +308,15 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     await expect(page.getByTestId("facility-inspection-confirm-page")).toBeVisible();
     await expect(page.getByTestId("facility-inspection-todo-confirm-inspection-todo-1")).toBeEnabled();
     await expect(page.getByTestId("facility-inspection-todo-convert-inspection-todo-1")).toBeEnabled();
+  } else if (spec.pageId === "ADM-GOV-011") {
+    // 第十八批 GU 段 1182-R3：升级给本人的超时单，勾了催过谁并写明催办方式才能代批。
+    await expect(page.getByTestId("escalated-approvals-page")).toBeVisible();
+    await expect(page.getByTestId("escalated-approval-table")).toContainText("退菜退酒审批");
+    await page.getByTestId("escalated-approval-open-ssat-1").click();
+    await expect(page.getByTestId("escalated-approval-approve")).toBeDisabled();
+    await page.getByTestId("escalated-approval-urged-staff-2").check();
+    await page.getByTestId("escalated-approval-urge-method").fill("电话");
+    await expect(page.getByTestId("escalated-approval-approve")).toBeEnabled();
   } else if (spec.pageId === "ADM-FAC-001") {
     await expect(page.getByTestId("facility-workbench-page")).toBeVisible();
   } else if (spec.pageId === "ADM-ENE-001") {

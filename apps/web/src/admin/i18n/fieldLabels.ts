@@ -1,4 +1,4 @@
-// 文件版本：V1.31
+// 文件版本：V1.32
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -403,6 +403,20 @@ export const FIELD_LABELS: Record<string, string> = {
   zone_id: "所在地时区",
   renewed_until: "续约至",
   valid_until: "有效期至",
+  // 第十八批 GU 段 1182-R3 超时待批页代批（同后端 FieldLabels.java）。
+  urged_user_ids: "催过的原审批人",
+  urge_method: "催办方式",
+  initial_password: "初始密码",
+  dealer_documents_reviewed: "四项资料已核对",
+  parent_object_id: "上级单据编号",
+  step: "审批步骤",
+  applicant: "申请人",
+  original_approvers: "原审批人",
+  urge_required: "是否须先催办",
+  can_decide: "能否在本页办理",
+  can_reject: "能否驳回",
+  extra_input: "批准时另填的内容",
+  page_label: "原办理页面",
   data_from: "数据起始日期",
   data_to: "数据截止日期",
   external_audit: "是否外审账号",
@@ -3441,6 +3455,12 @@ export const FIELD_LABELS: Record<string, string> = {
   cause_note: "差异原因",
   identified_cause: "差异原因",
   stage_entered_at: "本阶段起始时间",
+  // 第 1121 条 对账差异请渠道说明与单方认定（同后端 FieldLabels.java；explanation 已有同名）。
+  explanation_channel: "说明渠道",
+  explanation_requested_at: "请渠道说明时间",
+  explanation_due_at: "渠道说明期限",
+  channel_explanation: "渠道说明",
+  unilateral: "单方认定",
   // 第十八批 Y 段第 181 条 181-R2 对账差异停留时限与超时升级（同后端 FieldLabels.java；stage、working_days 已有同名）。
   min_working_days: "时限下限（工作日）",
   max_working_days: "时限上限（工作日）",
@@ -3908,6 +3928,9 @@ export const VALUE_LABELS: Record<string, string> = {
   reconciliation_difference_registered: "对账差异已登记",
   reconciliation_difference_identified: "对账差异已识别",
   reconciliation_difference_review_submitted: "对账差异已提交复核",
+  reconciliation_explanation_requested: "已请渠道说明",
+  reconciliation_explanation_recorded: "渠道说明已登记",
+  escalated_approval_decide: "超时待批单据已办理",
   reconciliation_stage_limit_saved: "对账差异停留时限已保存",
   refund_limit_saved: "退款额度已提交",
   risk_alert_created: "风险告警已创建",

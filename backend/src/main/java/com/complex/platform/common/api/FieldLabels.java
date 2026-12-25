@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.86
+// 文件版本：V0.87
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -504,6 +504,20 @@ public final class FieldLabels {
         p("max_close_hour", "最晚闭店时点");
         p("renewed_until", "续约至");
         p("valid_until", "有效期至");
+        // 第十八批 GU 段 1182-R3 超时待批页代批（同前端 fieldLabels.ts）。
+        p("urged_user_ids", "催过的原审批人");
+        p("urge_method", "催办方式");
+        p("initial_password", "初始密码");
+        p("dealer_documents_reviewed", "四项资料已核对");
+        p("parent_object_id", "上级单据编号");
+        p("step", "审批步骤");
+        p("applicant", "申请人");
+        p("original_approvers", "原审批人");
+        p("urge_required", "是否须先催办");
+        p("can_decide", "能否在本页办理");
+        p("can_reject", "能否驳回");
+        p("extra_input", "批准时另填的内容");
+        p("page_label", "原办理页面");
         p("data_from", "数据起始日期");
         p("data_to", "数据截止日期");
         p("data_window", "外审数据时段");
@@ -1151,6 +1165,13 @@ public final class FieldLabels {
         p("cause_note", "差异原因");
         p("identified_cause", "差异原因");
         p("stage_entered_at", "本阶段起始时间");
+        // 第 1121 条 对账差异请渠道说明与单方认定（同前端 fieldLabels.ts）。
+        p("explanation", "说明");
+        p("explanation_channel", "说明渠道");
+        p("explanation_requested_at", "请渠道说明时间");
+        p("explanation_due_at", "渠道说明期限");
+        p("channel_explanation", "渠道说明");
+        p("unilateral", "单方认定");
         // 第十八批 Y 段第 181 条 181-R2 对账差异停留时限与超时升级（同前端 fieldLabels.ts）。
         p("stage", "阶段");
         p("working_days", "工作日数");

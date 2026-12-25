@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { describe, expect, it } from "vitest";
 
 import { accountFormOf, adminRoutes, routeAllowsAccountForm } from "./adminRoutes";
@@ -82,6 +82,18 @@ describe("持股分红只对平台账号展示", () => {
 describe("ADM-CUS-006 菜单名", () => {
   it("为「储值开卡与退卡」", () => {
     expect(adminRoutes.find((route) => route.pageId === "ADM-CUS-006")?.label).toBe("储值开卡与退卡");
+  });
+});
+
+describe("ADM-GOV-011 超时待批", () => {
+  // 第十八批 GU 段 1182-R3：升级后的上一级多半没有原审批的权限码，登录即可进；外包账号不出。
+  it("不要权限码，平台与商户账号可见、外包账号不可见", () => {
+    const route = adminRoutes.find((item) => item.pageId === "ADM-GOV-011");
+    expect(route).toEqual({
+      pageId: "ADM-GOV-011", label: "超时待批", module: "治理", group: "governance", route: "/admin/governance/escalated-approvals",
+      requiredPermissions: [], accountForms: ["platform", "merchant"],
+    });
+    expect((["platform", "merchant", "vendor"] as const).map((form) => routeAllowsAccountForm(route!, form))).toEqual([true, true, false]);
   });
 });
 

@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.09
+# 地基系统数据库设计第一版 V0.10
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -1884,6 +1884,7 @@ V105 给 V008 建表的 `finance_reconciliation_differences` 增列并纯化 CHE
 
 - CHECK：`chk_frd_difference_type` 收紧为四类 IN (amount/count/status/missing)（历史 `amount_mismatch` 先 UPDATE 归一为 amount）；`chk_frd_source` IN (system/manual)。纯手填（无系统取数）差异由服务层拒绝。
 - seed 权限：`finance.reconciliation.difference.create`。
+- 第十八批 GU 段第 1121 条（迁移 reconciliation_channel_explanation）加五列，都可空：`explanation_channel`（请哪个渠道说明）、`explanation_requested_at`（什么时候请的）、`explanation_due_at`（说明期限，请的时候算好）、`explanation_reminded_at`（逾期没说明提醒过负责人的时刻，只提醒一次）、`channel_explanation`（渠道的说明，最长 1000 字）。前三列同有同无，没请过说明的五列都为空。停留时限表 `finance_reconciliation_stage_limits` 的阶段另认十个渠道，写法为 channel 加冒号加渠道码。
 
 ### 11.8 企微违规命中（V106 → `wecom_risk_hits` 新表 + `analytics_risk_alerts.source_domain` + 规则 seed）
 
@@ -2192,6 +2193,24 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
   「商业联系人手机号按运营检索需要保持明文」，该口径已随本迁移作废并改写（PIPL 不按消费者/商业伙伴划线，
   且"按运营检索需要"经实读证伪）。本文 §2.2 `merchants` 旧设计表与真实迁移不符（头部已标「有设计无迁移」），以迁移为准。
 
+### 11.36 单步审批待办（新表 `single_step_approval_todos`，第十八批 GU 段第 1182 条，迁移 single_step_approval_todos）
+
+不走统一审批链的单步审批到期提醒、逐级升级与上一级代批，每张待审单的每一步一行。
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `action_type`、`object_id`、`step` | 审批类型、单据号、审批步（没有分步的为空串）；同一张单同一步没关闭的待办只有一行 |
+| `parent_object_id` | 上级单据号，盘点差异为盘点单、要货差异处理为要货单，其余为空 |
+| `project_id`、`merchant_id` | 所属综合体、商户；没有的为空 |
+| `applicant_user_id`、`summary`、`submitted_at` | 申请人、单据摘要、提交时刻 |
+| `due_at` | 到期时刻，列入时按该类型的时限（工作日）算好，之后不变 |
+| `next_remind_at` | 下次提醒时刻，每提醒一次往后推一个时限；只认最高权限本人批的为空、不提醒 |
+| `approver_user_ids`、`escalated_to` | 原审批人账号（每次提醒时批得了这张单的人，逐次并入）、已升级到的账号 |
+| `decided_by`、`decision`、`decided_at` | 代批人、结论、代批时刻，同有同无 |
+| `urged_user_ids`、`urge_method` | 代批时勾选的催过的原审批人、催办方式；勾了人就必须写方式 |
+| `closed_at` | 单据办完、撤回或代批后关闭的时刻 |
+
 
 ## 10. 下一步
 
@@ -2258,6 +2277,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | 2026-12-24 | 改 | §11.30 | V0.06：第十八批 GD 段第 1136 条——物业费单价按版本留存，去掉按账期认一条的列，账单记所用版本 | BSM:521；BSM:1759；待开发清单第 1136 条 |
 | 2026-12-25 | 改 | §11.12、§11.30 | V0.07：第十八批 GH 段第 1115、1116、1120、1187 条——物业费账单加分段，面积改取合同计租面积；抽成规则加参照期，租金账单加抽成额与没回传的理由，逐笔快照加冲回上限，应收应付加原账期 | BSM:1689；ENUM:257；待开发清单第 1115、1116、1120、1187 条 |
 | 2026-12-25 | 改 | §11.34 V162 合同生命周期 | V0.09：第十八批 GS 段第 1119 条——押金退还等待期的项目参数行加欠费清退月数与上下限三列 | BSM:1348；规矩 112；待开发清单第 1119 条 |
+| 2026-12-25 | 改 | §11.7、§11.36 | V0.10：第十八批 GU 段第 1121、1182 条——对账差异加渠道说明五列、停留时限的阶段加十个渠道；新表单步审批待办 | PGM:529；ENUM:191；ENUM:202；待开发清单第 1121、1182 条 |
 
 
 ## 附录 Z 已废止表设计（历史留存）

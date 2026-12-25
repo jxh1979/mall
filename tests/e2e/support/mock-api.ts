@@ -1,4 +1,4 @@
-// 文件版本：V0.39
+// 文件版本：V0.40
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -512,6 +512,10 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       abnormal_note: "消防栓玻璃破损", inspector_name: "示例员工（staff-1）", rechecked_by_name: null, submitted_at: now, confirm_due_at: now,
       escalated_to_me: false, self_handled: false }], page: 1, page_size: 500, total: 1 },
     "/api/v1/facility/inspections/tasks": assignedRows(state.facilityInspectionTasks, options, "assigneeId"),
+    "/api/v1/platform/escalated-approvals": { items: [{ id: "ssat-1", action_type: "bar.order_item.void_decide", object_id: "void-1", parent_object_id: null,
+      step: "", summary: "点单 order-1；金额 ¥50.00；客人不要了", applicant: { user_id: "staff-1", name: "示例员工" }, submitted_at: now, due_at: now,
+      original_approvers: [{ user_id: "staff-2", name: "示例店长" }], urge_required: true, can_decide: true, can_reject: true, extra_input: "none",
+      page_label: "订单/出品/账单" }], page: 1, page_size: 500, total: 1 },
     "/api/v1/facility/site-entry-reports": assignedRows(state.siteEntryReports, options, "vendorUserId"),
     "/api/v1/analytics/metric-anomalies": state.metricAnomalies,
     "/api/v1/compliance/reminders": { items: [{ id: "crm-1", reminder_type: "upcoming", source_type: "contract_key_date", source_id: "ckd-1", due_date: "2026-08-01", reminder_at: "2026-07-15", severity: "high", status: "open", blocking_suggested: true, message: "示例到期提醒" }] },

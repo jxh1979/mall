@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.11
+# P0 OpenAPI Operation 验收矩阵 V2.12
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1571 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1575 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -194,6 +194,8 @@
 | finance | `POST` | `/api/v1/finance/reconciliation/differences` | `createFinanceReconciliationDifference` | 创建对账差异 | `object` | `finance.reconciliation.difference.create` | `staff-token` | `project-entity` | web | 是 | `finance.reconciliation.difference_created` | `finance.reconciliation.difference_create_failed` |
 | finance | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/close` | `closeFinanceReconciliationDifference` | 提交差异关闭复核 | `object` | `finance.reconciliation.resolve` | `staff-token` | `project-entity` | web | 是 | `finance.reconciliation.difference_review_submitted` | `finance.reconciliation.difference_review_submit_failed` |
 | finance | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/identify` | `identifyFinanceReconciliationDifference` | 识别对账差异 | `object` | `finance.reconciliation.resolve` | `staff-token` | `project-entity` | web | 是 | `finance.reconciliation.difference_identified` | `finance.reconciliation.difference_identify_failed` |
+| finance | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation-request` | `requestFinanceReconciliationExplanation` | 请渠道限期说明对账差异 | `object` | `finance.reconciliation.resolve` | `staff-token` | `project-entity` | web | 是 | `finance.reconciliation.difference_explanation_requested` | `finance.reconciliation.difference_explanation_request_failed` |
+| finance | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation` | `recordFinanceReconciliationExplanation` | 登记渠道对差异的说明 | `object` | `finance.reconciliation.resolve` | `staff-token` | `project-entity` | web | 是 | `finance.reconciliation.difference_explanation_recorded` | `finance.reconciliation.difference_explanation_record_failed` |
 | finance | `GET` | `/api/v1/finance/period-closes` | `listFinancePeriodCloses` | 查询已封账月份 | `-` | `finance.period_close.execute` | `staff-token` | `project` | web | 否 | `finance_period.viewed` | `finance_period.view_failed` |
 | finance | `POST` | `/api/v1/finance/period-closes` | `closeFinancePeriod` | 封账（按综合体＋月份） | `object` | `finance.period_close.execute` | `staff-token` | `project` | web | 是 | `finance_period.closed` | `finance_period.close_failed` |
 | finance | `GET` | `/api/v1/finance/period-closes/four-flow-checks` | `getFourFlowChecks` | 查询封账四流核对单（按综合体＋月份） | `-` | `finance.period_close.execute` | `staff-token` | `project` | web | 否 | `finance.four_flow_check.viewed` | `finance.four_flow_check.view_failed` |
@@ -201,8 +203,8 @@
 | finance | `GET` | `/api/v1/finance/four-flow-configs` | `listFourFlowConfigs` | 查询封账四流核对配置（今天生效的版本、全部版本与业务类型目录） | `-` | `finance.four_flow_config.manage` | `staff-token` | `platform` | web | 否 | `finance.four_flow_config.viewed` | `finance.four_flow_config.view_failed` |
 | finance | `POST` | `/api/v1/finance/four-flow-configs` | `submitFourFlowConfig` | 提交封账四流核对配置新版本（整份提交，提交人的直接上级批准后自生效起始日期起用） | `object` | `finance.four_flow_config.manage` | `staff-token` | `platform` | web | 是 | `finance.four_flow_config.submitted` | `finance.four_flow_config.submit_failed` |
 | finance | `POST` | `/api/v1/finance/four-flow-configs/{id}/withdraw` | `withdrawFourFlowConfig` | 撤回待审的封账四流核对配置版本（提交人本人或最高权限，复核单一并撤掉） | `object` | `finance.four_flow_config.manage` | `staff-token` | `platform` | web | 是 | `finance.four_flow_config.withdrawn` | `finance.four_flow_config.withdraw_failed` |
-| finance | `GET` | `/api/v1/finance/reconciliation/stage-limits` | `listFinanceReconciliationStageLimits` | 查询对账差异停留时限（按项目） | `-` | `finance.reconciliation.policy.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
-| finance | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | `saveFinanceReconciliationStageLimit` | 配置对账差异停留时限（按项目、按阶段，时限与上下限同配） | `object` | `finance.reconciliation.policy.manage` | `staff-token` | `project` | web | 是 | `finance.reconciliation_stage_limit.saved` | `finance.reconciliation_stage_limit.save_failed` |
+| finance | `GET` | `/api/v1/finance/reconciliation/stage-limits` | `listFinanceReconciliationStageLimits` | 查询对账差异停留时限与渠道说明期限（按项目） | `-` | `finance.reconciliation.policy.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| finance | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | `saveFinanceReconciliationStageLimit` | 配置对账差异停留时限与渠道说明期限（按项目、按阶段或渠道，时限与上下限同配） | `object` | `finance.reconciliation.policy.manage` | `staff-token` | `project` | web | 是 | `finance.reconciliation_stage_limit.saved` | `finance.reconciliation_stage_limit.save_failed` |
 | finance | `GET` | `/api/v1/finance/internal-payables/{ar_ap_item_id}` | `getInternalPayableExecution` | 查普通内部结算往来的付款时点与执行状态 | `-` | `finance.ar_ap.view` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | finance | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts` | `initiateInternalPayment` | 登记内部应付已发起付款(银行在途) | `object` | `finance.payment.register` | `staff-token` | `project-merchant` | web | 是 | `finance.internal_payment.initiated` | `finance.internal_payment.initiate_failed` |
 | finance | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | `recordInternalPaymentFailure` | 登记内部应付付款明确失败(付款失败待处理) | `object` | `finance.payment.register` | `staff-token` | `project-merchant` | web | 是 | `finance.internal_payment.failed` | `finance.internal_payment.fail_record_failed` |
@@ -497,6 +499,8 @@
 | merchant-billing | `POST` | `/api/v1/merchant-billing/bills` | `createMerchantBill` | 创建商户账单 | `object` | `merchant.billing.manage` | `staff-token` | `-` | web | 是 | `merchant.billing.create` | `merchant.billing.create_failed` |
 | platform | `GET` | `/api/v1/platform/approval-deadlines` | `listApprovalDeadlines` | 查询各审批类型的审批时限 | `-` | `governance.supervisor_review.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | platform | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | `updateApprovalDeadline` | 配置一种审批类型的审批时限（时限与上下限同配） | `object` | `admission.policy.manage` | `staff-token` | `platform` | web | 是 | `governance.approval_deadline.changed` | `governance.approval_deadline.change_failed` |
+| platform | `GET` | `/api/v1/platform/escalated-approvals` | `listEscalatedApprovals` | 查询升级给我的超时单步审批 | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `governance.escalated_approval.viewed` | `governance.escalated_approval.view_failed` |
+| platform | `POST` | `/api/v1/platform/escalated-approvals/{todo_id}/decision` | `decideEscalatedApproval` | 催办不成功，由上一级代批 | `object` | `authenticated` | `staff-token` | `platform` | web | 是 | `governance.escalated_approval.decided` | `governance.escalated_approval.decide_failed` |
 | platform | `GET` | `/api/v1/platform/supervisor-review-policies` | `listSupervisorReviewPolicies` | 查询主管复核与违规阻断策略 | `-` | `governance.supervisor_review.view` | `staff-token` | `project-entity` | web | 否 | `governance.supervisor_review.policies_viewed` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/supervisor-review/evaluate` | `evaluateSupervisorReview` | 评估业务动作是否需要主管复核 | `SupervisorReviewEvaluateRequest` | `governance.supervisor_review.manage` | `staff-token` | `project-entity` | web | 是 | `governance.supervisor_review.evaluated` | `governance.supervisor_review.evaluate_failed` |
 | platform | `GET` | `/api/v1/platform/supervisor-review/pending` | `listPendingSupervisorReviews` | 待复核清单（到期与升级、转交状态） | `-` | `governance.supervisor_review.view` | `staff-token` | `project-entity` | web | 否 | `not_applicable` | `not_applicable` |

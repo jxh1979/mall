@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V2.11",
+    "version": "V2.12",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -8706,7 +8706,7 @@
         ],
         "operationId": "listReconciliationDifferences",
         "summary": "对账差异",
-        "description": "第十八批 Y 段第 180 条 180-R2（BSM:1318「查看与平台口径不一致的对账差异。」；PGM:778；PGM:528 红线④）：按所属对账批次的范围读，范围同 listReconciliationBatches。每行返回差异类型 difference_type（amount 金额差异、count 数量差异、status 状态差异、missing 缺失差异）、业务单号 business_ref、平台侧金额 expected_amount_cent（系统取数）、第三方侧金额 actual_amount_cent、差额 amount_cent、来源 source（system 系统取数、manual 人工录入）、状态 status、渠道对账单原件附件编号 evidence_attachment_ids（不带原件为空，即待补凭证）。第十八批 Y 段第 181 条 181-R1（ENUM:191「差异处理状态 待识别、待处理、待复核、已关闭」）：status 为 pending_identification 待识别、pending_handling 待处理、pending_review 待复核、closed 已关闭；另返回负责人 responsible_user_id（登记人、识别人）、进入本阶段的时刻 stage_entered_at、识别写下的差异原因 identified_cause 与待复核时的复核单号 review_id。第十八批 Y 段第 181 条 181-R2（ENUM:191「超时未推进的，系统自动提醒并升级到上一级负责人」）：另返回本阶段（待识别或待处理）超时升级的时刻 stage_escalated_at，未升级为空。第十八批 AL 段第 223 条 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：另返回 ledger_entry（提交复核时是否认定结果入应收应付台账）与 posted_ar_ap_item_id（复核通过后入账的台账编号，按台账来源反查，未入账为空）。第十八批 BX 段第 372 条 372-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内的对账差异，发生时间取所属批次的营业日 business_date。",
+        "description": "第十八批 Y 段第 180 条 180-R2（BSM:1318「查看与平台口径不一致的对账差异。」；PGM:778；PGM:528 红线④）：按所属对账批次的范围读，范围同 listReconciliationBatches。每行返回差异类型 difference_type（amount 金额差异、count 数量差异、status 状态差异、missing 缺失差异）、业务单号 business_ref、平台侧金额 expected_amount_cent（系统取数）、第三方侧金额 actual_amount_cent、差额 amount_cent、来源 source（system 系统取数、manual 人工录入）、状态 status、渠道对账单原件附件编号 evidence_attachment_ids（不带原件为空，即待补凭证）。第十八批 Y 段第 181 条 181-R1（ENUM:191「差异处理状态 待识别、待处理、待复核、已关闭」）：status 为 pending_identification 待识别、pending_handling 待处理、pending_review 待复核、closed 已关闭；另返回负责人 responsible_user_id（登记人、识别人）、进入本阶段的时刻 stage_entered_at、识别写下的差异原因 identified_cause 与待复核时的复核单号 review_id。第十八批 Y 段第 181 条 181-R2（ENUM:191「超时未推进的，系统自动提醒并升级到上一级负责人」）：另返回本阶段（待识别或待处理）超时升级的时刻 stage_escalated_at，未升级为空。第十八批 AL 段第 223 条 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：另返回 ledger_entry（提交复核时是否认定结果入应收应付台账）与 posted_ar_ap_item_id（复核通过后入账的台账编号，按台账来源反查，未入账为空）。第十八批 GU 段第 1121 条 1121-R2、1121-R3（ENUM:202「两者与渠道对账单不符的由渠道限期说明」；ENUM:191「关闭原因与依据永久留痕」）：另返回 explanation_channel（请哪个渠道说明）、explanation_requested_at（什么时候请的）、explanation_due_at（说明期限）、channel_explanation（渠道的说明）与 close_reason（处理结论，单方认定的含系统写明的依据），没有的为空。第十八批 BX 段第 372 条 372-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内的对账差异，发生时间取所属批次的营业日 business_date。",
         "x-permission": "finance.reconciliation.view",
         "x-data-scope": "project-entity",
         "x-terminal-allowed": [
@@ -8833,7 +8833,7 @@
         ],
         "operationId": "closeFinanceReconciliationDifference",
         "summary": "提交差异关闭复核",
-        "description": "第十八批 Y 段第 181 条 181-R1（ENUM:191「差异处理状态 待识别、待处理、待复核、已关闭。……复核环节属业务审批，沿用平台治理地图「全平台审批通用时限」条。各阶段由财务岗全程负责。」；ENUM:202「复核人须比对原件与录入值后签字；无原件的录入不得进入对账结论，只能挂为待补凭证。」；PGM:528「任一节点驳回则整单退回起草人」）：提交差异关闭复核，不再一步关闭。在幂等之前按差异所属批次范围过范围闸（同 createFinanceReconciliationDifference，权限码 finance.reconciliation.resolve；商户账号本商户范围 403 RECONCILIATION_PLATFORM_ONLY）。只收待处理 pending_handling，否则 409 RECONCILIATION_DIFFERENCE_STATUS_CONFLICT；evidence_attachment_ids 须真实存在（否则 400 EVIDENCE_ATTACHMENT_NOT_FOUND）并追加进差异的原件附件；人工录入（source=manual）合并后仍无原件 409 RECONCILIATION_EVIDENCE_PENDING。通过后进统一审批（动作 finance.reconciliation_difference.close，每笔都进待审，按涉钱 1 个工作日时限；提交人沿直接上级链到 final_approver_id，不填为直接上级），差异转待复核 pending_review 并返回复核单号 review_id；复核单普通查看人按差异所属项目判可见。审批通过差异转已关闭 closed（closed_by 为终审人）并向往来商户发认定结果短信；驳回退回待处理、review_id 置空，可再提交。提交人本人不得审批。第十八批 AL 段第 223 条 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」；ENUM:191「应收应付台账「高价值差异复核通过才入账」按本判定执行。」；BSM:1746「资金以银行实际到账为准」）：ledger_entry 为认定结果是否入应收应付台账（空按否），驳回后再提交按新勾选覆盖。勾选的提交时先核可入账——差额为 0 拒 400 VALIDATION_FAILED「差额为 0，无需入应收应付台账」，业务单号不是收款记录或已核验的经销到账记录拒 400 VALIDATION_FAILED「该差异的业务单号不是收款记录或已核验的经销到账记录，没有可入账的原往来台账」；复核单摘要写明入账方向与金额。复核通过、差异转已关闭时，按实际到账与平台记录之差向原往来方记一笔应收或应付（source_type=reconciliation_difference，source_id 为差异号，往来方、商户、项目同原台账）：实际到账少于平台记录取原台账同方向，否则取反方向；台账号按来源与差异号确定，同一差异只入一次；落账营业日已锁定的，审批 409 DAY_CLOSE_LOCKED、整笔不生效。返回的差异另带 ledger_entry 与 posted_ar_ap_item_id（复核通过后入账的台账编号，未入账为空）。",
+        "description": "第十八批 Y 段第 181 条 181-R1（ENUM:191「差异处理状态 待识别、待处理、待复核、已关闭。……复核环节属业务审批，沿用平台治理地图「全平台审批通用时限」条。各阶段由财务岗全程负责。」；ENUM:202「复核人须比对原件与录入值后签字；无原件的录入不得进入对账结论，只能挂为待补凭证。」；PGM:528「任一节点驳回则整单退回起草人」）：提交差异关闭复核，不再一步关闭。在幂等之前按差异所属批次范围过范围闸（同 createFinanceReconciliationDifference，权限码 finance.reconciliation.resolve；商户账号本商户范围 403 RECONCILIATION_PLATFORM_ONLY）。只收待处理 pending_handling，否则 409 RECONCILIATION_DIFFERENCE_STATUS_CONFLICT；evidence_attachment_ids 须真实存在（否则 400 EVIDENCE_ATTACHMENT_NOT_FOUND）并追加进差异的原件附件；人工录入（source=manual）合并后仍无原件 409 RECONCILIATION_EVIDENCE_PENDING。通过后进统一审批（动作 finance.reconciliation_difference.close，每笔都进待审，按涉钱 1 个工作日时限；提交人沿直接上级链到 final_approver_id，不填为直接上级），差异转待复核 pending_review 并返回复核单号 review_id；复核单普通查看人按差异所属项目判可见。审批通过差异转已关闭 closed（closed_by 为终审人）并向往来商户发认定结果短信；驳回退回待处理、review_id 置空，可再提交。提交人本人不得审批。第十八批 AL 段第 223 条 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」；ENUM:191「应收应付台账「高价值差异复核通过才入账」按本判定执行。」；BSM:1746「资金以银行实际到账为准」）：ledger_entry 为认定结果是否入应收应付台账（空按否），驳回后再提交按新勾选覆盖。勾选的提交时先核可入账——差额为 0 拒 400 VALIDATION_FAILED「差额为 0，无需入应收应付台账」，业务单号不是收款记录或已核验的经销到账记录拒 400 VALIDATION_FAILED「该差异的业务单号不是收款记录或已核验的经销到账记录，没有可入账的原往来台账」；复核单摘要写明入账方向与金额。复核通过、差异转已关闭时，按实际到账与平台记录之差向原往来方记一笔应收或应付（source_type=reconciliation_difference，source_id 为差异号，往来方、商户、项目同原台账）：实际到账少于平台记录取原台账同方向，否则取反方向；台账号按来源与差异号确定，同一差异只入一次；落账营业日已锁定的，审批 409 DAY_CLOSE_LOCKED、整笔不生效。返回的差异另带 ledger_entry 与 posted_ar_ap_item_id（复核通过后入账的台账编号，未入账为空）。第十八批 GU 段第 1121 条 1121-R3（ENUM:191「长期无法取得渠道凭证或渠道逾期不说明的差异（含挂为待补凭证的录入），经审批后按「核销以平台在线核销记录为准、资金以银行实际到账为准」的既定优先级单方认定后关闭，关闭原因与依据永久留痕」）：unilateral 为单方认定（空按否）。勾选的须请过渠道说明、已过说明期限，并且渠道没说明或合并后仍没有对账单原件，否则 409 RECONCILIATION_UNILATERAL_NOT_ALLOWED；勾选的不要求原件。处理结论前面由系统写明是单方认定、哪个渠道、哪天请其说明、期限哪天、缺什么，加起来超过 1000 字 400 VALIDATION_FAILED；复核单摘要另写核销以平台在线核销记录为准、资金以银行实际到账为准，以及平台记录、实际到账与差额。照旧走统一审批，通过才关闭；驳回可重写结论再提交，系统写的依据不叠加。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.reconciliation.resolve",
         "x-data-scope": "project-entity",
@@ -8893,6 +8893,10 @@
                   "ledger_entry": {
                     "type": "boolean",
                     "description": "第十八批 AL 段第 223 条 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：认定结果是否入应收应付台账（可不填，空按否）。勾选的复核通过后，按实际到账与平台记录之差向原往来方记一笔应收或应付：实际到账少于平台记录取原台账同方向，否则取反方向；只认业务单号为收款记录或已核验的经销到账记录的差异，否则 400 VALIDATION_FAILED；差额为 0 的 400 VALIDATION_FAILED。"
+                  },
+                  "unilateral": {
+                    "type": "boolean",
+                    "description": "第十八批 GU 段第 1121 条 1121-R3（ENUM:191「经审批后……单方认定后关闭」）：是否单方认定（可不填，空按否）。须请过渠道说明、已过说明期限，并且渠道没说明或仍没有对账单原件，否则 409 RECONCILIATION_UNILATERAL_NOT_ALLOWED；勾选的不要求原件。"
                   }
                 }
               }
@@ -8971,6 +8975,186 @@
                     "type": "string",
                     "description": "定位到的差异原因；写入差异 identified_cause。",
                     "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation-request": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "requestFinanceReconciliationExplanation",
+        "summary": "请渠道限期说明对账差异",
+        "description": "第十八批 GU 段第 1121 条 1121-R2（ENUM:202「两者与渠道对账单不符的由渠道限期说明（限期为业务参数，按渠道可配，出厂默认 1 个工作日，须同时配置上下限）」；ENUM:191「各阶段由财务岗全程负责」）：记下请哪个渠道说明这笔差异、什么时候请的，说明期限按差异所属项目给该渠道配的工作日（见 listFinanceReconciliationStageLimits，没配按 1 个工作日）当场算好，之后改期限不影响这一笔。只收待识别 pending_identification、待处理 pending_handling，否则 409 RECONCILIATION_DIFFERENCE_STATUS_CONFLICT；同一笔只请一次，再请 409 RECONCILIATION_EXPLANATION_ALREADY_REQUESTED；渠道不在清单里 400 VALIDATION_FAILED。平台不替人给渠道发消息，由财务自己联系渠道。过了期限渠道仍没说明、差异还没提交复核的，定时作业提醒当时的负责人一次，不升级。范围闸同 closeFinanceReconciliationDifference（在幂等之前）；返回的差异同 listReconciliationDifferences。",
+        "x-auth-context": "staff-token",
+        "x-permission": "finance.reconciliation.resolve",
+        "x-data-scope": "project-entity",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "finance.reconciliation.difference_explanation_requested",
+        "x-audit-event-failure": "finance.reconciliation.difference_explanation_request_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "CROSS_PROJECT_FORBIDDEN",
+          "RECONCILIATION_EXPLANATION_ALREADY_REQUESTED",
+          "RECONCILIATION_DIFFERENCE_STATUS_CONFLICT"
+        ],
+        "parameters": [
+          {
+            "name": "difference_id",
+            "in": "path",
+            "required": true,
+            "description": "对账差异 ID。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "idempotency_key",
+                  "channel"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；重复提交必须返回同一处理结果。",
+                    "maxLength": 128
+                  },
+                  "channel": {
+                    "type": "string",
+                    "description": "请哪个渠道说明（wechat 微信、alipay 支付宝、unionpay 银联、aggregate_pay 聚合支付、pos 刷卡、meituan 美团、dianping 大众点评、douyin 抖音、koubei 口碑、eleme 饿了么）。",
+                    "maxLength": 32,
+                    "enum": [
+                      "wechat",
+                      "alipay",
+                      "unionpay",
+                      "aggregate_pay",
+                      "pos",
+                      "meituan",
+                      "dianping",
+                      "douyin",
+                      "koubei",
+                      "eleme"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/differences/{difference_id}/channel-explanation": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "recordFinanceReconciliationExplanation",
+        "summary": "登记渠道对差异的说明",
+        "description": "第十八批 GU 段第 1121 条 1121-R2（ENUM:202「由渠道限期说明」）：财务登记渠道对这笔差异的说明。没请过渠道说明的 409 RECONCILIATION_EXPLANATION_NOT_REQUESTED；提交复核之前都收，过了期限才回的也收，提交复核以后不再收，409 RECONCILIATION_DIFFERENCE_STATUS_CONFLICT；再登记以后一次为准，每次的原话都留痕。登记了说明就不再提醒逾期。范围闸同 closeFinanceReconciliationDifference（在幂等之前）；返回的差异同 listReconciliationDifferences。",
+        "x-auth-context": "staff-token",
+        "x-permission": "finance.reconciliation.resolve",
+        "x-data-scope": "project-entity",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "finance.reconciliation.difference_explanation_recorded",
+        "x-audit-event-failure": "finance.reconciliation.difference_explanation_record_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "CROSS_PROJECT_FORBIDDEN",
+          "RECONCILIATION_EXPLANATION_NOT_REQUESTED",
+          "RECONCILIATION_DIFFERENCE_STATUS_CONFLICT"
+        ],
+        "parameters": [
+          {
+            "name": "difference_id",
+            "in": "path",
+            "required": true,
+            "description": "对账差异 ID。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "idempotency_key",
+                  "explanation"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；重复提交必须返回同一处理结果。",
+                    "maxLength": 128
+                  },
+                  "explanation": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "渠道的说明。"
                   }
                 }
               }
@@ -9541,8 +9725,8 @@
           "finance"
         ],
         "operationId": "listFinanceReconciliationStageLimits",
-        "summary": "查询对账差异停留时限（按项目）",
-        "description": "第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限；超时未推进的，系统自动提醒并升级到上一级负责人。」）：按待识别 pending_identification、待处理 pending_handling 顺序返回该项目两阶段的停留时限，每项含 project_id、stage、working_days（工作日）、min_working_days、max_working_days；未配置的阶段 working_days 为出厂默认 1、上下限为空。project_id 不填取本人项目；项目须在 finance.reconciliation.policy.manage 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN。",
+        "summary": "查询对账差异停留时限与渠道说明期限（按项目）",
+        "description": "第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限；超时未推进的，系统自动提醒并升级到上一级负责人。」）：按待识别 pending_identification、待处理 pending_handling 顺序返回该项目两阶段的停留时限，每项含 project_id、stage、working_days（工作日）、min_working_days、max_working_days；未配置的阶段 working_days 为出厂默认 1、上下限为空。第十八批 GU 段第 1121 条 1121-R1（ENUM:202「限期为业务参数，按渠道可配，出厂默认 1 个工作日，须同时配置上下限」）：两阶段之后另按固定顺序返回十个渠道的说明期限，stage 为 channel:渠道码（wechat 微信、alipay 支付宝、unionpay 银联、aggregate_pay 聚合支付、pos 刷卡、meituan 美团、dianping 大众点评、douyin 抖音、koubei 口碑、eleme 饿了么），没配的同样为 1 个工作日、上下限为空，共 12 行。project_id 不填取本人项目；项目须在 finance.reconciliation.policy.manage 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.reconciliation.policy.manage",
         "x-data-scope": "project",
@@ -9586,8 +9770,8 @@
           "finance"
         ],
         "operationId": "saveFinanceReconciliationStageLimit",
-        "summary": "配置对账差异停留时限（按项目、按阶段，时限与上下限同配）",
-        "description": "第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限；超时未推进的，系统自动提醒并升级到上一级负责人。」）：配置该项目某一阶段的停留时限与上下限（工作日），三值须同时填写且 1 ≤ min_working_days ≤ working_days ≤ max_working_days，stage 只收 pending_identification、pending_handling，否则 400 VALIDATION_FAILED；同项目同阶段再保存即覆盖。项目须在 finance.reconciliation.policy.manage 可触及范围内（在幂等之前校验），否则 403 CROSS_PROJECT_FORBIDDEN。定时作业按差异所属项目该阶段的时限（未配置按 1 个工作日）自差异进入本阶段起算，超时的本阶段只升级一次——给当前负责人发员工系统通知，负责人有直接上级的改为上一级并同样通知，没有上级的只提醒；差异列表的 stage_escalated_at 为本阶段超时升级的时刻。待复核阶段按统一审批时限处理。",
+        "summary": "配置对账差异停留时限与渠道说明期限（按项目、按阶段或渠道，时限与上下限同配）",
+        "description": "第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限；超时未推进的，系统自动提醒并升级到上一级负责人。」）：配置该项目某一阶段的停留时限与上下限（工作日），三值须同时填写且 1 ≤ min_working_days ≤ working_days ≤ max_working_days，stage 只收 pending_identification、pending_handling 与十个 channel:渠道码，否则 400 VALIDATION_FAILED；同项目同阶段再保存即覆盖。项目须在 finance.reconciliation.policy.manage 可触及范围内（在幂等之前校验），否则 403 CROSS_PROJECT_FORBIDDEN。定时作业按差异所属项目该阶段的时限（未配置按 1 个工作日）自差异进入本阶段起算，超时的本阶段只升级一次——给当前负责人发员工系统通知，负责人有直接上级的改为上一级并同样通知，没有上级的只提醒；差异列表的 stage_escalated_at 为本阶段超时升级的时刻。待复核阶段按统一审批时限处理。第十八批 GU 段第 1121 条 1121-R1、1121-R2（ENUM:202「限期为业务参数，按渠道可配，出厂默认 1 个工作日，须同时配置上下限」）：stage 为 channel:渠道码的是请该渠道说明的期限，请说明时按当时的配置算好到期时刻，之后再改不影响已经请过的；过了期限渠道仍没说明、差异还没提交复核的，同一作业提醒当时的负责人一次，不升级，留痕 finance.reconciliation_difference.explanation_overdue。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.reconciliation.policy.manage",
         "x-data-scope": "project",
@@ -9631,10 +9815,20 @@
                   },
                   "stage": {
                     "type": "string",
-                    "description": "阶段，pending_identification 待识别或 pending_handling 待处理。",
+                    "description": "阶段，pending_identification 待识别、pending_handling 待处理；channel:渠道码为请该渠道说明的期限（wechat 微信、alipay 支付宝、unionpay 银联、aggregate_pay 聚合支付、pos 刷卡、meituan 美团、dianping 大众点评、douyin 抖音、koubei 口碑、eleme 饿了么，第十八批 GU 段第 1121 条 1121-R1）。",
                     "enum": [
                       "pending_identification",
-                      "pending_handling"
+                      "pending_handling",
+                      "channel:wechat",
+                      "channel:alipay",
+                      "channel:unionpay",
+                      "channel:aggregate_pay",
+                      "channel:pos",
+                      "channel:meituan",
+                      "channel:dianping",
+                      "channel:douyin",
+                      "channel:koubei",
+                      "channel:eleme"
                     ]
                   },
                   "working_days": {
@@ -27591,7 +27785,7 @@
         ],
         "operationId": "listApprovalDeadlines",
         "summary": "查询各审批类型的审批时限",
-        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）未处理的，系统自动提醒并升级到该节点的上一级」；PGM:536「按合同类型可配，出厂默认 3 个工作日，须同时配置上下限」）：审批类型＝被审批的动作类型，清单为代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3）、准入闸策略表启用中的阻断策略的动作类型、授权侧 access.grant_request.money、access.scope_change、access.scope_change.money、access.role_viewable_projects.reduce、包厢关台未付清确认 bar.bill.unpaid_close 与楼宇巡检主管确认 facility.inspection.supervisor_confirm（第十八批 CV 段第 427 条，第十八批裁决 97②；不涉钱，出厂 3 个工作日），按 action_type 排序；每项含 action_type、money（出厂是否按涉钱）、factory_working_days（出厂默认，涉钱 1、其余 3）、deadline_working_days、min_working_days、max_working_days（工作日）、customized（后台是否改过）。没改过的时限取出厂默认、上下限 1～30。出厂按涉钱的另含 bar.bill.unpaid_close（第十八批裁决 37）、parking.release.waive（BSM:1438）、bar.bill_reopen（第十八批裁决 39）、ticket.type.rule.publish（第十八批 AJ 段 236-R3，跨域组合通票票种规则发布；第十八批 BP 段 300-R1 起含未挂酒吧的域内票）。第十八批 AL 段 245-R1：清单含锁账补录统一审批 finance.locked_backfill.review（以 finance. 开头按涉钱，出厂 1 个工作日）；准入闸策略 finance_locked_approve_over_scope 由 V628 停用，清单不再含其动作类型 finance.locked_backfill_approve。第十八批 AQ 段：清单含分红方案调整 finance.dividend.plan.change（234-R1）与酒吧关停结算核实 finance.dividend.closeout.verify（243-R1），均以 finance. 开头按涉钱，出厂 1 个工作日。第十八批 FE 段第 810 条：清单另含酒吧继续经营、恢复分红计期 finance.bar_closeout.resume，同样按涉钱，出厂 1 个工作日。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「没有发生日期的资料照常显示」）：配置资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。",
+        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）未处理的，系统自动提醒并升级到该节点的上一级」；PGM:536「按合同类型可配，出厂默认 3 个工作日，须同时配置上下限」）：审批类型＝被审批的动作类型，清单为代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3）、准入闸策略表启用中的阻断策略的动作类型、授权侧 access.grant_request.money、access.scope_change、access.scope_change.money、access.role_viewable_projects.reduce、包厢关台未付清确认 bar.bill.unpaid_close 与楼宇巡检主管确认 facility.inspection.supervisor_confirm（第十八批 CV 段第 427 条，第十八批裁决 97②；不涉钱，出厂 3 个工作日），按 action_type 排序；每项含 action_type、money（出厂是否按涉钱）、factory_working_days（出厂默认，涉钱 1、其余 3）、deadline_working_days、min_working_days、max_working_days（工作日）、customized（后台是否改过）。没改过的时限取出厂默认、上下限 1～30。出厂按涉钱的另含 bar.bill.unpaid_close（第十八批裁决 37）、parking.release.waive（BSM:1438）、bar.bill_reopen（第十八批裁决 39）、ticket.type.rule.publish（第十八批 AJ 段 236-R3，跨域组合通票票种规则发布；第十八批 BP 段 300-R1 起含未挂酒吧的域内票）。第十八批 AL 段 245-R1：清单含锁账补录统一审批 finance.locked_backfill.review（以 finance. 开头按涉钱，出厂 1 个工作日）；准入闸策略 finance_locked_approve_over_scope 由 V628 停用，清单不再含其动作类型 finance.locked_backfill_approve。第十八批 AQ 段：清单含分红方案调整 finance.dividend.plan.change（234-R1）与酒吧关停结算核实 finance.dividend.closeout.verify（243-R1），均以 finance. 开头按涉钱，出厂 1 个工作日。第十八批 FE 段第 810 条：清单另含酒吧继续经营、恢复分红计期 finance.bar_closeout.resume，同样按涉钱，出厂 1 个工作日。第十八批 GU 段第 1182 条 1182-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：清单另含 35 类不走统一审批链、一步或几步办完的单步审批（其中门票退款、游乐团体预订、游乐复开原已在清单）。涉钱的 19 类出厂 1 个工作日：门票退款审批 ticketing.refund_approve、通票安全例外审批 ticketing.safety_exception_approve、退菜退酒审批 bar.order_item.void_decide、挂起订单取消审批 bar.order_suspension.cancel_decide、存酒赔付审批 inventory.saved_bottle_remedy.approve、高价值物料复核 inventory.high_value.review、盘点差异复核 inventory.stocktake.variance_review、要货差异处理财务复核 inventory.transfer_disposition.review、经销价格目录审批 dealer.price_catalog.decide、经销报价审批 dealer.inquiry.decide、经销订单审核 dealer.order.review、经销订单取消审批 dealer.order.cancel_decide、经销退货审批 dealer.return.decide、短期经营激励审批 settlement.incentive.decide、追溯激励审批 settlement.retro_incentive.decide、超池审批 settlement.pass_pool_overflow.decide、付账日规则审批 settlement.internal_pay_day.decide、分红单审批 finance.dividend_statement.approve、坏账冻结定金处置 bar.frozen_deposit.decide。其余 16 类出厂 3 个工作日：请假审批 staff.leave.review、销假审批 staff.leave.revoke_review、员工注册审批 staff.registration.review、员工换机审批 staff.device.rebind_review、代办存酒转存复核 inventory.saved_bottle_renewal.review、人工例外取酒复核 inventory.manual_pickup.review、溯源交接异常复核 inventory.handover_exception.review、要货单供货主体审核 inventory.transfer_order.supplier_review、游乐团体预订审批 amusement.group_booking_approve、游乐复开 amusement.reopen、客人黑名单审批 customer.blacklist.decide、学生认证审核 customer.student_cert.review、经销商准入审批 dealer.admission.review、进场审批 facility.site_entry.review、数据清理审批 governance.data_cleanup.approve、资料删除审批 governance.entity_delete.approve。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「没有发生日期的资料照常显示」）：配置资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。",
         "x-auth-context": "staff-token",
         "x-permission": "governance.supervisor_review.view",
         "x-data-scope": "platform",
@@ -27621,7 +27815,7 @@
         ],
         "operationId": "updateApprovalDeadline",
         "summary": "配置一种审批类型的审批时限（时限与上下限同配）",
-        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：配置该审批类型的时限与上下限（工作日），与授权政策写口同一权限 admission.policy.manage；action_type 不在审批时限清单里的 404 APPROVAL_TYPE_NOT_FOUND「没有这种审批类型」；三值须同时填写且 1 ≤ min_working_days ≤ deadline_working_days ≤ max_working_days，否则 400 VALIDATION_FAILED「审批时限须在上下限之间，下限不小于 1 个工作日」；同一类型再保存即覆盖。成功记 governance.approval_deadline.changed（前后值），任一步失败（权限、提交编号、类型、校验）记 governance.approval_deadline.change_failed。此后该类型复核单各审批节点接手时按新时限计到期，超时升级或催办后的重新计时同样按新时限（第十八批 AO 段第 246 条 246-R1）；包厢关台未付清待办登记时按 bar.bill.unpaid_close 的时限定期限；楼宇巡检待主管确认的待办（轻记录、整改后已复检）列入时按 facility.inspection.supervisor_confirm 的时限定提醒期限与升级期限（第十八批裁决 97②）。",
+        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：配置该审批类型的时限与上下限（工作日），与授权政策写口同一权限 admission.policy.manage；action_type 不在审批时限清单里的 404 APPROVAL_TYPE_NOT_FOUND「没有这种审批类型」；三值须同时填写且 1 ≤ min_working_days ≤ deadline_working_days ≤ max_working_days，否则 400 VALIDATION_FAILED「审批时限须在上下限之间，下限不小于 1 个工作日」；同一类型再保存即覆盖。成功记 governance.approval_deadline.changed（前后值），任一步失败（权限、提交编号、类型、校验）记 governance.approval_deadline.change_failed。此后该类型复核单各审批节点接手时按新时限计到期，超时升级或催办后的重新计时同样按新时限（第十八批 AO 段第 246 条 246-R1）；包厢关台未付清待办登记时按 bar.bill.unpaid_close 的时限定期限；楼宇巡检待主管确认的待办（轻记录、整改后已复检）列入时按 facility.inspection.supervisor_confirm 的时限定提醒期限与升级期限（第十八批裁决 97②）。第十八批 GU 段第 1182 条 1182-R2：单步审批的单据列入待办时按该类型当时的时限自提交时刻定到期时刻，定下后不随后来的修改变动；到期提醒之后，下一次提醒按新时限推后。",
         "x-auth-context": "staff-token",
         "x-permission": "admission.policy.manage",
         "x-data-scope": "platform",
@@ -27693,6 +27887,329 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/escalated-approvals": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "operationId": "listEscalatedApprovals",
+        "summary": "查询升级给我的超时单步审批",
+        "description": "第十八批 GU 段第 1182 条 1182-R2、1182-R3（PGM:529「系统自动提醒并升级到该节点的上一级，不得默认通过，也不得默认拒绝」「不再有上一级可升后仍然超时的，单据保持待审」）：列出升级给当前账号、还没处理的单步审批，供「超时待批」页办理；最高权限另看全部已过到期时刻的。按到期时刻从早到晚排列，一次返回全部。登录即可，没有的返回空表。待审的单据由定时作业列入并定到期时刻（时限见 listApprovalDeadlines）；到期提醒那一刻批得了这张单的人并升级给他们的直接上级，之后每过一个时限仍没处理的再提醒一次、再往上升一级，每次都按那一刻批得了的人重算，到顶以后只提醒，单据一直待审。申请人自己也批得了的请假、销假，列入当轮就给他的直接上级。只认最高权限批的（分红单、数据清理、资料删除，以及门票退款里退款理由为最高权限放行的）只列入，不提醒、不升级、不能代批。原审批人照样能在原页面办，谁先办完算谁的。成功留痕带本次列出的单据编号。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "governance.escalated_approval.viewed",
+        "x-audit-event-failure": "governance.escalated_approval.view_failed",
+        "responses": {
+          "200": {
+            "description": "统一分页响应；items 为超时待批的单据。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/PageResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "description": "超时待批的单据。",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "待办编号，代批时作 todo_id。"
+                                  },
+                                  "action_type": {
+                                    "type": "string",
+                                    "description": "审批类型，取自审批时限清单（见 listApprovalDeadlines）的单步审批。"
+                                  },
+                                  "object_id": {
+                                    "type": "string",
+                                    "description": "被审批的单据编号。"
+                                  },
+                                  "parent_object_id": {
+                                    "type": "string",
+                                    "description": "所属单据编号，盘点差异为盘点单、要货差异处理为要货单；其余类型为空。",
+                                    "nullable": true
+                                  },
+                                  "step": {
+                                    "type": "string",
+                                    "description": "分几步办的单据当前是哪一步；不分步的为空串。"
+                                  },
+                                  "summary": {
+                                    "type": "string",
+                                    "description": "单据摘要。"
+                                  },
+                                  "applicant": {
+                                    "type": "object",
+                                    "description": "申请人；没有为空。",
+                                    "properties": {
+                                      "user_id": {
+                                        "type": "string",
+                                        "description": "账号编号。"
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "description": "员工档案姓名；没有档案的写登录名。"
+                                      }
+                                    },
+                                    "nullable": true
+                                  },
+                                  "submitted_at": {
+                                    "type": "string",
+                                    "description": "单据提交的时刻；客人黑名单第二步为第一步批准的时刻。",
+                                    "format": "date-time"
+                                  },
+                                  "due_at": {
+                                    "type": "string",
+                                    "description": "到期时刻，按单据列入时该类型的时限自提交时刻算好，之后不变。",
+                                    "format": "date-time"
+                                  },
+                                  "original_approvers": {
+                                    "type": "array",
+                                    "description": "原审批人：历次提醒时批得了这张单的人，不含当前账号本人。",
+                                    "items": {
+                                      "type": "object",
+                                      "description": "原审批人。",
+                                      "properties": {
+                                        "user_id": {
+                                          "type": "string",
+                                          "description": "账号编号。"
+                                        },
+                                        "name": {
+                                          "type": "string",
+                                          "description": "员工档案姓名；没有档案的写登录名。"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "urge_required": {
+                                    "type": "boolean",
+                                    "description": "代批前是否必须勾选催过的原审批人并写明催办方式；最高权限与没有别的原审批人的为 false。"
+                                  },
+                                  "can_decide": {
+                                    "type": "boolean",
+                                    "description": "能不能在本页办；只认最高权限本人批的为 false，到 page_label 所指的页面办理。"
+                                  },
+                                  "can_reject": {
+                                    "type": "boolean",
+                                    "description": "这类单能不能驳回；只有批准、没有驳回的为 false。"
+                                  },
+                                  "extra_input": {
+                                    "type": "string",
+                                    "description": "批准时另须填的一项，none 没有、initial_password 待注册员工的初始密码、valid_until 学生的预计毕业日期、dealer_documents 经销商四项资料已核实。",
+                                    "enum": [
+                                      "none",
+                                      "initial_password",
+                                      "valid_until",
+                                      "dealer_documents"
+                                    ]
+                                  },
+                                  "page_label": {
+                                    "type": "string",
+                                    "description": "原来办理这类单的页面名称。"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/escalated-approvals/{todo_id}/decision": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "operationId": "decideEscalatedApproval",
+        "summary": "催办不成功，由上一级代批",
+        "description": "第十八批 GU 段第 1182 条 1182-R3（PGM:529「上一级收到后须先催办原审批人，用什么方式催办不限；催办后原审批人仍不处理的，上一级可以在系统中选择「催办不成功，代批」，选择时须写明是用什么方式催办的（电话、内部通讯系统、微信等），不写明不能代批，写明后由上一级代为批准或驳回，申请人与直接受益人仍不得审批与自己相关的申请」）：把结论转给原来的办理方法，本人回避、准入闸、状态核对与错误码都照原方法。单据没有升级给当前账号的 403 ESCALATED_APPROVAL_NOT_YOURS（最高权限除外，在幂等之前判）；待办不存在 404 ESCALATED_APPROVAL_NOT_FOUND；已处理 409 ESCALATED_APPROVAL_ALREADY_HANDLED。代批须勾选催过的原审批人 urged_user_ids 并写明催办方式 urge_method，两样须同时有，否则 400 URGE_METHOD_REQUIRED；最高权限自己办的、除本人外没有别的原审批人的可以都不填。催过的人不在原审批人之中、催办方式超过 200 字、结论不是 approve 或 reject、只有批准的类型选驳回、只认最高权限本人批的类型，一律 400 VALIDATION_FAILED。当前账号没有原办理权限码也能办，但放行只在这一次办理之内、只对这张单的权限码、项目与商户有效。催过的人与催办方式记在待办与留痕里，办理意见记在留痕里；初始密码不进待办、留痕与幂等记录。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "governance.escalated_approval.decided",
+        "x-audit-event-failure": "governance.escalated_approval.decide_failed",
+        "x-failure-codes": [
+          "ESCALATED_APPROVAL_NOT_FOUND",
+          "ESCALATED_APPROVAL_NOT_YOURS",
+          "ESCALATED_APPROVAL_ALREADY_HANDLED",
+          "URGE_METHOD_REQUIRED",
+          "VALIDATION_FAILED"
+        ],
+        "parameters": [
+          {
+            "name": "todo_id",
+            "in": "path",
+            "required": true,
+            "description": "待办编号，取自 listEscalatedApprovals 的 id。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "idempotency_key",
+                  "decision"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；重复提交必须返回同一处理结果。",
+                    "maxLength": 128
+                  },
+                  "decision": {
+                    "type": "string",
+                    "description": "approve 批准、reject 驳回；坏账冻结定金处置的 approve 为原路退回、reject 为没收。",
+                    "enum": [
+                      "approve",
+                      "reject"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "办理意见，记进留痕；「超时待批」页上驳回必填，门票退款、通票安全例外、要货差异处理财务复核、坏账冻结定金处置、游乐团体预订、游乐复开批准时也必填（原办理方法要求，不填 400）。"
+                  },
+                  "urged_user_ids": {
+                    "type": "array",
+                    "description": "催过的原审批人账号编号。",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  },
+                  "urge_method": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "用什么方式催办的（电话、内部通讯系统、微信等）。"
+                  },
+                  "initial_password": {
+                    "type": "string",
+                    "description": "员工注册审批批准时的初始密码（extra_input 为 initial_password 的填）。",
+                    "format": "password"
+                  },
+                  "valid_until": {
+                    "type": "string",
+                    "description": "学生认证批准时的预计毕业日期（extra_input 为 valid_until 的填）。",
+                    "format": "date"
+                  },
+                  "dealer_documents_reviewed": {
+                    "type": "boolean",
+                    "description": "经销商准入批准时确认企业资料、合同、开票资料、银行资料四项已核实通过（extra_input 为 dealer_documents 的填）。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "代批结果。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "description": "待办编号。"
+                            },
+                            "action_type": {
+                              "type": "string",
+                              "description": "审批类型。"
+                            },
+                            "object_id": {
+                              "type": "string",
+                              "description": "被审批的单据编号。"
+                            },
+                            "decision": {
+                              "type": "string",
+                              "description": "approve 批准、reject 驳回。",
+                              "enum": [
+                                "approve",
+                                "reject"
+                              ]
+                            },
+                            "decided_by": {
+                              "type": "string",
+                              "description": "代批人账号编号。"
+                            },
+                            "decided_at": {
+                              "type": "string",
+                              "description": "代批时刻。",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -61266,7 +61783,7 @@
         ],
         "operationId": "reviewStaffLeave",
         "summary": "请假审批(排班主管)",
-        "description": "通过/驳回+批注;通过区间考勤记「请假」;审批留痕。 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.shift.manage 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN；目标没有员工档案的为 CROSS_PROJECT_FORBIDDEN）。 第十八批 BG 段第 261 条 261-B21-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。",
+        "description": "通过/驳回+批注;通过区间考勤记「请假」;审批留痕。第十八批 GU 段第 1027 条 1027-R1（PGM:529「申请人与直接受益人仍不得审批与自己相关的申请」；BSM:1480「请假……主管审批」）：办理人就是申请人本人的 403 SELF_APPROVAL_FORBIDDEN，最高权限除外，这道核对在范围闸之后、幂等之前；申请人自己也批得了这类单的，提交后当轮就列给他的直接上级，见 listEscalatedApprovals。 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.shift.manage 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN；目标没有员工档案的为 CROSS_PROJECT_FORBIDDEN）。 第十八批 BG 段第 261 条 261-B21-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。",
         "x-permission": "staff.shift.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -61433,7 +61950,7 @@
         ],
         "operationId": "revokeStaffLeave",
         "summary": "销假审批(排班主管):批准或驳回员工本人的销假申请",
-        "description": "2026-10-18 裁决：销假=本人申请＋主管批准。只有员工本人已申请销假（revoke_requested）的请假才能办理，未经本人申请的假不得直接销。批准 → 原请假单转「已销假」，审批人与审批意见不变，另记批准人、批准时间与批准说明；事假已计入已定格月份工资的，不回改原单，由工资补差在下一次薪资单冲正并注明来源 leave_revoked（BSM L1481）。驳回 → 回到「已批准」，假仍有效。 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.shift.manage 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN；目标没有员工档案的为 CROSS_PROJECT_FORBIDDEN）。 第十八批 BG 段第 261 条 261-B21-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」），不重复改单、不重复发工资补差。第十八批 ER 段第 790 条（BSM:1480「同一次销假不重复返还」）：批准与驳回只改仍是待销假审批的单子，两位主管同时办时以先提交的为准，后到的 409 LEAVE_REVOKE_ALREADY_HANDLED（这张销假单已由他人处理，请刷新），不改单、不发工资补差。",
+        "description": "2026-10-18 裁决：销假=本人申请＋主管批准。只有员工本人已申请销假（revoke_requested）的请假才能办理，未经本人申请的假不得直接销。批准 → 原请假单转「已销假」，审批人与审批意见不变，另记批准人、批准时间与批准说明；事假已计入已定格月份工资的，不回改原单，由工资补差在下一次薪资单冲正并注明来源 leave_revoked（BSM L1481）。驳回 → 回到「已批准」，假仍有效。 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.shift.manage 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN；目标没有员工档案的为 CROSS_PROJECT_FORBIDDEN）。 第十八批 BG 段第 261 条 261-B21-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」），不重复改单、不重复发工资补差。第十八批 ER 段第 790 条（BSM:1480「同一次销假不重复返还」）：批准与驳回只改仍是待销假审批的单子，两位主管同时办时以先提交的为准，后到的 409 LEAVE_REVOKE_ALREADY_HANDLED（这张销假单已由他人处理，请刷新），不改单、不发工资补差。第十八批 GU 段第 1027 条 1027-R1（PGM:529「申请人与直接受益人仍不得审批与自己相关的申请」；BSM:1480「请假……主管审批」）：办理人就是申请人本人的 403 SELF_APPROVAL_FORBIDDEN，最高权限除外，这道核对在范围闸之后、幂等之前；申请人自己也批得了这类单的，提交后当轮就列给他的直接上级，见 listEscalatedApprovals。",
         "x-failure-codes": [
           "LEAVE_REVOKE_ALREADY_HANDLED"
         ],

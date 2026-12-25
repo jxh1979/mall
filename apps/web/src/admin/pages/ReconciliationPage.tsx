@@ -32,15 +32,25 @@ const stageTime = (value?: string | null) => (value ? new Date(value).toLocaleSt
 // 第十八批 Y 段第 181 条 181-R2（ENUM:191「待识别与待处理两个阶段各自的停留时限为业务参数，按项目可配，出厂默认 1 个工作日，须同时配置上下限」）：
 // 停留时限按项目、按阶段配置，持 finance.reconciliation.policy.manage 才显示。
 const POLICY_PERM = ["finance.reconciliation.policy.manage"];
-const LIMIT_STAGES: Record<string, string> = { pending_identification: "待识别", pending_handling: "待处理" };
+// 第 1121 条 1121-R1（ENUM:202「由渠道限期说明（限期为业务参数，按渠道可配，出厂默认 1 个工作日，须同时配置上下限）」）：十个渠道的说明期限配在同一处，
+// 渠道码与中文名同后端 ReconciliationChannelExplanations、PaymentConfirmationService.channelLabel。
+const CHANNELS: Record<string, string> = { wechat: "微信", alipay: "支付宝", unionpay: "银联", aggregate_pay: "聚合支付", pos: "刷卡",
+  meituan: "美团", dianping: "大众点评", douyin: "抖音", koubei: "口碑", eleme: "饿了么" };
+const LIMIT_STAGES: Record<string, string> = { pending_identification: "待识别", pending_handling: "待处理",
+  ...Object.fromEntries(Object.entries(CHANNELS).map(([code, name]) => [`channel:${code}`, `渠道说明期限（${name}）`])) };
 const EMPTY_LIMIT = { projectId: "", stage: "pending_identification", workingDays: "", minWorkingDays: "", maxWorkingDays: "" };
 type StageLimit = { projectId: string; stage: string; workingDays: number; minWorkingDays?: number | null; maxWorkingDays?: number | null };
 const limitText = (limits: StageLimit[]) => limits.map((item) => `${labelOf(LIMIT_STAGES, item.stage)}：${item.workingDays} 个工作日${item.minWorkingDays == null
   ? "（未配置，按出厂默认）" : `（下限 ${item.minWorkingDays}，上限 ${item.maxWorkingDays}）`}`).join("；");
 
+// 第 1121 条 1121-R2、R3：还没提交复核、说明期限已过、人工录入没有对账单原件（ENUM:202「只能挂为待补凭证」）。
+const beforeReview = (item: ReconciliationDifferenceRow) => item.status === "pending_identification" || item.status === "pending_handling";
+const explanationDue = (item: ReconciliationDifferenceRow) => Boolean(item.explanationDueAt) && Date.parse(item.explanationDueAt!) <= Date.now();
+const statementPending = (item: ReconciliationDifferenceRow) => item.source === "manual" && item.status !== "closed" && !item.evidenceAttachmentIds?.length;
+
 const TEXT = {
   title: "对账差异",
-  description: "查看对账批次和差异、登记差异；差异按待识别、待处理、待复核、已关闭推进：识别写差异原因，处理后填处理结论提交复核，主管复核通过才关闭。平台侧金额由系统取数；第三方侧接入前可人工录入，须同时上传渠道对账单原件。",
+  description: "查看对账批次和差异、登记差异；差异按待识别、待处理、待复核、已关闭推进：识别写差异原因，处理后填处理结论提交复核，主管复核通过才关闭。平台侧金额由系统取数；第三方侧接入前可人工录入，须同时上传渠道对账单原件，没有原件的只能挂为待补凭证。",
   loadFailed: "对账数据读取失败",
   reasonRequired: "提交复核必须填写处理结论。",
   causeRequired: "识别必须填写差异原因。",
@@ -48,7 +58,7 @@ const TEXT = {
   differences: "对账差异",
   unresolved: "未处理",
   amount: "差异金额",
-  reason: "处理结论",
+  reason: "处理结论（关闭原因与依据）",
   attachment: "补充凭证（渠道对账单原件等，支持 PDF、Excel、CSV 原件）",
   finalApprover: "最终审批人（可不填，默认直接上级）",
   submit: "提交复核",
@@ -78,18 +88,29 @@ const TEXT = {
   source: "来源",
   register: "登记差异",
   statement: "渠道对账单原件（支持 PDF、Excel、CSV 原件）",
-  registerRequired: "请选择批次，填写业务单号与第三方侧金额（元，不小于 0），并上传渠道对账单原件。",
+  registerRequired: "请选择批次，填写业务单号与第三方侧金额（元，不小于 0）。",
+  registerHint: "没有原件的只能挂为待补凭证，补上原件或单方认定后才能关闭。",
+  statementPending: "（待补凭证）",
+  explanationChannel: "说明渠道",
+  explanationRequest: "请渠道说明",
+  explanationHint: "从点下这一刻起按该渠道的说明期限计时，同一笔只请一次；请自己联系渠道。",
+  explanationRequestedAt: "请渠道说明时间",
+  explanationDueAt: "渠道说明期限",
+  explanation: "渠道说明",
+  explanationRecord: "登记渠道说明",
+  explanationOverdue: "（渠道逾期未说明）",
+  unilateral: "单方认定（渠道逾期不说明或拿不到原件：核销以平台在线核销记录为准，资金以银行实际到账为准）",
   selected: "选中差异",
   focusClear: "清除筛选，返回全部",
-  limitTitle: "差异停留时限（按项目）",
+  limitTitle: "差异停留与渠道说明时限（按项目）",
   limitProject: "项目编号",
-  limitStage: "阶段",
-  limitDays: "停留时限（工作日）",
+  limitStage: "阶段或渠道",
+  limitDays: "时限（工作日）",
   limitMin: "时限下限（工作日）",
   limitMax: "时限上限（工作日）",
   limitQuery: "查询",
-  limitSave: "保存停留时限",
-  limitHint: "填写项目编号后查询；未配置的阶段按出厂默认 1 个工作日。时限与上下限须同时填写，超时未推进的自动提醒并升级到上一级负责人。",
+  limitSave: "保存时限",
+  limitHint: "填写项目编号后查询；未配置的阶段按出厂默认 1 个工作日。时限与上下限须同时填写，超时未推进的自动提醒并升级到上一级负责人；渠道到期没说明的提醒当前财务负责人。",
   limitProjectRequired: "请填写项目编号",
   escalated: "（已超时升级）",
 };
@@ -130,10 +151,13 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
   const [reason, setReason] = React.useState("");
   const [finalApprover, setFinalApprover] = React.useState("");
   const [ledgerEntry, setLedgerEntry] = React.useState(false);
+  const [unilateral, setUnilateral] = React.useState(false);
+  const [explanationChannel, setExplanationChannel] = React.useState("");
+  const [explanation, setExplanation] = React.useState("");
   const [reviewAttachments, setReviewAttachments] = React.useState<{ id: string; fileName: string }[]>([]);
   const [handling, setHandling] = React.useState(false);
   const [formError, setFormError] = React.useState("");
-  // 180-R2（ENUM:202「渠道接入前的人工录入必须同时上传渠道提供的对账单原件作为凭证」）：「登记差异」表单——来源固定人工录入，未上传原件不能提交。
+  // 180-R2（ENUM:202「渠道接入前的人工录入必须同时上传渠道提供的对账单原件作为凭证……无原件的录入……只能挂为待补凭证」）：「登记差异」表单——来源固定人工录入，没有原件的挂为待补凭证。
   const canRegister = hasPermissions(effectivePermissions, REGISTER_PERM);
   const [registration, setRegistration] = React.useState(EMPTY_REGISTRATION);
   const [statements, setStatements] = React.useState<{ id: string; fileName: string }[]>([]);
@@ -196,6 +220,28 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
   const diffCountKpi = useMetricKpiValue(api, "finance.recon_diff_count", {});
   const diffCountDisplay = diffCountKpi.status === "ready" && diffCountKpi.value !== null ? diffCountKpi.value : differences.length;
 
+  // 1121-R3（ENUM:191「长期无法取得渠道凭证或渠道逾期不说明的差异……单方认定后关闭」）：过了说明期限，渠道没说明或仍没有原件的才出「单方认定」。
+  const canUnilateral = selected !== undefined && explanationDue(selected)
+    && (!selected.channelExplanation || (!selected.evidenceAttachmentIds?.length && reviewAttachments.length === 0));
+
+  // 1121-R2：请渠道说明、登记渠道说明。
+  async function submitExplanation(path: string, body: Record<string, string>, action: "reconciliation_explanation_requested" | "reconciliation_explanation_recorded") {
+    setHandling(true);
+    setFormError("");
+    setGlobalError(null);
+    try {
+      const saved = await api.post<ReconciliationDifferenceRow>(path, body);
+      setActionResult({ action, differenceId: saved.id, status: saved.status });
+      setExplanationChannel("");
+      setExplanation("");
+      await reload();
+    } catch (submitError) {
+      setFormError(submitError instanceof Error ? submitError.message : String(submitError));
+    } finally {
+      setHandling(false);
+    }
+  }
+
   // 181-R1：识别（待识别 → 待处理），写差异原因。
   async function identify() {
     if (!selected) return;
@@ -220,7 +266,7 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
     }
   }
 
-  // 181-R1：提交复核（待处理 → 待复核），复核通过才关闭；人工录入没有原件的后端拒收，在这里补上原件再提交。
+  // 181-R1：提交复核（待处理 → 待复核），复核通过才关闭；人工录入没有原件的后端拒收，在这里补上原件或勾选单方认定再提交。
   async function submitReview() {
     if (!selected) return;
     if (!reason.trim()) {
@@ -236,11 +282,13 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
         evidenceAttachmentIds: reviewAttachments.map((item) => item.id),
         finalApproverId: finalApprover.trim() || undefined,
         ledgerEntry,
+        unilateral: canUnilateral && unilateral,
       });
       setActionResult({ action: "reconciliation_difference_review_submitted", differenceId: selected.id, status: saved.status, reviewId: saved.reviewId });
       setReason("");
       setFinalApprover("");
       setLedgerEntry(false);
+      setUnilateral(false);
       setReviewAttachments([]);
       await reload();
     } catch (submitError) {
@@ -263,7 +311,7 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
     }
   }
 
-  // 登记差异：对账单原件上传后才能提交登记。
+  // 登记差异：上传对账单原件。
   async function uploadStatements(files: FileList | null) {
     if (!files?.length || registering) return;
     setRegistering(true);
@@ -293,7 +341,7 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
   async function submitRegistration() {
     const actualAmountCent = Math.round(Number(registration.actualYuan) * 100);
     if (!registration.batchId || !registration.businessRef.trim() || !registration.actualYuan.trim()
-      || !Number.isFinite(actualAmountCent) || actualAmountCent < 0 || statements.length === 0) {
+      || !Number.isFinite(actualAmountCent) || actualAmountCent < 0) {
       setRegisterError(TEXT.registerRequired);
       return;
     }
@@ -385,6 +433,11 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
         { label: TEXT.responsible, value: item.responsibleUserId ?? "-" },
         { label: TEXT.stageEnteredAt, value: stageTime(item.stageEnteredAt) },
         { label: TEXT.cause, value: item.identifiedCause ?? "-" },
+        { label: TEXT.explanationChannel, value: labelOf(CHANNELS, item.explanationChannel ?? undefined) },
+        { label: TEXT.explanationRequestedAt, value: cnDate(item.explanationRequestedAt) },
+        { label: TEXT.explanationDueAt, value: cnDate(item.explanationDueAt) },
+        { label: TEXT.explanation, value: item.channelExplanation ?? "-" },
+        { label: TEXT.reason, value: item.closeReason ?? "-" },
         { label: TEXT.ledgerEntryField, value: item.ledgerEntry ? "是" : "否" },
         { label: TEXT.postedItem, value: item.postedArApItemId ?? "-" },
       ],
@@ -421,7 +474,8 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
       <label>{TEXT.actual}（元）<input data-testid="reconciliation-register-actual" inputMode="decimal" value={registration.actualYuan} onChange={(event) => setRegistration({ ...registration, actualYuan: event.target.value })} /></label>
       <label>{TEXT.statement}<input type="file" multiple accept={STATEMENT_ACCEPT} data-testid="reconciliation-register-statement" disabled={registering} onChange={(event) => { void uploadStatements(event.target.files); event.target.value = ""; }} /></label>
       <ul>{statements.map((item) => <li key={item.id}>{item.fileName}</li>)}</ul>
-      <button type="button" data-testid="reconciliation-register-submit" disabled={registering || statements.length === 0} onClick={() => void submitRegistration()}>{TEXT.register}</button>
+      <button type="button" data-testid="reconciliation-register-submit" disabled={registering} onClick={() => void submitRegistration()}>{TEXT.register}</button>
+      <span className="admin-muted-action">{TEXT.registerHint}</span>
       {registerError ? <div data-testid="reconciliation-register-error" className="admin-inline-error">{registerError}</div> : null}
     </div>
   ) : null;
@@ -437,6 +491,25 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
           <button type="button" data-testid="reconciliation-identify-submit" disabled={handling} onClick={() => void identify()}>{TEXT.identify}</button>
         </div>
       ) : null}
+      {/* 1121-R2（ENUM:202「由渠道限期说明」）：还没提交复核的差异，没请过的出「请渠道说明」，请过的出「登记渠道说明」。 */}
+      {canResolve && selected && beforeReview(selected) ? (selected.explanationRequestedAt ? (
+        <div className="admin-form-grid" data-testid="reconciliation-explanation-form">
+          <span className="admin-muted-action">{`已请${labelOf(CHANNELS, selected.explanationChannel ?? undefined)}说明，期限 ${cnDate(selected.explanationDueAt)}`}</span>
+          <label>{TEXT.explanation}<input data-testid="reconciliation-explanation-text" value={explanation} onChange={(event) => setExplanation(event.target.value)} /></label>
+          <button type="button" data-testid="reconciliation-explanation-record" disabled={handling || !explanation.trim()} onClick={() => void submitExplanation(
+            `/api/v1/finance/reconciliation/differences/${selected.id}/channel-explanation`, { explanation: explanation.trim() }, "reconciliation_explanation_recorded")}>{TEXT.explanationRecord}</button>
+        </div>
+      ) : (
+        <div className="admin-form-grid" data-testid="reconciliation-explanation-request-form">
+          <label>{TEXT.explanationChannel}<select data-testid="reconciliation-explanation-channel" value={explanationChannel} onChange={(event) => setExplanationChannel(event.target.value)}>
+            <option value="">请选择</option>
+            {Object.entries(CHANNELS).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select></label>
+          <button type="button" data-testid="reconciliation-explanation-request" disabled={handling || !explanationChannel} onClick={() => void submitExplanation(
+            `/api/v1/finance/reconciliation/differences/${selected.id}/channel-explanation-request`, { channel: explanationChannel }, "reconciliation_explanation_requested")}>{TEXT.explanationRequest}</button>
+          <span className="admin-muted-action">{TEXT.explanationHint}</span>
+        </div>
+      )) : null}
       {canResolve && selected?.status === "pending_handling" ? (
         <div className="admin-form-grid" data-testid="reconciliation-review-form">
           <label>{TEXT.reason}<input data-testid="reconciliation-review-reason" value={reason} onChange={(event) => setReason(event.target.value)} /></label>
@@ -444,6 +517,7 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
           <ul data-testid="reconciliation-review-attachments">{reviewAttachments.map((item) => <li key={item.id}>{item.fileName}</li>)}</ul>
           <label>{TEXT.finalApprover}<input data-testid="reconciliation-review-final-approver" value={finalApprover} onChange={(event) => setFinalApprover(event.target.value)} /></label>
           <label><input type="checkbox" data-testid="reconciliation-review-ledger-entry" checked={ledgerEntry} onChange={(event) => setLedgerEntry(event.target.checked)} />{TEXT.ledgerEntry}</label>
+          {canUnilateral ? <label><input type="checkbox" data-testid="reconciliation-review-unilateral" checked={unilateral} onChange={(event) => setUnilateral(event.target.checked)} />{TEXT.unilateral}</label> : null}
           <button type="button" data-testid="reconciliation-review-submit" disabled={handling} onClick={() => void submitReview()}>{TEXT.submit}</button>
         </div>
       ) : null}
@@ -461,7 +535,7 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
       <div className="admin-table-scroll">
         <table className="admin-table" data-testid="reconciliation-differences-table">
           <thead><tr><th>{TEXT.selected}</th><th>{TEXT.differenceNo}</th><th>{TEXT.businessDate}</th><th>{TEXT.differenceType}</th><th>{TEXT.businessRef}</th><th>{TEXT.expected}</th><th>{TEXT.actual}</th><th>{TEXT.diff}</th><th>{TEXT.source}</th><th>{TEXT.status}</th><th>{TEXT.responsible}</th><th>{TEXT.stageEnteredAt}</th><th>详情</th></tr></thead>
-          <tbody>{pagedDifferences.pageRows.map((item) => <tr key={item.id} className="admin-row-clickable" tabIndex={0} data-testid={`reconciliation-difference-row-${item.id}`} onClick={() => openDifferenceDetail(item)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDifferenceDetail(item); } }}><td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择此对账差异 ${item.id}`} data-testid={`reconciliation-select-${item.id}`} checked={(selected?.id ?? "") === item.id} onChange={() => setSelectedId(item.id)} /></td><td>{item.id}</td><td>{businessDateOf(item)}</td><td>{labelOf(DIFFERENCE_TYPES, item.differenceType)}</td><td>{item.businessRef ?? "-"}</td><td>{formatAmount(item.expectedAmountCent)}</td><td>{formatAmount(item.actualAmountCent)}</td><td>{formatAmount(item.amountCent)}</td><td>{labelOf(SOURCES, item.source)}</td><td>{formatBusinessStatus(item.status)}{item.stageEscalatedAt ? TEXT.escalated : ""}</td><td>{item.responsibleUserId ?? "-"}</td><td>{stageTime(item.stageEnteredAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看对账差异详情" onClick={(event) => { event.stopPropagation(); openDifferenceDetail(item); }}>查看详情</button></td></tr>)}</tbody>
+          <tbody>{pagedDifferences.pageRows.map((item) => <tr key={item.id} className="admin-row-clickable" tabIndex={0} data-testid={`reconciliation-difference-row-${item.id}`} onClick={() => openDifferenceDetail(item)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDifferenceDetail(item); } }}><td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择此对账差异 ${item.id}`} data-testid={`reconciliation-select-${item.id}`} checked={(selected?.id ?? "") === item.id} onChange={() => setSelectedId(item.id)} /></td><td>{item.id}</td><td>{businessDateOf(item)}</td><td>{labelOf(DIFFERENCE_TYPES, item.differenceType)}</td><td>{item.businessRef ?? "-"}</td><td>{formatAmount(item.expectedAmountCent)}</td><td>{formatAmount(item.actualAmountCent)}</td><td>{formatAmount(item.amountCent)}</td><td>{labelOf(SOURCES, item.source)}</td><td>{formatBusinessStatus(item.status)}{item.stageEscalatedAt ? TEXT.escalated : ""}{statementPending(item) ? TEXT.statementPending : ""}{beforeReview(item) && explanationDue(item) && !item.channelExplanation ? TEXT.explanationOverdue : ""}</td><td>{item.responsibleUserId ?? "-"}</td><td>{stageTime(item.stageEnteredAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看对账差异详情" onClick={(event) => { event.stopPropagation(); openDifferenceDetail(item); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="reconciliation-differences-pager" page={pagedDifferences.page} pageCount={pagedDifferences.pageCount} total={pagedDifferences.total} onPrev={pagedDifferences.prev} onNext={pagedDifferences.next} />
       </div>
@@ -473,7 +547,7 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
       {/* P0-E 对账旁路手填封堵：把「金额只能系统取数」写在页面上，避免有人再去找手填入口。 */}
       <div className="admin-state" data-testid="reconciliation-no-manual-notice">
-        对账金额口径：平台侧金额<strong>由系统取数</strong>；第三方侧接入前可人工录入，须同时上传渠道对账单原件。
+        对账金额口径：平台侧金额<strong>由系统取数</strong>；第三方侧接入前可人工录入，须同时上传渠道对账单原件，没有原件的只能挂为待补凭证。
       </div>
       <AdminDataState loading={loading} error={error} empty={batches.length === 0 && differences.length === 0} onRetry={reload}>
         {kpiFocus ? (

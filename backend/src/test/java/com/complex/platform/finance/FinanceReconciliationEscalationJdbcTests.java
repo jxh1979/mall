@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -140,6 +140,28 @@ class FinanceReconciliationEscalationJdbcTests {
         assertThat(row.get("responsible_user_id")).isEqualTo(financeId);
         assertThat(row.get("identify_escalated_at")).isNull();
         assertThat(notices(financeId, diff)).isZero();
+    }
+
+    /**
+     * 第 1121 条 1121-R1（ENUM:202「由渠道限期说明（限期为业务参数，按渠道可配，出厂默认 1 个工作日，须同时配置上下限）」）：十个渠道的说明期限跟在两阶段后面，
+     * 未配置的按 1 个工作日、上下限为空；按渠道保存后读回；清单外的渠道 400，别的项目账号 403。
+     */
+    @Test
+    void channelExplanationLimitsAreConfiguredPerChannel() throws Exception {
+        putLimit(admin, project, "channel:meituan", 2, 1, 5, "meituan").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.working_days").value(2));
+        String body = mockMvc.perform(get("/api/v1/finance/reconciliation/stage-limits").param("project_id", project).with(admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(body, "$.data[*].stage")).containsExactly("pending_identification", "pending_handling",
+                "channel:wechat", "channel:alipay", "channel:unionpay", "channel:aggregate_pay", "channel:pos",
+                "channel:meituan", "channel:dianping", "channel:douyin", "channel:koubei", "channel:eleme");
+        assertThat(JsonPath.<List<Integer>>read(body, "$.data[*].working_days")).containsExactly(1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1);
+        assertThat(JsonPath.<List<Object>>read(body, "$.data[?(@.min_working_days == 1 && @.max_working_days == 5)].stage"))
+                .containsExactly("channel:meituan");
+        putLimit(admin, project, "channel:cash", 2, 1, 5, "cash").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        putLimit(otherAdmin, project, "channel:meituan", 3, 1, 5, "other-channel").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
     }
 
     /** ③ 时限 0、时限不在上下限内、只填时限不填上下限 → 400。 */

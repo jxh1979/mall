@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.44
+// 文件版本：V0.45
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -960,7 +960,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                        d.responsible_user_id, d.stage_entered_at, d.identified_cause, d.review_id,
                        CASE d.status WHEN 'pending_identification' THEN d.identify_escalated_at
                                      WHEN 'pending_handling' THEN d.handle_escalated_at END AS stage_escalated_at,
-                       d.ledger_entry,
+                       d.ledger_entry, d.explanation_channel, d.explanation_requested_at, d.explanation_due_at, d.channel_explanation, d.close_reason,
                        (SELECT a.id FROM ar_ap_items a
                          WHERE a.source_type = 'reconciliation_difference' AND a.source_id = d.id
                            AND a.origin_item_id IS NULL) AS posted_ar_ap_item_id
@@ -1011,7 +1011,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                        responsible_user_id, stage_entered_at, identified_cause, review_id,
                        CASE status WHEN 'pending_identification' THEN identify_escalated_at
                                    WHEN 'pending_handling' THEN handle_escalated_at END AS stage_escalated_at,
-                       ledger_entry,
+                       ledger_entry, explanation_channel, explanation_requested_at, explanation_due_at, channel_explanation, close_reason,
                        (SELECT a.id FROM ar_ap_items a
                          WHERE a.source_type = 'reconciliation_difference' AND a.source_id = d.id
                            AND a.origin_item_id IS NULL) AS posted_ar_ap_item_id
@@ -2804,7 +2804,12 @@ class JdbcFinanceRepository implements FinanceRepository {
                 resultSet.getString("review_id"),
                 nullableInstant(resultSet, "stage_escalated_at"),
                 resultSet.getBoolean("ledger_entry"),
-                resultSet.getString("posted_ar_ap_item_id")
+                resultSet.getString("posted_ar_ap_item_id"),
+                resultSet.getString("explanation_channel"),
+                nullableInstant(resultSet, "explanation_requested_at"),
+                nullableInstant(resultSet, "explanation_due_at"),
+                resultSet.getString("channel_explanation"),
+                resultSet.getString("close_reason")
         );
     }
 

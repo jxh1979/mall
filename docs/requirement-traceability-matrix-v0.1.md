@@ -251,7 +251,7 @@
 | REQ-114 | **合同退租结算状态列宽与默认值修复：5 态 CHECK 不再被旧列宽/默认值卡死** | contract-lifecycle PRD（既有合同域）；迁移 `V171__contract_settlement_status_widen.sql` | 已覆盖（V171 已落地） | V163 已把 `contract_settlements.status` 收口为 `pending_settlement/deposit_offsetting/arrears_collecting/settled/disputed`，V171 将列宽扩为 `VARCHAR(32)` 并把默认值改为 `pending_settlement`，修复旧 `VARCHAR(16)` 与默认 `in_progress` 违反 CHECK 的真实插入漏洞。无新增端点/UI/权限。 |
 | REQ-115 | **招商前链：线索、意向、品牌库、签约转商户** | 业务 HTML「招商租赁与合同履约」；leasing-acquisition PRD；UI `ADM-LEAS-001..004` / `UI-ADM-LEAS-001..004`；E2E `AC-LEAS-01` | 已覆盖（P0 文档矩阵补齐） | 端点：`/api/v1/leasing/leads`、`/api/v1/leasing/intents`、`/api/v1/leasing/brands`、`/api/v1/leasing/follow-ups`、`POST /api/v1/leasing/intents/{intent_id}/sign`。验收底线：签约后生成正式商户、四类主体默认绑定和合同草稿；重复签约幂等。 |
 | REQ-116 | **合同全生命周期 UI 与端到端验收：起草、统一审批模型审批（主线＋平行相关部门线）、生效、变更、退租结算、账单** | 业务 HTML「合同和准入」「招商租赁与合同履约」；UI `ADM-CONT-001` / `UI-ADM-GOV-004`；E2E `AC-CON-01`、`AC-CON-02` | 已覆盖（P0 文档矩阵补齐） | 端点：`POST /api/v1/contracts`、`/submit`、`/approve`、`/activate`、`/changes`、`/settle`、`/settlements/{settlement_id}/documents-check`、`/period-bills`、`GET /api/v1/contracts/eviction-line`。验收底线：主线与各平行相关部门线全部通过后才可生效；变更走审批链；账单进入应收应付台账；欠费到清退线的商户列在工作台并每天提醒，由人发起提前终止（第十八批 GS 段第 1119 条）。 |
-| REQ-117 | **对账差异正式关闭：关闭原因、幂等、证据附件、关闭后不可无痕改写** | 业务 HTML「财务对账」；UI `ADM-FIN-002` / `UI-ADM-FIN-002`；E2E `AC-FIN-07`；OpenAPI `POST /api/v1/finance/reconciliation/differences/{difference_id}/close` | 已覆盖（P0 OpenAPI 与矩阵补齐） | 请求体最小字段：`idempotency_key`、`close_reason`、`evidence_attachment_ids`。响应沿用 `Success` / `Error`；关闭事件为 `finance.reconciliation.difference_closed`。 |
+| REQ-117 | **对账差异正式关闭：关闭原因、幂等、证据附件、关闭后不可无痕改写** | 业务 HTML「财务对账」；UI `ADM-FIN-002` / `UI-ADM-FIN-002`；E2E `AC-FIN-07`；OpenAPI `POST /api/v1/finance/reconciliation/differences/{difference_id}/close` | 已覆盖（P0 OpenAPI 与矩阵补齐） | 请求体最小字段：`idempotency_key`、`close_reason`、`evidence_attachment_ids`。响应沿用 `Success` / `Error`；关闭事件为 `finance.reconciliation.difference_closed`。拿不到渠道对账单原件或渠道逾期不说明的，经复核后单方认定关闭（请求 `unilateral`；`requestFinanceReconciliationExplanation`、`recordFinanceReconciliationExplanation`，第十八批 GU 段第 1121 条）。 |
 
 ## 十三、第三方接入（original §16）
 
@@ -333,3 +333,4 @@
 | 2026-12-25 | 改 | REQ-105 | 营业额抽成的出账接口改为合同页两个，按规则单独出账的接口已删；不改覆盖结论 | ENUM:257；待开发清单第 1243 条 |
 | 2026-12-25 | 改 | REQ-32 | 存酒侧补现状：作废不分价值高低都要双证据加主管复核；不改覆盖结论 | BSM:1197；规矩 119；待开发清单第 1217 条 |
 | 2026-12-25 | 改 | REQ-116 | 补到清退线的商户名单接口与验收底线；不改覆盖结论 | BSM:1348；待开发清单第 1119 条 |
+| 2026-12-25 | 改 | REQ-117 | 补请渠道说明、登记说明与单方认定；不改覆盖结论 | ENUM:191；ENUM:202；待开发清单第 1121 条 |

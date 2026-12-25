@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.42
+// 文件版本：V0.43
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -2058,6 +2058,11 @@ public class StaffService {
             StaffLeaveRequestRecord current = repository.findLeaveById(id)
                     .orElseThrow(() -> ApiException.notFound("LEAVE_NOT_FOUND", "请假申请不存在或已被删除"));
             requireUserInScope(current.userId(), reach);
+            // 第十八批 GU 段 1027-R1（PGM:529「申请人与直接受益人仍不得审批与自己相关的申请」；最高权限除外）
+            var actor = authorizationService.currentActor();
+            if (actor.id().equals(current.userId()) && !authorizationService.isMasterAuthority(actor)) {
+                throw ApiException.forbidden("SELF_APPROVAL_FORBIDDEN", "不能审批自己的请假，须由上一级审批");
+            }
             // 第十八批 BG 段第 261 条 261-B21-R1（PGM:528⑤、PGM:303）：范围闸在幂等之前；状态闸、写回与成功留痕在幂等层里，同一请求编号重发返回首次审批结果。
             return idempotencyService.execute("reviewStaffLeave:" + id, request.idempotencyKey(), request,
                     () -> doReviewLeave(id, request), StaffLeaveRequestRecord.class);
@@ -2145,6 +2150,10 @@ public class StaffService {
             StaffLeaveRequestRecord current = repository.findLeaveById(id)
                     .orElseThrow(() -> ApiException.notFound("LEAVE_NOT_FOUND", "请假申请不存在或已被删除"));
             requireUserInScope(current.userId(), reach);
+            var actor = authorizationService.currentActor(); // 1027-R1，同 reviewLeave
+            if (actor.id().equals(current.userId()) && !authorizationService.isMasterAuthority(actor)) {
+                throw ApiException.forbidden("SELF_APPROVAL_FORBIDDEN", "不能审批自己的销假，须由上一级审批");
+            }
             // 261-B21-R1：同上，销假审批同一请求编号重发返回首次审批结果，不重复改单、不重复发补差事件。
             return idempotencyService.execute("revokeStaffLeave:" + id, request.idempotencyKey(), request,
                     () -> doRevokeLeave(id, request), StaffLeaveRequestRecord.class);
