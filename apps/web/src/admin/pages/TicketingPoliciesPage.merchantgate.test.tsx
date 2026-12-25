@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,9 @@ import type { AdminApiClient, AdminPageProps, AdminUser, EffectivePermissionsSta
 //   商户账号（含派驻期内人员）看得到含本店权益的通票，但只能办本店的单一酒吧门票：通票的写按钮灰并写明谁能办，配价、配组合的票种下拉只列本店票。
 //   认谁是商户账号以 GET /ticketing/pricing-scope 的 merchant_id 为准（派驻人员的登录信息里没有商户号）；adminClient 已 snake→camel，此处直接给 camelCase。
 const HINT = "商户账号只能办理本店的单一酒吧门票；通票由娱乐平台公司等主管公司办理";
+// 1215-R3（BSM:791「租赁经营的为承租老板，由其自行定价，平台不干预」；规矩 36、118）：没有商户号、又定不了价的人办不了别家酒吧的门票。
+const BAR_HINT = "单一酒吧门票由本店办理；租赁店以外，娱乐平台公司也可以办理";
+const PRICING_HINT = "单一酒吧门票的票价由本店老板改：有主理人的是主理人，租赁的是承租老板，自营的是指定的门店负责人；租赁店以外，娱乐平台公司也可以改";
 const ALL: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 const PRINCIPAL: AdminUser = { id: "u-principal", username: "principal", accountType: "merchant", merchantId: "m-bar-1" };
 const DISPATCHED: AdminUser = { id: "u-dispatched", username: "dispatched", accountType: "staff", merchantId: null };
@@ -22,6 +25,8 @@ const TICKETS = [
   { id: "tt-pass-draft", ticketName: "筹备通票", barId: null, ...TICKET, status: "draft" },
   { id: "tt-pass-arch", ticketName: "旧通票", barId: null, ...TICKET, ...ARCHIVED },
   { id: "tt-own-archived", ticketName: "一号吧旧门票", barId: "m-bar-1", ...TICKET, ...ARCHIVED },
+  { id: "tt-lease", ticketName: "租赁吧门票", barId: "m-bar-2", ...TICKET },
+  { id: "tt-lease-draft", ticketName: "租赁吧筹备票", barId: "m-bar-2", ...TICKET, status: "draft" },
 ];
 const RULE = { variantType: "student", priceMode: "derive_from_calendar_price", discountRate: 80, weekdayPriceCent: null, status: "active", deleteStatus: "none" };
 const RULES = [
@@ -95,6 +100,49 @@ describe("TicketingPoliciesPage 第十八批 EN 段 688-R1 商户账号办不了
     expect(write).not.toHaveBeenCalled();
   });
 
+  it("娱乐平台公司的人：租赁店的票改价、上架、存档、售卖设置、申请可退、组合配置、最低赠酒杯数、绑定权益全灰并写明谁能办、点了不发请求；其余酒吧的票和通票照常可点", async () => {
+    const { write } = open({ id: "u-ent", username: "ent", accountType: "staff", merchantId: null }, { allBars: false, barIds: ["m-bar-1"], merchantId: null });
+    await waitFor(() => expect((screen.queryByTestId("ticket-type-archive-tt-lease") as HTMLButtonElement | null)?.disabled).toBe(true));
+    for (const key of ["ticket-type-archive", "ticket-type-sale-settings", "ticket-refundable-request"]) {
+      expect(button(`${key}-tt-lease`).disabled).toBe(true);
+      expect(button(`${key}-tt-lease`).getAttribute("title")).toBe(BAR_HINT);
+      fireEvent.click(button(`${key}-tt-lease`));
+      expect(button(`${key}-tt-own`).disabled).toBe(false);
+      expect(button(`${key}-tt-pass`).disabled).toBe(false);
+    }
+    for (const item of ["ticket-type-publish-tt-lease-draft", "ticket-type-archive-tt-lease-draft"]) {
+      expect(await menuItem("ticket-type-actions-tt-lease-draft", item)).toEqual({ disabled: true, title: BAR_HINT });
+      fireEvent.click(screen.getByTestId(item));
+    }
+    fireEvent.change(screen.getByTestId("combo-ticket-select"), { target: { value: "tt-lease" } });
+    await waitFor(() => expect(button("combo-pricing-save").disabled).toBe(true));
+    expect(button("combo-pricing-save").getAttribute("title")).toBe(PRICING_HINT);
+    const bindTicket = within(screen.getByTestId("ticket-bind-form")).getByLabelText("票种");
+    fireEvent.change(bindTicket, { target: { value: "tt-lease" } });
+    // 组合配置逐条先建权益模板再绑定，点了才被拒会留下没人用的模板。
+    const writes = ["combo-submit", "combo-gift-floor-save", "ticket-bind-submit"];
+    for (const key of writes) {
+      await waitFor(() => expect(button(key).disabled).toBe(true));
+      expect(button(key).getAttribute("title")).toBe(BAR_HINT);
+      fireEvent.click(button(key));
+    }
+    for (const ticket of ["tt-own", "tt-pass"]) {
+      fireEvent.change(screen.getByTestId("combo-ticket-select"), { target: { value: ticket } });
+      fireEvent.change(bindTicket, { target: { value: ticket } });
+      for (const key of ["combo-pricing-save", ...writes]) await waitFor(() => expect(button(key).disabled).toBe(false));
+    }
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("店长：本店票改价灰并写明，上架、存档照常可点", async () => {
+    open({ ...PRINCIPAL, id: "u-clerk" }, { allBars: false, barIds: [], merchantId: "m-bar-1" });
+    await waitFor(() => expect(options(screen.getByTestId("combo-ticket-select"))).toEqual(["tt-own"]));
+    fireEvent.change(screen.getByTestId("combo-ticket-select"), { target: { value: "tt-own" } });
+    await waitFor(() => expect(button("combo-pricing-save").disabled).toBe(true));
+    expect(button("combo-pricing-save").getAttribute("title")).toBe(PRICING_HINT);
+    expect(button("ticket-type-archive-tt-own").disabled).toBe(false);
+  });
+
   it("商户账号：组合配置、通票组装、派生价三处票种下拉只列本店票；没选票种时新建派生价不灰", async () => {
     open(PRINCIPAL, { allBars: false, barIds: ["m-bar-1"], merchantId: "m-bar-1" });
     await waitFor(() => expect(options(screen.getByTestId("combo-ticket-select"))).toEqual(["tt-own"]));
@@ -125,8 +173,9 @@ describe("TicketingPoliciesPage 第十八批 EN 段 688-R1 商户账号办不了
     await new Promise((resolve) => setTimeout(resolve, 0));
     for (const key of ["ticket-type-archive", "ticket-type-sale-settings", "ticket-refundable-request"]) {
       expect(button(`${key}-tt-pass`).disabled).toBe(false);
+      expect(button(`${key}-tt-lease`).disabled).toBe(false);
     }
     expect(button("price-rule-archive-pr-pass").disabled).toBe(false);
-    for (const select of ticketSelects()) expect(options(select)).toEqual(["tt-own", "tt-pass", "tt-pass-draft"]);
+    for (const select of ticketSelects()) expect(options(select)).toEqual(["tt-own", "tt-pass", "tt-pass-draft", "tt-lease", "tt-lease-draft"]);
   });
 });

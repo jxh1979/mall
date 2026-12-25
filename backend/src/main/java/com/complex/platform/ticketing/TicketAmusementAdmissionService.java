@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.amusement.AmusementBusinessDayService.Window;
 import com.complex.platform.amusement.AmusementEntitlementGateway.Consumption;
@@ -23,6 +23,9 @@ public class TicketAmusementAdmissionService {
     private final TicketingRepository repository;
     private final com.complex.platform.access.AuthorizationService authorization;
     private final ObjectProvider<TicketVerificationService> verifications;
+    // 第 1238 条：全园故障补偿行、办过到场登记延期的人份不受同票首场次约束。
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    TicketFaultExtensions faultExtensions;
 
     public TicketAmusementAdmissionService(JdbcTemplate jdbc, TicketingRepository repository,
             ObjectProvider<TicketVerificationService> verifications,
@@ -131,7 +134,8 @@ public class TicketAmusementAdmissionService {
         if(entitlement.parentTicketId()==null) return;
         var parent=repository.findTicketInstanceById(entitlement.parentTicketId()).orElseThrow();
         // 1138-R4：同单按多人票价凑的同伴已在别的营业日入场，本张还没人入场。
-        if(parent.firstUsedAt()==null && parent.firstSessionKey()!=null && !parent.firstSessionKey().equals(window.businessDate().toString()))
+        if(parent.firstUsedAt()==null && parent.firstSessionKey()!=null && !parent.firstSessionKey().equals(window.businessDate().toString())
+                && !TicketFaultExtensions.freeOfFirstSession(faultExtensions,entitlement))
             throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN",TicketVerificationService.CROSS_SESSION_MESSAGE);
         if(parent.numPeople()<=1) return;
         var first=jdbc.query("""
@@ -141,7 +145,8 @@ public class TicketAmusementAdmissionService {
             """,(rs,n)->new Window(rs.getString(1),null,null,rs.getTimestamp(2).toInstant(),
                     rs.getTimestamp(3).toInstant()),parent.id());
         if(!first.isEmpty() && (!window.complexId().equals(first.getFirst().complexId())
-                || at.isBefore(first.getFirst().startAt()) || !at.isBefore(first.getFirst().endAt())))
+                || at.isBefore(first.getFirst().startAt()) || !at.isBefore(first.getFirst().endAt()))
+                && !TicketFaultExtensions.freeOfFirstSession(faultExtensions,entitlement))
             throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN",
                     "多人票各人份额必须在同一营业日内使用，不能跨营业日");
     }

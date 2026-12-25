@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,7 @@ import type { AdminApiClient, AdminPageProps, AdminUser, EffectivePermissionsSta
 // 第十八批 DL 段 JDL-24（规矩 36 同类推出：系统事先知道必被拒的先变灰并写明该走哪条路；第 615 条、规矩 57）：页面读 GET /api/v1/ticketing/pricing-scope
 //   （getTicketPricingScope；adminClient 已 snake→camel，此处直接 mock api.get 给 camelCase），单一酒吧门票本人定不了价的，建票提交、改价、新建派生价、
 //   派生价存档／取消存档／申请删除、动态价新建提交与发布、已存档内容页恢复派生价一律变灰并写明谁能办；通票与读不到范围时照旧。
-const HINT = "单一酒吧门票的定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理";
+const HINT = "单一酒吧门票的票价由本店老板改：有主理人的是主理人，租赁的是承租老板，自营的是指定的门店负责人；租赁店以外，娱乐平台公司也可以改";
 const ALL: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 // 娱乐平台公司的人：只能给一号吧（域主管公司是本公司）定价。
 const ENT: AdminUser = { id: "u-ent", username: "ent", accountType: "staff", merchantId: null };

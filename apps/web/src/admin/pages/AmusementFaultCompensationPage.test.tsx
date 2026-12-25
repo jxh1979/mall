@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -29,14 +29,14 @@ function listEnvelope(items: unknown[]): Response {
 }
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-function stubFetch(batches: unknown[], sessionBatches: unknown[] = []) {
+function stubFetch(batches: unknown[], sessionBatches: unknown[] = [], items: unknown[] = ITEMS) {
   const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/api/v1/platform/business-entities")) return Promise.resolve(listEnvelope(ENTITIES));
     if (url.includes("/compensation-policies/") && init?.method === "POST") return Promise.resolve(dataEnvelope({ project_id: "prj-1", validity_days: 400, min_days: 30, max_days: 730 }));
     if (url.includes("/compensation-policies/")) return Promise.resolve(dataEnvelope(POLICY));
     if (url.includes("/compensation-batches/") && url.endsWith("/confirm")) return Promise.resolve(dataEnvelope({ id: "b-1", status: "issued" }));
-    if (url.includes("/compensation-batches/") && url.endsWith("/items")) return Promise.resolve(listEnvelope(ITEMS));
+    if (url.includes("/compensation-batches/") && url.endsWith("/items")) return Promise.resolve(listEnvelope(items));
     if (url.includes("/compensation-batches") && init?.method === "POST") return Promise.resolve(dataEnvelope({ id: "b-2", status: "pending_confirmation" }));
     if (url.includes("/compensation-batches?event_type=session_early_end")) return Promise.resolve(listEnvelope(sessionBatches));
     if (url.includes("/compensation-batches")) return Promise.resolve(listEnvelope(batches));
@@ -62,7 +62,7 @@ function bodyOf(fetchMock: ReturnType<typeof vi.fn>, predicate: (url: string, in
 describe("AmusementFaultCompensationPage 全园故障补偿（CG-08b，ENUM「全园故障与补偿通票」）", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // TK-09（2026-10-21 操作员裁决补充第 3 条「没来的一律不延期」）：全园故障补偿只补发故障时已入场的人份，页面不再出现延期计数与文案。
+  // 两岗发放的补偿批次只补发故障时已入场的人份，批次里没有延期计数；没入园的客人当天到场登记延期另成一批（见下一条用例）。
   it("待确认批次：显示快照记录（完整补发）与出厂有效期，不再出现延期计数，另一岗位确认发放调后端", async () => {
     const fetchMock = stubFetch(PENDING);
     const setActionResult = renderPage();
@@ -81,6 +81,21 @@ describe("AmusementFaultCompensationPage 全园故障补偿（CG-08b，ENUM「�
     expect(body.role).toBe("engineering_safety");
     expect(Object.keys(body).sort()).toEqual(["idempotency_key", "role"]);
     await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ 确认岗位: "工程或安全岗位" })));
+  });
+
+  // 第 1214 条（ENUM:148「故障当天本人到场、在手机上完成现场登记的持票客人……没有登记的不延期」）。
+  it("到场登记批次：事件、延期与已取消的记录都是中文，没有确认按钮，页首写明没入园的客人怎么延期", async () => {
+    const extend = { entitlement_id: "ent-x", parent_ticket_id: "tkt-2", customer_id: "cus-2", kind: "extend", share_count: 1, new_valid_to: "2027-12-25T03:00:00Z", compensation_entitlement_ids: [] };
+    stubFetch([{ id: "ab-1", event_type: "arrival_registration", fault_id: "f-1", project_id: "prj-1", status: "issued", reason: "全园故障当天到场登记延期", bearer_company_id: "be_amusement", validity_days: 365, item_count: 2, reissue_count: 0 }],
+      [], [{ ...extend, id: "x-1", slot_index: 1, status: "issued" }, { ...extend, id: "x-2", slot_index: 2, status: "cancelled" }]);
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("compensation-batch-row-ab-1")?.textContent ?? "").toMatch(/^到场登记已发放全园故障当天到场登记延期/));
+    await waitFor(() => expect(screen.getByTestId("compensation-item-kind-x-1").textContent).toBe("到场登记延期"));
+    expect(screen.getByTestId("compensation-item-row-x-2").textContent).toContain("已取消");
+    expect(screen.queryByTestId("compensation-confirm")).toBeNull();
+    const page = screen.getByTestId("amusement-fault-compensation-page").textContent ?? "";
+    expect(page).toContain("没入园的客人，故障当天到场在手机上登记的延期，没登记的按原有效期");
+    expect(page).not.toMatch(/arrival_registration|extend|cancelled|没入场的持票人不延期/);
   });
 
   it("无待确认批次：发起须填原因并从主体列表选择承担主体（只列在用主体），提交主体编号", async () => {

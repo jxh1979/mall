@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,7 +38,7 @@ class GoLiveServiceTests {
         });
         GoLiveService.Overview view = service().overview("综合体1");
 
-        assertThat(view.items()).hasSize(45);
+        assertThat(view.items()).hasSize(46);
         assertThat(view.items().stream().filter(item -> "auto".equals(item.mode()) && !"done".equals(item.status())))
                 .singleElement().satisfies(item -> {
                     assertThat(item.key()).isEqualTo("parking_rates");

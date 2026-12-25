@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { render, screen, waitFor, within } from "@testing-library/react";
 import dayjs from "dayjs";
 import { expect, it, vi } from "vitest";
@@ -32,4 +32,21 @@ it("TK-13 完整补发按人份显示补偿标注与实际补偿有效期，补�
   expect(tag.textContent).toContain(`补偿有效期至 ${dayjs(COMPENSATION_VALID_TO).format("YYYY年M月D日")}`);
   expect(screen.getAllByTestId("ticket-compensation-tag")).toHaveLength(1);
   expect(within(screen.getByTestId("ticket-compensation")).getAllByTestId("ticket-qr-open")).toHaveLength(2);
+});
+
+it("第 1214 条 到场登记延期的行仍在原票里，只加「延期」标注与新有效期", async () => {
+  const service = {
+    listOrders: vi.fn().mockResolvedValue([]),
+    listMyTickets: vi.fn().mockResolvedValue([
+      { ...base, id: "x1", entitlementType: "amusement_pass", status: "active", totalTimes: 1, usedTimes: 0, remainingTimes: 1, validTo: ORIGINAL_VALID_TO, slotIndex: 1 },
+      { ...base, id: "x2", entitlementType: "amusement_pass", status: "active", totalTimes: 1, usedTimes: 0, remainingTimes: 1, validTo: COMPENSATION_VALID_TO, slotIndex: 2, compensationKind: "extend" },
+      { ...base, id: "x3", entitlementType: "bar_drink", status: "active", totalTimes: 1, usedTimes: 0, remainingTimes: 1, validTo: COMPENSATION_VALID_TO, slotIndex: 2, compensationKind: "extend" },
+    ]),
+    listTicketChannels: vi.fn().mockResolvedValue([]),
+  };
+  render(<MyOrdersPage service={service as unknown as CustomerService} />);
+  await waitFor(() => expect(screen.queryAllByTestId("ticket-extension-tag").map((tag) => tag.textContent))
+    .toEqual([`延期（第2人） · 有效期至 ${dayjs(COMPENSATION_VALID_TO).format("YYYY年M月D日")}`]));
+  expect(screen.getByTestId("ticket-item").textContent).toContain("剩余 3/3 次");
+  expect(screen.queryByTestId("ticket-compensation")).toBeNull();
 });

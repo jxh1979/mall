@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
@@ -109,6 +109,23 @@ public class SensitiveLocationGuard {
         }
         audit(operationCode, nearest.projectId(), "out_of_range", latitude, longitude, nearestDistance, nearest.radiusMeters());
         throw ApiException.forbidden("SENSITIVE_OPERATION_OUT_OF_RANGE", "操作设备不在本项目授权范围内，只能查看");
+    }
+
+    /**
+     * 第 1214 条（ENUM:148「登记时系统核对手机定位在综合体范围内」）：客人故障当天到场登记用。与员工闸不同——没配授权范围不放行，报错写给客人看，
+     * 通过和拒绝都不保存坐标。
+     */
+    public void requireCustomerInside(String projectId, Double latitude, Double longitude) {
+        SensitiveOperationRangeRecord range = projectId == null ? null : ranges.find(projectId).orElse(null);
+        if (range == null) {
+            throw ApiException.conflict("PARK_FAULT_ARRIVAL_RANGE_MISSING", "本综合体还没设置定位范围，暂时不能登记，请找现场工作人员");
+        }
+        if (latitude == null || longitude == null || !(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) {
+            throw ApiException.forbidden("CUSTOMER_LOCATION_REQUIRED", "没有取到手机定位，请打开定位权限后再登记");
+        }
+        if (distanceMeters(range.centerLatitude().doubleValue(), range.centerLongitude().doubleValue(), latitude, longitude) > range.radiusMeters()) {
+            throw ApiException.forbidden("CUSTOMER_LOCATION_OUT_OF_RANGE", "您现在不在综合体范围内，请到现场后再登记");
+        }
     }
 
     /** 两点球面距离（haversine，米）。 */

@@ -1,5 +1,5 @@
-// 文件版本：V0.01
-// 原生能力适配层（客人 App 里唯一接原生能力的文件）：安全会话、扫码、分享深链、支付拉起、媒体选取、现场录音、生命周期、深链与返回键。
+// 文件版本：V0.02
+// 原生能力适配层（客人 App 里唯一接原生能力的文件）：安全会话、扫码、分享深链、支付拉起、媒体选取、现场录音、到场定位、生命周期、深链与返回键。
 // 原生壳（Capacitor）里用系统能力实现；浏览器调试与 e2e 用 Web 内存实现。页面只认本接口。
 // 令牌只放内存与系统安全存储（Android 为 Keystore 加密，iPhone 为钥匙串），不进 URL、localStorage、日志或分享内容。
 import { SecureStorage } from "@aparajita/capacitor-secure-storage";
@@ -33,6 +33,8 @@ export interface CustomerPlatform {
   pickMedia(kind: MediaKind): Promise<File | null>;
   /** 开始现场录音（投诉语音）；客人未允许使用麦克风返回 null。 */
   startRecording(): Promise<AudioRecording | null>;
+  /** 手机此刻的定位（WGS-84 十进制度），用到时才问权限；客人未允许或取不到返回 null。 */
+  currentPosition(): Promise<{ latitude: number; longitude: number } | null>;
   /** 切到后台。 */
   onPause(listener: Listener): () => void;
   /** 回到前台。 */
@@ -118,6 +120,18 @@ async function startWavRecording(): Promise<AudioRecording | null> {
   };
 }
 
+/** 定位：经网页定位权限（原生壳把它转成系统定位权限框；iPhone 的用途说明取 Info.plist 的中文）。 */
+function currentPosition(): Promise<{ latitude: number; longitude: number } | null> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  });
+}
+
 export function createWebPlatform(): CustomerPlatform {
   let token: string | null = null;
   const onVisibility = (wanted: DocumentVisibilityState) => (listener: Listener) => {
@@ -153,6 +167,7 @@ export function createWebPlatform(): CustomerPlatform {
     },
     pickMedia: (kind) => pickFile(kind, false),
     startRecording: startWavRecording,
+    currentPosition,
     onPause: onVisibility("hidden"),
     onResume: onVisibility("visible"),
     // 浏览器里没有系统深链与返回键。
@@ -239,6 +254,7 @@ export function createNativePlatform(): CustomerPlatform {
       return pickFile(kind, index === 0);
     },
     startRecording: startWavRecording,
+    currentPosition,
     onPause: (listener) => unsubscribe(App.addListener("pause", listener)),
     // iPhone 的支付页盖在应用之上、应用不进后台，客人关掉它时系统不发 resume；按回到前台处理以便立即查单（Android 关掉支付页即发 resume，同口径）。
     onResume: (listener) => {

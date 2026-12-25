@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.common.api.ApiException;
 
@@ -65,6 +65,12 @@ public class TicketingService {
     // 第十八批 DL 段第 614 条 614-R1（改-4）：商户账号的票种、派生价、动态价、权益模板清单与单票详情、价格试算按本店收窄（字段注入免改构造点；单测未注入即不收窄）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     TicketTypeReadScope readScope;
+    // 第 1238 条：故障当天到场登记延期的人份，首场次结束后不显示作废（字段注入免改构造点；单测未注入照旧判）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketFaultExtensions faultExtensions;
+    // 第 1214 条：我的票标延期、标此刻能不能到场登记（字段注入免改构造点；单测未注入不标）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketFaultArrivalService faultArrivals;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketingService(
@@ -1110,13 +1116,14 @@ public class TicketingService {
                     ? "transferring" : null;
             List<IssuedEntitlementRecord> entitlements = repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex());
             boolean missed = parent != null && parent.sameSessionBound() && entitlements.stream().allMatch(e -> e.usedTimes() == 0)
-                    && repository.findFirstSession(parent.id()).filter(session -> session.endedAt(java.time.Instant.now())).isPresent();
+                    && repository.findFirstSession(parent.id()).filter(session -> session.endedAt(java.time.Instant.now())).isPresent()
+                    && !TicketFaultExtensions.freeOfFirstSession(faultExtensions, parent.id(), holder.slotIndex());
             for (IssuedEntitlementRecord e : entitlements) {
                 out.add(CustomerTicketResponse.ofWithTransfer(e, ticketName, ticketNo, transferState,
                         missed && "active".equals(e.status()) ? "forfeited" : e.status()));
             }
         }
-        return out;
+        return faultArrivals == null ? out : faultArrivals.mark(out);
     }
 
     /**

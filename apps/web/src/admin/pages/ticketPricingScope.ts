@@ -1,15 +1,16 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import type { AdminApiClient } from "../types";
 
-// 第十八批 DL 段 JDL-24（规矩 36 同类推出：系统事先知道必被拒的先变灰并写明该走哪条路；第 615 条、规矩 57、58）：GET /api/v1/ticketing/pricing-scope
+// 第十八批 DL 段 JDL-24（规矩 36 同类推出：系统事先知道必被拒的先变灰并写明该走哪条路；第 615 条、规矩 57、118）：GET /api/v1/ticketing/pricing-scope
 //   （getTicketPricingScope，ticket.product.view，只读；adminClient 已 snake→camel）回当前账号能给哪些酒吧的单一酒吧门票定价，与后端定价闸同一判断。
 //   票务策略页、动态定价页、已存档内容页据此把单一酒吧门票定不了价的写按钮预先变灰并写明谁能办；通票只对商户账号变灰（688-R1），读不到时保持现状（点了由后端拒）。
 // 第十八批 EN 段 581-R2：merchantId 为本人所属商户（派驻期内为派驻商户），projects 为建票可选的综合体及各综合体里经营的酒吧。
 export type TicketProjectOption = { projectId: string; projectName: string; barIds: string[] };
 export type TicketPricingScope = { allBars: boolean; barIds: string[]; merchantId?: string | null; projects?: TicketProjectOption[] };
 
-const HINT = "单一酒吧门票的定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理";
+const HINT = "单一酒吧门票的票价由本店老板改：有主理人的是主理人，租赁的是承租老板，自营的是指定的门店负责人；租赁店以外，娱乐平台公司也可以改";
+const BAR_HINT = "单一酒吧门票由本店办理；租赁店以外，娱乐平台公司也可以办理";
 const MERCHANT_HINT = "商户账号只能办理本店的单一酒吧门票；通票由娱乐平台公司等主管公司办理";
 
 /** 读不到（无权、失败、形状不对）回 null。 */
@@ -25,9 +26,13 @@ export function canPriceBar(scope: TicketPricingScope | null, barId: string | nu
 
 export type TicketGate = { disabled: boolean; disabledHint?: string };
 
-/** 688-R1（ENUM:32；规矩 36）：商户账号（含派驻期内人员）办通票或别店票时灰并写明谁能办；barId 为 undefined（没选票种、票种不在清单里）时不判。 */
+/**
+ * 688-R1（ENUM:32；规矩 36）：商户账号（含派驻期内人员）办通票或别店票时灰并写明谁能办；barId 为 undefined（没选票种、票种不在清单里）时不判。
+ * 1215-R3：没有商户号的人对单店票的办理权与定价权是同一个范围（租赁店娱乐平台公司都不能办），定不了价的同样灰。
+ */
 export function merchantTicketGate(scope: TicketPricingScope | null, barId: string | null | undefined, busy = false): TicketGate {
-  return scope?.merchantId && barId !== undefined && barId !== scope.merchantId ? { disabled: true, disabledHint: MERCHANT_HINT } : { disabled: busy };
+  if (scope?.merchantId) return barId !== undefined && barId !== scope.merchantId ? { disabled: true, disabledHint: MERCHANT_HINT } : { disabled: busy };
+  return canPriceBar(scope, barId) ? { disabled: busy } : { disabled: true, disabledHint: BAR_HINT };
 }
 
 /** 688-R1：配价、配组合的票种下拉，商户账号只列本店票。 */
@@ -38,7 +43,7 @@ export function ownTickets<T extends { barId?: string | null }>(scope: TicketPri
 /** 给按钮的 disabled 与 disabledHint：定不了价时灰并写明谁能办；busy 是按钮原有的业务态禁用。 */
 export function pricingGate(scope: TicketPricingScope | null, barId: string | null | undefined, busy = false): TicketGate {
   const gate = merchantTicketGate(scope, barId, busy);
-  return gate.disabledHint || canPriceBar(scope, barId) ? gate : { disabled: true, disabledHint: HINT };
+  return gate.disabledHint === MERCHANT_HINT || canPriceBar(scope, barId) ? gate : { disabled: true, disabledHint: HINT };
 }
 
 /** 581-R2：建票可选的综合体；选了酒吧的只列该酒吧经营的。 */

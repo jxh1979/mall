@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.amusement.AmusementParkWideFaultService.roleLabel;
 
@@ -30,8 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * CG-08b 全园故障补偿通票（ENUM「全园故障与补偿通票」）：
  * 发起＝按全园故障发生时间快照受影响人份/次份（已入场核销且本场次受影响 → 另补一次完整票面权益）；
- * TK-09（2026-10-21 操作员裁决补充第 3 条「没来的一律不延期」）：故障期间没入场的持票人一律不延期，原票照原有效期使用，
- * 补偿只给故障时已入场受影响的人份——不再建未核延期（extend）项。另一岗位、另一人确认＝实际发放。补偿不重新售票、仍在原票下办理；同一故障同一人份只补偿一次；全程留痕。
+ * 没入场的持票人不进这里：故障当天到场自己登记的由 ticketing.TicketFaultArrivalService 延期，没登记的照原有效期使用（第 1214 条，规矩 117）。
+ * 另一岗位、另一人确认＝实际发放。补偿不重新售票、仍在原票下办理；同一故障同一人份只补偿一次；全程留痕。
  * TK-18（2026-10-18 操作员裁决补充第 3 条）：场次提前结束时已入场（已扣次）的客人比照同一规则——结束事务生成 session_early_end
  * 批次（{@link #createSessionEndBatch}），发放前仍经 {@link #confirmBatch} 同一入口由两岗位先后确认；未入场的票不补偿。
  * TK-05-R3：多次通票安全事件恢复的 1 次比照同一完整补偿规则（{@link #createSafetyRestoreBatch}，安全事件批准即发放）。
@@ -43,8 +43,8 @@ public class AmusementFaultCompensationService {
     static final String STATUS_PENDING = "pending_confirmation";
     static final String STATUS_ISSUED = "issued";
     private static final String TARGET_TYPE = "amusement_fault_compensation_batch";
-    /** 场次提前结束补偿的费用承担方：游乐公司（V354 主体主数据 business_entities.id）。 */
-    static final String BEARER_AMUSEMENT_COMPANY = "be_amusement";
+    /** 场次提前结束补偿、全园故障到场登记延期的费用承担方：游乐公司（V354 主体主数据 business_entities.id）。 */
+    public static final String BEARER_AMUSEMENT_COMPANY = "be_amusement";
 
     private final JdbcAmusementFaultCompensationRepository repository;
     private final JdbcAmusementParkWideFaultRepository faultRepository;
@@ -311,7 +311,7 @@ public class AmusementFaultCompensationService {
     /**
      * 受影响人份/次份快照：故障发生时已完成入场核销、且本场次履约受影响 → full_reissue（另补一次完整票面权益），记原场次与原入场核销；
      * 排除补偿补发行与同故障已补偿的人份（同一故障同一人份只补偿一次；取数已按权益去重）。
-     * TK-09（2026-10-21 操作员裁决补充第 3 条「没来的一律不延期」）：故障时持有效未核票的人份不进快照。
+     * 故障时持有效未核票的人份不进快照（当天到场登记延期，第 1214 条）。
      */
     List<AmusementFaultCompensationItemRecord> snapshotAffectedShares(String batchId, AmusementParkWideFaultRecord fault,
             Instant windowFrom, Instant windowTo, Instant now) {

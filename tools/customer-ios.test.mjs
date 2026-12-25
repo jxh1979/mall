@@ -1,7 +1,7 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 客人 iPhone App 工程断言（ROOT-03-R13；PGM「受控的十一类终端：客人手机应用……」「界面全中文（所有终端零英文）」）：
 // - Xcode 工程有共享 scheme App；开发区域与唯一本地化为简体中文（系统弹窗与按钮随之显示中文）；显示名、Bundle ID 为开发值；
-// - 只申请相机、麦克风（投诉录语音、录像的声音）、相册的中文用途说明，不申请定位；
+// - 只申请相机、麦克风（投诉录语音、录像的声音）、相册、使用期间定位（故障当天到场登记）的中文用途说明；
 // - 手机上显示的版本号（MARKETING_VERSION）与请求头 X-Client-Version（按版本关停用）同一个值：package.json 的 version；
 // - 每次构建编译前先跑 release-check.sh：发行构建（Release）外部资料缺失或仍为开发值即失败并逐项给中文原因（这里在 Linux 上直接用 bash 跑该脚本）；
 // - 通用链接（深链）只在发行构建带 applinks:<客人深链主机>；
@@ -78,15 +78,16 @@ describe("客人 iPhone App 工程", () => {
     for (const config of ["Debug", "Release"]) assert.equal(setting(config, "MARKETING_VERSION"), version, config);
   });
 
-  test("usageDescriptionsChineseNoLocation：只申请相机、麦克风、相册，用途说明全中文；不申请定位", () => {
+  test("usageDescriptionsChinese：只申请相机、麦克风、相册与使用期间定位，用途说明全中文；不申请后台定位", () => {
     const info = plist.parse(read("App/Info.plist"));
     const usage = Object.keys(info).filter((key) => key.endsWith("UsageDescription")).sort();
-    assert.deepEqual(usage, ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription"]);
+    assert.deepEqual(usage, ["NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription", "NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription"]);
     for (const key of usage) {
       assert.match(info[key], /[一-鿿]/, key);
       assert.doesNotMatch(info[key], /[A-Za-z]/, key);
     }
     assert.match(info.NSMicrophoneUsageDescription, /录语音/);
+    assert.match(info.NSLocationWhenInUseUsageDescription, /到场登记/);
   });
 
   test("releaseCheckRunsBeforeCompileAndLinksOnlyInRelease：编译前先跑发行包检查；通用链接只在发行构建带客人深链主机", () => {

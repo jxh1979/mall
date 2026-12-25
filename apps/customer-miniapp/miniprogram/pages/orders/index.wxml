@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.02 -->
+<!-- 文件版本：V0.03 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>查看订单与门票需要先登录</view>
@@ -41,6 +41,12 @@
           <text wx:if="{{group.ticketNo}}" class="hint">票号 {{group.ticketNo}}</text>
         </view>
         <view class="hint">{{group.remainText}}</view>
+        <view wx:for="{{group.extensions}}" wx:for-item="label" wx:key="*this"><text class="tag orange">{{label}}</text></view>
+        <view wx:if="{{group.arrivalOpen}}" class="actions">
+          <text>今天游乐园全园故障，到现场登记可延期</text>
+          <button id="fault-arrival-{{group.key}}" size="mini" type="primary" loading="{{arrival.id === group.key && arrival.busy}}" data-id="{{group.key}}" bindtap="registerArrival">到场登记</button>
+        </view>
+        <view wx:if="{{arrival.id === group.key && arrival.error}}" class="alert error">{{arrival.error}}</view>
         <view class="actions">
           <block wx:for="{{group.members}}" wx:for-item="m" wx:key="id">
             <button id="qr-{{m.id}}" size="mini" type="primary" disabled="{{!m.active}}" data-id="{{m.id}}" bindtap="openQr">{{m.label}}</button>

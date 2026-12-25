@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 // 两端（后台 adminClient / 客人端 customerClient）共用的接口错误翻译层。
 // 目标：err.message 一律是中文业务话术（62 页现有 err.message 渲染点自动受益），
 // 技术信息（path/status/request_id/原始报文）收进 err.detail；UI 折叠块只显示状态码（第 193 条 193-R2，PGM:287 不用中文的例外只有四样），
@@ -178,6 +178,13 @@ const MASTER_KEY_CODES = new Set([
   "MASTER_KEY_CHANGE_CONFLICT", "MASTER_KEY_CHANGE_NOT_READY", "MASTER_KEY_ALREADY_USED",
 ]);
 
+// 第十八批 N 段第 123 条 123-R3：定位闸拒绝原样显示后端中文提示（未取得定位、不在授权范围内），不套「无权」；
+// 第 1214 条：客人故障当天到场登记被拒的原因同样原样显示，不套「无权」「操作冲突」。
+const LOCATION_CODES = new Set([
+  "SENSITIVE_OPERATION_LOCATION_REQUIRED", "SENSITIVE_OPERATION_OUT_OF_RANGE",
+  "CUSTOMER_LOCATION_REQUIRED", "CUSTOMER_LOCATION_OUT_OF_RANGE", "PARK_FAULT_ARRIVAL_RANGE_MISSING", "PARK_FAULT_ARRIVAL_NOT_ELIGIBLE",
+]);
+
 function translate(
   status: number,
   code: string | null,
@@ -194,10 +201,7 @@ function translate(
   }
 
   if (status === 401 || code === "UNAUTHORIZED") return "登录已过期，请重新登录";
-  // 第十八批 N 段第 123 条 123-R3：定位闸拒绝原样显示后端中文提示（未取得定位、不在授权范围内），不套「无权」。
-  if ((detailCode === "SENSITIVE_OPERATION_LOCATION_REQUIRED" || detailCode === "SENSITIVE_OPERATION_OUT_OF_RANGE") && hasChinese(backendMessage)) {
-    return backendMessage as string;
-  }
+  if (detailCode && LOCATION_CODES.has(detailCode) && hasChinese(backendMessage)) return backendMessage as string;
   if (status === 403 || code === "FORBIDDEN") return "当前账号无权进行此操作";
   if (status === 404 || code === "NOT_FOUND") return "数据不存在或已被删除";
 

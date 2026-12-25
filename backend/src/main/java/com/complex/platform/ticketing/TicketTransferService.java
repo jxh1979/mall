@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.crypto.BlindIndex;
@@ -46,6 +46,9 @@ public class TicketTransferService {
     // 手机号转赠短信提醒(复用现有短信触发范式);为 null=兼容测试/未装配 → 不发短信,转赠本身不受影响。
     private final NotificationService notificationService;
     private final Clock clock;
+    // 第 1238 条：故障当天到场登记延期的人份没有场次限制。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketFaultExtensions faultExtensions;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketTransferService(
@@ -151,7 +154,7 @@ public class TicketTransferService {
         }
 
         // 成功/失败审计统一由 TicketingService 包装层(executeWrite)按契约事件 ticket_transfer.created/create_failed 记录。
-        return TicketTransferResponse.of(record, resolveTicketName(parentTicketId), true, sessionLimit(parentTicketId));
+        return TicketTransferResponse.of(record, resolveTicketName(parentTicketId), true, sessionLimit(parentTicketId, slotIndex));
     }
 
     // ── 确认领取 ─────────────────────────────────────────────────────────────
@@ -197,7 +200,7 @@ public class TicketTransferService {
             }
         }
         // clients-R40（BSM 第 809 行「若该人份权益所绑定的场次已经结束……此时不发生领取」）。
-        if (sessionLimit(transfer.parentTicketId()).ended()) {
+        if (sessionLimit(transfer.parentTicketId(), transfer.slotIndex()).ended()) {
             throw ApiException.conflict("TICKET_TRANSFER_SESSION_ENDED", "该权益所在场次已结束、权益已终结");
         }
         Instant now = clock.instant();
@@ -273,7 +276,7 @@ public class TicketTransferService {
                 repository.listIssuedEntitlementsByParentSlot(transfer.parentTicketId(), transfer.slotIndex());
         String entType = slotEntitlements.isEmpty() ? null : slotEntitlements.get(0).entitlementType();
         int totalTimes = slotEntitlements.stream().mapToInt(IssuedEntitlementRecord::totalTimes).max().orElse(1);
-        FirstSessionWindow.Limit limit = sessionLimit(transfer.parentTicketId());
+        FirstSessionWindow.Limit limit = sessionLimit(transfer.parentTicketId(), transfer.slotIndex());
         return new TicketTransferPreviewResponse(
                 transfer.id(), transfer.parentTicketId(), transfer.slotIndex(), transfer.channel(),
                 transfer.status(), resolveTicketName(transfer.parentTicketId()),
@@ -324,26 +327,28 @@ public class TicketTransferService {
     // ── helpers ─────────────────────────────────────────────────────────────
     private List<TicketTransferResponse> toResponses(List<TicketTransferRecord> records, boolean includeClaimCode) {
         Map<String, String> nameByParent = new LinkedHashMap<>();
-        Map<String, FirstSessionWindow.Limit> limitByParent = new LinkedHashMap<>();
+        Map<String, FirstSessionWindow.Limit> limitBySlot = new LinkedHashMap<>();
         List<TicketTransferResponse> out = new ArrayList<>();
         for (TicketTransferRecord r : records) {
             String name = nameByParent.computeIfAbsent(r.parentTicketId(), this::resolveTicketName);
-            out.add(TicketTransferResponse.of(r, name, includeClaimCode, limitByParent.computeIfAbsent(r.parentTicketId(), this::sessionLimit)));
+            out.add(TicketTransferResponse.of(r, name, includeClaimCode, limitBySlot.computeIfAbsent(r.parentTicketId() + "#" + r.slotIndex(),
+                    slot -> sessionLimit(r.parentTicketId(), r.slotIndex()))));
         }
         return out;
     }
 
     private TicketTransferResponse respond(TicketTransferRecord r, boolean includeClaimCode) {
-        return TicketTransferResponse.of(r, resolveTicketName(r.parentTicketId()), includeClaimCode, sessionLimit(r.parentTicketId()));
+        return TicketTransferResponse.of(r, resolveTicketName(r.parentTicketId()), includeClaimCode, sessionLimit(r.parentTicketId(), r.slotIndex()));
     }
 
     /**
      * clients-R40（BSM 第 809 行「受赠人……同样受「多人票各人须在同一场次内完成入场」的约束——同票已有人完成检票环节的，受赠人只能在该人已开启的
-     * 同一场次内完成入场，该场次结束后这份权益即告终结」）：多人票，或同单按多人票价凑的几张票（1138-R6），且首场次已开启才有限制。
+     * 同一场次内完成入场，该场次结束后这份权益即告终结」）：多人票，或同单按多人票价凑的几张票（1138-R6），且首场次已开启才有限制；
+     * 故障当天到场登记延期的人份没有（第 1238 条）。
      */
-    private FirstSessionWindow.Limit sessionLimit(String parentTicketId) {
+    private FirstSessionWindow.Limit sessionLimit(String parentTicketId, int slotIndex) {
         TicketInstanceRecord parent = repository.findTicketInstanceById(parentTicketId).orElse(null);
-        if (parent == null || !parent.sameSessionBound()) {
+        if (parent == null || !parent.sameSessionBound() || TicketFaultExtensions.freeOfFirstSession(faultExtensions, parentTicketId, slotIndex)) {
             return FirstSessionWindow.Limit.NONE;
         }
         return repository.findFirstSession(parentTicketId)

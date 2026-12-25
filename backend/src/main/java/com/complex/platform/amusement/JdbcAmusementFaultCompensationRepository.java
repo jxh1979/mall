@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuditDataWindow;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -138,6 +138,49 @@ public class JdbcAmusementFaultCompensationRepository {
                         :original_valid_to, :status, :new_valid_to, CAST(:compensation_entitlement_ids AS jsonb), :created_at, :updated_at,
                         :ending_id, :safety_event_id)
                 """, itemParams(i).addValue("safety_event_id", safetyEventId));
+    }
+
+    /** 第 1214 条：该人份没被取消的延期记录，最近登记的在前。 */
+    public List<AmusementFaultCompensationItemRecord> listExtensions(String parentTicketId, int slotIndex) {
+        return jdbcTemplate.query(ITEM_SELECT + " WHERE parent_ticket_id = :parent AND slot_index = :slot AND kind = 'extend' AND status <> 'cancelled'"
+                + " ORDER BY created_at DESC, id", new MapSqlParameterSource("parent", parentTicketId).addValue("slot", slotIndex), this::mapItem);
+    }
+
+    /** 该人份在 before 之前有没有成功核销过。 */
+    public boolean usedBefore(String parentTicketId, int slotIndex, Instant before) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ticket_verifications v JOIN issued_entitlements e ON e.id = v.entitlement_id
+                                WHERE e.parent_ticket_id = :parent AND e.slot_index = :slot AND v.status = 'success' AND v.created_at < :before)
+                """, new MapSqlParameterSource("parent", parentTicketId).addValue("slot", slotIndex).addValue("before", ts(before)),
+                Boolean.class));
+    }
+
+    /** 该起故障下这个人份的补偿记录（含已取消的）；同一故障同一人份只补偿一次。 */
+    public Optional<AmusementFaultCompensationItemRecord> findItemOfFault(String faultId, String parentTicketId, int slotIndex) {
+        return jdbcTemplate.query(ITEM_SELECT + " WHERE fault_id = :fault AND parent_ticket_id = :parent AND slot_index = :slot ORDER BY created_at LIMIT 1",
+                new MapSqlParameterSource("fault", faultId).addValue("parent", parentTicketId).addValue("slot", slotIndex), this::mapItem)
+                .stream().findFirst();
+    }
+
+    /** 该起故障的到场登记批次：没有就建，已有（含两人同时登记）就并进去累加人份数；返回批次编号。 */
+    public String joinArrivalBatch(AmusementFaultCompensationBatchRecord b) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO amusement_fault_compensation_batches (id, fault_id, project_id, status, reason, bearer_company_id,
+                        validity_days, window_from, window_to, item_count, created_at, updated_at, event_type)
+                VALUES (:id, :fault_id, :project_id, :status, :reason, :bearer_company_id, :validity_days, :window_from, :window_to,
+                        :item_count, :created_at, :updated_at, 'arrival_registration')
+                ON CONFLICT (fault_id) WHERE event_type = 'arrival_registration' DO UPDATE
+                   SET item_count = amusement_fault_compensation_batches.item_count + EXCLUDED.item_count,
+                       window_to = EXCLUDED.window_to, updated_at = EXCLUDED.updated_at
+                RETURNING id
+                """, batchParams(b), String.class);
+    }
+
+    /** 故障解除后才入场的取消延期。 */
+    public void cancelExtension(String id, Instant now) {
+        jdbcTemplate.update("""
+                UPDATE amusement_fault_compensation_items SET status = 'cancelled', updated_at = :now WHERE id = :id AND status = 'issued'
+                """, new MapSqlParameterSource("id", id).addValue("now", ts(now)));
     }
 
     public void markItemIssued(String id, Instant newValidTo, List<String> compensationEntitlementIds, Instant now) {

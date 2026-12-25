@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 // 客人端响应类型（对齐后端 customer 域 record，camelCase 化后口径）
 
 export type TicketProduct = {
@@ -45,8 +45,11 @@ export type CustomerTicket = {
   ticketNo?: string | null;
   // AUD-077 转赠待领取标记（"transferring"）；clients-R40 起发起转赠不冻结，原持有人照常可出示与核销、可改转他人。
   transferState?: string | null;
-  // TK-13 补偿标注（"full_reissue"=原票原人份下的完整补发补偿行，其 validTo 即实际补偿有效期；null=原票行）。
+  // TK-13 补偿标注（"full_reissue"=原票原人份下的完整补发补偿行，其 validTo 即实际补偿有效期；
+  // "extend"=第 1214 条故障当天到场登记的延期，仍是原票行，validTo 即延期后的有效期；null=原票行）。
   compensationKind?: string | null;
+  // 第 1214 条：今天全园故障，这行游乐此刻能到场登记延期。
+  faultArrivalOpen?: boolean;
 };
 
 // AUD-077 门票转赠记录（后端 TicketTransferResponse 安全投影）。

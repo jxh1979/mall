@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.auth.SessionIssuer;
@@ -32,9 +32,17 @@ public class MerchantOwnerAccounts {
         this.days = days;
     }
 
-    Optional<String> principal(String merchantId, Instant at) {
+    public Optional<String> principal(String merchantId, Instant at) {
         return dividends.findPlanInForce(merchantId, days.businessDate(null, merchantId, at))
                 .map(DividendPlanRecord::principalUserId);
+    }
+
+    /** 第 1215 条（PGM:528「在商户档案中明确指定老板账号，酒吧已有主理人的按生效的分红方案认定」）：有主理人只认主理人；没有才认档案里的老板账号，且须仍挂本店。 */
+    public boolean isOwnerOf(String userId, String merchantId, Instant at) {
+        return principal(merchantId, at).map(userId::equals).orElseGet(() -> !jdbc.queryForList("""
+                SELECT 1 FROM merchants m JOIN access_users u ON u.id = m.owner_user_id AND u.merchant_id = m.id
+                 WHERE m.id = :merchant AND u.id = :user
+                """, Map.of("merchant", merchantId, "user", userId), Integer.class).isEmpty());
     }
 
     public boolean isMerchantOwner(String userId) {

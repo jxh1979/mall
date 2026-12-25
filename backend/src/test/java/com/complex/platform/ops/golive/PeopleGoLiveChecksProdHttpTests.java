@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -231,6 +231,38 @@ class PeopleGoLiveChecksProdHttpTests {
         position(hr, role(Map.of(), "staff.hr.review"));
         jdbc.update("INSERT INTO org_hierarchy(user_id, superior_id, line_code) VALUES(?, NULL, 'finance_review')", clerk);
         assertThat(missing("hr_owners")).isEmpty();
+    }
+
+    /**
+     * 1215-R2（BSM:791「完全自营的，由娱乐平台公司指定的自营门店负责人改动」；PGM:528「在商户档案中明确指定老板账号」）：自营、租赁、代运营的酒吧没有主理人时，
+     * 老板账号没填、已停用、不挂本店的逐家列出；其余合作方式由「分红方案」一项查。
+     */
+    @Test
+    void barsWithoutDividendPlansNeedAnOwnerAccount() {
+        String bar = shop("bar", "甲酒吧", null);
+        String line = "「甲酒吧" + s + "」";
+        for (String form : List.of("self_operated", "lease", "managed_operation")) {
+            jdbc.update("UPDATE merchants SET cooperation_form = ? WHERE id = ?", form, bar);
+            assertThat(missing("bar_owner_accounts")).as(form).containsExactly(line + "还没有指定老板账号");
+        }
+        for (String form : java.util.Arrays.asList("joint_operation", null)) {
+            jdbc.update("UPDATE merchants SET cooperation_form = ? WHERE id = ?", form, bar);
+            assertThat(missing("bar_owner_accounts")).as("由分红方案那一项查：" + form).isEmpty();
+        }
+
+        jdbc.update("UPDATE merchants SET cooperation_form = 'self_operated' WHERE id = ?", bar);
+        String manager = staff("魏负责", "staff", project);
+        jdbc.update("UPDATE merchants SET owner_user_id = ? WHERE id = ?", manager, bar);
+        String unusable = line + "的老板账号已停用或离职，或者不挂在本店";
+        assertThat(missing("bar_owner_accounts")).as("不挂本店").containsExactly(unusable);
+        jdbc.update("UPDATE access_users SET merchant_id = ? WHERE id = ?", bar, manager);
+        assertThat(missing("bar_owner_accounts")).isEmpty();
+        jdbc.update("UPDATE access_users SET status = 'disabled' WHERE id = ?", manager);
+        assertThat(missing("bar_owner_accounts")).as("已停用").containsExactly(unusable);
+
+        jdbc.update("INSERT INTO dividend_plans(id,merchant_id,principal_user_id,effective_from,status) VALUES(?,?,?,DATE '2000-01-01','active')",
+                "b200_dp_" + s, bar, staff("蒋主理", "staff", project));
+        assertThat(missing("bar_owner_accounts")).as("已有主理人").isEmpty();
     }
 
     @Test

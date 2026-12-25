@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -137,6 +137,58 @@ class TicketOrderExpiryJobJdbcIntegrationTests {
         assertThat(states(f.listOrders())).as("到账后再读").isEqualTo(expected);
         assertThat(jdbc.queryForObject("SELECT status || '|' || refund_amount_cent FROM finance_refunds"
                 + " WHERE source_type = 'ticket_payment_rejection' AND target_id = ?", String.class, intent)).isEqualTo("requested|10000");
+    }
+
+    /**
+     * 第 1237 条（BSM:859「确因出票失败的款项自动原路退回」；BSM:801「核实已收款的，按原支付路径办理退款并持续跟踪实际结果」）：超时关掉的单各 50.00 元，
+     * 不挂商户的收款员按订单综合体登记原路待退，最高权限照办；只管别的综合体的、别店的 403，不留退款；同一笔再点仍只有一条。
+     */
+    @Test
+    void lateConfirmationRegistersRefundWithinTheOrdersProject() throws Exception {
+        CustomerTicketPaymentFixture f = new CustomerTicketPaymentFixture(mockMvc, jdbc, json, customers, 0L);
+        CustomerTicketPaymentFixture other = new CustomerTicketPaymentFixture(mockMvc, jdbc, json, customers, 0L);
+        String[] codes = {"ticket.order.create", "finance.payment_intent.create", "finance.payment.register"};
+        WebLoginFixture web = new WebLoginFixture(mockMvc, jdbc);
+        RequestPostProcessor cashier = web.staff("usr_expc_" + s, "staff", f.projectId, null, codes);
+        RequestPostProcessor elsewhere = web.staff("usr_expe_" + s, "staff", other.projectId, null, codes);
+        RequestPostProcessor shop = web.staff("usr_expm_" + s, "staff", f.projectId, f.merchantId, codes);
+        RequestPostProcessor otherShop = web.staff("usr_expn_" + s, "staff", other.projectId, other.merchantId, codes);
+        String[] onDesk = overdueCashOrder(cashier, f, "desk");
+        String[] forOutsider = overdueCashOrder(cashier, f, "outsider");
+        String[] forMaster = overdueCashOrder(cashier, f, "master");
+        String[] inShop = overdueCashOrder(shop, f, "shop");
+        closeOverdue();
+
+        assertThat(late(elsewhere, forOutsider, "else")).as("只管别的综合体").isEqualTo("403|0");
+        assertThat(late(cashier, onDesk, "first")).as("不挂商户的收款员").isEqualTo("200|1");
+        assertThat(late(cashier, onDesk, "again")).as("同一笔再点").isEqualTo("200|1");
+        assertThat(late(web.master(), forMaster, "master")).as("最高权限").isEqualTo("200|1");
+        assertThat(late(otherShop, inShop, "other")).as("别店收银员").isEqualTo("403|0");
+        assertThat(late(shop, onDesk, "notmine")).as("本店收银员办不挂商户的单").isEqualTo("403|1");
+        assertThat(late(shop, inShop, "mine")).as("本店收银员").isEqualTo("200|1");
+
+        assertThat(status(onDesk[0])).isEqualTo("cancelled");
+        assertThat(jdbc.queryForObject("SELECT status || '|' || refund_direction || '|' || refund_channel || '|' || refund_amount_cent || '|' || project_id"
+                + " || '|' || requested_by FROM finance_refunds WHERE source_type = 'ticket_payment_rejection' AND target_id = ?", String.class, onDesk[1]))
+                .isEqualTo("requested|original|cash|5000|" + f.projectId + "|usr_expc_" + s);
+    }
+
+    /** 员工下一张 50.00 元的单、建好现金付款单，再把下单时刻挪到时限之前；返回订单编号与付款单编号。 */
+    private String[] overdueCashOrder(RequestPostProcessor staff, CustomerTicketPaymentFixture f, String key) throws Exception {
+        String order = data(mockMvc.perform(post("/api/v1/ticketing/orders").with(staff).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("idempotency_key", "exp-order-" + key + s, "ticket_type_id", f.ticketTypeId,
+                        "quantity", 1, "sales_channel", "admin"))))).path("id").asText();
+        String intent = data(staffPost(staff, order, "/pay-intents", Map.of("idempotency_key", "exp-pay-" + key + s, "business_order_type",
+                "ticket_order", "business_order_id", order, "amount_cent", 5000, "currency", "CNY", "channel", "cash"))).path("id").asText();
+        jdbc.update("UPDATE ticket_orders SET created_at = ? WHERE id = ?", Timestamp.from(NOW.minusSeconds(5 * 60 + 1)), order);
+        return new String[] {order, intent};
+    }
+
+    /** 再确认收款；返回 HTTP 状态|这笔付款的退款条数。 */
+    private String late(RequestPostProcessor staff, String[] order, String key) throws Exception {
+        int status = staffPost(staff, order[0], "/confirm-payment", Map.of("idempotency_key", "exp-late-" + key + s,
+                "payment_intent_id", order[1])).andReturn().getResponse().getStatus();
+        return status + "|" + jdbc.queryForObject("SELECT count(*) FROM finance_refunds WHERE target_id = ?", Integer.class, order[1]);
     }
 
     private ResultActions staffPost(RequestPostProcessor staff, String orderId, String action, Map<String, Object> body) throws Exception {

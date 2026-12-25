@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.dividend.DividendRepository;
@@ -201,7 +201,7 @@ class SettlementGoLiveChecks implements GoLiveChecks {
         return missing;
     }
 
-    /** 自营、租赁、代运营的酒吧没有主理人分红（规矩 58），不查。 */
+    /** 自营、租赁、代运营的酒吧没有主理人分红，不查；这几种查老板账号（PeopleGoLiveChecks 的 bar_owner_accounts）。 */
     private List<String> dividendPlans(String projectId) {
         Map<String, Integer> paySlots = new HashMap<>();
         dividends.listPlansInForce(today()).forEach(plan -> paySlots.put(plan.merchantId(), plan.payoutPaySlot()));

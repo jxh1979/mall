@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -703,7 +703,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
         <div className="admin-form-grid" data-testid="merchant-owner-panel">
           <strong>{display(ownerForm.merchant.merchantName)} · 老板账号</strong>
           {ownerForm.merchant.merchantType === "bar" && !planOwner ? (
-            <span>酒吧按生效分红方案的主理人认定，有生效主理人时不能在此覆盖。</span>
+            <span>酒吧按生效分红方案的主理人认定，有生效主理人时不能在此覆盖。自营店填娱乐平台公司指定的门店负责人，租赁店填承租老板；这个账号能改本店门票价格。</span>
           ) : null}
           {planOwner ? (
             <span>本店老板按生效分红方案的主理人认定，不能在商户档案中覆盖。当前主理人：{planOwner.username}</span>

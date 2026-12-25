@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.83
+// 文件版本：V0.84
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1106,6 +1106,12 @@ public final class FieldLabels {
         p("radius_meters", "授权半径（米）");
         p("min_radius_meters", "半径下限（米）");
         p("max_radius_meters", "半径上限（米）");
+        // 第 1214 条：全园故障当天到场登记延期（同前端 fieldLabels.ts）。
+        p("latitude", "纬度");
+        p("longitude", "经度");
+        p("fault_arrival_open", "可到场登记延期");
+        p("shares", "人份");
+        p("slot_indexes", "人份序号");
         // 第 1100 条：影响钱和业务判断的参数的上下限（同前端 fieldLabels.ts）；费用、层级的单位跟着所在那一项走。
         p("min_rate_per_square_meter_cent", "每平方米单价下限");
         p("max_rate_per_square_meter_cent", "每平方米单价上限");

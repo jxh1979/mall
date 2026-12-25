@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
@@ -47,11 +47,14 @@
     </application>
 
     <!-- 权限说明：联网——访问综合体客人接口；相机——扫桌台码、邀请函码、领取码，投诉与学生认证时拍照录像；
-         录音（含调节音频设置）——投诉时现场录语音（网页录音由原生壳转成系统麦克风权限框，两项缺一即拒绝录音）。
-         不申请定位与存储读写（照片、视频经系统选择框按次选取）。 -->
+         录音（含调节音频设置）——投诉时现场录语音（网页录音由原生壳转成系统麦克风权限框，两项缺一即拒绝录音）；
+         定位（粗略、精确）——全园故障当天到场登记时核对客人在综合体范围内，登记时才问（网页定位由原生壳转成系统定位权限框）。
+         不申请后台定位与存储读写（照片、视频经系统选择框按次选取）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

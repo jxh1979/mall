@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -10,7 +10,8 @@ import type { AdminPageProps } from "../types";
 // CG-08b 全园故障补偿通票（ENUM「全园故障与补偿通票」）：发起＝快照受影响人份/次份；另一岗位确认＝实际发放。
 // TK-18（2026-10-18 操作员裁决补充第 3 条）：场次提前结束时已入场客人的补偿批次由系统生成（event_type=session_early_end，无发起岗位），
 // 在本页按事件选择后沿用同一确认入口：第一次岗位确认后仍待另一岗位确认，第二次确认即发放。
-// TK-09（2026-10-21 操作员裁决补充第 3 条「没来的一律不延期」）：补偿只给故障时已入场受影响的人份，页面不再有延期计数与文案。
+// 两岗发放的补偿只给故障时已入场受影响的人份；没入园的客人故障当天到场自己登记的延期由系统成批（event_type=arrival_registration，登记即发放），
+// 在同一事件下一并列出，不用岗位确认（第 1214 条，规矩 117）。
 type FaultRow = { id: string; projectId?: string; status?: string; reason?: string | null; activatedAt?: string | null; liftedAt?: string | null };
 type BatchRow = {
   id: string; faultId?: string; projectId?: string; status?: string; reason?: string | null; bearerCompanyId?: string | null;
@@ -35,8 +36,8 @@ const ROLE_ENGINEERING_SAFETY = "engineering_safety";
 const ROLE_LABELS: Record<string, string> = { [ROLE_HEAD]: "游乐公司负责人", [ROLE_ENGINEERING_SAFETY]: "工程或安全岗位" };
 const FAULT_STATUS: Record<string, string> = { pending_activation: "待确认生效", active: "生效中", pending_lift: "待确认解除", lifted: "已解除" };
 const BATCH_STATUS: Record<string, string> = { pending_confirmation: "待第二岗位确认", issued: "已发放" };
-const ITEM_STATUS: Record<string, string> = { pending: "待确认", issued: "已发放", used: "已使用（用尽）" };
-const KIND_LABELS: Record<string, string> = { full_reissue: "另补一次完整票面权益" };
+const ITEM_STATUS: Record<string, string> = { pending: "待确认", issued: "已发放", used: "已使用（用尽）", cancelled: "已取消" };
+const KIND_LABELS: Record<string, string> = { full_reissue: "另补一次完整票面权益", extend: "到场登记延期" };
 const PERM_HEAD = "amusement.park_fault.confirm_as_head";
 const PERM_ENGINEERING_SAFETY = "amusement.park_fault.confirm_as_engineering_safety";
 const PERM_POLICY = "amusement.compensation_policy.manage";
@@ -48,7 +49,8 @@ const person = (who?: string | null, role?: string | null, at?: string | null) =
 const batchStatusLabel = (b: BatchRow) => (b.status === "pending_confirmation"
   ? (b.initiatedRole ? "待第二岗位确认" : "待游乐公司负责人与工程或安全岗位共同确认")
   : (BATCH_STATUS[b.status ?? ""] ?? b.status ?? "—"));
-const eventLabel = (b: BatchRow) => (b.eventType === "session_early_end" ? `场次提前结束（${b.sessionId ?? "—"}）` : "全园故障");
+const eventLabel = (b: BatchRow) => (b.eventType === "session_early_end" ? `场次提前结束（${b.sessionId ?? "—"}）`
+  : b.eventType === "arrival_registration" ? "到场登记" : "全园故障");
 
 /**
  * 全园故障补偿页（ADM-AMU-007）：选择已生效/已解除的全园故障事件 → 发起补偿批次（快照受影响人份）→ 另一岗位确认发放；
@@ -170,7 +172,7 @@ export function AmusementFaultCompensationPage({ api, setActionResult, setGlobal
     <section data-testid="amusement-fault-compensation-page">
       <AdminPageHeader
         title="全园故障补偿"
-        description="只有整个游乐园发生故障并影响整体履约时，才可以向受影响客人发放补偿通票。补偿不重新售票，仍在原票下办理：故障发生时已完成入场核销且本场次履约受影响的人份，另补一次完整票面权益（含酒水、礼品）；故障期间没入场的持票人不延期，原票照原有效期使用。同一故障同一人份只补偿一次；批量发放前须由游乐公司负责人和工程或安全岗位共同确认。"
+        description="只有整个游乐园发生故障并影响整体履约时，才可以向受影响客人发放补偿通票。补偿不重新售票，仍在原票下办理：故障发生时已完成入场核销且本场次履约受影响的人份，另补一次完整票面权益（含酒水、礼品）；没入园的客人，故障当天到场在手机上登记的延期，没登记的按原有效期使用。同一故障同一人份只补偿一次；批量发放前须由游乐公司负责人和工程或安全岗位共同确认。"
       />
       <div className="admin-form-row" data-testid="compensation-fault-row">
         <label>补偿事件（全园故障 / 场次提前结束）

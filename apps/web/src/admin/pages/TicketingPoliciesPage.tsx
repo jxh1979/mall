@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -1680,7 +1680,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
             value={floorUpper} onChange={(event) => setFloorUpper(event.target.value)} />
         </label>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="combo-gift-floor-save"
-          onClick={() => void saveGiftFloor()}>保存最低赠酒杯数</PermissionButton>
+          {...merchantTicketGate(pricingScope, comboTicket?.barId)} onClick={() => void saveGiftFloor()}>保存最低赠酒杯数</PermissionButton>
       </div>
       {giftFloorError ? <div className="admin-error" data-testid="combo-gift-floor-error">{giftFloorError}</div> : null}
 
@@ -1745,7 +1745,8 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       <button type="button" className="admin-secondary-button" data-testid="combo-add-dining" onClick={addDiningLine} disabled={merchants.length === 0}>+ 添加餐饮/零售项</button>
 
       <div className="admin-form-row">
-        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="combo-submit" onClick={() => void submitCombo()} disabled={comboBusy}>
+        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="combo-submit"
+          {...merchantTicketGate(pricingScope, comboTicket?.barId, comboBusy)} onClick={() => void submitCombo()}>
           组合配置到通票
         </PermissionButton>
       </div>
@@ -1891,7 +1892,8 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         {bindForm.costBearer === "merchant_concession" ? <ConcessionApplicationSelect api={api} ticketTypeId={bindForm.ticketTypeId} testId="ticket-bind-concession"
           merchantId={templates.find((t) => t.id === bindForm.templateId)?.merchantId ?? ""} value={bindForm.applicationId}
           onChange={(applicationId) => setBindForm((form) => ({ ...form, applicationId }))} /> : null}
-        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="ticket-bind-submit" onClick={() => void bindEntitlement()}>
+        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="ticket-bind-submit"
+          {...merchantTicketGate(pricingScope, tickets.find((t) => t.id === bindForm.ticketTypeId)?.barId)} onClick={() => void bindEntitlement()}>
           绑定权益
         </PermissionButton>
       </div>

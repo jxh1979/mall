@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -310,7 +310,7 @@ class SettlementGoLiveChecksTests {
         jdbc.update("UPDATE dividend_plans SET payout_pay_slot = 1 WHERE merchant_id = ?", bar);
         assertThat(missing("dividend_plans")).isEmpty();
 
-        // 自营、租赁、代运营的店没有主理人分红（规矩 58），不能让它们把这一项卡死；联营的照查。
+        // 自营、租赁、代运营的店没有主理人分红，不能让它们把这一项卡死；联营的照查。
         String second = "b200_ba2_" + s;
         merchant(second, "月色酒吧", "bar");
         for (String form : List.of("self_operated", "lease", "managed_operation")) {

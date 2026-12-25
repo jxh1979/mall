@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -159,7 +159,7 @@ describe("ParkingWorkbenchPage", () => {
       time("2026-10-20T18:00:00Z"), "2", "一号酒吧", "¥16.00", "2026年10月", "否"]);
     expect(cells("vi-2")).toEqual([time("2026-10-20T10:00:00Z"), "cus-2", "积分兑换", "120", "已发放", "不过期", "-", "-", "-", "全国积分结算中心", "¥16.00", "-", "否"]);
     expect(cells("vi-3").slice(2)).toEqual(["购买", "120", "已作废（客人申请退款）", "不过期", "-", "-", "-", "—", "-", "-", "—"]);
-    expect(p.reportViewedObjects).toHaveBeenCalledWith("parking_voucher", expect.arrayContaining([expect.objectContaining({ id: "vi-1" })]));
+    await waitFor(() => expect(p.reportViewedObjects).toHaveBeenCalledWith("parking_voucher", expect.arrayContaining([expect.objectContaining({ id: "vi-1" })])));
 
     fireEvent.change(screen.getByLabelText("发券日期"), { target: { value: "2026-10-20" } });
     await waitFor(() => expect(screen.queryByTestId("parking-voucher-vi-3")).toBeNull());
