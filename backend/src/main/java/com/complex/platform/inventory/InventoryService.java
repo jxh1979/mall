@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -240,7 +240,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 : new HighValueDecisionService(repository);
         this.highValueReviewService = new InventoryHighValueReviewService(
                 repository, idempotencyService, auditEventService, authorizationService,
-                evidenceAttachmentValidator);
+                evidenceAttachmentValidator, readScope);
         this.stockMovementService = new InventoryStockMovementService(
                 repository, idempotencyService, auditEventService, authorizationService,
                 highValueReviewService, this.highValueDecisionService, readScope);
@@ -289,9 +289,11 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 "inventory.item.created_failed",
                 "inventory.stock.move",
                 "inventory_item",
+                () -> readScope.forWrite("inventory.stock.move"),
                 () -> {
                     InventoryItemRequest actual = requireRequest(request);
-                    String merchantId = authorizationService.currentMerchantScope().orElse(null);
+                    // 第 568 条：商户账号建的归本商户，不挂商户的建的是平台物料；外部人员 403。
+                    String merchantId = readScope.forWrite("inventory.stock.move").merchantId();
                     Instant now = Instant.now();
                     InventoryItemRecord item = new InventoryItemRecord(
                             "item_" + slug(actual.idempotencyKey()),
@@ -328,19 +330,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
         String id = requireText(itemId, "item_id");
         String idempotencyKey = request == null ? null : request.idempotencyKey();
         try {
+            stockMovementService.requireItemOwnership(id, "inventory.high_value.review");
             return idempotencyService.execute("markInventoryItemHighValue:" + id, idempotencyKey, request, () -> {
                 InventoryItemHighValueMarkRequest actual = requireRequest(request);
                 if (actual.manualHighValue() == null) {
                     throw ApiException.badRequest("VALIDATION_FAILED", "manual_high_value is required");
                 }
                 String reason = requireText(actual.reason(), "reason");
-                InventoryItemRecord item = repository.findInventoryItemById(id)
-                        .orElseThrow(() -> ApiException.notFound("INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
-                authorizationService.currentMerchantScope().ifPresent(scope -> {
-                    if (!scope.equals(item.merchantId())) {
-                        throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该库存商品不属于当前商户");
-                    }
-                });
+                InventoryItemRecord item = stockMovementService.requireItemOwnership(id, "inventory.high_value.review");
                 boolean after = actual.manualHighValue();
                 if (item.manualHighValue() == after) {
                     throw ApiException.conflict("INVENTORY_ITEM_HIGH_VALUE_MARK_UNCHANGED",
@@ -375,19 +372,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
         String idempotencyKey = request == null ? null : request.idempotencyKey();
         try {
             authorizationService.requirePermission("inventory.stock.move");
+            stockMovementService.requireItemOwnership(id, "inventory.stock.move");
             return idempotencyService.execute("updateInventoryItemSafetyStock:" + id, idempotencyKey, request, () -> {
                 InventoryItemSafetyStockRequest actual = requireRequest(request);
                 if (actual.minQuantity() == null) {
                     throw ApiException.badRequest("VALIDATION_FAILED", "min_quantity is required");
                 }
                 int minQuantity = nonNegativeOrDefault(actual.minQuantity(), 0, "min_quantity");
-                InventoryItemRecord item = repository.findInventoryItemById(id)
-                        .orElseThrow(() -> ApiException.notFound("INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
-                authorizationService.currentMerchantScope().ifPresent(scope -> {
-                    if (!scope.equals(item.merchantId())) {
-                        throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该库存商品不属于当前商户");
-                    }
-                });
+                InventoryItemRecord item = stockMovementService.requireItemOwnership(id, "inventory.stock.move");
                 InventoryItemRecord saved = repository.saveInventoryItem(new InventoryItemRecord(
                         item.id(), item.skuCode(), item.itemName(), item.itemType(), item.unit(), item.barcode(),
                         item.traceRequired(), minQuantity, item.status(), item.createdAt(), Instant.now(),
@@ -468,7 +460,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     Map<String, Object> item = firstItem(actual.items(), "items");
                     String itemId = requireItemText(item, "item_id");
                     int quantity = requirePositiveItemQuantity(item, "quantity");
-                    String merchantId = authorizationService.currentMerchantScope().orElse(null);
+                    // NEW1（BSM:1933）：平台侧替酒吧登记的归该酒吧，不然酒吧自己查不到、取不出。
+                    String merchantId = authorizationService.currentMerchantScope().orElseGet(() -> trimToNull(actual.barId()));
                     Instant now = Instant.now();
                     // P0#4 散客存酒（R6-D05）：customer_id 可空（不再 requireText 强制），允许无会员散客存酒。
                     // 登记必填核身三件套：姓名/昵称 + 瓶底标签值 + 登记照片证据（取酒核身依据）。
@@ -1095,7 +1088,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     }
 
     /**
-     * 当班营销主管复核员工代办转存：复核人不得是经办人；decision=approve 仍须在当前到期日前、通过即从当前到期日顺延；
+     * 当班营销主管复核员工代办转存：复核人不得是经办人，最高权限除外（第 568 条，BSM:576）；decision=approve 仍须在当前到期日前、通过即从当前到期日顺延；
      * decision=reject 须填 reason，记录置 rejected、复核人/时间/原因留痕，到期日不动且不计入累计转存次数（ENUM L120「复核」含否决）。
      */
     @Transactional
@@ -1122,7 +1115,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                         throw ApiException.conflict("SAVED_BOTTLE_RENEWAL_NOT_PENDING", "该转存不在待复核状态");
                     }
                     String actor = currentActorId();
-                    if (actor == null || actor.equals(current.operatorId())) {
+                    if (actor == null || (actor.equals(current.operatorId()) && !authorizationService.isMasterAuthority(authorizationService.currentActor()))) {
                         throw ApiException.conflict("SAVED_BOTTLE_RENEWAL_SELF_REVIEW", "员工代办转存须由当班营销主管复核，经办人不得自审");
                     }
                     SavedBottleRecord bottle = lockSavedBottle(current.savedBottleId());
@@ -1542,7 +1535,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     requireRequest(request);
                     SavedBottleManualPickupRecord current = requireManualPickup(id, "initiated");
                     String actor = currentActorId();
-                    if (actor != null && actor.equals(current.initiatedBy())) {
+                    // 自审限制不约束最高权限（第 568 条，BSM:576）。
+                    if (actor != null && actor.equals(current.initiatedBy()) && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
                         throw ApiException.conflict("SAVED_BOTTLE_MANUAL_PICKUP_SELF_REVIEW", "人工例外取酒须由另一名主管复核");
                     }
                     Instant now = clock.instant();
@@ -1881,21 +1875,24 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
 
     /**
      * 作废收口（cancelSavedBottle 与 FS-017 交接毁损/全数短少共用），不分价值高低：双证据（照片+视频各非空）→ 建 pending
-     * 复核单 + 存酒置中间态 disputed_frozen（不直接作废）。
+     * 复核单 + 存酒置中间态 disputed_frozen（不直接作废）；最高权限办的当场作废（第 568 条，BSM:576）。
      */
     private SavedBottleRecord applyCancel(SavedBottleRecord savedBottle, String idempotencySeed,
                                           List<String> photoAttachmentIds, List<String> videoAttachmentIds) {
-        highValueReviewService.createPending(
+        InventoryHighValueReviewRecord review = highValueReviewService.createPending(
                 idempotencySeed,
                 InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_VOID,
                 savedBottle.id(),
+                savedBottle.merchantId(),
                 photoAttachmentIds,
                 videoAttachmentIds);
         repository.revokeActiveSavedBottlePickupCodes(savedBottle.id());
         // 第十八批 BD 段 361-R1：记下作废前状态，复核驳回时存酒据此恢复。
         repository.updateSavedBottleVoidPriorStatus(savedBottle.id(), savedBottle.status());
-        return repository.saveSavedBottle(
+        SavedBottleRecord frozen = repository.saveSavedBottle(
                 savedBottleWith(savedBottle, "disputed_frozen", savedBottle.remainingQuantity(), Instant.now()));
+        return highValueReviewService.approveOwnByMaster(review, highValueReviewService::applyDecisionEffect)
+                ? repository.findSavedBottleByIdForUpdate(savedBottle.id()).orElseThrow() : frozen;
     }
 
     /**
@@ -2037,14 +2034,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     int qty = remedyQuantity(bottle);
                     // 存酒是客户资产、不算可售库存（BSM L1198）：补存瓶从该酒吧库存出库同品同量（outbound 流水，reference=remedy）。
                     if (repository.atomicDecreaseStockBalance(bottle.itemId(), locationId, qty,
-                            authorizationService.currentMerchantScope().orElse(null)) == 0) {
+                            authorizationService.currentMerchantIdQuietly().orElse(null)) == 0) {
                         throw ApiException.conflict("STOCK_INSUFFICIENT", "可用库存不足，无法同品同量补存");
                     }
                     consumeBatchesFefo(bottle.itemId(), locationId, qty);
                     repository.saveStockMovement(new StockMovementRecord(
                             "movement_" + slug(remedyId + ":outbound"), "outbound", bottle.itemId(), locationId, null, qty,
                             null, null, "saved_bottle_remedy", remedyId, null, actor, List.of(), "completed", now,
-                            bottle.merchantId()), authorizationService.currentProjectScopeQuietly().orElse(null));
+                            bottle.merchantId()), projectId);
                     HighValueDecisionService.HighValueDecision decision =
                             highValueDecisionService.decide(bottle.itemId(), bottle.merchantId());
                     SavedBottleRecord replacement = repository.saveSavedBottle(new SavedBottleRecord(
@@ -2076,7 +2073,10 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 });
     }
 
-    /** 赔付方案审批（BSM L1072 ③「经门店主管和财务审批后支付」）：role=supervisor|finance 各核一次权限码；审批人不得是登记人、两道审批不得同一人；两方齐 → approved。 */
+    /**
+     * 赔付方案审批（BSM L1072 ③「经门店主管和财务审批后支付」）：role=supervisor|finance 各核一次权限码；审批人不得是登记人、两道审批不得同一人；两方齐 → approved。
+     * 最高权限不受前两条限制，批一次两道都算过，已有人批的那一道不改（第 568 条，BSM:576）。
+     */
     @Transactional
     public SavedBottleRemedyRecord approveSavedBottleRemedy(String remedyId, SavedBottleRemedyActionRequest request) {
         String id = requireText(remedyId, "remedy_id");
@@ -2095,6 +2095,12 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                         throw ApiException.conflict("SAVED_BOTTLE_REMEDY_NOT_PENDING", "该补存/赔付不在待审批状态");
                     }
                     String approver = currentActorId();
+                    if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+                        Instant now = clock.instant();
+                        SavedBottleRemedyRecord supervised = remedy.supervisorApprovedBy() == null ? remedy.withApproval("supervisor", approver, now) : remedy;
+                        return repository.saveSavedBottleRemedy(
+                                supervised.financeApprovedBy() == null ? supervised.withApproval("finance", approver, now) : supervised);
+                    }
                     if (approver != null && approver.equals(remedy.createdBy())) {
                         throw ApiException.conflict("SAVED_BOTTLE_REMEDY_SELF_APPROVAL", "审批人不得是登记人");
                     }
@@ -2950,18 +2956,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 "inventory.trace_code.register",
                 "inventory_trace_code",
                 () -> {
+                    if (request != null && trimToNull(request.itemId()) != null) {
+                        stockMovementService.requireTraceCodeOwner(request);
+                    }
+                },
+                () -> {
                     RegisterTraceCodeRequest actual = requireRequest(request);
                     String itemId = requireText(actual.itemId(), "item_id");
-                    InventoryItemRecord item = repository.findInventoryItemById(itemId)
-                            .orElseThrow(() -> ApiException.notFound(
-                                    "INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
-                    // 归属隔离:商户范围用户强制用自身商户;平台管理员(无范围)代登记取请求指定的归属商户,
-                    // 未指定按物料归属商户（第十八批 L 段 103-R2）；平台自有物料（无归属商户）仍返回干净业务错(而非 NOT NULL 崩溃)。
-                    String merchantId = authorizationService.currentMerchantScope()
-                            .orElseGet(() -> Optional.ofNullable(trimToNull(actual.merchantId())).orElseGet(() -> trimToNull(item.merchantId())));
-                    if (merchantId == null) {
-                        throw ApiException.badRequest("MERCHANT_REQUIRED", "平台代登记溯源码需先选定所属商户");
-                    }
+                    String merchantId = stockMovementService.requireTraceCodeOwner(actual);
                     String slug = slug(actual.idempotencyKey());
                     // trace_code 缺省服务端生成（基于幂等键稳定，重复提交命中幂等不重复建）。
                     String traceCode = trimToDefault(actual.traceCode(), "TRC-" + slug.toUpperCase(Locale.ROOT));
@@ -3063,7 +3065,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     @com.complex.platform.gate.GuardedAction(capability = "inventory.stock.adjust", admissionAction = "inventory.stock_adjust", objectType = "inventory_stock_adjustment")
     @Transactional
     public StockAdjustmentRecord createStockAdjustment(StockAdjustmentRequest request) {
-        return stockMovementService.createStockAdjustment(request);
+        return createStockAdjustment(request, "inventory.stock.adjust");
+    }
+
+    /** 同上，从别的入口进来的：permissionCode 是那个入口核过的码，范围按它算。 */
+    @com.complex.platform.gate.GuardedAction(capability = "inventory.stock.adjust", admissionAction = "inventory.stock_adjust", objectType = "inventory_stock_adjustment")
+    @Transactional
+    public StockAdjustmentRecord createStockAdjustment(StockAdjustmentRequest request, String permissionCode) {
+        return stockMovementService.createStockAdjustment(request, permissionCode);
     }
 
     public PageResponse<StockBalanceView> listStockBalances() {
@@ -3387,9 +3396,16 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 "inventory.supplier.view",
                 "inventory_supplier",
                 () -> {
-                    Optional<String> scope = authorizationService.currentMerchantScope();
-                    return scope.map(repository::listInventorySuppliersByMerchant)
-                                .orElseGet(repository::listInventorySuppliers);
+                    // 611-R5（PGM:659）：同库存物料——不挂商户的员工看平台供应商，加上供应商查看码可触及综合体里商户的供应商。
+                    com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forReach("inventory.supplier.view");
+                    if (read.merchantId() != null) {
+                        return repository.listInventorySuppliersByMerchant(read.merchantId());
+                    }
+                    if (read.merchantIds() == null) {
+                        return repository.listInventorySuppliers();
+                    }
+                    return repository.listInventorySuppliers().stream()
+                            .filter(supplier -> supplier.merchantId() == null || read.merchantIds().contains(supplier.merchantId())).toList();
                 }
         );
     }
@@ -4181,8 +4197,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             String fromStaffId, String toStaffId, String handoverResult) {
         InventoryTraceCodeRecord code = loadTraceCodeScoped(traceCode);
         String orderId = requireText(requestedOrderId, "order_id");
-        // 2e 溯源归属：创建交接链时记录归属商户（currentMerchantScope），供三方法跨租户校验。
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        // 2e 溯源归属：交接链归物品码的商户（平台侧代办时操作人没有商户），供三方法跨租户校验。
+        String merchantId = code.merchantId();
         if (repository.listTraceOutboundOrders(code.itemId(), orderId, merchantId,
                 merchantId != null ? null : authorizationService.currentProjectScopeQuietly().orElse(null)).isEmpty()) {
             throw ApiException.conflict("HANDOVER_ORDER_ITEM_MISMATCH", "该订单没有待出品的此物品，不能出库");
@@ -4480,12 +4496,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                         "该库存商品不属于当前商户");
             }
         });
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        // NEW1（BSM:1933）：批次归物料的商户、库位所在的综合体，不看操作人。
+        String locationId = requireText(actual.locationId(), "location_id");
+        String projectId = InventoryProjectScope.projectByLocation(repository).get(locationId);
         Instant now = Instant.now();
         return repository.saveStockBatch(new InventoryStockBatchRecord(
                 "batch_" + slug(actual.idempotencyKey()),
                 itemId,
-                requireText(actual.locationId(), "location_id"),
+                locationId,
                 requireText(actual.batchNo(), "batch_no"),
                 trimToNull(actual.supplierId()),
                 requirePositiveInteger(actual.quantity(), "quantity"),
@@ -4494,8 +4512,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 safeList(actual.evidenceAttachmentIds()),
                 now,
                 now,
-                merchantId
-        ), authorizationService.currentProjectScopeQuietly().orElse(null));
+                ownedItem.merchantId()
+        ), projectId != null ? projectId : authorizationService.currentProjectScopeQuietly().orElse(null));
     }
 
     private InventoryRiskScanResult scanInventoryRisks(InventoryRiskScanRequest request) {
@@ -4529,10 +4547,10 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             int minQuantity = item == null ? 0 : item.minQuantity();
             if (balance.availableQuantity() <= 0) {
                 alerts.add(riskAlert(actual.idempotencyKey(), index++, "out_of_stock", "high", balance.itemId(),
-                        balance.locationId(), null, balance.availableQuantity(), minQuantity, null, operatorUserId, merchantId, now));
+                        balance.locationId(), null, balance.availableQuantity(), minQuantity, null, operatorUserId, balance.merchantId(), now));
             } else if (minQuantity > 0 && balance.availableQuantity() < minQuantity) {
                 alerts.add(riskAlert(actual.idempotencyKey(), index++, "safety_stock_low", "medium", balance.itemId(),
-                        balance.locationId(), null, balance.availableQuantity(), minQuantity, null, operatorUserId, merchantId, now));
+                        balance.locationId(), null, balance.availableQuantity(), minQuantity, null, operatorUserId, balance.merchantId(), now));
             }
         }
 
@@ -4542,7 +4560,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             }
             if (!batch.expireAt().isAfter(expiryCutoff)) {
                 alerts.add(riskAlert(actual.idempotencyKey(), index++, "expiry_warning", "high", batch.itemId(),
-                        batch.locationId(), batch.id(), batch.quantity(), null, batch.expireAt(), operatorUserId, merchantId, now));
+                        batch.locationId(), batch.id(), batch.quantity(), null, batch.expireAt(), operatorUserId, batch.merchantId(), now));
             }
         }
 
@@ -4589,11 +4607,9 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     private SupplierReconciliationRecord createSupplierReconciliationOnce(SupplierReconciliationRequest request) {
         SupplierReconciliationRequest actual = requireRequest(request);
         String supplierId = requireText(actual.supplierId(), "supplier_id");
-        boolean supplierExists = repository.listInventorySuppliers().stream()
-                .anyMatch(supplier -> supplier.id().equals(supplierId));
-        if (!supplierExists) {
-            throw ApiException.notFound("SUPPLIER_NOT_FOUND", "供应商不存在或已被删除");
-        }
+        InventorySupplierRecord supplier = repository.listInventorySuppliers().stream()
+                .filter(row -> row.id().equals(supplierId)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("SUPPLIER_NOT_FOUND", "供应商不存在或已被删除"));
         LocalDate periodStart = requireDate(actual.periodStart(), "period_start");
         LocalDate periodEnd = requireDate(actual.periodEnd(), "period_end");
         if (periodEnd.isBefore(periodStart)) {
@@ -4603,7 +4619,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
         long actualAmountCent = requireNonNegativeLong(actual.actualAmountCent(), "actual_amount_cent");
         // P1-5: operatorUserId 一律取自认证上下文，禁止来自请求体
         String operatorUserId = authorizationService.currentActor().id();
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        // 酒吧拿平台供应商对账，单子仍归酒吧；平台侧代办的归供应商的商户。
+        String merchantId = authorizationService.currentMerchantScope().orElseGet(supplier::merchantId);
         Instant now = Instant.now();
         return repository.saveSupplierReconciliation(new SupplierReconciliationRecord(
                 "supplier_recon_" + slug(actual.idempotencyKey()),

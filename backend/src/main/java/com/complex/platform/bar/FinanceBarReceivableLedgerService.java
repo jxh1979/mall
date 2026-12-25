@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceService;
@@ -303,7 +303,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
                 (reverse ? "bar-gift-settle-reverse-" : "bar-gift-settle-") + verificationId,
                 (reverse ? "reverse platform-to-bar pass drink settlement: verification " : "platform-to-bar pass drink settlement: verification ") + verificationId,
                 List.of(), reverse ? "receivable" : "payable", merchantId, "pass_drink_settlement",
-                verificationId, internalPriceCent, null, month.toString()));
+                verificationId, internalPriceCent, null, month.toString()), merchantId, project); // 归出酒的酒吧，不取核销人的商户
         return item.id();
     }
 

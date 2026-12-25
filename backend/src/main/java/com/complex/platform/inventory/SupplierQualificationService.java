@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -104,7 +104,7 @@ public class SupplierQualificationService {
                 () -> {
                     SupplierQualificationRequest actual = requireRequest(request);
                     String supplierId = requireText(actual.supplierId(), "supplier_id");
-                    requireSupplierInScope(supplierId);
+                    String merchantId = requireSupplierInScope(supplierId).merchantId();
                     String type = normalizeAllowed(actual.qualificationType(), QUALIFICATION_TYPES, "qualification_type");
                     String status = normalizeAllowedOrDefault(
                             actual.status(), QUALIFICATION_STATUSES, "active", "status");
@@ -112,7 +112,6 @@ public class SupplierQualificationService {
                             && actual.validTo().isBefore(actual.validFrom())) {
                         throw ApiException.badRequest("VALIDATION_FAILED", "有效期结束日期不能早于开始日期");
                     }
-                    String merchantId = authorizationService.currentMerchantScope().orElse(null);
                     Instant now = Instant.now();
                     return repository.saveSupplierQualification(new SupplierQualificationRecord(
                             "supplier_qual_" + slug(actual.idempotencyKey()),
@@ -166,12 +165,11 @@ public class SupplierQualificationService {
                 () -> {
                     SupplierSettlementMethodRequest actual = requireRequest(request);
                     String supplierId = requireText(actual.supplierId(), "supplier_id");
-                    requireSupplierInScope(supplierId);
+                    String merchantId = requireSupplierInScope(supplierId).merchantId();
                     String method = normalizeAllowed(actual.settlementMethod(), SETTLEMENT_METHODS, "settlement_method");
                     String status = normalizeAllowedOrDefault(
                             actual.status(), SETTLEMENT_STATUSES, "active", "status");
                     Integer termDays = nonNegativeOrNull(actual.paymentTermDays(), "payment_term_days");
-                    String merchantId = authorizationService.currentMerchantScope().orElse(null);
                     Instant now = Instant.now();
                     return repository.saveSupplierSettlementMethod(new SupplierSettlementMethodRecord(
                             "supplier_settle_" + slug(actual.idempotencyKey()),
@@ -226,8 +224,8 @@ public class SupplierQualificationService {
         }
     }
 
-    /** 供应商存在性 + 作用域隔离校验（商户上下文只能引用本商户供应商）。 */
-    private void requireSupplierInScope(String supplierId) {
+    /** 供应商存在性 + 作用域隔离校验（商户上下文只能引用本商户供应商）；资质与结算方式归供应商的商户，不看操作人。 */
+    private InventorySupplierRecord requireSupplierInScope(String supplierId) {
         InventorySupplierRecord supplier = scopedSuppliers().stream()
                 .filter(s -> s.id().equals(supplierId))
                 .findFirst()
@@ -236,6 +234,7 @@ public class SupplierQualificationService {
         if (scope.isPresent() && !scope.get().equals(supplier.merchantId())) {
             throw ApiException.forbidden("SUPPLIER_FORBIDDEN", "该供应商不在当前商户权限范围内");
         }
+        return supplier;
     }
 
     private List<InventorySupplierRecord> scopedSuppliers() {

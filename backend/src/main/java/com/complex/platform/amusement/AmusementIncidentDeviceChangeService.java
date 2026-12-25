@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -36,17 +36,20 @@ public class AmusementIncidentDeviceChangeService {
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
+    private final AmusementProjectReadScope scope;
 
     public AmusementIncidentDeviceChangeService(AmusementSafetyRepository repository, AmusementRepository amusementRepository,
-            IdempotencyService idempotencyService, AuditEventService auditEventService, AuthorizationService authorizationService) {
+            IdempotencyService idempotencyService, AuditEventService auditEventService, AuthorizationService authorizationService,
+            AmusementBusinessDayService businessDays) {
         this.repository = repository;
         this.amusementRepository = amusementRepository;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
+        this.scope = new AmusementProjectReadScope(authorizationService, () -> businessDays);
     }
 
-    /** changeAmusementIncidentDevice：缺理由、单据不存在、非设备故障、跨商户、设备不属本项目在幂等之前拒；经手人与「同一台」在幂等之内判。 */
+    /** changeAmusementIncidentDevice：缺理由、单据不存在、非设备故障、跨商户或跨综合体、设备不属本项目在幂等之前拒；经手人与「同一台」在幂等之内判。 */
     @com.complex.platform.gate.GuardedAction(capability = PERMISSION)
     @Transactional
     public AmusementIncidentRecord changeDevice(String incidentId, AmusementIncidentDeviceChangeRequest request) {
@@ -63,13 +66,7 @@ public class AmusementIncidentDeviceChangeService {
                 throw ApiException.badRequest("VALIDATION_FAILED", "只有设备故障能修改登记设备");
             }
             boolean master = authorizationService.isMasterAuthority(authorizationService.currentActor());
-            if (!master) { // 最高权限不挂商户，不核商户归属（同 closeIncidentOnce）
-                authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-                    if (!merchantId.equals(incident.merchantId())) {
-                        throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该事件不属于当前商户");
-                    }
-                });
-            }
+            scope.requireOperable(incident.projectId(), incident.merchantId(), PERMISSION, "该事件不属于当前商户"); // 第 611 条
             String target = trimToNull(request.deviceId());
             if (target != null && amusementRepository.findDeviceByCode(incident.projectId(), target).isEmpty()) {
                 throw ApiException.notFound("DEVICE_NOT_FOUND", "该游乐项目没有这台设备");

@@ -1,5 +1,5 @@
-// 文件版本：V0.01
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+// 文件版本：V0.02
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InventoryLedgerPage } from "./InventoryLedgerPage";
@@ -105,12 +105,16 @@ describe("库存台账页 AI 预填（888-R6）", () => {
     ]);
   });
 
-  it("不挂商户的员工变灰，写和新建按钮同一句原因", async () => {
+  it("不挂商户的员工可用；外部人员账号变灰，写和新建按钮同一句原因", async () => {
     const server = fakeServer();
     mount({ id: "u3", username: "staff", accountType: "staff" });
-    await waitFor(() => expect(opener()?.title).toBe("暂只能由商户账号办理"));
+    await waitFor(() => expect(opener()?.disabled).toBe(false));
+    cleanup();
+    server.calls.length = 0;
+    mount({ id: "u4", username: "外审", accountType: "outsourced_vendor" });
+    await waitFor(() => expect(opener()?.title).toBe("外部人员账号只能查看"));
     expect(opener()!.disabled).toBe(true);
-    await waitFor(() => expect(screen.queryByTestId("inventory-item-create-open")?.title).toBe("暂只能由商户账号办理"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-item-create-open")?.title).toBe("外部人员账号只能查看"));
     expect(server.calls.some((call) => call.path.includes("/ai-prefill/"))).toBe(false);
   });
 });

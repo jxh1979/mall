@@ -1,16 +1,19 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.AccessActor;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
 import com.complex.platform.support.StaffRequestFixture;
@@ -32,6 +35,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -335,6 +340,27 @@ class BarOrderBadDebtJdbcIntegrationTests {
         close(shift).andExpect(status().isOk());
     }
 
+    /** 568-R3（BSM:576「最高权限本人发起的操作，不需要经过任何审批」）：最高权限转高价值坏账当场进入损耗处理中，复核单记本人批准，同班次可交班。 */
+    @Test
+    void masterConfirmsHighValueBadDebtAtOnce() throws Exception {
+        String shift = openShift();
+        String table = table("vipm");
+        openSession("vipm", table, null);
+        String order = orderId(order(table, highWine, 1));
+        bill(order, "m1");
+        deliver(order).andExpect(status().isOk());
+        suspend(order, "客人称明天来付").andExpect(status().isOk());
+
+        String review = data(badDebt(master(), order, "客人失联，确认无法收回", "bd-m-" + s, List.of(upload("现场照片.jpg", "image/jpeg")),
+                List.of(upload("现场视频.mp4", "video/mp4"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("bad_debt_processing"))
+                .andExpect(jsonPath("$.data.bad_debt_confirmed_by").value(SessionIssuer.MASTER_USER_ID)), "$.data.bad_debt_review_id");
+        assertThat(jdbc.queryForMap("SELECT review_status, reviewer_user_id, merchant_id FROM inventory_high_value_reviews WHERE id = ?", review))
+                .containsEntry("review_status", "approved").containsEntry("reviewer_user_id", SessionIssuer.MASTER_USER_ID)
+                .containsEntry("merchant_id", bar);
+        close(shift).andExpect(status().isOk());
+    }
+
     /** 157-R4：复核驳回 → 挂起仍为已挂起待付款、清空待复核的复核单与原因，可重新发起；待复核期间仍挡交班。 */
     @Test
     void rejectedHighValueBadDebtReviewClearsAndShiftStaysBlocked() throws Exception {
@@ -451,6 +477,16 @@ class BarOrderBadDebtJdbcIntegrationTests {
     }
 
     // ---------- helpers ----------
+
+    /** 最高权限账号：不挂商户与综合体。 */
+    private static RequestPostProcessor master() {
+        return request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                    SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active"), null,
+                    List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
+    }
 
     private String table(String tag) {
         String id = "table_bd_" + tag + "_" + s;

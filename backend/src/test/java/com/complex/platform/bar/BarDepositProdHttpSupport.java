@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -448,10 +448,14 @@ abstract class BarDepositProdHttpSupport {
     }
 
     String upload(String name, String contentType) throws Exception {
+        return upload(clerk, name, contentType);
+    }
+
+    String upload(RequestPostProcessor who, String name, String contentType) throws Exception {
         return ok(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
                 .file(new MockMultipartFile("file", name, contentType, "现场证据".getBytes(StandardCharsets.UTF_8)))
                 .param("business_type", "bar_order_item_void").param("attachment_role", contentType.startsWith("video") ? "video" : "photo")
-                .with(clerk)).andReturn().getResponse()).path("id").asText();
+                .with(who)).andReturn().getResponse()).path("id").asText();
     }
 
     void rejectVoid(String request) throws Exception {

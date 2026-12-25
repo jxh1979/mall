@@ -28,7 +28,7 @@ final class AmusementInspectionService {
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
-    /** 第十八批 DE 段第 462 条 462-R1：安全巡检清单的项目侧读闸。 */
+    /** 第十八批 DE 段第 462 条 462-R1：安全巡检清单的项目侧读闸；第 611 条起写入的范围闸同用。 */
     private final AmusementProjectReadScope readScope;
     /** 第十八批 BS 段第 373 条 373-R1：巡检点位走点（AmusementService 注入；单测未注入即 null，照旧要求检查项）。 */
     Supplier<AmusementInspectionPointService> points = () -> null;
@@ -73,6 +73,7 @@ final class AmusementInspectionService {
                 "amusement.safety_inspection.create_failed",
                 "amusement.safety_inspection.create",
                 "amusement_safety_inspection",
+                () -> checkProjectOwnership(requireRequest(request).projectId(), "amusement.safety_inspection.create"),
                 () -> createSafetyInspectionInternal(request)
         );
     }
@@ -81,6 +82,7 @@ final class AmusementInspectionService {
         String id = requireText(inspectionId, "inspection_id");
         String idempotencyKey = request == null ? null : request.idempotencyKey();
         try {
+            checkProjectOwnership(findInspection(id).projectId(), "amusement.safety_inspection.submit"); // 范围闸在幂等之前，同 executeWrite
             return idempotencyService.execute(
                     "submitAmusementSafetyInspection:" + id,
                     idempotencyKey,
@@ -137,6 +139,7 @@ final class AmusementInspectionService {
                 "amusement.safety_inspection.rectification_failed",
                 "amusement.safety_inspection.rectify",
                 "amusement_safety_inspection",
+                () -> checkProjectOwnership(findInspection(id).projectId(), "amusement.safety_inspection.rectify"),
                 () -> rectifySafetyInspectionInternal(id, request)
         );
     }
@@ -152,6 +155,7 @@ final class AmusementInspectionService {
                 "amusement.safety_inspection.recheck_failed",
                 "amusement.safety_inspection.recheck",
                 "amusement_safety_inspection",
+                () -> checkProjectOwnership(findInspection(id).projectId(), "amusement.safety_inspection.recheck"),
                 () -> recheckSafetyInspectionInternal(id, request)
         );
     }
@@ -167,6 +171,7 @@ final class AmusementInspectionService {
                 "amusement.safety_inspection.reopen_rejected",
                 "amusement.safety_inspection.approve_reopen",
                 "amusement_safety_inspection",
+                () -> checkProjectOwnership(findInspection(id).projectId(), "amusement.safety_inspection.approve_reopen"),
                 () -> approveReopenInternal(id, request)
         );
     }
@@ -174,11 +179,6 @@ final class AmusementInspectionService {
     private AmusementSafetyInspectionRecord createSafetyInspectionInternal(AmusementSafetyInspectionRequest request) {
         AmusementSafetyInspectionRequest actual = requireRequest(request);
         String projectId = requireText(actual.projectId(), "project_id");
-        repository.findProjectById(projectId)
-                .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        // P1 越权修复：创建巡检此前唯独漏 checkProjectOwnership（submit/rectify/recheck 均有），
-        // 可对他商户项目造巡检并经 evaluateOpenEligibility 干预其开放状态。
-        checkProjectOwnership(projectId);
         String templateId = trimToNull(actual.templateId());
         if (templateId != null) {
             repository.findSafetyTemplateById(templateId)
@@ -251,7 +251,6 @@ final class AmusementInspectionService {
         AmusementSafetyActionRequest actual = requireRequest(request);
         requireText(actual.comment(), "comment");
         AmusementSafetyInspectionRecord existing = findInspection(inspectionId);
-        checkProjectOwnership(existing.projectId());
         if (!"created".equals(existing.inspectionStatus())) {
             throw ApiException.conflict("INSPECTION_ALREADY_SUBMITTED", "该检查已提交，请勿重复提交");
         }
@@ -314,7 +313,6 @@ final class AmusementInspectionService {
         AmusementSafetyActionRequest actual = requireRequest(request);
         requireText(actual.comment(), "comment");
         AmusementSafetyInspectionRecord existing = findInspection(inspectionId);
-        checkProjectOwnership(existing.projectId());
         if (!"submitted".equals(existing.inspectionStatus()) || "not_required".equals(existing.rectificationStatus())) {
             throw ApiException.conflict("RECTIFICATION_NOT_REQUIRED", "该检查无需整改");
         }
@@ -361,7 +359,6 @@ final class AmusementInspectionService {
             throw ApiException.badRequest("VALIDATION_FAILED", "处理结果必须为通过（pass）或不通过（fail）");
         }
         AmusementSafetyInspectionRecord existing = findInspection(inspectionId);
-        checkProjectOwnership(existing.projectId());
         if (!"submitted".equals(existing.rectificationStatus())) {
             throw ApiException.conflict("RECTIFICATION_NOT_SUBMITTED", "复检前必须先提交整改");
         }
@@ -414,7 +411,6 @@ final class AmusementInspectionService {
         StatusChangeRequest actual = requireRequest(request);
         requireText(actual.reason(), "reason");
         AmusementSafetyInspectionRecord existing = findInspection(inspectionId);
-        checkProjectOwnership(existing.projectId());
         if (!"pending_approval".equals(existing.reopenStatus()) || !"pass".equals(existing.overallResult())) {
             throw ApiException.conflict("RECHECK_PASS_REQUIRED", "复检通过后才能审批重新开放");
         }
@@ -484,18 +480,8 @@ final class AmusementInspectionService {
                 .orElseThrow(() -> ApiException.notFound("SAFETY_INSPECTION_NOT_FOUND", "安全检查不存在或已被删除"));
     }
 
-    private void checkProjectOwnership(String projectId) {
-        // 2026-12-01 操作员：最高权限「可以做所有操作」，安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」——最高权限本人不挂商户，不按商户核项目归属。
-        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
-            return;
-        }
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            AmusementProjectRecord project = repository.findProjectById(projectId)
-                    .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-            if (!merchantId.equals(project.merchantId())) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该游乐项目不属于当前商户");
-            }
-        });
+    private void checkProjectOwnership(String projectId, String permission) {
+        readScope.requireOperable(repository.findProjectById(requireText(projectId, "project_id")), permission);
     }
 
     private <T> PageResponse<T> readPage(
@@ -540,9 +526,11 @@ final class AmusementInspectionService {
             String failureEvent,
             String permissionCode,
             String businessType,
+            Runnable scopeGate,
             Supplier<T> action
     ) {
         try {
+            scopeGate.run(); // 第 483、611 条：范围闸在幂等之前，失去范围的账号重发同一编号也拿不到第一次的结果
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,

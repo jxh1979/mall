@@ -1,8 +1,9 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -14,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,7 +56,7 @@ public class InventoryHighValueReviewService {
     /**
      * OBS-13-02（BSM L1072「转库存之后的报废、赠送、内部使用等处置必须走审批并保留操作记录」；操作员裁决补充第十四批第 4 条
      * 「门店主管与财务审批」）：存酒库房（到期/放弃存酒转入）存货的出库与报废。subject 为待审调整单；门店主管与财务两道都批才扣库存，
-     * 同赔付方案审批（{@link InventoryService#approveSavedBottleRemedy}）：角色各核权限码、审批人不得是发起人、两道不得同一人。
+     * 同赔付方案审批（{@link InventoryService#approveSavedBottleRemedy}）：角色各核权限码、审批人不得是发起人、两道不得同一人；最高权限除外。
      */
     static final String SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL = "saved_bottle_stock_disposal";
     /**
@@ -79,33 +81,25 @@ public class InventoryHighValueReviewService {
      * 生产由 InventoryService 构造时透传 Spring bean。
      */
     private final com.complex.platform.evidence.EvidenceAttachmentValidator evidenceAttachmentValidator;
+    private final MerchantDataReadScope readScope;
     /** 157-R4：高价值挂起订单转坏账复核的生效端口（酒吧域实现），由 InventoryService 交给本域内手建的实例。 */
     BarOrderBadDebtReviewPort barOrderBadDebtPort;
 
-    public InventoryHighValueReviewService(
-            InventoryRepository repository,
-            IdempotencyService idempotencyService,
-            AuditEventService auditEventService,
-            AuthorizationService authorizationService
-    ) {
-        this(repository, idempotencyService, auditEventService, authorizationService, null);
-    }
-
-    // 本类同时是 Spring bean（历史遗留）与 InventoryService/PurchaseRequestService 手 new 的域内组件；
-    // 多构造器下必须显式标注注入点，否则 Spring 找默认构造器失败。
-    @org.springframework.beans.factory.annotation.Autowired
+    // 本类同时是 Spring bean（挂起订单转坏账建单用）与 InventoryService 手 new 的域内组件。
     public InventoryHighValueReviewService(
             InventoryRepository repository,
             IdempotencyService idempotencyService,
             AuditEventService auditEventService,
             AuthorizationService authorizationService,
-            com.complex.platform.evidence.EvidenceAttachmentValidator evidenceAttachmentValidator
+            com.complex.platform.evidence.EvidenceAttachmentValidator evidenceAttachmentValidator,
+            MerchantDataReadScope readScope
     ) {
         this.repository = repository;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
         this.evidenceAttachmentValidator = evidenceAttachmentValidator;
+        this.readScope = readScope;
     }
 
     public PageResponse<InventoryHighValueReviewRecord> listHighValueReviews() {
@@ -113,13 +107,17 @@ public class InventoryHighValueReviewService {
                 "inventory.high_value_review.viewed",
                 "inventory.high_value_review.view_failed",
                 () -> {
-                    // 读路径按商户范围（同 reviewInternal 的 C3 口径）：有商户范围只列本商户的复核单；平台、项目账号空范围照旧全列。
-                    Optional<String> scope = authorizationService.currentMerchantReadScope();
                     // 第十八批第 24 条 24-R2：只持财务应收应付管理码、不持主管复核码的账号只列存酒库房存货处置单（财务那一道）。
                     boolean financeOnly = !authorizationService.currentActorHasPermission(REVIEW_PERMISSION)
                             && authorizationService.currentActorHasPermission(InventoryService.REMEDY_FINANCE_APPROVE);
+                    // 同 requireReviewable 的口径：商户账号只列本商户的；平台管理员、最高权限全列；不挂商户的主管、财务只列可触及综合体里的三类
+                    // 库存调整单（第 568 条；PGM:659），没建档的旧库位不列。外部人员办不了复核，照旧 403。
+                    MerchantDataReadScope.Read read = readScope.forWrite(financeOnly ? InventoryService.REMEDY_FINANCE_APPROVE : REVIEW_PERMISSION);
+                    Map<String, String> projects = read.projectIds() == null ? Map.of() : InventoryProjectScope.projectByLocation(repository);
                     return repository.listHighValueReviews().stream()
-                            .filter(review -> scope.isEmpty() || scope.get().equals(review.merchantId()))
+                            .filter(review -> read.merchantId() == null || read.merchantId().equals(review.merchantId()))
+                            .filter(review -> read.projectIds() == null || (ADJUSTMENT_SUBJECTS.contains(review.subjectType())
+                                    && Optional.ofNullable(projects.get(review.subjectSummary().locationId())).filter(read.projectIds()::contains).isPresent()))
                             .filter(review -> !financeOnly || SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL.equals(review.subjectType()))
                             .toList();
                 });
@@ -133,6 +131,7 @@ public class InventoryHighValueReviewService {
      * @param idempotencySeed 复核单 id 派生种子（取调用方幂等键，确保同一动作幂等）
      * @param subjectType     damage_report / stock_variance / saved_bottle_void
      * @param subjectId       关联 movement/adjustment/saved_bottle id
+     * @param merchantId      被复核对象的商户，平台物料为空
      * @param photoAttachmentIds 照片证据 id（必须非空）
      * @param videoAttachmentIds 视频证据 id（必须非空）
      * @return 建好的 pending 复核单
@@ -142,10 +141,11 @@ public class InventoryHighValueReviewService {
             String idempotencySeed,
             String subjectType,
             String subjectId,
+            String merchantId,
             List<String> photoAttachmentIds,
             List<String> videoAttachmentIds
     ) {
-        return createPending(idempotencySeed, subjectType, subjectId, photoAttachmentIds, videoAttachmentIds, true);
+        return createPending(idempotencySeed, subjectType, subjectId, merchantId, photoAttachmentIds, videoAttachmentIds, true);
     }
 
     /**
@@ -156,6 +156,7 @@ public class InventoryHighValueReviewService {
             String idempotencySeed,
             String subjectType,
             String subjectId,
+            String merchantId,
             List<String> photoAttachmentIds,
             List<String> videoAttachmentIds,
             boolean requireDualEvidence
@@ -171,8 +172,6 @@ public class InventoryHighValueReviewService {
             requireEvidence(photos, videos);
         }
         Instant now = Instant.now();
-        // C3：建单即落归属商户（当前 scope），供 reviewInternal 拒绝跨商户翻转。平台/项目管理员空 scope → null（放行）。
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
         com.complex.platform.access.AccessActor creator = authorizationService.currentActor();
         InventoryHighValueReviewRecord review = repository.saveHighValueReview(new InventoryHighValueReviewRecord(
                 "hvr_" + slug(idempotencySeed + ":" + type + ":" + subject),
@@ -201,6 +200,31 @@ public class InventoryHighValueReviewService {
     }
 
     /**
+     * 第 568 条（BSM:576「最高权限本人发起的操作，不需要经过任何审批」）：最高权限建的复核单当场由本人批准（存酒库房处置主管、财务两道都记本人）并生效，
+     * 返回 true；别人什么都不做，返回 false。对象置为待复核之后再调；照片视频建单时已核，不重复核。
+     * effect 由调用方给：挂起订单转坏账的生效端口只装在 InventoryService 手建的实例上，酒吧域传自己的方法。
+     */
+    public boolean approveOwnByMaster(InventoryHighValueReviewRecord review, Consumer<InventoryHighValueReviewRecord> effect) {
+        if (!currentIsMaster()) {
+            return false;
+        }
+        String master = authorizationService.currentActor().id();
+        String approver = SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL.equals(review.subjectType()) ? master : null;
+        InventoryHighValueReviewRecord approved = new InventoryHighValueReviewRecord(
+                review.id(), review.subjectType(), review.subjectId(), review.photoAttachmentIds(), review.videoAttachmentIds(),
+                "approved", master, null, review.createdAt(), Instant.now(), review.merchantId(), review.createdBy(), approver, approver);
+        effect.accept(approved);
+        repository.saveHighValueReview(approved);
+        auditEventService.recordSuccess("inventory.high_value_review_decided", REVIEW_PERMISSION, "inventory_high_value_review",
+                review.id(), null, null, Map.of("review_status", "approved"));
+        return true;
+    }
+
+    private boolean currentIsMaster() {
+        return authorizationService.isMasterAuthority(authorizationService.currentActor());
+    }
+
+    /**
      * 主管复核 approve/reject。approve → 动作生效（按 subject_type 回调）；reject → 回滚（不扣减；存酒回到作废前的状态）。
      *
      * <p>{@code onApprove} 由调用域注入：对 {@code saved_bottle_void} 即把存酒由中间态置 cancelled。
@@ -220,7 +244,7 @@ public class InventoryHighValueReviewService {
     InventoryHighValueReviewRecord reviewInternal(
             String reviewId,
             HighValueReviewDecisionRequest request,
-            java.util.function.Consumer<InventoryHighValueReviewRecord> onApprove
+            Consumer<InventoryHighValueReviewRecord> onApprove
     ) {
         String id = requireText(reviewId, "review_id");
         return executeWrite(
@@ -229,20 +253,11 @@ public class InventoryHighValueReviewService {
                 request,
                 "inventory.high_value_review_decided",
                 "inventory.high_value_review_decide_failed",
+                () -> requireReviewable(id, request),
                 () -> {
                     HighValueReviewDecisionRequest actual = requireRequest(request);
                     String decision = normalizeAllowed(actual.decision(), DECISIONS, "decision");
-                    InventoryHighValueReviewRecord current = repository.findHighValueReviewByIdForUpdate(id)
-                            .orElseThrow(() -> ApiException.notFound(
-                                    "HIGH_VALUE_REVIEW_NOT_FOUND", "高值复核不存在或已被删除"));
-                    // C3：复核前校验归属——有商户 scope 时复核单必须归属本商户，否则 403（含 reject 分支，
-                    // 此前 saved_bottle_void reject 不加载 subject 即无任何 scope 校验，B 可翻转 A 的复核单）。
-                    authorizationService.currentMerchantScope().ifPresent(scope -> {
-                        if (!scope.equals(current.merchantId())) {
-                            throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN",
-                                    "该高值复核不属于当前商户");
-                        }
-                    });
+                    InventoryHighValueReviewRecord current = requireReviewable(id, actual);
                     if (!"pending".equals(current.reviewStatus())) {
                         throw ApiException.conflict(
                                 "HIGH_VALUE_REVIEW_NOT_PENDING", "该高值复核不在待处理状态");
@@ -253,7 +268,7 @@ public class InventoryHighValueReviewService {
                     // 审批角色只用于存酒库房存货处置：其余复核对象仍只认主管复核码（Controller 按 role 选码，这里堵住持财务码裁决普通复核）。
                     authorizationService.requirePermission(REVIEW_PERMISSION);
                     // 第十八批第 24 条 24-R3（PGM:529「申请人与直接受益人不得审批与自己相关的申请，转发不构成例外」）：同存酒库房处置分支。
-                    if (authorizationService.currentActor().id().equals(current.createdBy())) {
+                    if (authorizationService.currentActor().id().equals(current.createdBy()) && !currentIsMaster()) {
                         throw ApiException.conflict("HIGH_VALUE_REVIEW_SELF_APPROVAL", "审批人不得是发起人");
                     }
                     if ("approved".equals(decision)) {
@@ -277,14 +292,41 @@ public class InventoryHighValueReviewService {
     }
 
     /**
+     * 复核单存在（404）且本人办得了；在幂等之前跑一次，写内再判一次。C3：商户账号只办本商户的（含驳回），否则 403 CROSS_MERCHANT_FORBIDDEN。
+     * 第 568 条（PGM:659、PGM:664）：三类库存调整单，不挂商户的主管、财务按所走那一道的权限码办可触及综合体里的，否则 403 CROSS_PROJECT_FORBIDDEN；
+     * 存酒作废、挂起订单转坏账由本店主管办，不挂商户的员工照旧 403。
+     */
+    private InventoryHighValueReviewRecord requireReviewable(String id, HighValueReviewDecisionRequest request) {
+        InventoryHighValueReviewRecord review = repository.findHighValueReviewByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("HIGH_VALUE_REVIEW_NOT_FOUND", "高值复核不存在或已被删除"));
+        MerchantDataReadScope.Read read;
+        if (ADJUSTMENT_SUBJECTS.contains(review.subjectType())) {
+            boolean finance = SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL.equals(review.subjectType()) && request != null && "finance".equals(request.role());
+            read = readScope.forWrite(finance ? InventoryService.REMEDY_FINANCE_APPROVE : REVIEW_PERMISSION);
+        } else {
+            read = new MerchantDataReadScope.Read(authorizationService.currentMerchantScope().orElse(null), null, null);
+        }
+        if (read.merchantId() != null && !read.merchantId().equals(review.merchantId())) {
+            throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该高值复核不属于当前商户");
+        }
+        if (read.projectIds() != null && repository.findStockAdjustmentByIdForUpdate(review.subjectId())
+                .flatMap(adjustment -> InventoryProjectScope.projectOf(repository, adjustment.itemId(), adjustment.locationId()))
+                .filter(read.projectIds()::contains).isEmpty()) {
+            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH);
+        }
+        return review;
+    }
+
+    /**
      * 存酒库房存货处置的两道审批（同赔付方案审批 {@link InventoryService#approveSavedBottleRemedy}）：role=supervisor 核门店主管复核码、
      * role=finance 核财务应收应付管理码；审批人不得是发起人；两道不得同一人；任一道驳回即驳回（不扣）；两道都批才回调扣库存。
+     * 最高权限不受前两条限制，批一次两道都算过，已有人批的那一道不改（第 568 条，BSM:576）。
      */
     private InventoryHighValueReviewRecord decideDisposal(
             InventoryHighValueReviewRecord current,
             HighValueReviewDecisionRequest actual,
             String decision,
-            java.util.function.Consumer<InventoryHighValueReviewRecord> onApprove
+            Consumer<InventoryHighValueReviewRecord> onApprove
     ) {
         String role = requireText(actual.role(), "role");
         boolean supervisor = "supervisor".equals(role);
@@ -293,17 +335,18 @@ public class InventoryHighValueReviewService {
         }
         authorizationService.requirePermission(supervisor ? InventoryService.REMEDY_SUPERVISOR_APPROVE : InventoryService.REMEDY_FINANCE_APPROVE);
         String approver = authorizationService.currentActor().id();
-        if (approver.equals(current.createdBy())) {
+        boolean master = currentIsMaster();
+        if (approver.equals(current.createdBy()) && !master) {
             throw ApiException.conflict("HIGH_VALUE_REVIEW_SELF_APPROVAL", "审批人不得是发起人");
         }
         String supervisorBy = current.supervisorApprovedBy();
         String financeBy = current.financeApprovedBy();
         if ("approved".equals(decision)) {
-            if (approver.equals(supervisor ? financeBy : supervisorBy)) {
+            if (approver.equals(supervisor ? financeBy : supervisorBy) && !master) {
                 throw ApiException.conflict("HIGH_VALUE_REVIEW_SAME_APPROVER", "门店主管审批与财务审批不得由同一人完成");
             }
-            supervisorBy = supervisor ? approver : supervisorBy;
-            financeBy = supervisor ? financeBy : approver;
+            supervisorBy = supervisor || (master && supervisorBy == null) ? approver : supervisorBy;
+            financeBy = !supervisor || (master && financeBy == null) ? approver : financeBy;
         }
         boolean done = "rejected".equals(decision) || (supervisorBy != null && financeBy != null);
         InventoryHighValueReviewRecord resolved = new InventoryHighValueReviewRecord(
@@ -349,7 +392,7 @@ public class InventoryHighValueReviewService {
      *   <li>{@code bar_order_bad_debt}（157-R4）→ 酒吧挂起订单转坏账损耗处理中（端口回调，同一事务）。</li>
      * </ul>
      */
-    private void applyDecisionEffect(InventoryHighValueReviewRecord resolved) {
+    void applyDecisionEffect(InventoryHighValueReviewRecord resolved) {
         if (SUBJECT_SAVED_BOTTLE_VOID.equals(resolved.subjectType())) {
             SavedBottleRecord bottle = loadSavedBottleScoped(resolved.subjectId());
             SavedBottleRecord b = bottle;
@@ -368,7 +411,7 @@ public class InventoryHighValueReviewService {
             Integer volumeMl = adjustment.volumeMl();
             int affected = repository.atomicDecreaseStockBalance(
                     adjustment.itemId(), adjustment.locationId(), adjustment.quantity(),
-                    authorizationService.currentMerchantScope().orElse(null), volumeMl == null ? 0 : volumeMl);
+                    authorizationService.currentMerchantIdQuietly().orElse(null), volumeMl == null ? 0 : volumeMl);
             if (affected == 0) {
                 throw ApiException.conflict("STOCK_INSUFFICIENT", volumeMl == null ? "可用库存不足" : "该库位已开瓶余量不足");
             }
@@ -449,7 +492,7 @@ public class InventoryHighValueReviewService {
         StockAdjustmentRecord adjustment = repository.findStockAdjustmentByIdForUpdate(subjectId)
                 .orElseThrow(() -> ApiException.notFound(
                         "STOCK_ADJUSTMENT_NOT_FOUND", "库存调整不存在或已被删除"));
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        Optional<String> scope = authorizationService.currentMerchantIdQuietly();
         if (scope.isPresent() && !scope.get().equals(adjustment.merchantId())) {
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN",
                     "该库存调整不属于当前商户");
@@ -474,9 +517,11 @@ public class InventoryHighValueReviewService {
             Object request,
             String successEvent,
             String failureEvent,
+            Runnable gate,
             Supplier<InventoryHighValueReviewRecord> action
     ) {
         try {
+            gate.run();
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -152,6 +152,14 @@ describe("商品管理页 AI 预填（888-R6）", () => {
     expect(sent.map((body) => body.product_name)).toEqual(["某某威士忌", "可乐", "某某威士忌"]);
     expect(sent[2]).toMatchObject({ standard_pour_volume: null, stock_deduction_required: true });
     expect(sent[2]!.idempotency_key).not.toBe(sent[0]!.idempotency_key);
+  });
+
+  it("最高权限也不挂商户：先选酒吧，再预填（规矩 3）", async () => {
+    fakeServer();
+    mount({ id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+    await waitFor(() => expect(screen.queryByTestId("bar-product-prefill-bar")?.querySelectorAll("option").length ?? 0).toBeGreaterThan(1));
+    fireEvent.change(screen.getByTestId("bar-product-prefill-bar"), { target: { value: "bar-main" } });
+    await waitFor(() => expect(opener()?.disabled).toBe(false));
   });
 
   it("商户账号直接是本店；不挂商户的员工变灰写原因，也不去读酒吧清单", async () => {

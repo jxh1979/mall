@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）、
 // 第 572 条（BSM:575「纠错走冲正而不是删除」）：报损单清单——补传现场照片视频、财务确认可以废弃、主管更正。
 // 库存台账页与高价值复核页挂同一个组件；能不能办、为什么不能办都取接口给的，页面不另判。
@@ -26,7 +26,7 @@ type DamageReport = {
   reviewedByLabel?: string | null; confirmedByLabel?: string | null; confirmedAt?: string | null;
   correctedByLabel?: string | null; correctedAt?: string | null; correctionReason?: string | null; correctsAdjustmentId?: string | null; correctedToId?: string | null;
   canAddEvidence: boolean; addEvidenceBlockedReason?: string | null; canConfirm: boolean; confirmBlockedReason?: string | null;
-  canCorrect: boolean; correctBlockedReason?: string | null; canReplace: boolean;
+  canCorrect: boolean; correctBlockedReason?: string | null;
 };
 type Correction = { items: InventoryItemRow[]; balances: StockBalanceRow[]; onDone: () => Promise<void> };
 type Props = Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult"> & {
@@ -178,7 +178,7 @@ function EvidenceForm({ api, row, submitting, error, onClose, onSubmit }: FormPr
 }
 
 function CorrectionForm({ row, items, balances, submitting, error, onClose, onSubmit }: FormProps & Pick<Correction, "items" | "balances">) {
-  const [replace, setReplace] = React.useState(row.canReplace);
+  const [replace, setReplace] = React.useState(true);
   const [itemId, setItemId] = React.useState(row.itemId);
   const [next, setNext] = React.useState<DamageAmount>({ locationId: row.locationId, byVolume: row.volumeMl != null, amount: String(row.volumeMl ?? row.quantity) });
   const [reason, setReason] = React.useState("");
@@ -204,9 +204,8 @@ function CorrectionForm({ row, items, balances, submitting, error, onClose, onSu
           <>
             <fieldset>
               <legend>更正方式</legend>
-              <label><input type="radio" name="damage-correct-mode" data-testid="damage-correct-mode-replace" checked={replace} disabled={!row.canReplace} onChange={() => setReplace(true)} />改内容</label>
+              <label><input type="radio" name="damage-correct-mode" data-testid="damage-correct-mode-replace" checked={replace} onChange={() => setReplace(true)} />改内容</label>
               <label><input type="radio" name="damage-correct-mode" data-testid="damage-correct-mode-void" checked={!replace} onChange={() => setReplace(false)} />整笔作废</label>
-              {row.canReplace ? null : <div className="admin-muted-action">更正后的内容须由本店账号登记，请先整笔作废，再由本店重新登记。</div>}
             </fieldset>
             {replace ? (
               <>

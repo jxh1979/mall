@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 第十八批 CX 段第 452 条 452-R1（BSM:1196「报损仅限两种情形：物品长时间存放过期，以及碰落等造成的损坏，两种情形均须留存视频与照片」；
 // 第十八批裁决 14「高价值的报损、盘点差异、存酒作废，必须照片＋视频＋主管复核才生效；低价值的维持现状，即时生效。」；BSM:582 分步引导）：
 // 库存台账「＋ 登记报损」。提交 POST /api/v1/inventory/stock-movements/damage（createTypedStockMovement 报损族），高价值与否由服务端当场判定；
@@ -146,8 +146,8 @@ function DamageReportForm({ api, item, balances, onClose, onDone }: Props) {
               <DamageAmountFields testPrefix="inventory-damage" balances={balances} value={amount} onChange={setAmount} />
               {item && amount.locationId ? (
                 <HighValueHint api={api} itemId={item.id} locationId={amount.locationId} onResolved={setDecision}
-                  highText="须当场拍好照片和视频，经主管复核后才扣库存" lowText="提交即扣库存；照片视频可以稍后补，补齐并经财务确认后才能废弃"
-                  savedBottleText="存酒库房的报损，经门店主管与财务审批后才扣库存" />
+                  highText="须当场拍好照片和视频，经主管复核后才扣库存，最高权限本人办理的当场生效" lowText="提交即扣库存；照片视频可以稍后补，补齐并经财务确认后才能废弃"
+                  savedBottleText="存酒库房的报损，经门店主管与财务审批后才扣库存，最高权限本人办理的当场生效" />
               ) : null}
               <label><span>报损情形</span><select data-testid="inventory-damage-reason-type" value={reasonType} onChange={(event) => setReasonType(event.target.value)}>
                 <option value="">请选择报损情形</option>

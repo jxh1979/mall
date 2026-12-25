@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 // FS-017（BSM L1072 ④）：门店退出交接——填退出门店与指定领取地点、逐瓶接收状态 → POST …/saved-bottles/handover 蛇形键
 // items[0].condition='damaged'；交接后表格该行「保管方/领取地点」显示领取地点；清单只含退出门店的在存、未过期存酒（平台视图下别家酒吧不塞进 items）。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -145,7 +145,7 @@ describe("StoredWinePage 门店退出交接（FS-017）", () => {
     await waitFor(() => expect(screen.queryByTestId("stored-wine-handover-condition-w-1")).not.toBeNull());
     expect(line()).toBe("");
     fireEvent.change(screen.getByTestId("stored-wine-handover-condition-w-1"), { target: { value: "damaged" } });
-    await waitFor(() => expect(line()).toBe("这瓶按作废处理：须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废。"));
+    await waitFor(() => expect(line()).toBe("这瓶按作废处理：须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废；最高权限本人办理的当场生效。"));
     fireEvent.change(screen.getByTestId("stored-wine-handover-condition-w-1"), { target: { value: "short" } });
     fireEvent.change(screen.getByTestId("stored-wine-handover-qty-w-1"), { target: { value: "1" } });
     await waitFor(() => expect(line()).toBe(""));

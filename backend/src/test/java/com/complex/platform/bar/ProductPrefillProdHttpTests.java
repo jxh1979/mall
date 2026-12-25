@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -286,17 +286,16 @@ class ProductPrefillProdHttpTests {
         report(clerk, id, product).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("done"));
     }
 
-    /** 只能给自己的酒吧做，平台管理员可以选任一家；不挂商户的员工和最高权限不能发起，原因与原新建接口一样；别家的商品不能拿来回报。 */
+    /** 只能给自己的酒吧做，平台管理员和最高权限可以选任一家；不挂商户的员工不能发起，原因与原新建接口一样；别家的商品不能拿来回报。 */
     @Test
     void onlyTheBarItselfOrThePlatformAdminCanStart() throws Exception {
         refused(clerk, "bar_product", "bar:" + otherBar, "无权操作其他商户的数据");
         refused(web.staff("usr_gpf_view_" + s, "staff", project, bar, VIEW), "bar_product", target, "当前账号没有录入酒吧商品的权限");
         RequestPostProcessor drifter = web.staff("usr_gpf_drift_" + s, "staff", project, null, MANAGE, MOVE);
-        for (RequestPostProcessor who : List.of(drifter, web.master())) {
-            refused(who, "bar_product", target, MERCHANT_ONLY);
-            send(post(PRODUCTS), who, Map.of("idempotency_key", "manual-" + s, "bar_id", bar, "product_name", "水", "category", "soft_drink", "price_cent", 1))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(MERCHANT_ONLY));
-        }
+        refused(drifter, "bar_product", target, MERCHANT_ONLY);
+        send(post(PRODUCTS), drifter, Map.of("idempotency_key", "manual-" + s, "bar_id", bar, "product_name", "水", "category", "soft_drink", "price_cent", 1))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(MERCHANT_ONLY));
+        create(web.master(), "bar_product", target, "水").andExpect(status().isOk());
         create(clerk, "bar_product", "new", "水").andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("请先选定酒吧"));
 
         RequestPostProcessor admin = web.staff("usr_gpf_admin_" + s, "platform_admin", null, null, MANAGE);
@@ -309,7 +308,7 @@ class ProductPrefillProdHttpTests {
         report(admin, id, id(send(post(PRODUCTS), admin, body))).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("done"));
     }
 
-    /** 库存物料的归属照原接口：商户账号建的归本商户，平台管理员建的是平台自有；同名只比同一归属的。 */
+    /** 库存物料的归属照原接口：商户账号建的归本商户，平台管理员、最高权限和不挂商户的库管建的是平台自有；同名只比同一归属的。 */
     @Test
     void stockItemsBelongToWhoeverTheOriginalSaveSays() throws Exception {
         String line = "某某威士忌 0.7L 瓶装 一箱六瓶";
@@ -341,10 +340,17 @@ class ProductPrefillProdHttpTests {
 
         RequestPostProcessor drifter = web.staff("usr_gpf_drift_" + s, "staff", project, null, MANAGE, MOVE);
         for (RequestPostProcessor who : List.of(drifter, web.master())) {
-            refused(who, "stock_item", "new", MERCHANT_ONLY);
-            send(post(ITEMS), who, Map.of("idempotency_key", "manual-" + s, "item_name", "水", "category", "消耗品", "unit", "瓶"))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(MERCHANT_ONLY));
+            String batch = id(create(who, "stock_item", "new", line));
+            suggestAll(who, batch);
+            decide(who, batch, 1, "accept", Map.of()).andExpect(status().isOk());
+            String common = id(send(post(ITEMS), who, itemBody(batch, data(call(who, batch + "/submit").andExpect(status().isOk())).path("rows").get(0))));
+            assertThat(jdbc.queryForObject("SELECT merchant_id FROM inventory_items WHERE id = ?", String.class, common)).isNull();
+            report(who, batch, common).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("done"));
         }
+        RequestPostProcessor outsider = web.staff("usr_gpf_ext_" + s, "outsourced_vendor", project, null, MOVE);
+        refused(outsider, "stock_item", "new", MERCHANT_ONLY);
+        send(post(ITEMS), outsider, Map.of("idempotency_key", "manual-" + s, "item_name", "水", "category", "消耗品", "unit", "瓶"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(MERCHANT_ONLY));
         refused(web.staff("usr_gpf_view_" + s, "staff", project, bar, STOCK), "stock_item", "new", "当前账号没有新建库存物料的权限");
     }
 

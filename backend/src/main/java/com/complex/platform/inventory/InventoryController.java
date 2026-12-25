@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -758,7 +758,7 @@ public class InventoryController {
         // 命中高价值返回 pending_review 调整单 + 建复核单（需照片+视频双证据），主管批准后才扣减；非高价值即时调整并补流水。
         // BSM L1183/L1196/L2016、ENUM L164。
         if (InventoryStockMovementService.TYPED_DAMAGE_FAMILY.contains(movementType)) {
-            return ApiResponse.ok(service.createStockAdjustment(StockAdjustmentRequest.fromTypedMovement(movementType, request)));
+            return ApiResponse.ok(service.createStockAdjustment(StockAdjustmentRequest.fromTypedMovement(movementType, request), "inventory.stock.move"));
         }
         return ApiResponse.ok(maskCostForUnauthorized(service.createTypedStockMovement(movementType, request)));
     }

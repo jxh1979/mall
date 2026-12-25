@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -211,11 +211,12 @@ public class BarOrderService {
             String deviceId, String merchantIdOverride, String customerIdOverride) {
         BarOrderRequest actual = requireRequest(request);
         String barId = requireText(actual.barId(), "bar_id");
-        String merchantId = merchantIdOverride != null
-                ? merchantIdOverride
-                : authorizationService.currentMerchantScope().orElse(null);
         BarTableRecord table = repository.findTableById(requireText(actual.tableId(), "table_id"))
                 .orElseThrow(() -> ApiException.notFound("BAR_TABLE_NOT_FOUND", "台位不存在或已被删除"));
+        // 第 1055 条：平台侧代下的单归台位所在酒吧，否则本店收银开不了账单。
+        String merchantId = merchantIdOverride != null
+                ? merchantIdOverride
+                : authorizationService.currentMerchantScope().orElse(table.merchantId());
         if (!barId.equals(table.barId())) {
             throw ApiException.conflict("BAR_SCOPE_MISMATCH", "订单台位不在本酒吧");
         }
@@ -1148,6 +1149,10 @@ public class BarOrderService {
                         "approval_mode", approvalMode,
                         "high_value_basis", decision.basis(),
                         "high_value_threshold_cent", String.valueOf(thresholdCent)));
+        // 第 680 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：本人发起的退品当场批准，高价值退品的照片与视频照验。
+        if (requesterId == null && authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            return decideOrderItemVoid(voidRecord.id(), new BarOrderItemVoidDecisionRequest(idempotencyKey, "approved", null));
+        }
         return voidRecord;
     }
 
@@ -1366,8 +1371,8 @@ public class BarOrderService {
         String decision = normalizeVoidDecision(actual.decision());
         String reviewer = authorizationService.currentActor().id();
         // 第十八批第 24 条 24-R3（PGM:529「申请人与直接受益人不得审批与自己相关的申请，转发不构成例外」）：
-        // 申请与审批权限码分离之外，同一人持两码也不得审批自己的申请。
-        if (reviewer.equals(current.requestedByUserId())) {
+        // 申请与审批权限码分离之外，同一人持两码也不得审批自己的申请；最高权限除外（判-5）。
+        if (reviewer.equals(current.requestedByUserId()) && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
             throw ApiException.conflict("BAR_ORDER_ITEM_VOID_SELF_APPROVAL", "审批人不得是申请人");
         }
         String reviewReason = trimToNull(actual.reason());

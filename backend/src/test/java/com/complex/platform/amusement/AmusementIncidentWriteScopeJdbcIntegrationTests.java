@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * （含可跨项目角色勾选的），越界 403 CROSS_PROJECT_FORBIDDEN，范围闸在幂等之前。最高权限与不挂商户员工登记的事件照常双写统一风险预警
  * （RiskAlertService.report 取商户不再抛；测试事务里看不到生产上的只回滚 500，靠 risk_alerts 计数兜住）。修复前一律 403 MERCHANT_SCOPE_REQUIRED。
  * 462-R9（补记二①、补记一②、补记三；第十八批裁决 71、97⑪「登记可附现场照片」）：游乐事件照片（amusement_incident）商户账号照旧记本商户，
- * 最高权限与不挂商户的员工也可上传、记空商户；游乐巡检证据（amusement_safety_inspection）只对最高权限放开、记空商户。修复前两类 403 MERCHANT_SCOPE_REQUIRED。
+ * 最高权限与不挂商户的员工也可上传、记空商户；第 611 条起游乐巡检证据（amusement_safety_inspection）同此。修复前两类 403 MERCHANT_SCOPE_REQUIRED。
  * 真库＋真实接口＋真实授权链，夹具随测试事务回滚。
  */
 @SpringBootTest(properties = {
@@ -185,7 +185,7 @@ class AmusementIncidentWriteScopeJdbcIntegrationTests {
         assertThat(alerts(id)).isEqualTo(1);
     }
 
-    /** ⑨ 462-R9：甲园不挂商户的员工上传事件照片 200、附件不记商户，带它登记甲园事件 200；上传巡检证据仍 403 MERCHANT_SCOPE_REQUIRED。 */
+    /** ⑨ 462-R9：甲园不挂商户的员工上传事件照片 200、附件不记商户，带它登记甲园事件 200；第 611 条起巡检证据同样可传、不记商户。 */
     @Test
     void projectSideStaffUploadsIncidentPhoto() throws Exception {
         RequestPostProcessor staff = staffs.staff("r462wupl_" + s, "staff", a.complex(), null, CREATE, "evidence.attachment.create");
@@ -193,7 +193,7 @@ class AmusementIncidentWriteScopeJdbcIntegrationTests {
         assertThat(attachmentMerchant(attachment)).isNull();
         register(staff, a.amusement(), key(), attachment).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.evidence_attachment_ids[0]").value(attachment));
-        forbidden(sendFile(staff, "amusement_safety_inspection"), "MERCHANT_SCOPE_REQUIRED");
+        assertThat(attachmentMerchant(upload(staff, "amusement_safety_inspection"))).isNull();
     }
 
     /** ⑩ 462-R9：甲商户员工上传巡检证据与事件照片都 200、附件记甲商户（不变）。 */

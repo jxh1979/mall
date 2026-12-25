@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V2.18",
+    "version": "V2.19",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -1859,7 +1859,7 @@
         ],
         "operationId": "listAmusementDeviceStatuses",
         "summary": "查询游乐设备状态",
-        "description": "用于查询游乐设备状态。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于查询游乐设备状态。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "amusement.device_status.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -1917,7 +1917,7 @@
         ],
         "operationId": "createAmusementGroupBooking",
         "summary": "Create P2 amusement group or private booking request",
-        "description": "Create P2 amusement group or private booking request. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。",
+        "description": "Create P2 amusement group or private booking request. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.group_booking.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1959,7 +1959,7 @@
         ],
         "operationId": "approveAmusementGroupBooking",
         "summary": "Approve P2 amusement group booking and lock capacity",
-        "description": "Approve P2 amusement group booking and lock capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，预订所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。",
+        "description": "Approve P2 amusement group booking and lock capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，预订所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.group_booking.approve",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2007,7 +2007,7 @@
         ],
         "operationId": "releaseAmusementGroupBooking",
         "summary": "Release P2 amusement group booking and free locked capacity",
-        "description": "Release P2 amusement group booking and free locked capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。",
+        "description": "Release P2 amusement group booking and free locked capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.group_booking.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2086,6 +2086,7 @@
         ],
         "operationId": "createAmusementMaintenanceRecord",
         "summary": "提交游乐定期检修",
+        "description": "第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.maintenance.submit",
         "x-data-scope": "project-amusement-point",
         "x-terminal-allowed": [
@@ -2127,6 +2128,7 @@
         ],
         "operationId": "getAmusementMaintenanceRecord",
         "summary": "查询游乐定期检修记录详情",
+        "description": "第十八批 HA 段第 611 条（PGM:659；PGM:682）：商户账号只看本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.maintenance.read",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2167,7 +2169,7 @@
         ],
         "operationId": "confirmAmusementMaintenanceResume",
         "summary": "主管确认恢复营业",
-        "description": "第十八批 CV 段第 442 条 442-R2（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：确认人取当前登录账号；确认人是本检修记录的填写人（createAmusementMaintenanceRecord 的提交账号）的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止单人闭环：填写本检修记录的人不能确认恢复营业，须由其他主管或最高权限确认），项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），自己填写的检修记录可自己确认、确认人照记本人，平台管理员不在例外内。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，检修记录所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。",
+        "description": "第十八批 CV 段第 442 条 442-R2（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：确认人取当前登录账号；确认人是本检修记录的填写人（createAmusementMaintenanceRecord 的提交账号）的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止单人闭环：填写本检修记录的人不能确认恢复营业，须由其他主管或最高权限确认），项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），自己填写的检修记录可自己确认、确认人照记本人，平台管理员不在例外内。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，检修记录所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.maintenance.confirm",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2245,7 +2247,7 @@
         ],
         "operationId": "createAmusementProject",
         "summary": "维护游乐项目",
-        "description": "第十八批 BR 段第 357 条 357-R1：返回的游乐项目带 catalog_item_code，新建时恒为空（不参与游乐域内结算）；引用由游乐公司经 setAmusementProjectInternalPriceItem 设置，本接口不收该字段。第十八批 CC 段第 399 条 399-R1：返回的游乐项目另带 merchant_id（项目所属游乐商户）。 第十八批 DA 段第 435 条 435-R1（BSM:1932「因为票务、酒吧、游乐、商户、员工、设备都必须知道自己属于哪个综合体、哪个项目、哪个空间、哪个商户、由谁负责」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：请求可带 merchant_id 登记项目所属游乐商户。平台管理员必须填已登记的游乐业态商户（游乐公司自己经营的，先建一家合作方式为自营的游乐商户再挂上，第十八批裁决 99①），不填 400 VALIDATION_FAILED，填了非游乐业态或不存在的商户 400 AMUSEMENT_PROJECT_MERCHANT_INVALID；商户账号只能不填（即本商户）或填本商户，填别的商户 403 CROSS_MERCHANT_FORBIDDEN。",
+        "description": "第十八批 BR 段第 357 条 357-R1：返回的游乐项目带 catalog_item_code，新建时恒为空（不参与游乐域内结算）；引用由游乐公司经 setAmusementProjectInternalPriceItem 设置，本接口不收该字段。第十八批 CC 段第 399 条 399-R1：返回的游乐项目另带 merchant_id（项目所属游乐商户）。 第十八批 DA 段第 435 条 435-R1（BSM:1932「因为票务、酒吧、游乐、商户、员工、设备都必须知道自己属于哪个综合体、哪个项目、哪个空间、哪个商户、由谁负责」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：请求可带 merchant_id 登记项目所属游乐商户。不挂商户的账号必须填已登记的游乐业态商户（游乐公司自己经营的，先建一家合作方式为自营的游乐商户再挂上，第十八批裁决 99①），不填 400 VALIDATION_FAILED，填了非游乐业态或不存在的商户 400 AMUSEMENT_PROJECT_MERCHANT_INVALID；商户账号只能不填（即本商户）或填本商户，填别的商户 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 HA 段第 483 条 483-R2（BSM:1261；PGM:659）：平台管理员、最高权限任选一家；不挂商户的员工只能选在本权限可触及综合体里经营的商户，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED。范围在幂等之前核。",
         "x-permission": "amusement.session.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2257,7 +2259,9 @@
         "x-failure-codes": [
           "VALIDATION_FAILED",
           "AMUSEMENT_PROJECT_MERCHANT_INVALID",
-          "CROSS_MERCHANT_FORBIDDEN"
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ],
         "requestBody": {
           "$ref": "#/components/requestBodies/AmusementProjectRequest"
@@ -2347,7 +2351,7 @@
         ],
         "operationId": "getAmusementOpenEligibility",
         "summary": "查询项目或场次安全与容量准入",
-        "description": "第十八批 CF 段第 405、406、407 条（PGM:528「②当天没有做过合格巡检的设施不得开放」；BSM:1298「当日无合格巡检或有未复检阻断项则拒绝核销」；BSM:1300「检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）」；BSM:1271「按其类别处置」；第十八批裁决 84）：返回 allowed 与 blocked_reasons，核销、开放资格查询与硬超容自动恢复同一判定。巡检一段：该项目任一巡检还没复检或复检通过待主管批准（不论日期、不论是不是最新一条）报 SAFETY_REOPEN_PENDING（设备码属本项目在役且分级已生效的登记设备的设备级巡检除外，按设备类别处置）；「当日」从上一个闭店时点（出厂 07:00）起算，与扫码走点「一轮」同一条界线，当日没有已提交、合格且无须或已批准恢复的巡检（项目级与设备级都算，合格时刻有复检取复检时刻）时，当日最新一条合格而未提交报 SAFETY_INSPECTION_NOT_SUBMITTED，其余报 MISSING_SAFETY_INSPECTION。设备一段按设备分级判停用（在役设备巡检超期，或有该设备未复检、待主管批准的设备级巡检，或该设备有未放行的设备故障，即该台停用；见 listAmusementDeviceStops）：分级未生效的设备超期报 SAFETY_INSPECTION_EXPIRED；关键安全设备登记为依赖的停用，或登记为不依赖的停用且另有关键安全设备有未放行的设备故障（巡检超期、不合格不算；第十八批 EF 段第 642 条、改-13），报 CRITICAL_DEVICE_STOPPED；辅助设备停用后，停用起点之后最新一条判定不是可继续运行（含没有判定；见 judgeAmusementDeviceContinue），即报 AUXILIARY_DEVICE_STOPPED；其余只停该台、不拦项目。其余原因（PROJECT_NOT_OPEN、PROJECT_RULE_BLOCKED 等）照旧。第十八批 CV 段第 444 条 444-R2（BSM:1270「主管确认检修通过后，设施才能恢复营业。」；BSM:1271「……停用的设备完成合格巡检后才放行」）：设备故障停用须故障之后填写并经主管确认的检修、加该检修填写之后的合格巡检（合格时刻有复检取复检时刻；须是这台的设备级巡检，或项目配了点位、走完全部点位的项目级巡检；主管确认与巡检先后不限）才放行，故障单状态不影响（第十八批裁决 97⑦⑧）。第十八批裁决 97⑩：登记为整个项目（createAmusementIncident 不带 device_id）的设备故障未放行报 PROJECT_FAULT_STOPPED，只拦新增核销与开放资格、不改营业态；放行须故障之后填写、不写设备（项目级）、经主管确认的检修，加该检修填写之后的项目级合格巡检（不看是否配点位），设备级检修或巡检不放行。",
+        "description": "第十八批 CF 段第 405、406、407 条（PGM:528「②当天没有做过合格巡检的设施不得开放」；BSM:1298「当日无合格巡检或有未复检阻断项则拒绝核销」；BSM:1300「检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）」；BSM:1271「按其类别处置」；第十八批裁决 84）：返回 allowed 与 blocked_reasons，核销、开放资格查询与硬超容自动恢复同一判定。巡检一段：该项目任一巡检还没复检或复检通过待主管批准（不论日期、不论是不是最新一条）报 SAFETY_REOPEN_PENDING（设备码属本项目在役且分级已生效的登记设备的设备级巡检除外，按设备类别处置）；「当日」从上一个闭店时点（出厂 07:00）起算，与扫码走点「一轮」同一条界线，当日没有已提交、合格且无须或已批准恢复的巡检（项目级与设备级都算，合格时刻有复检取复检时刻）时，当日最新一条合格而未提交报 SAFETY_INSPECTION_NOT_SUBMITTED，其余报 MISSING_SAFETY_INSPECTION。设备一段按设备分级判停用（在役设备巡检超期，或有该设备未复检、待主管批准的设备级巡检，或该设备有未放行的设备故障，即该台停用；见 listAmusementDeviceStops）：分级未生效的设备超期报 SAFETY_INSPECTION_EXPIRED；关键安全设备登记为依赖的停用，或登记为不依赖的停用且另有关键安全设备有未放行的设备故障（巡检超期、不合格不算；第十八批 EF 段第 642 条、改-13），报 CRITICAL_DEVICE_STOPPED；辅助设备停用后，停用起点之后最新一条判定不是可继续运行（含没有判定；见 judgeAmusementDeviceContinue），即报 AUXILIARY_DEVICE_STOPPED；其余只停该台、不拦项目。其余原因（PROJECT_NOT_OPEN、PROJECT_RULE_BLOCKED 等）照旧。第十八批 CV 段第 444 条 444-R2（BSM:1270「主管确认检修通过后，设施才能恢复营业。」；BSM:1271「……停用的设备完成合格巡检后才放行」）：设备故障停用须故障之后填写并经主管确认的检修、加该检修填写之后的合格巡检（合格时刻有复检取复检时刻；须是这台的设备级巡检，或项目配了点位、走完全部点位的项目级巡检；主管确认与巡检先后不限）才放行，故障单状态不影响（第十八批裁决 97⑦⑧）。第十八批裁决 97⑩：登记为整个项目（createAmusementIncident 不带 device_id）的设备故障未放行报 PROJECT_FAULT_STOPPED，只拦新增核销与开放资格、不改营业态；放行须故障之后填写、不写设备（项目级）、经主管确认的检修，加该检修填写之后的项目级合格巡检（不看是否配点位），设备级检修或巡检不放行。 第十八批 HA 段第 483、490 条（PGM:659；第十八批裁决 71）：最高权限、平台管理员可看任一游乐项目的，商户账号只看本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；项目不存在 404 PROJECT_NOT_FOUND。",
         "x-permission": "amusement.safety_inspection.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2388,7 +2392,7 @@
         ],
         "operationId": "createAmusementProjectRule",
         "summary": "创建游乐项目规则",
-        "description": "用于创建游乐项目规则。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于创建游乐项目规则。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.project.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -2433,7 +2437,7 @@
         ],
         "operationId": "listAmusementQueueEntries",
         "summary": "查询游乐排队记录",
-        "description": "用于查询游乐排队记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于查询游乐排队记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "amusement.queue.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -2461,6 +2465,7 @@
         ],
         "operationId": "createAmusementQueueEntry",
         "summary": "创建游乐排队记录",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.queue.manage",
         "x-data-scope": "project-amusement",
@@ -2545,7 +2550,7 @@
         ],
         "operationId": "listAmusementReservations",
         "summary": "查询游乐预约",
-        "description": "用于查询游乐预约。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于查询游乐预约。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "amusement.reservation.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -2573,6 +2578,7 @@
         ],
         "operationId": "createAmusementReservation",
         "summary": "创建游乐预约",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.reservation.manage",
         "x-data-scope": "project-amusement",
@@ -2681,7 +2687,7 @@
         ],
         "operationId": "createAmusementSafetyInspection",
         "summary": "创建开放前安全巡检",
-        "description": "第十八批 BS 段第 373 条 373-R1（BSM:1300「巡检必须按点位顺序完成，缺一个点位、上一个点位就不能通过；未走完全部点位的巡检不成立、不得标记为已完成」）：项目配了巡检点位时，不分开放前巡检、营业中抽检与按设备安全检查周期的到期巡检，检查项一律取本轮按序走完的全部点位（请求里的 items 不看、可不传），本轮没走完 409 INSPECTION_POINTS_INCOMPLETE「未走完全部点位的巡检不成立：第 N 个点位（名称）尚未完成」，建成即清空本轮走点；项目没配点位时照旧须带 items，缺则 400 VALIDATION_FAILED。overall_result=pass 而任一检查项为 fail 时 409 SAFETY_INSPECTION_PASS_CONFLICTS_ITEMS，对走点得来的检查项同样生效。第十八批 CF 段 404-R1：走点得来的检查项里，经点位补录复核通过落的点位另带 backfill_id（人工补录单编号）。第十八批 CV 段第 442 条 442-R1（BSM:940）：巡检人取提交账号，请求体 inspector_id 不再读取。",
+        "description": "第十八批 BS 段第 373 条 373-R1（BSM:1300「巡检必须按点位顺序完成，缺一个点位、上一个点位就不能通过；未走完全部点位的巡检不成立、不得标记为已完成」）：项目配了巡检点位时，不分开放前巡检、营业中抽检与按设备安全检查周期的到期巡检，检查项一律取本轮按序走完的全部点位（请求里的 items 不看、可不传），本轮没走完 409 INSPECTION_POINTS_INCOMPLETE「未走完全部点位的巡检不成立：第 N 个点位（名称）尚未完成」，建成即清空本轮走点；项目没配点位时照旧须带 items，缺则 400 VALIDATION_FAILED。overall_result=pass 而任一检查项为 fail 时 409 SAFETY_INSPECTION_PASS_CONFLICTS_ITEMS，对走点得来的检查项同样生效。第十八批 CF 段 404-R1：走点得来的检查项里，经点位补录复核通过落的点位另带 backfill_id（人工补录单编号）。第十八批 CV 段第 442 条 442-R1（BSM:940）：巡检人取提交账号，请求体 inspector_id 不再读取。 第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.safety_inspection.create",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2718,7 +2724,7 @@
         ],
         "operationId": "approveAmusementReopen",
         "summary": "严重项恢复开放审批",
-        "description": "第十八批 CV 段第 442 条 442-R1（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：批准人取当前登录账号；批准人是本单的巡检人、走点人（检查项的 checked_by），或本单提交、整改、复检的操作人的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止巡检员单人闭环：本单的巡检、走点、提交、整改或复检人不能批准恢复营业，须由其他主管或最高权限批准），整笔不生效、项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），经手过的单可自己批准，平台管理员不在例外内。批准成功另记一条处置动作（action_type=approve_reopen、action_result=approved，操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），供恢复审批留痕与停运停用记录取恢复批准人（listAmusementDeviceStopEvents）。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，巡检所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。",
+        "description": "第十八批 CV 段第 442 条 442-R1（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：批准人取当前登录账号；批准人是本单的巡检人、走点人（检查项的 checked_by），或本单提交、整改、复检的操作人的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止巡检员单人闭环：本单的巡检、走点、提交、整改或复检人不能批准恢复营业，须由其他主管或最高权限批准），整笔不生效、项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），经手过的单可自己批准，平台管理员不在例外内。批准成功另记一条处置动作（action_type=approve_reopen、action_result=approved，操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），供恢复审批留痕与停运停用记录取恢复批准人（listAmusementDeviceStopEvents）。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，巡检所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.safety_inspection.approve_reopen",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2760,6 +2766,7 @@
         ],
         "operationId": "recheckAmusementSafetyInspection",
         "summary": "提交复检结果",
+        "description": "第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.safety_inspection.recheck",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2802,6 +2809,7 @@
         ],
         "operationId": "rectifyAmusementSafetyInspection",
         "summary": "提交整改说明和证据",
+        "description": "第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.safety_inspection.rectify",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2844,6 +2852,7 @@
         ],
         "operationId": "submitAmusementSafetyInspection",
         "summary": "提交巡检结果",
+        "description": "第十八批 HA 段第 611 条（PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.safety_inspection.submit",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -3408,7 +3417,7 @@
         ],
         "operationId": "listAmusementSafetyTemplates",
         "summary": "查询巡检模板",
-        "description": "第十八批 DE 段第 462 条补设计（第十八批裁决 71）：最高权限看全部模板（新建巡检选模板用）；平台管理员看全部，商户账号只看本商户的；其余账号照旧 403 MERCHANT_SCOPE_REQUIRED。",
+        "description": "第十八批 DE 段第 462 条补设计（第十八批裁决 71）：最高权限看全部模板（新建巡检选模板用）；平台管理员看全部，商户账号只看本商户的；不挂商户的员工看平台通用模板与本权限可触及综合体里商户的模板（第十八批 HA 段第 611 条 611-R3，PGM:659）。",
         "x-permission": "amusement.safety_template.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -3528,7 +3537,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "明确提供起止时间，结束晚于开始；创建时锁定开始时有效的综合体营业日版本和边界，不默认为一小时。场次不单独限制容量。"
+        "description": "明确提供起止时间，结束晚于开始；创建时锁定开始时有效的综合体营业日版本和边界，不默认为一小时。场次不单独限制容量。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。不挂商户的员工够不着的综合体，先过场次原有的范围闸，返回 403 FORBIDDEN。"
       }
     },
     "/api/v1/amusement/verifications": {
@@ -5586,7 +5595,7 @@
           "BAR_MIN_CONSUMPTION_NOT_MET"
         ],
         "summary": "点单",
-        "description": "订单销售取该台位当前开台会话的销售归属，不由请求指定、不取下单人（第十八批 I 段第 86 条，BSM 第 1070 行「只归帮该客人预订的那个人」）；没有开台会话（吧台直点）的订单无销售。第十八批 N 段第 120 条 120-R4（BSM:1611「订单从哪里来，是官方 App/小程序、第三方、销售人员、一体机还是现场工作台。」；BSM:1004「……一体机的下单、领取、状态检查和异常提示都要记录设备、点位和时间。」）：订单创建终端 created_terminal 取请求的可信终端（没有即 web），可信终端是一体机时订单来源 order_source 记 kiosk（其余 staff），有可信设备号即记 device_id；一体机吧台买酒按本机酒吧的吧台位下单（吧台位不建出品票），再经 POST /api/v1/bar/orders/{order_id}/bill 生成待支付账单。第十八批 EI 段第 739 条 739-R2（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」「未达到的不允许开台或提交首单」；BSM:1080「不足部分继续消费」）：最低消费只卡首单——台组还没有有效消费时，本单非赠送商品的打折前金额须达到台组最低消费，否则 409 BAR_MIN_CONSUMPTION_NOT_MET，整单不落；台组已有有效消费（含退品留款）的加单不再判，差额到结账补足。有最低消费的台位没有开台会话时 409 BAR_TABLE_NOT_OPENED，须经 createBarTableSession 开台并同时提交首单；吧台位不占台，按台位低消对本单金额判。散台、卡座须下单当场付款（第十八批裁决 37），本单账单付清后才能出品（见 POST /api/v1/bar/orders/{order_id}/deliver）。",
+        "description": "订单销售取该台位当前开台会话的销售归属，不由请求指定、不取下单人（第十八批 I 段第 86 条，BSM 第 1070 行「只归帮该客人预订的那个人」）；没有开台会话（吧台直点）的订单无销售。第十八批 N 段第 120 条 120-R4（BSM:1611「订单从哪里来，是官方 App/小程序、第三方、销售人员、一体机还是现场工作台。」；BSM:1004「……一体机的下单、领取、状态检查和异常提示都要记录设备、点位和时间。」）：订单创建终端 created_terminal 取请求的可信终端（没有即 web），可信终端是一体机时订单来源 order_source 记 kiosk（其余 staff），有可信设备号即记 device_id；一体机吧台买酒按本机酒吧的吧台位下单（吧台位不建出品票），再经 POST /api/v1/bar/orders/{order_id}/bill 生成待支付账单。第十八批 EI 段第 739 条 739-R2（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」「未达到的不允许开台或提交首单」；BSM:1080「不足部分继续消费」）：最低消费只卡首单——台组还没有有效消费时，本单非赠送商品的打折前金额须达到台组最低消费，否则 409 BAR_MIN_CONSUMPTION_NOT_MET，整单不落；台组已有有效消费（含退品留款）的加单不再判，差额到结账补足。有最低消费的台位没有开台会话时 409 BAR_TABLE_NOT_OPENED，须经 createBarTableSession 开台并同时提交首单；吧台位不占台，按台位低消对本单金额判。散台、卡座须下单当场付款（第十八批裁决 37），本单账单付清后才能出品（见 POST /api/v1/bar/orders/{order_id}/deliver）。 第十八批 HA 段第 1055 条（BSM:1933）：平台管理员、最高权限代下的单归台位所在酒吧，该酒吧收银能照常开账单、收款；改之前代下的单不回填。",
         "x-permission": "bar.order.create",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -5796,7 +5805,7 @@
         ],
         "operationId": "listBarProductionTickets",
         "summary": "查询酒吧出品票据",
-        "description": "用于查询酒吧出品票据。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
+        "description": "用于查询酒吧出品票据。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "bar.order.create",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -5855,7 +5864,7 @@
         ],
         "operationId": "createBarProduct",
         "summary": "创建酒吧商品",
-        "description": "用于创建酒吧商品。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：stock_deduction_required=true 且填了 standard_pour_volume（按杯，毫升）的商品，所挂库存物料须已登记规格容量 spec_volume_ml，否则 400 VALIDATION_FAILED；出品按标准出酒量连同损耗按容量扣库存。新建时所属商户：挂商户的账号取本人商户，平台管理员取所选酒吧 bar_id（第十八批 BL 段第 389 条 389-R2，BSM:1017「桌台、商品、分类、套餐等都归属到具体的酒吧商户」）。",
+        "description": "用于创建酒吧商品。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：stock_deduction_required=true 且填了 standard_pour_volume（按杯，毫升）的商品，所挂库存物料须已登记规格容量 spec_volume_ml，否则 400 VALIDATION_FAILED；出品按标准出酒量连同损耗按容量扣库存。新建时所属商户：挂商户的账号取本人商户，平台管理员、最高权限取所选酒吧 bar_id（第十八批 BL 段第 389 条 389-R2，BSM:1017「桌台、商品、分类、套餐等都归属到具体的酒吧商户」）。 第十八批 HA 段第 594、1129 条（BSM:576）：最高权限可以维护任一酒吧的，不再 403 MERCHANT_SCOPE_REQUIRED。",
         "x-permission": "bar.product.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -5928,7 +5937,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "员工代客订台。latest_arrival_at 必填（BSM 第 1062 行）；customer_phone 必填（操作员裁决第十三批第 7 条「员工代订必须录入客人手机号；查到会员且受限就拒绝，查不到会员的照常代订」，受限 403 CUSTOMER_RESTRICTED，手机号核对后去掉空格与横线加密留存，只作订台短信收件人、不回显）；去掉空格与横线后须为 11 位手机号，否则 400 VALIDATION_FAILED。提交成功即占台；ROOT-03-R19（ENUM 第 100 行「一个台位同一时刻只能存在一笔有效预留（排他锁，不是展示标记）……冲突时先支付定金者得；员工代订不得覆盖已付定金的自助订单；两笔员工代订相撞先提交者得」）：台位已被有效预留占着或已开台、待清台、停用时 409 BAR_TABLE_ALREADY_RESERVED。整笔不落库。第十四批 OBS-13-03（BSM 第 1596 行「订台成功确认（员工代订的同时向客人知会代订人与订台内容）」）：提交成功即给录入的手机号发订台成功确认短信，并知会代订人（员工档案姓名）。第十八批 C 段第 15 条：员工代订一律免收定金（BSM L1062「员工代客订台不收定金……没有支付动作的，支付时间就空着」），deposit_status=staff_waived（免收（员工代订），ENUM L103）、deposit_amount_cent=0、无付款意向，不看定金规则；经手员工＝salesperson_user_id，不填即本人代订；经手员工的代订权限因本自然月爽约率超过本酒吧上限已停用（BSM L1468）时 403 BAR_STAFF_BOOKING_SUSPENDED，整笔不落库。超过最晚到店时间未到店、由系统自动释放的员工代订记一笔爽约到经手员工名下（no_show_at），客人自助订台不记。第十八批 N 段第 120 条 120-R3（BSM:987「支持订台下单：选择酒吧、日期、时段、卡座/桌台/吧台位、人数和订台备注；订台需要支付定金。」；BSM:1023「订台订单必须记录定金、订台来源、销售人员或设备来源、到店和取消结果。」）：可信终端是一体机时按一体机订台——同样核对受限会员（403 CUSTOMER_RESTRICTED）并留存客人手机号，台位已被有效预留占着或已开台、待清台、停用时 409 BAR_TABLE_ALREADY_RESERVED；定金按本酒吧定金规则算（与客人自助订台同一公式），算出无定金可付时 409 BAR_SELF_RESERVATION_UNAVAILABLE；deposit_status=pending、order_source=kiosk、created_terminal=kiosk、device_id＝本机设备号、sales_staff_id 为空（不记销售，超时释放只没收已付定金、不记爽约），创建时不占台、不发员工代订知会，登记定金（pay-deposit）时才占台。remark 订台备注（选填）两种来源都落库，随订台记录返回。第十八批 O 段第 128 条：员工代订的 created_terminal 取请求的可信终端（没有即 web；员工私人手机 staff_private_phone、商户账号网页 merchant_portal），同 createBarOrder（BSM 第 1023、1611 行，PGM 第 745 行）。",
+        "description": "员工代客订台。latest_arrival_at 必填（BSM 第 1062 行）；customer_phone 必填（操作员裁决第十三批第 7 条「员工代订必须录入客人手机号；查到会员且受限就拒绝，查不到会员的照常代订」，受限 403 CUSTOMER_RESTRICTED，手机号核对后去掉空格与横线加密留存，只作订台短信收件人、不回显）；去掉空格与横线后须为 11 位手机号，否则 400 VALIDATION_FAILED。提交成功即占台；ROOT-03-R19（ENUM 第 100 行「一个台位同一时刻只能存在一笔有效预留（排他锁，不是展示标记）……冲突时先支付定金者得；员工代订不得覆盖已付定金的自助订单；两笔员工代订相撞先提交者得」）：台位已被有效预留占着或已开台、待清台、停用时 409 BAR_TABLE_ALREADY_RESERVED。整笔不落库。第十四批 OBS-13-03（BSM 第 1596 行「订台成功确认（员工代订的同时向客人知会代订人与订台内容）」）：提交成功即给录入的手机号发订台成功确认短信，并知会代订人（员工档案姓名）。第十八批 C 段第 15 条：员工代订一律免收定金（BSM L1062「员工代客订台不收定金……没有支付动作的，支付时间就空着」），deposit_status=staff_waived（免收（员工代订），ENUM L103）、deposit_amount_cent=0、无付款意向，不看定金规则；经手员工＝salesperson_user_id，不填即本人代订；经手员工的代订权限因本自然月爽约率超过本酒吧上限已停用（BSM L1468）时 403 BAR_STAFF_BOOKING_SUSPENDED，整笔不落库。超过最晚到店时间未到店、由系统自动释放的员工代订记一笔爽约到经手员工名下（no_show_at），客人自助订台不记。第十八批 N 段第 120 条 120-R3（BSM:987「支持订台下单：选择酒吧、日期、时段、卡座/桌台/吧台位、人数和订台备注；订台需要支付定金。」；BSM:1023「订台订单必须记录定金、订台来源、销售人员或设备来源、到店和取消结果。」）：可信终端是一体机时按一体机订台——同样核对受限会员（403 CUSTOMER_RESTRICTED）并留存客人手机号，台位已被有效预留占着或已开台、待清台、停用时 409 BAR_TABLE_ALREADY_RESERVED；定金按本酒吧定金规则算（与客人自助订台同一公式），算出无定金可付时 409 BAR_SELF_RESERVATION_UNAVAILABLE；deposit_status=pending、order_source=kiosk、created_terminal=kiosk、device_id＝本机设备号、sales_staff_id 为空（不记销售，超时释放只没收已付定金、不记爽约），创建时不占台、不发员工代订知会，登记定金（pay-deposit）时才占台。remark 订台备注（选填）两种来源都落库，随订台记录返回。第十八批 O 段第 128 条：员工代订的 created_terminal 取请求的可信终端（没有即 web；员工私人手机 staff_private_phone、商户账号网页 merchant_portal），同 createBarOrder（BSM 第 1023、1611 行，PGM 第 745 行）。 第十八批 HA 段第 1055 条（BSM:1933）：平台管理员、最高权限代订的台归台位所在酒吧，该酒吧自己看得到。",
         "x-failure-codes": [
           "BAR_TABLE_ALREADY_RESERVED",
           "CUSTOMER_RESTRICTED",
@@ -12192,7 +12201,7 @@
         ],
         "operationId": "createInventoryItem",
         "summary": "创建库存物品",
-        "description": "用于创建库存物品。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：spec_volume_ml 规格容量（毫升，大于 0，如 700 毫升瓶装填 700），按杯按标准出酒量扣库存的物料须登记；手工标记高价值、改安全库存不改该值。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。",
+        "description": "用于创建库存物品。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：spec_volume_ml 规格容量（毫升，大于 0，如 700 毫升瓶装填 700），按杯按标准出酒量扣库存的物料须登记；手工标记高价值、改安全库存不改该值。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。 第十八批 HA 段第 568 条 568-R2（BSM:1163）：商户账号建的归本商户，不挂商户的账号建的是平台物料（merchant_id 为空）；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -12231,7 +12240,7 @@
         ],
         "operationId": "markInventoryItemHighValue",
         "summary": "物料手工标记或取消标记高价值",
-        "description": "第十八批第 24 条 24-R5（ENUM:164「或由库房主管以上岗位手工标记为高价值，标记与取消标记都必须填写理由并留痕，一线库管无此权限」；BSM:1196「限库房主管及以上岗位」）：持库房主管复核码；manual_high_value=true 标记、false 取消，reason 必填（缺 400）；物料不存在 404、跨商户 403 CROSS_MERCHANT_FORBIDDEN、值未变 409 INVENTORY_ITEM_HIGH_VALUE_MARK_UNCHANGED；成功审计留标记前后值与理由。建物料不再接受手工标记。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。",
+        "description": "第十八批第 24 条 24-R5（ENUM:164「或由库房主管以上岗位手工标记为高价值，标记与取消标记都必须填写理由并留痕，一线库管无此权限」；BSM:1196「限库房主管及以上岗位」）：持库房主管复核码；manual_high_value=true 标记、false 取消，reason 必填（缺 400）；物料不存在 404、跨商户 403 CROSS_MERCHANT_FORBIDDEN、值未变 409 INVENTORY_ITEM_HIGH_VALUE_MARK_UNCHANGED；成功审计留标记前后值与理由。建物料不再接受手工标记。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。 第十八批 HA 段第 568 条 568-R2（BSM:1163；PGM:659）：不挂商户的员工可改可触及综合体里商户的物料，够不着的 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、都可以改；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。",
         "x-permission": "inventory.high_value.review",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -12315,7 +12324,7 @@
         ],
         "operationId": "updateInventoryItemSafetyStock",
         "summary": "修改已有物料的安全库存",
-        "description": "第十八批第 33 条 33-R4：物料安全库存（inventory_items.min_quantity）供智能采购建议量「安全库存＋近 7 天销量－当前可用库存－在途量」使用；权限与新建物料同码 inventory.stock.move；min_quantity 必填且不得为负（400 VALIDATION_FAILED），物料不存在 404 INVENTORY_ITEM_NOT_FOUND，跨商户 403 CROSS_MERCHANT_FORBIDDEN，无权限 403 PERMISSION_DENIED；成功审计留修改前后值，失败（含无权限）记失败事件。只改安全库存，不开放别的物料字段。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。",
+        "description": "第十八批第 33 条 33-R4：物料安全库存（inventory_items.min_quantity）供智能采购建议量「安全库存＋近 7 天销量－当前可用库存－在途量」使用；权限与新建物料同码 inventory.stock.move；min_quantity 必填且不得为负（400 VALIDATION_FAILED），物料不存在 404 INVENTORY_ITEM_NOT_FOUND，跨商户 403 CROSS_MERCHANT_FORBIDDEN，无权限 403 PERMISSION_DENIED；成功审计留修改前后值，失败（含无权限）记失败事件。只改安全库存，不开放别的物料字段。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。 第十八批 HA 段第 568 条 568-R2（BSM:1163；PGM:659）：不挂商户的员工可改可触及综合体里商户的物料，够不着的 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、都可以改；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -12908,7 +12917,7 @@
         ],
         "operationId": "createSavedBottle",
         "summary": "存酒登记",
-        "description": "BSM L1072「存酒登记先取隐私同意，记手机号/姓名昵称/瓶底标签数值/照片，并记录存入时间与到期时间。」、BSM L1170「存酒登记必须拍照、填写人工备注，并留取客人手机号和姓名/昵称。」：bar_id、items、bottle_label_value、registration_photo_refs、customer_name_or_nickname、customer_phone、manual_note、verification_code 必填，缺项 400 VALIDATION_FAILED。到期日不收请求：服务端按酒吧所属项目的存酒有效期（saved_bottle_renewal_policy 的 validity_days，project:<项目 id> 缺行回落 global 出厂行，出厂默认 30 天）在登记时固化为登记时刻加有效期天数，后续改配置不追溯已登记的存酒（BSM L1072）。隐私同意按第十八批裁决 57 取客人短信验证码：其余字段齐全后核验客人报出的验证码（由 POST /api/v1/inventory/saved-bottles/deposit-consent-code 发送，scene=deposit），验证码不正确或已过期 409 CUSTOMER_OTP_INVALID、短信服务未配置 409 CUSTOMER_OTP_PROVIDER_UNAVAILABLE、同一手机号尝试过频 429 CUSTOMER_OTP_RATE_LIMITED，均不建存酒记录；核验通过才建存酒记录，存酒记录的 created_at 与登记成功审计 bar.saved_bottle.created（操作人、时间）即取得同意的凭证。",
+        "description": "BSM L1072「存酒登记先取隐私同意，记手机号/姓名昵称/瓶底标签数值/照片，并记录存入时间与到期时间。」、BSM L1170「存酒登记必须拍照、填写人工备注，并留取客人手机号和姓名/昵称。」：bar_id、items、bottle_label_value、registration_photo_refs、customer_name_or_nickname、customer_phone、manual_note、verification_code 必填，缺项 400 VALIDATION_FAILED。到期日不收请求：服务端按酒吧所属项目的存酒有效期（saved_bottle_renewal_policy 的 validity_days，project:<项目 id> 缺行回落 global 出厂行，出厂默认 30 天）在登记时固化为登记时刻加有效期天数，后续改配置不追溯已登记的存酒（BSM L1072）。隐私同意按第十八批裁决 57 取客人短信验证码：其余字段齐全后核验客人报出的验证码（由 POST /api/v1/inventory/saved-bottles/deposit-consent-code 发送，scene=deposit），验证码不正确或已过期 409 CUSTOMER_OTP_INVALID、短信服务未配置 409 CUSTOMER_OTP_PROVIDER_UNAVAILABLE、同一手机号尝试过频 429 CUSTOMER_OTP_RATE_LIMITED，均不建存酒记录；核验通过才建存酒记录，存酒记录的 created_at 与登记成功审计 bar.saved_bottle.created（操作人、时间）即取得同意的凭证。 第十八批 HA 段（BSM:1933）：平台管理员、最高权限代登记的存酒归所选酒吧 bar_id，该酒吧自己查得到、取得出。",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -13254,7 +13263,8 @@
           "bar"
         ],
         "operationId": "reviewSavedBottleManualPickup",
-        "summary": "人工例外取酒②另一名主管复核（复核人不得是发起人）",
+        "summary": "人工例外取酒②另一名主管复核（复核人不得是发起人，最高权限除外）",
+        "description": "第十八批 HA 段第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限可以复核自己发起的，不再返回 409；其余账号照旧。",
         "x-permission": "bar.saved_bottle.manual_pickup.review",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -13478,7 +13488,8 @@
           "bar"
         ],
         "operationId": "reviewSavedBottleRenewal",
-        "summary": "当班营销主管复核员工代办转存（复核人不得是经办人；decision=approve 从当前到期日顺延，decision=reject 驳回：到期日不动、不计转存次数、须带 reason）",
+        "summary": "当班营销主管复核员工代办转存（复核人不得是经办人，最高权限除外；decision=approve 从当前到期日顺延，decision=reject 驳回：到期日不动、不计转存次数、须带 reason）",
+        "description": "第十八批 HA 段第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限可以复核自己经办的，不再返回 409 SAVED_BOTTLE_RENEWAL_SELF_REVIEW；其余账号照旧，取不到操作人的也照旧 409。",
         "x-permission": "bar.saved_bottle.renewal.review",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -13735,7 +13746,7 @@
         ],
         "operationId": "cancelSavedBottle",
         "summary": "存酒作废（照片加视频，主管复核通过后生效）",
-        "description": "BSM L1940「……存酒作废、异常调拨都可能产生责任争议，必须记录原因、员工、时间、点位、照片、视频和主管复核结果。」：作废原因 reason 必填（缺失 400 VALIDATION_FAILED），落存酒行 cancel_reason 并进成功审计 bar.saved_bottle.cancelled 元数据 reason，复核单的复核对象摘要显示该原因。可作废源态 stored | pending_identity_review | disputed，其余 409 SAVED_BOTTLE_NOT_CANCELLABLE；源态为 disputed（争议成立转作废，第十八批裁决 58）时须另持门店主管码 inventory.high_value.review，否则 403。别家商户 403 CROSS_MERCHANT_FORBIDDEN；存酒不存在 404 SAVED_BOTTLE_NOT_FOUND。第十八批 GL 段第 1217 条（BSM:1197「高价值报损、盘点差异，以及全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核为库存扣减生效前提」；规矩 119）：不分价值高低，photo_attachment_ids 与 video_attachment_ids 都必填且须为真实上传的照片、视频，缺一 400 HIGH_VALUE_EVIDENCE_REQUIRED；成功时状态一律为 disputed_frozen（待主管复核冻结），主管批准（reviewHighValue）后才变 cancelled。第十八批 BD 段第 361 条 361-R1：驳回即作废不生效，恢复作废前状态（存酒中、待核身复核或争议中），可换新的 idempotency_key 再次提交。",
+        "description": "BSM L1940「……存酒作废、异常调拨都可能产生责任争议，必须记录原因、员工、时间、点位、照片、视频和主管复核结果。」：作废原因 reason 必填（缺失 400 VALIDATION_FAILED），落存酒行 cancel_reason 并进成功审计 bar.saved_bottle.cancelled 元数据 reason，复核单的复核对象摘要显示该原因。可作废源态 stored | pending_identity_review | disputed，其余 409 SAVED_BOTTLE_NOT_CANCELLABLE；源态为 disputed（争议成立转作废，第十八批裁决 58）时须另持门店主管码 inventory.high_value.review，否则 403。别家商户 403 CROSS_MERCHANT_FORBIDDEN；存酒不存在 404 SAVED_BOTTLE_NOT_FOUND。第十八批 GL 段第 1217 条（BSM:1197「高价值报损、盘点差异，以及全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核为库存扣减生效前提」；规矩 119）：不分价值高低，photo_attachment_ids 与 video_attachment_ids 都必填且须为真实上传的照片、视频，缺一 400 HIGH_VALUE_EVIDENCE_REQUIRED；成功时状态一律为 disputed_frozen（待主管复核冻结），主管批准（reviewHighValue）后才变 cancelled；最高权限本人办的除外，照片视频照样必填，当场变 cancelled（第十八批 HA 段第 568 条 568-R3，BSM:576）。第十八批 BD 段第 361 条 361-R1：驳回即作废不生效，恢复作废前状态（存酒中、待核身复核或争议中），可换新的 idempotency_key 再次提交。",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -13927,7 +13938,8 @@
           "bar"
         ],
         "operationId": "approveSavedBottleRemedy",
-        "summary": "赔付方案审批：role=supervisor 核 inventory.high_value.review（门店主管），role=finance 核 finance.ar_ap.manage（财务）；审批人不得是登记人；两方齐备才可支付结案",
+        "summary": "赔付方案审批：role=supervisor 核 inventory.high_value.review（门店主管），role=finance 核 finance.ar_ap.manage（财务）；审批人不得是登记人，两道不得同一人，最高权限除外；两方齐备才可支付结案",
+        "description": "第十八批 HA 段第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限可以批自己登记的，批一次主管、财务两道都算过，已有人批的那一道不改，customer_delivery_status 直接为 approved，不再返回 409 SAVED_BOTTLE_REMEDY_SELF_APPROVAL、SAVED_BOTTLE_REMEDY_SAME_APPROVER；其余账号照旧。批完后的付款确认与结案不变。",
         "x-permission": "inventory.high_value.review",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -14372,6 +14384,7 @@
         ],
         "operationId": "listSavedBottleHandovers",
         "summary": "存酒交接单列表（商户 scope 只看本店）",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -14401,7 +14414,7 @@
         ],
         "operationId": "listHighValueReviews",
         "summary": "查询库存域高价值复核单(报损/盘点差异/存酒作废)",
-        "description": "第十八批第 24 条 24-R2：后台高价值复核页（ADM-INV-004）门店主管与财务共用——持 inventory.high_value.review 或 finance.ar_ap.manage 任一可列；只持财务码、不持主管复核码的账号只列 subject_type=saved_bottle_stock_disposal（存酒库房存货处置，财务那一道）。每行带只读 subject_summary（报损/盘点差异/存酒库房处置取调整单的 item_name、quantity、unit、volume_ml（报已开瓶余量的毫升，此时 quantity 为 0；按瓶的为空）、location_id、adjustment_type、reason；存酒作废取 saved_bottle_id、item_name、剩余量与作废原因 reason）。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。",
+        "description": "第十八批第 24 条 24-R2：后台高价值复核页（ADM-INV-004）门店主管与财务共用——持 inventory.high_value.review 或 finance.ar_ap.manage 任一可列；只持财务码、不持主管复核码的账号只列 subject_type=saved_bottle_stock_disposal（存酒库房存货处置，财务那一道）。每行带只读 subject_summary（报损/盘点差异/存酒库房处置取调整单的 item_name、quantity、unit、volume_ml（报已开瓶余量的毫升，此时 quantity 为 0；按瓶的为空）、location_id、adjustment_type、reason；存酒作废取 saved_bottle_id、item_name、剩余量与作废原因 reason）。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。 第十八批 HA 段第 568 条 568-R3（PGM:659；PGM:664）：商户账号只列本商户的；不挂商户的主管、财务只列可触及综合体里的报损、盘点差异、存酒库房处置三类；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED。",
         "x-permission": "inventory.high_value.review",
         "x-data-scope": "project-warehouse-bar",
         "x-terminal-allowed": [
@@ -14436,7 +14449,7 @@
         ],
         "operationId": "reviewHighValue",
         "summary": "复核高价值动作(approve生效/reject回滚)；存酒库房存货处置须门店主管与财务两道审批",
-        "description": "OBS-13-02（BSM L1072「转库存之后的报废、赠送、内部使用等处置必须走审批并保留操作记录」；操作员裁决补充第十四批第 4 条门店主管与财务审批，同赔付方案审批）：subject_type=saved_bottle_stock_disposal 的复核单须带 role——supervisor 核 inventory.high_value.review（门店主管）、finance 核 finance.ar_ap.manage（财务）；审批人不得是发起人（409 HIGH_VALUE_REVIEW_SELF_APPROVAL），两道不得同一人（409 HIGH_VALUE_REVIEW_SAME_APPROVER）；只批一道时仍为 pending，两道都批才 approved 并扣库存、写同类型流水，任一道驳回即 rejected 不扣。其余复核对象不读 role、只认 inventory.high_value.review（持财务码 403）。第十八批第 24 条 24-R3（PGM:529「申请人与直接受益人不得审批与自己相关的申请」）：报损、盘点差异、存酒作废复核单的审批人同样不得是发起人（409 HIGH_VALUE_REVIEW_SELF_APPROVAL）。第十八批 T 段第 157 条 157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求。」）：subject_type=bar_order_bad_debt（subject_id 为酒吧订单）的复核单由经理确认挂起订单无法收款时本单含高价值已出品商品而建，只认 inventory.high_value.review、审批人不得是发起人；approved 即在本事务内把该订单挂起转坏账损耗处理中（发起经理为确认人，固化同 POST /api/v1/bar/orders/{order_id}/suspension/bad-debt，审计 bar.order_suspension_bad_debt 带 bad_debt_review_id 与 reviewer_user_id），挂起已不在待本复核的已挂起待付款时 409 BAR_ORDER_NOT_HANGING_UNPAID、复核不生效；rejected 即清空该挂起的 bad_debt_review_id 与 bad_debt_reason，挂起保持已挂起待付款、可重新发起，审计 bar.order_suspension_bad_debt_review_rejected。第十八批 BD 段第 361 条 361-R1：subject_type=saved_bottle_void 的复核单 approved 时存酒置 cancelled；rejected 时作废不生效，存酒回到作废前的状态（存酒中或争议中，作废前状态在发起作废时记下）（BSM:1072「存酒作废需照片+视频双证据+主管复核」；第十八批裁决 14、58）。",
+        "description": "OBS-13-02（BSM L1072「转库存之后的报废、赠送、内部使用等处置必须走审批并保留操作记录」；操作员裁决补充第十四批第 4 条门店主管与财务审批，同赔付方案审批）：subject_type=saved_bottle_stock_disposal 的复核单须带 role——supervisor 核 inventory.high_value.review（门店主管）、finance 核 finance.ar_ap.manage（财务）；审批人不得是发起人（409 HIGH_VALUE_REVIEW_SELF_APPROVAL），两道不得同一人（409 HIGH_VALUE_REVIEW_SAME_APPROVER）；只批一道时仍为 pending，两道都批才 approved 并扣库存、写同类型流水，任一道驳回即 rejected 不扣。其余复核对象不读 role、只认 inventory.high_value.review（持财务码 403）。第十八批第 24 条 24-R3（PGM:529「申请人与直接受益人不得审批与自己相关的申请」）：报损、盘点差异、存酒作废复核单的审批人同样不得是发起人（409 HIGH_VALUE_REVIEW_SELF_APPROVAL）。第十八批 T 段第 157 条 157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求。」）：subject_type=bar_order_bad_debt（subject_id 为酒吧订单）的复核单由经理确认挂起订单无法收款时本单含高价值已出品商品而建，只认 inventory.high_value.review、审批人不得是发起人；approved 即在本事务内把该订单挂起转坏账损耗处理中（发起经理为确认人，固化同 POST /api/v1/bar/orders/{order_id}/suspension/bad-debt，审计 bar.order_suspension_bad_debt 带 bad_debt_review_id 与 reviewer_user_id），挂起已不在待本复核的已挂起待付款时 409 BAR_ORDER_NOT_HANGING_UNPAID、复核不生效；rejected 即清空该挂起的 bad_debt_review_id 与 bad_debt_reason，挂起保持已挂起待付款、可重新发起，审计 bar.order_suspension_bad_debt_review_rejected。第十八批 BD 段第 361 条 361-R1：subject_type=saved_bottle_void 的复核单 approved 时存酒置 cancelled；rejected 时作废不生效，存酒回到作废前的状态（存酒中或争议中，作废前状态在发起作废时记下）（BSM:1072「存酒作废需照片+视频双证据+主管复核」；第十八批裁决 14、58）。 第十八批 HA 段第 568 条 568-R3（PGM:659；PGM:664）：报损、盘点差异、存酒库房处置三类，不挂商户的主管、财务按所走那一道的权限码办可触及综合体里的，否则 403 CROSS_PROJECT_FORBIDDEN；存酒作废、挂起订单转坏账仍由本店主管办，不挂商户的员工 403 MERCHANT_SCOPE_REQUIRED；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN。范围在幂等之前核。最高权限（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）不受「审批人不得是发起人」「两道不得同一人」限制：存酒库房处置批一次主管、财务两道都记本人，已有人批的那一道不改，当场 approved 并扣库存。",
         "x-permission": "inventory.high_value.review",
         "x-data-scope": "project-warehouse-bar",
         "x-terminal-allowed": [
@@ -14596,7 +14609,7 @@
         ],
         "operationId": "listDamageReports",
         "summary": "报损单清单",
-        "description": "第十八批 FA 段第 794、572 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」；PGM:664）：按登记时刻倒序列出报损单（damage、loss、waste），供登记方补传照片视频、财务确认、主管更正。存酒库房的报废由门店主管与财务两道审批，不列在这里。四个权限码任持其一即可列。挂商户的账号只看本商户（派驻期间按派驻酒吧）；不挂商户的账号看所持这些码可触及的综合体；平台管理员与最高权限看全部；划了外审数据时段的只列登记时刻在时段内的（见 auditDataWindowRule），items 与 total 同一条件。disposal_status 由已有事实推出，不另存，取值为 pending_review 等主管复核（还没扣库存）、rejected 主管已驳回（没有扣库存）、corrected 已更正、awaiting_evidence 待补齐现场照片和视频、awaiting_finance 待财务确认、confirmed 财务已确认可以废弃。每行返回 id、item_id、item_name、location_id、quantity、unit、volume_ml（报已开瓶余量的毫升，此时 quantity 为 0）、adjustment_type、reason、high_value、status、disposal_status、photo_attachment_ids、video_attachment_ids、created_at、created_by_label、reviewed_by_label、confirmed_by_label、confirmed_at、confirm_note、corrected_by_label、corrected_at、correction_reason、corrects_adjustment_id（本单更正的是哪张）、corrected_to_id（更正后另登的那张）、can_add_evidence、add_evidence_blocked_reason、can_confirm、confirm_blocked_reason、can_correct、correct_blocked_reason、can_replace；三个 blocked_reason 为空即当前账号可以办（更正与盘点的先后在提交时另核，见 correctDamageReport），can_correct 为真而 can_replace 为假的只能整笔作废。人写「姓名（账号）」。不返回成本与到货价（PGM:660）。",
+        "description": "第十八批 FA 段第 794、572 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」；PGM:664）：按登记时刻倒序列出报损单（damage、loss、waste），供登记方补传照片视频、财务确认、主管更正。存酒库房的报废由门店主管与财务两道审批，不列在这里。四个权限码任持其一即可列。挂商户的账号只看本商户（派驻期间按派驻酒吧）；不挂商户的账号看所持这些码可触及的综合体；平台管理员与最高权限看全部；划了外审数据时段的只列登记时刻在时段内的（见 auditDataWindowRule），items 与 total 同一条件。disposal_status 由已有事实推出，不另存，取值为 pending_review 等主管复核（还没扣库存）、rejected 主管已驳回（没有扣库存）、corrected 已更正、awaiting_evidence 待补齐现场照片和视频、awaiting_finance 待财务确认、confirmed 财务已确认可以废弃。每行返回 id、item_id、item_name、location_id、quantity、unit、volume_ml（报已开瓶余量的毫升，此时 quantity 为 0）、adjustment_type、reason、high_value、status、disposal_status、photo_attachment_ids、video_attachment_ids、created_at、created_by_label、reviewed_by_label、confirmed_by_label、confirmed_at、confirm_note、corrected_by_label、corrected_at、correction_reason、corrects_adjustment_id（本单更正的是哪张）、corrected_to_id（更正后另登的那张）、can_add_evidence、add_evidence_blocked_reason、can_confirm、confirm_blocked_reason、can_correct、correct_blocked_reason；三个 blocked_reason 为空即当前账号可以办（更正与盘点的先后在提交时另核，见 correctDamageReport）；能更正的都可以带更正后内容（第十八批 HA 段第 568 条 568-R1）。人写「姓名（账号）」。不返回成本与到货价（PGM:660）。",
         "x-permission": "inventory.stock.view",
         "x-permissions-any-of": [
           "inventory.stock.view",
@@ -14676,7 +14689,7 @@
         ],
         "operationId": "addDamageReportEvidence",
         "summary": "补传报损现场照片视频",
-        "description": "第十八批 FA 段第 794 条（BSM:1197）：已扣库存、财务还没确认的报损单追加现场照片、视频，只追加去重、不覆盖已有的；库存与流水不动。持 inventory.stock.move 或 inventory.stock.adjust 之一；挂商户的只限本商户的单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的只限平台管理员，否则 403 CROSS_PROJECT_FORBIDDEN。两栏都空 400 VALIDATION_FAILED，附件不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND，放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH。单据不存在 404 DAMAGE_REPORT_NOT_FOUND；等主管复核、已驳回、已更正、已确认的，以及存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED。补传过的人不能再以财务身份确认这张单。权限与范围在幂等之前核。返回字段同 listDamageReports 的一行。",
+        "description": "第十八批 FA 段第 794 条（BSM:1197）：已扣库存、财务还没确认的报损单追加现场照片、视频，只追加去重、不覆盖已有的；库存与流水不动。持 inventory.stock.move 或 inventory.stock.adjust 之一；挂商户的只限本商户的单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须可触及该库存所在综合体，外部人员账号不能补传，否则 403 CROSS_PROJECT_FORBIDDEN（第十八批 HA 段第 1254 条 1254-R1，PGM:659）。两栏都空 400 VALIDATION_FAILED，附件不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND，放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH。单据不存在 404 DAMAGE_REPORT_NOT_FOUND；等主管复核、已驳回、已更正、已确认的，以及存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED。补传过的人不能再以财务身份确认这张单。权限与范围在幂等之前核。返回字段同 listDamageReports 的一行。",
         "x-permission": "inventory.stock.move",
         "x-permissions-any-of": [
           "inventory.stock.move",
@@ -14861,7 +14874,7 @@
         ],
         "operationId": "correctDamageReport",
         "summary": "更正或整笔作废登错的低价值报损单",
-        "description": "第十八批 FA 段第 572 条（BSM:575「纠错走冲正而不是删除」）：已扣库存的低价值报损登错了，由持 inventory.high_value.review 的主管填理由更正，提交即生效。原单整笔冲回——库存、批次加回，写一笔回库流水，商户、综合体与成本取原报损流水——并标为已更正，更正人、时刻、理由留着；冲回按更正时刻入账，原来的期间不回改。带 replacement 的再按新内容登记一张，情形、说明、照片视频沿用原单，高低价值按新物料重判，高价值的照样先等主管复核，且原单须已有照片和视频（缺则 400 HIGH_VALUE_EVIDENCE_REQUIRED）；不带 replacement 就是整笔作废。任一步不成整笔回滚。财务已确认的也能更正，新单重新确认，原单的登记人与补传人同样不能确认新单。最初那张报损登记之后，盘点已按实物核过原物料或新物料所在库房（差异已批准）的，再更正会重复加减，409 DAMAGE_REPORT_NOT_ALLOWED；只动已开瓶余量的不受此限。登记人不能更正自己的单，最高权限除外；高价值的、已更正的、存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED。挂商户的只限本商户的单，不挂商户的须可触及该库存所在综合体，否则 403；不挂本店的账号只能整笔作废，带 replacement 409 DAMAGE_REPLACEMENT_MERCHANT_REQUIRED。找不到原库存行 409 STOCK_BALANCE_MISSING，原出库成本未知 409 INVENTORY_RETURN_COST_UNKNOWN，新内容库存不足 409 STOCK_INSUFFICIENT。权限与范围在幂等之前核。返回 original 与 replacement（整笔作废时为空），字段同 listDamageReports 的一行。",
+        "description": "第十八批 FA 段第 572 条（BSM:575「纠错走冲正而不是删除」）：已扣库存的低价值报损登错了，由持 inventory.high_value.review 的主管填理由更正，提交即生效。原单整笔冲回——库存、批次加回，写一笔回库流水，商户、综合体与成本取原报损流水——并标为已更正，更正人、时刻、理由留着；冲回按更正时刻入账，原来的期间不回改。带 replacement 的再按新内容登记一张，情形、说明、照片视频沿用原单，高低价值按新物料重判，高价值的照样先等主管复核，且原单须已有照片和视频（缺则 400 HIGH_VALUE_EVIDENCE_REQUIRED）；不带 replacement 就是整笔作废。任一步不成整笔回滚。财务已确认的也能更正，新单重新确认，原单的登记人与补传人同样不能确认新单。最初那张报损登记之后，盘点已按实物核过原物料或新物料所在库房（差异已批准）的，再更正会重复加减，409 DAMAGE_REPORT_NOT_ALLOWED；只动已开瓶余量的不受此限。登记人不能更正自己的单，最高权限除外；高价值的、已更正的、存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED。挂商户的只限本商户的单，不挂商户的须可触及该库存所在综合体，否则 403；不挂商户的主管也可以带 replacement，新内容的物料与库位同样按 inventory.high_value.review 可触及的综合体核，新单与成本归原店（第十八批 HA 段第 568 条 568-R1，PGM:659）。找不到原库存行 409 STOCK_BALANCE_MISSING，原出库成本未知 409 INVENTORY_RETURN_COST_UNKNOWN，新内容库存不足 409 STOCK_INSUFFICIENT。权限与范围在幂等之前核。返回 original 与 replacement（整笔作废时为空），字段同 listDamageReports 的一行。",
         "x-permission": "inventory.high_value.review",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [
@@ -14878,7 +14891,6 @@
           "CROSS_PROJECT_FORBIDDEN",
           "DAMAGE_REPORT_NOT_FOUND",
           "DAMAGE_REPORT_NOT_ALLOWED",
-          "DAMAGE_REPLACEMENT_MERCHANT_REQUIRED",
           "STOCK_BALANCE_MISSING",
           "INVENTORY_RETURN_COST_UNKNOWN",
           "STOCK_INSUFFICIENT"
@@ -14985,7 +14997,7 @@
         ],
         "operationId": "createStockAdjustment",
         "summary": "盘点差异、报损、报溢",
-        "description": "报损(loss/damage/waste)与盘点差异(count_correction)命中高价值（该物料最近一次实际到货价大于或等于全平台阈值、手工标记、阈值未配置或没有到货价）时不直接生效，返回 pending_review 调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第 834 条：报溢（gain）的 location_id 须为库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额与流水的商户、库房、项目取该库房。报损族按毫升登记、照片视频核验与返回字段同 createDamageStockAdjustment（第十八批 FA 段第 570、794 条）；报损族以外的带 volume_ml 400 VALIDATION_FAILED。",
+        "description": "报损(loss/damage/waste)与盘点差异(count_correction)命中高价值（该物料最近一次实际到货价大于或等于全平台阈值、手工标记、阈值未配置或没有到货价）时不直接生效，返回 pending_review 调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第 834 条：报溢（gain）的 location_id 须为库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额与流水的商户、库房、项目取该库房。报损族按毫升登记、照片视频核验与返回字段同 createDamageStockAdjustment（第十八批 FA 段第 570、794 条）；报损族以外的带 volume_ml 400 VALIDATION_FAILED。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人报的高价值单与存酒库房报废提交即批——照片视频照样必填，复核单当场记本人批准，返回的调整单 status 为 completed，不再等复核。",
         "x-permission": "inventory.stock.adjust",
         "x-data-scope": "project-warehouse",
         "x-terminal-allowed": [
@@ -15019,7 +15031,10 @@
           "STOCK_INSUFFICIENT",
           "HIGH_VALUE_EVIDENCE_REQUIRED",
           "EVIDENCE_ATTACHMENT_NOT_FOUND",
-          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -15060,7 +15075,7 @@
         ],
         "operationId": "createStockIn",
         "summary": "入库",
-        "description": "第 834 条：warehouse_id 填库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额、批次与流水的商户、库房、项目取该库房。",
+        "description": "第 834 条：warehouse_id 填库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额、批次与流水的商户、库房、项目取该库房。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project-warehouse",
         "x-terminal-allowed": [
@@ -15090,7 +15105,10 @@
         "x-auth-context": "staff-token",
         "x-failure-codes": [
           "STOCK_MOVEMENT_REPLAY_MISMATCH",
-          "TRANSFER_RECEIVE_WAREHOUSE_INVALID"
+          "TRANSFER_RECEIVE_WAREHOUSE_INVALID",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -15101,7 +15119,7 @@
         ],
         "operationId": "createStockMovement",
         "summary": "库存移动或扣减",
-        "description": "OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 DY 段。不同操作各用新提交编号。盘点期间照常办理（第 835 条）。第 835 条：本操作不加入库位余额，带了 to_location_id 也不记为流水去向。",
+        "description": "OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 DY 段。不同操作各用新提交编号。盘点期间照常办理（第 835 条）。第 835 条：本操作不加入库位余额，带了 to_location_id 也不记为流水去向。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。 从存酒库房出库由最高权限本人办的提交即批，返回的流水 status 为 completed（第 568 条 568-R3）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project-warehouse",
         "x-terminal-allowed": [
@@ -15130,7 +15148,10 @@
         },
         "x-auth-context": "staff-token",
         "x-failure-codes": [
-          "STOCK_MOVEMENT_REPLAY_MISMATCH"
+          "STOCK_MOVEMENT_REPLAY_MISMATCH",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       },
       "get": {
@@ -15170,7 +15191,7 @@
         ],
         "operationId": "transferStockMovement",
         "summary": "调拨库存流水",
-        "description": "用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房。盘点期间照常办理（第 835 条）。第十八批 DY 段。warehouse_id 可指定接收仓库，须与目标库位一致。未登记的库位先申请审批。批准后选择正式库位重新确认调拨。第 833 条：取批次前先把出库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉，已卖光的批次不会被移走。",
+        "description": "用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房。盘点期间照常办理（第 835 条）。第十八批 DY 段。warehouse_id 可指定接收仓库，须与目标库位一致。未登记的库位先申请审批。批准后选择正式库位重新确认调拨。第 833 条：取批次前先把出库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉，已卖光的批次不会被移走。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -15202,7 +15223,10 @@
         },
         "x-failure-codes": [
           "STOCK_MOVEMENT_REPLAY_MISMATCH",
-          "TRANSFER_RECEIVE_WAREHOUSE_INVALID"
+          "TRANSFER_RECEIVE_WAREHOUSE_INVALID",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -17350,7 +17374,7 @@
         ],
         "operationId": "createTypedStockMovement",
         "summary": "创建typed库存流水",
-        "description": "用于创建typed库存流水（movement_type=outbound）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。FS-018：movement_type 为 damage/loss/waste（报损族）的请求不走本操作的直接扣减，而是转入库存调整契约——见独立声明的 /stock-movements/damage、/stock-movements/loss、/stock-movements/waste （与 /stock-adjustments 同一实现，审计 inventory.counted / inventory.adjustment_failed）。OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 FG 段第 835 条：本操作不加入库位余额，带了 to_location_id 也不记为流水去向。",
+        "description": "用于创建typed库存流水（movement_type=outbound）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。FS-018：movement_type 为 damage/loss/waste（报损族）的请求不走本操作的直接扣减，而是转入库存调整契约——见独立声明的 /stock-movements/damage、/stock-movements/loss、/stock-movements/waste （与 /stock-adjustments 同一实现，审计 inventory.counted / inventory.adjustment_failed）。OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 FG 段第 835 条：本操作不加入库位余额，带了 to_location_id 也不记为流水去向。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。 从存酒库房出库由最高权限本人办的提交即批，返回的流水 status 为 completed（第 568 条 568-R3）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -17393,7 +17417,10 @@
           "$ref": "#/components/requestBodies/StockMovementRequest"
         },
         "x-failure-codes": [
-          "STOCK_MOVEMENT_REPLAY_MISMATCH"
+          "STOCK_MOVEMENT_REPLAY_MISMATCH",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -17404,7 +17431,7 @@
         ],
         "operationId": "createDamageStockAdjustment",
         "summary": "报损（damage）转库存调整",
-        "description": "FS-018：POST /stock-movements/damage 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=damage、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。",
+        "description": "FS-018：POST /stock-movements/damage 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=damage、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人报的高价值单与存酒库房报废提交即批——照片视频照样必填，复核单当场记本人批准，返回的调整单 status 为 completed，不再等复核。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -17438,7 +17465,10 @@
           "STOCK_INSUFFICIENT",
           "HIGH_VALUE_EVIDENCE_REQUIRED",
           "EVIDENCE_ATTACHMENT_NOT_FOUND",
-          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -17449,7 +17479,7 @@
         ],
         "operationId": "createLossStockAdjustment",
         "summary": "报损失（loss）转库存调整",
-        "description": "FS-018：POST /stock-movements/loss 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=loss、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。",
+        "description": "FS-018：POST /stock-movements/loss 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=loss、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人报的高价值单与存酒库房报废提交即批——照片视频照样必填，复核单当场记本人批准，返回的调整单 status 为 completed，不再等复核。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -17483,7 +17513,10 @@
           "STOCK_INSUFFICIENT",
           "HIGH_VALUE_EVIDENCE_REQUIRED",
           "EVIDENCE_ATTACHMENT_NOT_FOUND",
-          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -17494,7 +17527,7 @@
         ],
         "operationId": "createWasteStockAdjustment",
         "summary": "报废（waste）转库存调整",
-        "description": "FS-018：POST /stock-movements/waste 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=waste、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。",
+        "description": "FS-018：POST /stock-movements/waste 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=waste、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。 第十八批 HA 段第 568、1254 条（PGM:659；PGM:948；BSM:1165）：商户账号只办本商户的物料，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工，物料的商户与所填库位都须在本接口权限码可触及的综合体内，否则 403 CROSS_PROJECT_FORBIDDEN，平台物料没有商户、只看库位；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。单据与流水归物料的商户，不归操作人（BSM:1933）。第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人报的高价值单与存酒库房报废提交即批——照片视频照样必填，复核单当场记本人批准，返回的调整单 status 为 completed，不再等复核。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -17528,7 +17561,10 @@
           "STOCK_INSUFFICIENT",
           "HIGH_VALUE_EVIDENCE_REQUIRED",
           "EVIDENCE_ATTACHMENT_NOT_FOUND",
-          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -17539,6 +17575,7 @@
         ],
         "operationId": "listInventorySuppliers",
         "summary": "查询供应商",
+        "description": "第十八批 HA 段第 611 条 611-R5（PGM:659）：商户账号只看本商户的供应商；不挂商户的账号看平台供应商（merchant_id 为空），加上本权限可触及综合体里商户的供应商；平台管理员、最高权限看全部。",
         "x-permission": "inventory.supplier.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -17646,7 +17683,7 @@
         ],
         "operationId": "createTraceHandover",
         "summary": "创建扫码交接任务(五段链)",
-        "description": "第十八批 K 段第 94 条（BSM 第 1197 行「出库须同时核验订单和物品码」；第 1620 行「酒水或物品从库房出库、订单核验、机器人取货、后厨接收、服务员送达客人。」）： 溯源码须已登记（未登记 404 TRACE_CODE_NOT_FOUND）且属本商户（否则 403 CROSS_MERCHANT_FORBIDDEN）；order_id 必填，须是含该码登记物品按瓶出品（商品没有标准出酒量）、 待出品明细的酒吧订单（可选订单见 GET /api/v1/inventory/trace-codes/{id}/outbound-orders），否则 409 HANDOVER_ORDER_ITEM_MISMATCH；表头物品取码登记的物品并记订单 order_id。",
+        "description": "第十八批 K 段第 94 条（BSM 第 1197 行「出库须同时核验订单和物品码」；第 1620 行「酒水或物品从库房出库、订单核验、机器人取货、后厨接收、服务员送达客人。」）： 溯源码须已登记（未登记 404 TRACE_CODE_NOT_FOUND）且属本商户（否则 403 CROSS_MERCHANT_FORBIDDEN）；order_id 必填，须是含该码登记物品按瓶出品（商品没有标准出酒量）、 待出品明细的酒吧订单（可选订单见 GET /api/v1/inventory/trace-codes/{id}/outbound-orders），否则 409 HANDOVER_ORDER_ITEM_MISMATCH；表头物品取码登记的物品并记订单 order_id。 第十八批 HA 段（BSM:1933）：交接链归物品码的商户，不看操作人。",
         "x-permission": "inventory.handover.scan",
         "x-data-scope": "project-warehouse-bar",
         "x-terminal-allowed": [
@@ -20770,7 +20807,7 @@
         ],
         "operationId": "createAiPrefillBatch",
         "summary": "发起一批 AI 预填",
-        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目、手填的新条目或粘贴的文字建一批，全部行待取建议。登录即可调用，权限按场景核，共六个场景（见 AiPrefillBatch.scene）。内部结算价 internal_price：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。内部结算价一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。 第十八批 GA 段第 888 条 888-R5～R7 加五个场景，原录入接口、原权限、原审批都不变；缺下列权限码的一律 403 PERMISSION_DENIED。权限勾选 permission_codes：须持 access.permission.view，改模板与新建模板另须 access.permission_template.manage，新建角色另须 access.role.manage；改模板时 updatePermissionTemplate 必拒的先按同一错误码拒绝（404 TEMPLATE_NOT_FOUND、403 CROSS_ORG_FORBIDDEN、403 PLATFORM_ADMIN_REQUIRED（第十八批 GC 段第 1103 条 1103-R2）、403 CROSS_MERCHANT_FORBIDDEN、409 TEMPLATE_REAUTHORIZATION_REQUIRED），新建模板、新建角色时平台管理员以外的账号没有项目归属 403 PROJECT_SCOPE_REQUIRED；改模板的候选里不列本人没有的、须审批的（最高权限除外）和外部审计模板里非查看类的权限，新建角色只列本人有的。酒吧商品 bar_product：须持 bar.product.manage，挂商户的账号只能给本店做（403 CROSS_MERCHANT_FORBIDDEN），平台管理员任选酒吧，其他不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED；内部结算价条目、扣哪个库存两项另须本人持 bar.internal_settlement_price.view、inventory.stock.view，没有的不出这一项。库存物料 stock_item：须持 inventory.stock.move，归属同 createInventoryItem，不挂商户的账号里只有平台管理员能做，其他 403 MERCHANT_SCOPE_REQUIRED。合同起草 contract_draft：须持 contract.draft.manage、merchant.profile.view、entity.binding.view，商户账号与外部人员账号 403 PLATFORM_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；固定八条。证照录入 expiry_item：须持 compliance.expiry_item.manage，外部人员账号 403 MERCHANT_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；空一行算下一张。文字没填或超过上限（见 AiPrefillBatchCreateRequest.input）400 VALIDATION_FAILED。粘贴的文字先隐去个人信息再存（PGM:686）：岗位职责、菜单与货品清单隐去手机号、证件号、账号、邮箱，合同与证照另按标签隐去姓名、住址、账户；合同只存写着公司和店的句子与写着日期的句子，整份不存。",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目、手填的新条目或粘贴的文字建一批，全部行待取建议。登录即可调用，权限按场景核，共六个场景（见 AiPrefillBatch.scene）。内部结算价 internal_price：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。内部结算价一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。 第十八批 GA 段第 888 条 888-R5～R7 加五个场景，原录入接口、原权限、原审批都不变；缺下列权限码的一律 403 PERMISSION_DENIED。权限勾选 permission_codes：须持 access.permission.view，改模板与新建模板另须 access.permission_template.manage，新建角色另须 access.role.manage；改模板时 updatePermissionTemplate 必拒的先按同一错误码拒绝（404 TEMPLATE_NOT_FOUND、403 CROSS_ORG_FORBIDDEN、403 PLATFORM_ADMIN_REQUIRED（第十八批 GC 段第 1103 条 1103-R2）、403 CROSS_MERCHANT_FORBIDDEN、409 TEMPLATE_REAUTHORIZATION_REQUIRED），新建模板、新建角色时平台管理员以外的账号没有项目归属 403 PROJECT_SCOPE_REQUIRED；改模板的候选里不列本人没有的、须审批的（最高权限除外）和外部审计模板里非查看类的权限，新建角色只列本人有的。酒吧商品 bar_product：须持 bar.product.manage，挂商户的账号只能给本店做（403 CROSS_MERCHANT_FORBIDDEN），平台管理员、最高权限任选酒吧（第十八批 HA 段第 1129 条），其他不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED；内部结算价条目、扣哪个库存两项另须本人持 bar.internal_settlement_price.view、inventory.stock.view，没有的不出这一项。库存物料 stock_item：须持 inventory.stock.move，归属同 createInventoryItem，不挂商户的员工也能做，做出来的是平台物料；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED（第十八批 HA 段第 568 条 568-R2）。合同起草 contract_draft：须持 contract.draft.manage、merchant.profile.view、entity.binding.view，商户账号与外部人员账号 403 PLATFORM_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；固定八条。证照录入 expiry_item：须持 compliance.expiry_item.manage，外部人员账号 403 MERCHANT_SCOPE_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；空一行算下一张。文字没填或超过上限（见 AiPrefillBatchCreateRequest.input）400 VALIDATION_FAILED。粘贴的文字先隐去个人信息再存（PGM:686）：岗位职责、菜单与货品清单隐去手机号、证件号、账号、邮箱，合同与证照另按标签隐去姓名、住址、账户；合同只存写着公司和店的句子与写着日期的句子，整份不存。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -28713,7 +28750,7 @@
         ],
         "operationId": "listMerchantBills",
         "summary": "List merchant bills",
-        "description": "List merchant bills for merchant portal and admin read-only scope checks. This P1/P2 merchant billing workflow must enforce server-side permissions, project-merchant data scope, and audit evidence. 第十八批 EP 段第 595 条 595-R1（BSM:1324「我的账单（该交多少、交了多少、还欠多少）」）：一次给出当前范围内的全部账单，不设条数上限，page 为 1，page_size 与 total 都是实际条数。",
+        "description": "List merchant bills for merchant portal and admin read-only scope checks. This P1/P2 merchant billing workflow must enforce server-side permissions, project-merchant data scope, and audit evidence. 第十八批 EP 段第 595 条 595-R1（BSM:1324「我的账单（该交多少、交了多少、还欠多少）」）：一次给出当前范围内的全部账单，不设条数上限，page 为 1，page_size 与 total 都是实际条数。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "merchant.billing.view",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [
@@ -30350,7 +30387,7 @@
         ],
         "operationId": "archiveBarReservation",
         "summary": "存档卡座预订（订台记录）",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:577「卡座预订这类业务记录，现在也支持存档、以及审批后删除（同样带删前占用检查：还被业务在用的删不掉）」；BSM:576「存档及删除都需要填写理由」）：把订台记录标为已存档，记存档时间、存档人与理由（reason）；订台列表默认不再列出（include_archived=true 仍可查）。只改存档标记，不改订台状态与定金。reason 必填，缺失或空白 400 VALIDATION_FAILED；订台记录不存在或已删除 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.reservation.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.reservation.archive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:577「卡座预订这类业务记录，现在也支持存档、以及审批后删除（同样带删前占用检查：还被业务在用的删不掉）」；BSM:576「存档及删除都需要填写理由」）：把订台记录标为已存档，记存档时间、存档人与理由（reason）；订台列表默认不再列出（include_archived=true 仍可查）。只改存档标记，不改订台状态与定金。reason 必填，缺失或空白 400 VALIDATION_FAILED；订台记录不存在或已删除 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.reservation.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.reservation.archive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.reservation.manage",
         "x-data-scope": "project-bar",
@@ -30416,7 +30453,7 @@
         ],
         "operationId": "unarchiveBarReservation",
         "summary": "取消存档卡座预订（订台记录）",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空订台记录的存档时间、存档人与理由，恢复在订台列表中显示；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。订台记录不存在或已删除 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.reservation.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.reservation.unarchive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空订台记录的存档时间、存档人与理由，恢复在订台列表中显示；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。订台记录不存在或已删除 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.reservation.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.reservation.unarchive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.reservation.manage",
         "x-data-scope": "project-bar",
@@ -35645,7 +35682,7 @@
         ],
         "operationId": "confirmBarOrderSuspensionBadDebt",
         "summary": "经理确认挂起订单无法收款（转坏账）",
-        "description": "第十八批 T 段第 157 条 157-R3（BSM:1109「经理确认最终无法收款后转为坏账损耗处理中并解除该订单对交班、日结的阻断」；BSM:1110「服务员责任以商品出品时该桌绑定的主责服务员为准……出品时没有主责服务员的记为门店损耗」；BSM:1111「转坏账核销的订单不产生销售提成」「不确认销售收入，也不计入商户营业额或营业额抽成基数」；BSM:1112「审查通过前只登记」；第十八批裁决 38「收入与出库成本都不进分红净利润」）：经理确认挂起订单最终无法收款。只限已挂起待付款（hanging_unpaid）的订单，转坏账损耗处理中（bad_debt_processing），同一事务内固化 unpaid_price_cent（本单未结清账单应付＋小费－实收，含合单后改指的主单）、inventory_cost_cent（库存成本＝compensation_lines 各行 cost_cent 之和，只含未作废的已出品明细，已回库、已作废明细的出库成本不算；18T 复核修复①）与 compensation_lines（逐个未作废已出品明细：order_item_id；responsible_user_id＝该明细出品时刻本单开台会话的主责服务员，没有为空＝门店损耗；cost_cent＝该明细出品流水成本），记 bad_debt_reason、bad_debt_confirmed_by、bad_debt_confirmed_at；本单账单已有的销售提成置作废、工资单为其挂的待定结清；赔偿只登记，不扣工资、绩效或提成。之后该订单账单不再挡交班、日结与关台，不再计提成（POST /api/v1/bar/bills/{bill_id}/commissions/calculate 409 BAR_BILL_BAD_DEBT），未结清时不进营业额抽成与分红的酒吧收入。返回挂起记录全文。成功审计 bar.order_suspension_bad_debt 带原因、未收售价、库存成本与赔偿汇总。本单没有挂起或挂起不在已挂起待付款 409 BAR_ORDER_NOT_HANGING_UNPAID；reason 为空 400 VALIDATION_FAILED；订单不存在 404 BAR_ORDER_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN（在幂等之前判，不占幂等键）；同一幂等键重放返回第一次结果。157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求。」；ENUM:219、PGM:920 高价值报损主管复核；BSM:1109「在转入该状态前继续阻断」）：本单未作废已出品明细任一项达高价值（全平台统一判定，同已出品退酒：最近一次实际到货价不低于阈值、手工标记、阈值未配置或到货价未知）时，须带 photo_attachment_ids 与 video_attachment_ids（已上传的照片与视频附件），缺任一 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400 EVIDENCE_ATTACHMENT_NOT_FOUND、EVIDENCE_ATTACHMENT_KIND_MISMATCH；不直接转坏账，改建库存高价值复核单（subject_type=bar_order_bad_debt，subject_id 为本订单），挂起保持已挂起待付款（继续挡交班、日结与关台），返回的挂起记录带 bad_debt_review_id 与 bad_debt_reason，成功审计同名事件带 bad_debt_review_id 与 high_value_item_count；复核人经 POST /api/v1/inventory/high-value-reviews/{id}/review 批准才转坏账（发起经理为确认人），驳回即清空 bad_debt_review_id 与 bad_debt_reason、可重新发起。已有待复核的复核单时再发起 409 BAR_ORDER_BAD_DEBT_REVIEW_PENDING。不含高价值已出品商品的照旧直接转坏账，两字段不读。157-R5（第十八批裁决 37 超时升级；BSM:1109「经理未及时确认时，任务升级给店长或夜班值班经理」）：除持 bar.bill.hang_cancel（本商户）外，本单账单（或挂起改指的主单）的关台未付清待办已升级的，持 bar.bill.hang_escalation 的本商户员工（店长）或本项目此刻在班的夜班值班经理（按已发布排班与顶班关系）也可办理；都不满足 403 PERMISSION_DENIED。第十八批 EI 段第 741 条 741-R4（BSM:1063）：转坏账后，所在台组还没处置的已付定金冻结，不退也不没收，由财务逐笔处置（listBarFrozenDeposits、decideBarFrozenDeposit）。",
+        "description": "第十八批 T 段第 157 条 157-R3（BSM:1109「经理确认最终无法收款后转为坏账损耗处理中并解除该订单对交班、日结的阻断」；BSM:1110「服务员责任以商品出品时该桌绑定的主责服务员为准……出品时没有主责服务员的记为门店损耗」；BSM:1111「转坏账核销的订单不产生销售提成」「不确认销售收入，也不计入商户营业额或营业额抽成基数」；BSM:1112「审查通过前只登记」；第十八批裁决 38「收入与出库成本都不进分红净利润」）：经理确认挂起订单最终无法收款。只限已挂起待付款（hanging_unpaid）的订单，转坏账损耗处理中（bad_debt_processing），同一事务内固化 unpaid_price_cent（本单未结清账单应付＋小费－实收，含合单后改指的主单）、inventory_cost_cent（库存成本＝compensation_lines 各行 cost_cent 之和，只含未作废的已出品明细，已回库、已作废明细的出库成本不算；18T 复核修复①）与 compensation_lines（逐个未作废已出品明细：order_item_id；responsible_user_id＝该明细出品时刻本单开台会话的主责服务员，没有为空＝门店损耗；cost_cent＝该明细出品流水成本），记 bad_debt_reason、bad_debt_confirmed_by、bad_debt_confirmed_at；本单账单已有的销售提成置作废、工资单为其挂的待定结清；赔偿只登记，不扣工资、绩效或提成。之后该订单账单不再挡交班、日结与关台，不再计提成（POST /api/v1/bar/bills/{bill_id}/commissions/calculate 409 BAR_BILL_BAD_DEBT），未结清时不进营业额抽成与分红的酒吧收入。返回挂起记录全文。成功审计 bar.order_suspension_bad_debt 带原因、未收售价、库存成本与赔偿汇总。本单没有挂起或挂起不在已挂起待付款 409 BAR_ORDER_NOT_HANGING_UNPAID；reason 为空 400 VALIDATION_FAILED；订单不存在 404 BAR_ORDER_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN（在幂等之前判，不占幂等键）；同一幂等键重放返回第一次结果。157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求。」；ENUM:219、PGM:920 高价值报损主管复核；BSM:1109「在转入该状态前继续阻断」）：本单未作废已出品明细任一项达高价值（全平台统一判定，同已出品退酒：最近一次实际到货价不低于阈值、手工标记、阈值未配置或到货价未知）时，须带 photo_attachment_ids 与 video_attachment_ids（已上传的照片与视频附件），缺任一 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400 EVIDENCE_ATTACHMENT_NOT_FOUND、EVIDENCE_ATTACHMENT_KIND_MISMATCH；不直接转坏账，改建库存高价值复核单（subject_type=bar_order_bad_debt，subject_id 为本订单），挂起保持已挂起待付款（继续挡交班、日结与关台），返回的挂起记录带 bad_debt_review_id 与 bad_debt_reason，成功审计同名事件带 bad_debt_review_id 与 high_value_item_count；复核人经 POST /api/v1/inventory/high-value-reviews/{id}/review 批准才转坏账（发起经理为确认人），驳回即清空 bad_debt_review_id 与 bad_debt_reason、可重新发起。已有待复核的复核单时再发起 409 BAR_ORDER_BAD_DEBT_REVIEW_PENDING。不含高价值已出品商品的照旧直接转坏账，两字段不读。157-R5（第十八批裁决 37 超时升级；BSM:1109「经理未及时确认时，任务升级给店长或夜班值班经理」）：除持 bar.bill.hang_cancel（本商户）外，本单账单（或挂起改指的主单）的关台未付清待办已升级的，持 bar.bill.hang_escalation 的本商户员工（店长）或本项目此刻在班的夜班值班经理（按已发布排班与顶班关系）也可办理；都不满足 403 PERMISSION_DENIED。第十八批 EI 段第 741 条 741-R4（BSM:1063）：转坏账后，所在台组还没处置的已付定金冻结，不退也不没收，由财务逐笔处置（listBarFrozenDeposits、decideBarFrozenDeposit）。 第十八批 HA 段第 568 条 568-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：含高价值已出品商品的，最高权限本人确认时照片视频照样必填，复核单当场记本人批准，直接转坏账损耗处理中，不再等复核。",
         "x-permission": "bar.bill.hang_cancel",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -35890,7 +35927,7 @@
         ],
         "operationId": "decideBarOrderSuspensionCancel",
         "summary": "经理审批取消挂起订单",
-        "description": "第十八批 T 段第 157 条 157-R6（PGM:699「经理审批取消」；BSM:1107「经理审批不能替代既有高价值审批链」；BSM:1108「取消审批生效与付款成功只能有一项先完成，先完成者生效；取消生效时作废未完成付款；取消后迟到到账进入待退款，不得恢复订单或继续出品。」）：经理批准（decision=approve）或驳回（decision=reject）挂起订单的取消，reason 为审批意见（选填），记 cancel_decided_by、cancel_decided_at、cancel_decision_reason。驳回即回到已挂起待付款。批准即对所列每项以取消发起人为申请人、带发起时的原因、原因码与证据走既有退菜退酒（回库、冲减本单账单）：低价值的即时回库并冲减账单，该退菜退酒单由本次审批经理记为审批人置已批准；高价值的进既有先审后行、等 POST /api/v1/bar/order-item-voids/{void_id}/decision 审批（经理批准不替代）。随后重判：所列仍有待审的高价值退品保持取消审批中；本单已无未作废明细即转已取消（cancelled）——本单未结清账单在同一事务内作废并冲正（已收原路待退、收款流水冲正、提成作废、低消留款冲正、积分成长值冲回，同异常处置作废并冲正），这些账单待支付（created）的支付意向置 cancelled，审计 bar.order_suspension_cancelled；否则回到已挂起待付款（审计 bar.order_suspension_cancel_decided）。之后该订单加菜与出品 409 BAR_ORDER_SUSPENSION_CANCELLED，迟到到账见 POST /api/v1/bar/bills/{bill_id}/settle。返回挂起记录全文。成功审计 bar.order_suspension_cancel_decided 带审批结论与意见。挂起不在取消审批中或已由经理审批过（含付款已先结清、挂起已置已结清）409 BAR_SUSPENSION_NOT_CANCEL_PENDING；审批人是取消发起人 409 BAR_SUSPENSION_CANCEL_SELF_APPROVAL；decision 不是 approve 或 reject 400 VALIDATION_FAILED；订单不存在 404 BAR_ORDER_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN（在幂等之前判，不占幂等键）；同一幂等键重放返回第一次结果。第十八批 AU 段第 277 条 277-R1（BSM:1108「取消审批生效与付款成功只能有一项先完成，先完成者生效」）：与结账同时发生时先锁本单账单行（含拆出的账单与合单后改指的主单）再锁挂起行，与结账同序，不再互等成死锁；结账先成功的，等到账单锁后看到挂起已结清，回 409 BAR_SUSPENSION_NOT_CANCEL_PENDING。 第十八批 GG 段第 1170 条：本单的消费分在几张账单上收的，按 voidBarOrderItem 说的先后冲减；其中已付清的要真退钱时，审批经理须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不办。退回储值卡的当场到账，账单随即改成部分退款或已退款。",
+        "description": "第十八批 T 段第 157 条 157-R6（PGM:699「经理审批取消」；BSM:1107「经理审批不能替代既有高价值审批链」；BSM:1108「取消审批生效与付款成功只能有一项先完成，先完成者生效；取消生效时作废未完成付款；取消后迟到到账进入待退款，不得恢复订单或继续出品。」）：经理批准（decision=approve）或驳回（decision=reject）挂起订单的取消，reason 为审批意见（选填），记 cancel_decided_by、cancel_decided_at、cancel_decision_reason。驳回即回到已挂起待付款。批准即对所列每项以取消发起人为申请人、带发起时的原因、原因码与证据走既有退菜退酒（回库、冲减本单账单）：低价值的即时回库并冲减账单，该退菜退酒单由本次审批经理记为审批人置已批准；高价值的进既有先审后行、等 POST /api/v1/bar/order-item-voids/{void_id}/decision 审批（经理批准不替代）。随后重判：所列仍有待审的高价值退品保持取消审批中；本单已无未作废明细即转已取消（cancelled）——本单未结清账单在同一事务内作废并冲正（已收原路待退、收款流水冲正、提成作废、低消留款冲正、积分成长值冲回，同异常处置作废并冲正），这些账单待支付（created）的支付意向置 cancelled，审计 bar.order_suspension_cancelled；否则回到已挂起待付款（审计 bar.order_suspension_cancel_decided）。之后该订单加菜与出品 409 BAR_ORDER_SUSPENSION_CANCELLED，迟到到账见 POST /api/v1/bar/bills/{bill_id}/settle。返回挂起记录全文。成功审计 bar.order_suspension_cancel_decided 带审批结论与意见。挂起不在取消审批中或已由经理审批过（含付款已先结清、挂起已置已结清）409 BAR_SUSPENSION_NOT_CANCEL_PENDING；审批人是取消发起人 409 BAR_SUSPENSION_CANCEL_SELF_APPROVAL，最高权限除外（第十八批 HA 段第 568 条 568-R3，BSM:576）；decision 不是 approve 或 reject 400 VALIDATION_FAILED；订单不存在 404 BAR_ORDER_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN（在幂等之前判，不占幂等键）；同一幂等键重放返回第一次结果。第十八批 AU 段第 277 条 277-R1（BSM:1108「取消审批生效与付款成功只能有一项先完成，先完成者生效」）：与结账同时发生时先锁本单账单行（含拆出的账单与合单后改指的主单）再锁挂起行，与结账同序，不再互等成死锁；结账先成功的，等到账单锁后看到挂起已结清，回 409 BAR_SUSPENSION_NOT_CANCEL_PENDING。 第十八批 GG 段第 1170 条：本单的消费分在几张账单上收的，按 voidBarOrderItem 说的先后冲减；其中已付清的要真退钱时，审批经理须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不办。退回储值卡的当场到账，账单随即改成部分退款或已退款。",
         "x-permission": "bar.bill.hang_cancel",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -36127,7 +36164,7 @@
         ],
         "operationId": "voidBarOrderItem",
         "summary": "退菜退酒",
-        "description": "第十八批 T 段第 157 条 157-R6（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：订单挂起为已挂起待付款或取消审批中时，已出品明细不能经本接口退（409 BAR_ORDER_SUSPENDED_USE_CANCEL），须走 POST /api/v1/bar/orders/{order_id}/suspension/cancel 经理审批取消或确认坏账；未出品明细照旧。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，订单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 FF 段第 819 条。已计提的已结账单退品，退款入账时同一事务重算提成并追加差额，口径同 adjustBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GE 段第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录」）：合单后退酒，按退酒那一桌的最低消费判，留下不退的钱记在那一桌的原账单上。 第十八批 GE 段第 1106 条（BSM:1080）：合单又拆开的，退的比这一桌在所选账单里剩的多时，差额和还在收这一桌的别张账单对调份额，各张应付不变，提成只少退酒那一桌的；对方已结清的，提成同一事务重算。 第十八批 GE 段第 1108 条（PGM:303）：账单作废了还没重开就退的，这张订单没有账单在收的消费抵得过这次退的，只撤这件商品，不减任何账单、不挂退款，响应 bill_id 为空，重新生成账单时不含这件。 第十八批 GG 段第 1170 条（BSM:1080「未支付、未结算账单可按金额拆出子账单供客人分别付款」；BSM:1070「分次退款累计不超过原实付」）：这张订单的消费分在几张账单上收的，先拿没有账单在收的部分抵，再减所选账单，不够的接着减其余还在收这张订单的账单，没付清的在前、付清的在后；没付清的减应付，付清的各自退款。低消留款一次退品只算一次；券抵掉、免掉的部分不退现金。bill_id 只决定先减哪张，可不填，不填时由系统找出还在收这张订单的账单。其中任一张已付清、要真退钱的，操作人须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不动；先审后退的，申请时和批准时都判。响应 bill_id、bill_adjustment_id 是减到的第一张账单和它的那条记录；没有账单在收的，两个都为空。 第十八批 GP 段第 1191 条 1191-R1（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」；BSM:1071「一律按订单最终保留收入重新计算并冲回差额」「所有冲回都生成一笔反向结算记录」；BSM:1065「该笔金额留在本台位账上」）：收过服务费的订单退品，减掉或退掉的金额含服务费——按这张订单剩下的消费重算（账单上先退过的、事故免单免掉的商品不算剩下的），多收的从收着它的账单上减，和商品合成一笔；留在台上不退的那部分不退服务费，应付不够减的最多减到 0，有留款的减到只剩留款。退的这件全由没有账单在收的部分抵掉、服务费却多收着的，照样从收着它的账单上减，响应取那张账单和它的那条记录。减项记录的快照 snapshot_json 有服务费变动时另记 service_fee_cent（其中的服务费），并同时记 returned_goods_cent（退掉的商品额）。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GV 段第 1122 条 1122-R4（BSM:1070「部分退品仅退对应明细尚未退回的原实付，不把被退明细已分摊的优惠转给其他商品」「券抵扣部分不折现、不因此返券」）：打过折或用过券的账单，退的是这件商品折后的实付，分几次退完合计正好等于实付；合过单、各桌折得不一样的，按这件商品所在那桌的折算。留在台上的低消留款照旧按折前金额记。没打过折也没用过券的结果不变。",
+        "description": "第十八批 T 段第 157 条 157-R6（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：订单挂起为已挂起待付款或取消审批中时，已出品明细不能经本接口退（409 BAR_ORDER_SUSPENDED_USE_CANCEL），须走 POST /api/v1/bar/orders/{order_id}/suspension/cancel 经理审批取消或确认坏账；未出品明细照旧。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，订单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 FF 段第 819 条。已计提的已结账单退品，退款入账时同一事务重算提成并追加差额，口径同 adjustBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GE 段第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录」）：合单后退酒，按退酒那一桌的最低消费判，留下不退的钱记在那一桌的原账单上。 第十八批 GE 段第 1106 条（BSM:1080）：合单又拆开的，退的比这一桌在所选账单里剩的多时，差额和还在收这一桌的别张账单对调份额，各张应付不变，提成只少退酒那一桌的；对方已结清的，提成同一事务重算。 第十八批 GE 段第 1108 条（PGM:303）：账单作废了还没重开就退的，这张订单没有账单在收的消费抵得过这次退的，只撤这件商品，不减任何账单、不挂退款，响应 bill_id 为空，重新生成账单时不含这件。 第十八批 GG 段第 1170 条（BSM:1080「未支付、未结算账单可按金额拆出子账单供客人分别付款」；BSM:1070「分次退款累计不超过原实付」）：这张订单的消费分在几张账单上收的，先拿没有账单在收的部分抵，再减所选账单，不够的接着减其余还在收这张订单的账单，没付清的在前、付清的在后；没付清的减应付，付清的各自退款。低消留款一次退品只算一次；券抵掉、免掉的部分不退现金。bill_id 只决定先减哪张，可不填，不填时由系统找出还在收这张订单的账单。其中任一张已付清、要真退钱的，操作人须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不动；先审后退的，申请时和批准时都判。响应 bill_id、bill_adjustment_id 是减到的第一张账单和它的那条记录；没有账单在收的，两个都为空。 第十八批 GP 段第 1191 条 1191-R1（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」；BSM:1071「一律按订单最终保留收入重新计算并冲回差额」「所有冲回都生成一笔反向结算记录」；BSM:1065「该笔金额留在本台位账上」）：收过服务费的订单退品，减掉或退掉的金额含服务费——按这张订单剩下的消费重算（账单上先退过的、事故免单免掉的商品不算剩下的），多收的从收着它的账单上减，和商品合成一笔；留在台上不退的那部分不退服务费，应付不够减的最多减到 0，有留款的减到只剩留款。退的这件全由没有账单在收的部分抵掉、服务费却多收着的，照样从收着它的账单上减，响应取那张账单和它的那条记录。减项记录的快照 snapshot_json 有服务费变动时另记 service_fee_cent（其中的服务费），并同时记 returned_goods_cent（退掉的商品额）。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GV 段第 1122 条 1122-R4（BSM:1070「部分退品仅退对应明细尚未退回的原实付，不把被退明细已分摊的优惠转给其他商品」「券抵扣部分不折现、不因此返券」）：打过折或用过券的账单，退的是这件商品折后的实付，分几次退完合计正好等于实付；合过单、各桌折得不一样的，按这件商品所在那桌的折算。留在台上的低消留款照旧按折前金额记。没打过折也没用过券的结果不变。 第十八批 HA 段第 680 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人发起的退品当场批准，返回的 status 为 approved，不进待审；高价值商品照样要照片和视频，缺了整笔不办。",
         "x-permission": "bar.order_item.void",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -36470,6 +36507,7 @@
         ],
         "operationId": "listAmusementProjectEntitlements",
         "summary": "查询游乐项目可用权益绑定",
+        "description": "第十八批 HA 段第 483、490 条（PGM:659；第十八批裁决 71）：最高权限、平台管理员可看任一游乐项目的，商户账号只看本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；项目不存在 404 PROJECT_NOT_FOUND。",
         "x-permission": "amusement.project_entitlement.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36513,6 +36551,7 @@
         ],
         "operationId": "createAmusementProjectEntitlement",
         "summary": "维护游乐项目可用权益绑定",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.project_entitlement.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36557,6 +36596,7 @@
         ],
         "operationId": "removeAmusementProjectEntitlement",
         "summary": "解除游乐项目权益绑定",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.project_entitlement.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36605,6 +36645,7 @@
         ],
         "operationId": "archiveAmusementProjectEntitlement",
         "summary": "存档（停用）游乐项目权益绑定",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.project_entitlement.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36653,6 +36694,7 @@
         ],
         "operationId": "unarchiveAmusementProjectEntitlement",
         "summary": "恢复游乐项目权益绑定",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.project_entitlement.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36701,6 +36743,7 @@
         ],
         "operationId": "requestDeleteAmusementProjectEntitlement",
         "summary": "发起游乐项目权益绑定删除申请",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.project_entitlement.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36797,6 +36840,7 @@
         ],
         "operationId": "listAmusementCapacityConfigs",
         "summary": "查询游乐点位设备并发容量配置",
+        "description": "第十八批 HA 段第 483、490 条（PGM:659；第十八批裁决 71）：最高权限、平台管理员可看任一游乐项目的，商户账号只看本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；项目不存在 404 PROJECT_NOT_FOUND。",
         "x-permission": "amusement.capacity_config.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36865,7 +36909,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "点位及设备独立硬容量新增已退役；先校授权及真实归属，返回 POINT_CAPACITY_RETIRED。保留历史读取与停用，核销只依据项目实时人数。"
+        "description": "点位及设备独立硬容量新增已退役；先校授权及真实归属，返回 POINT_CAPACITY_RETIRED。保留历史读取与停用，核销只依据项目实时人数。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。"
       }
     },
     "/api/v1/amusement/capacity-config/{configId}/disable": {
@@ -36875,6 +36919,7 @@
         ],
         "operationId": "disableAmusementCapacityConfig",
         "summary": "停用游乐容量配置",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.capacity_config.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -36961,7 +37006,7 @@
         ],
         "operationId": "createAmusementDevice",
         "summary": "维护游乐项目游乐设备",
-        "description": "第十八批 CF 段第 407 条 407-R1（BSM:1271「每台关键安全设备属于哪一种，须在设备台账中登记……登记内容变更须经工程或安全审批」；决策台账「项目首次上线前，由游乐公司提出设备关键／辅助分类，工程或安全岗位复核通过后生效」）：建档必带 safety_class（critical 或 auxiliary），critical 须带 dependency（dependent 或 independent），auxiliary 不得带，operator_note 必填（作分级理由），否则 400 VALIDATION_FAILED；evidence_attachment_ids 作分级附件。设备存好后同一事务提交首次分级：插一行待复核的分级申请并进工程或安全复核（动作类型 amusement.device.class.change，对象 amusement_device_class_change，审批人须经角色持有 amusement.device.class.approve，指定的最终审批人 final_approver_id 不持有 400 FINAL_APPROVER_LACKS_ROLE、不在审批链上 400 FINAL_APPROVER_NOT_IN_CHAIN），复核通过才写入设备分级；返回的设备记录 safety_class 与 dependency 为空（分级还没生效），申请见 listAmusementDeviceClassChanges。",
+        "description": "第十八批 CF 段第 407 条 407-R1（BSM:1271「每台关键安全设备属于哪一种，须在设备台账中登记……登记内容变更须经工程或安全审批」；决策台账「项目首次上线前，由游乐公司提出设备关键／辅助分类，工程或安全岗位复核通过后生效」）：建档必带 safety_class（critical 或 auxiliary），critical 须带 dependency（dependent 或 independent），auxiliary 不得带，operator_note 必填（作分级理由），否则 400 VALIDATION_FAILED；evidence_attachment_ids 作分级附件。设备存好后同一事务提交首次分级：插一行待复核的分级申请并进工程或安全复核（动作类型 amusement.device.class.change，对象 amusement_device_class_change，审批人须经角色持有 amusement.device.class.approve，指定的最终审批人 final_approver_id 不持有 400 FINAL_APPROVER_LACKS_ROLE、不在审批链上 400 FINAL_APPROVER_NOT_IN_CHAIN），复核通过才写入设备分级；返回的设备记录 safety_class 与 dependency 为空（分级还没生效），申请见 listAmusementDeviceClassChanges。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。设备归所属游乐项目的商户，不归操作人（第 484 条，BSM:1933）。",
         "x-permission": "amusement.device.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -37427,7 +37472,7 @@
         ],
         "operationId": "listBarTablesWithoutSpace",
         "summary": "未回填空间的卡座/桌台清单",
-        "description": "处理清单 #8：列出 space_id 为空、待运营回填的桌台，便于核对（over_space 对这些桌台关联账单不生效，保守放行）。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
+        "description": "处理清单 #8：列出 space_id 为空、待运营回填的桌台，便于核对（over_space 对这些桌台关联账单不生效，保守放行）。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "bar.table.manage",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -37456,7 +37501,7 @@
         ],
         "operationId": "listBarTableSpaceOptions",
         "summary": "台位可选空间清单",
-        "description": "第十八批 BL 段第 380 条 380-R1（BSM:717「酒吧要知道桌台、卡座、吧台属于哪个空间和商户。」）：新建卡座选所属空间用——所属商户为该酒吧且启用中的空间，按空间名称排序，每项含 id（空间编号）、space_name（空间名称）；与 createBarTable 校验所属空间同一口径。挂商户的账号按本人商户取，不看 bar_id；不挂商户的账号（平台管理员）按 bar_id 取，bar_id 为空白 400 VALIDATION_FAILED，缺 bar_id 参数 400。",
+        "description": "第十八批 BL 段第 380 条 380-R1（BSM:717「酒吧要知道桌台、卡座、吧台属于哪个空间和商户。」）：新建卡座选所属空间用——所属商户为该酒吧且启用中的空间，按空间名称排序，每项含 id（空间编号）、space_name（空间名称）；与 createBarTable 校验所属空间同一口径。挂商户的账号按本人商户取，不看 bar_id；平台管理员、最高权限按 bar_id 取，bar_id 为空白 400 VALIDATION_FAILED，缺 bar_id 参数 400。",
         "x-permission": "bar.table.manage",
         "x-data-scope": "project-bar",
         "x-terminal-allowed": [
@@ -37501,7 +37546,7 @@
         ],
         "operationId": "assignAmusementProjectSpace",
         "summary": "游乐项目空间指派（回填）",
-        "description": "处理清单 #8：设 amusement_projects.space_id（运营录入/回填）。amusement_projects 无可派生源，无法 SQL 自动回填；over_space 判定依赖该列。校验空间存在且同商户，currentMerchantScope 隔离。",
+        "description": "处理清单 #8：设 amusement_projects.space_id（运营录入/回填）。amusement_projects 无可派生源，无法 SQL 自动回填；over_space 判定依赖该列。校验空间存在且与项目同商户。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。不挂商户的员工，空间所在综合体也须可触及，否则 403 CROSS_PROJECT_FORBIDDEN（483-R2）。",
         "x-permission": "amusement.session.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -37549,7 +37594,7 @@
         ],
         "operationId": "setAmusementProjectInternalPriceItem",
         "summary": "游乐项目引用内部结算价目录条目",
-        "description": "第十八批 BR 段第 357 条 357-R1（BSM:753「游乐权益核销的收入按具体的游乐项目归属……游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；ENUM:53「采用哪种规则由域主管公司决定，商户不能决定。」；BSM:1673「商户只能提交资料、履约事实和异议，不能自行决定域内分配方式。」；ENUM:54「任何商户在没有获批内部结算价之前，不得为其开通需要该价格结算的权益或券。」）：游乐公司为游乐项目引用该项目所属商户的内部结算价目录条目（设 amusement_projects.catalog_item_code）；此后该项目的游乐入场（createTicketVerification、createAmusementVerification）按该条目当时生效价逐笔与所属商户做游乐域内结算。只有游乐公司（平台侧账号，account_type=platform_admin）能设：挂商户的非平台侧账号 403 AMUSEMENT_SETTLEMENT_RULE_DOMAIN_COMPANY_ONLY（「采用哪种结算规则由游乐公司决定，商户不能决定」），不挂商户的非平台侧账号 403 MERCHANT_SCOPE_REQUIRED，两者都在幂等之前判；没有 amusement.session.manage 403 PERMISSION_DENIED；缺幂等键 400 VALIDATION_FAILED；同一幂等键换了请求体 409 IDEMPOTENCY_CONFLICT；项目不存在 404 PROJECT_NOT_FOUND；catalog_item_code 为空、条目不存在、条目绑定商户不是该项目所属商户、条目还没有获批生效的内部结算价，或项目没有所属商户（游乐公司自营），一律 400 AMUSEMENT_PRICE_ITEM_UNUSABLE（「所填目录条目不存在、不属于本项目所属商户，或还没有获批生效的内部结算价」），引用不变。第十八批 DQ 段第 552 条 552-R3（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；规矩 12）：项目所属商户合作方式为自营的（视同公司自有，入场不做游乐域内结算），在条目校验之前 400 AMUSEMENT_PRICE_ITEM_SELF_OPERATED（「自营商户视同公司自有，不做游乐域内结算，不用引用内部结算价」），引用不变。没有清空引用的入口，改引别的条目用本接口重新设置。成功留痕 amusement.project.internal_price_ref.updated（metadata catalog_item_code），失败留痕 amusement.project.internal_price_ref.update_failed。响应 data 为更新后的游乐项目（字段同 listAmusementProjects 的条目，含 catalog_item_code）。",
+        "description": "第十八批 BR 段第 357 条 357-R1（BSM:753「游乐权益核销的收入按具体的游乐项目归属……游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；ENUM:53「采用哪种规则由域主管公司决定，商户不能决定。」；BSM:1673「商户只能提交资料、履约事实和异议，不能自行决定域内分配方式。」；ENUM:54「任何商户在没有获批内部结算价之前，不得为其开通需要该价格结算的权益或券。」）：游乐公司为游乐项目引用该项目所属商户的内部结算价目录条目（设 amusement_projects.catalog_item_code）；此后该项目的游乐入场（createTicketVerification、createAmusementVerification）按该条目当时生效价逐笔与所属商户做游乐域内结算。只有游乐公司一侧能设：挂商户的账号 403 AMUSEMENT_SETTLEMENT_RULE_DOMAIN_COMPANY_ONLY（「采用哪种结算规则由游乐公司决定，商户不能决定」），不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN（第十八批 HA 段第 483 条 483-R3，PGM:430），没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED，平台管理员、最高权限不限，都在幂等之前判；没有 amusement.session.manage 403 PERMISSION_DENIED；缺幂等键 400 VALIDATION_FAILED；同一幂等键换了请求体 409 IDEMPOTENCY_CONFLICT；项目不存在 404 PROJECT_NOT_FOUND；catalog_item_code 为空、条目不存在、条目绑定商户不是该项目所属商户、条目还没有获批生效的内部结算价，或项目没有所属商户（游乐公司自营），一律 400 AMUSEMENT_PRICE_ITEM_UNUSABLE（「所填目录条目不存在、不属于本项目所属商户，或还没有获批生效的内部结算价」），引用不变。第十八批 DQ 段第 552 条 552-R3（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；规矩 12）：项目所属商户合作方式为自营的（视同公司自有，入场不做游乐域内结算），在条目校验之前 400 AMUSEMENT_PRICE_ITEM_SELF_OPERATED（「自营商户视同公司自有，不做游乐域内结算，不用引用内部结算价」），引用不变。没有清空引用的入口，改引别的条目用本接口重新设置。成功留痕 amusement.project.internal_price_ref.updated（metadata catalog_item_code），失败留痕 amusement.project.internal_price_ref.update_failed。响应 data 为更新后的游乐项目（字段同 listAmusementProjects 的条目，含 catalog_item_code）。",
         "x-permission": "amusement.session.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -37828,7 +37873,7 @@
         ],
         "operationId": "listAmusementProjectsWithoutSpace",
         "summary": "未回填空间的游乐项目清单",
-        "description": "处理清单 #8：列出 space_id 为空、待运营回填的项目，便于核对（over_space 对这些项目相关受控对象不生效，保守放行）。",
+        "description": "处理清单 #8：列出 space_id 为空、待运营回填的项目，便于核对（over_space 对这些项目相关受控对象不生效，保守放行）。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "amusement.session.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -37891,6 +37936,7 @@
         ],
         "operationId": "openBarShift",
         "summary": "开班",
+        "description": "第十八批 HA 段第 1055 条（BSM:1933）：平台管理员、最高权限代开的班归所选酒吧 bar_id，该酒吧自己看得到。",
         "x-permission": "bar.shift.manage",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -41757,7 +41803,7 @@
         ],
         "operationId": "decideBarOrderItemVoid",
         "summary": "退菜退酒审批决策（通过/驳回）",
-        "description": "第十八批第 24 条 24-R3（PGM:529「申请人与直接受益人不得审批与自己相关的申请，转发不构成例外」）：审批人不得是退品申请人，同一人持申请与审批两码也不得自批（409 BAR_ORDER_ITEM_VOID_SELF_APPROVAL）。第十八批 T 段第 157 条 157-R6（BSM:1107「经理审批不能替代既有高价值审批链」）：经理已批准取消、等本条高价值退品审批的挂起订单，审批决定后在同一事务内重判——本单已无未作废明细即转已取消（账单作废并冲正、待支付的支付意向作废，审计 bar.order_suspension_cancelled），驳回或只列了部分明细即回到已挂起待付款（审计 bar.order_suspension_cancel_decided）。第十八批 FU 段第 925 条：提交退品时还没有账单、或那张账单已作废重开、已合入主单的，审批结果落到现在收这笔钱的账单——驳回把这条加回（开单时没计的连小计一起补，卡座类台位补收服务费差额），先审后退的通过后从应收减掉；响应 bill_id 为实际落到的账单。第十八批 GE 段第 1108 条：先审后退的通过时，没有账单在收的消费抵得过这次退的，不减任何账单，响应 bill_id 为空，口径同 voidBarOrderItem。 第十八批 FF 段第 819 条。已结账单的退品被驳回、退款冲销时，提成同一事务按恢复后的商品金额重算，把减掉的加回来，口径同 adjustBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GG 段第 1170 条（BSM:1080；BSM:1070）：一次退品减了几张账单的，驳回时原来各减多少就各加回多少；减的时候没有账单在收的那部分，补进撤单以后才开的账单，还没开的等下次生成账单。先审后退的批准时，按 voidBarOrderItem 说的先后减；已付清的账单要真退钱时，审批人须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不动；响应 bill_id、bill_adjustment_id 是减到的第一张账单和它的那条记录。 第十八批 GG 段第 1172 条（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」「只对卡座类台位收取」）：驳回恢复的卡座消费，按这张订单还在收的合计补收服务费差额，拆过、合过的账单也补，应付加在收钱的账单上，记在这桌自己的原账单名下；撤单以后才开账单、加回去的账单又都已付清的，差的服务费和恢复的商品并成一笔补收，挂同一笔对冲应收（第十八批 GP 段第 1192 条 1192-R1）。 第十八批 GP 段第 1191 条 1191-R1（BSM:1071）：退品时一起减掉或退掉的服务费，驳回时原样加回；先审后退的通过时，连服务费一起减，口径同 voidBarOrderItem。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。",
+        "description": "第十八批第 24 条 24-R3（PGM:529「申请人与直接受益人不得审批与自己相关的申请，转发不构成例外」）：审批人不得是退品申请人，同一人持申请与审批两码也不得自批（409 BAR_ORDER_ITEM_VOID_SELF_APPROVAL）；最高权限除外（第十八批 HA 段第 680 条，BSM:576）。第十八批 T 段第 157 条 157-R6（BSM:1107「经理审批不能替代既有高价值审批链」）：经理已批准取消、等本条高价值退品审批的挂起订单，审批决定后在同一事务内重判——本单已无未作废明细即转已取消（账单作废并冲正、待支付的支付意向作废，审计 bar.order_suspension_cancelled），驳回或只列了部分明细即回到已挂起待付款（审计 bar.order_suspension_cancel_decided）。第十八批 FU 段第 925 条：提交退品时还没有账单、或那张账单已作废重开、已合入主单的，审批结果落到现在收这笔钱的账单——驳回把这条加回（开单时没计的连小计一起补，卡座类台位补收服务费差额），先审后退的通过后从应收减掉；响应 bill_id 为实际落到的账单。第十八批 GE 段第 1108 条：先审后退的通过时，没有账单在收的消费抵得过这次退的，不减任何账单，响应 bill_id 为空，口径同 voidBarOrderItem。 第十八批 FF 段第 819 条。已结账单的退品被驳回、退款冲销时，提成同一事务按恢复后的商品金额重算，把减掉的加回来，口径同 adjustBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GG 段第 1170 条（BSM:1080；BSM:1070）：一次退品减了几张账单的，驳回时原来各减多少就各加回多少；减的时候没有账单在收的那部分，补进撤单以后才开的账单，还没开的等下次生成账单。先审后退的批准时，按 voidBarOrderItem 说的先后减；已付清的账单要真退钱时，审批人须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不动；响应 bill_id、bill_adjustment_id 是减到的第一张账单和它的那条记录。 第十八批 GG 段第 1172 条（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」「只对卡座类台位收取」）：驳回恢复的卡座消费，按这张订单还在收的合计补收服务费差额，拆过、合过的账单也补，应付加在收钱的账单上，记在这桌自己的原账单名下；撤单以后才开账单、加回去的账单又都已付清的，差的服务费和恢复的商品并成一笔补收，挂同一笔对冲应收（第十八批 GP 段第 1192 条 1192-R1）。 第十八批 GP 段第 1191 条 1191-R1（BSM:1071）：退品时一起减掉或退掉的服务费，驳回时原样加回；先审后退的通过时，连服务费一起减，口径同 voidBarOrderItem。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.order_item.void",
         "x-data-scope": "project-bar-table",
@@ -41980,6 +42026,7 @@
         ],
         "operationId": "changeAmusementQueueEntryStatus",
         "summary": "变更游乐排队记录状态",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.queue.manage",
         "x-data-scope": "project-amusement",
@@ -42060,6 +42107,7 @@
         ],
         "operationId": "changeAmusementReservationStatus",
         "summary": "变更游乐预约状态",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.reservation.manage",
         "x-data-scope": "project-amusement",
@@ -42558,7 +42606,7 @@
         ],
         "operationId": "changeAmusementIncidentDevice",
         "summary": "修改设备故障的登记设备",
-        "description": "第十八批裁决 97⑮（2026-12-04 操作员答复 15 J444-26，更正为「主管可以修改登记的设备」）、97⑩：持确认检修码的主管把设备故障（incident_type=fault）的登记设备改成本项目另一台已登记设备，或整个项目（device_id 不传或为空）。理由 reason 必填，写进事故处置记录（action_type=device_changed，记前后设备码），不写入审计事件；改了即生效，不另审批、不另发通知。在幂等之前核：缺理由 400 VALIDATION_FAILED；单据不存在 404 INCIDENT_NOT_FOUND；不是设备故障 400 VALIDATION_FAILED；有商户范围的账号只能改本商户的单，否则 403 CROSS_MERCHANT_FORBIDDEN（最高权限不核商户）；device_id 不是该项目已登记的设备码 404 DEVICE_NOT_FOUND。幂等之内：登记本单或在本单做过处理动作的人（含改过登记设备的人）409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己修改登记设备，须由其他主管或最高权限修改；最高权限本人除外，平台管理员不在例外内）；与现登记设备相同 400 VALIDATION_FAILED。已关闭的故障单也可改（答复 8「故障单什么时候关不影响这些」）。改的那一刻起旧设备不再因本单停用，新设备（或整个项目）从改的那一刻起停；放行仍须故障发生之后填写、经主管确认的检修，加该检修填写之后的合格巡检（见 listAmusementDeviceStops、getAmusementOpenEligibility、listAmusementDeviceStopEvents）。",
+        "description": "第十八批裁决 97⑮（2026-12-04 操作员答复 15 J444-26，更正为「主管可以修改登记的设备」）、97⑩：持确认检修码的主管把设备故障（incident_type=fault）的登记设备改成本项目另一台已登记设备，或整个项目（device_id 不传或为空）。理由 reason 必填，写进事故处置记录（action_type=device_changed，记前后设备码），不写入审计事件；改了即生效，不另审批、不另发通知。在幂等之前核：缺理由 400 VALIDATION_FAILED；单据不存在 404 INCIDENT_NOT_FOUND；不是设备故障 400 VALIDATION_FAILED；有商户范围的账号只能改本商户的单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN，没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED（第十八批 HA 段第 611 条）；平台管理员、最高权限不限；device_id 不是该项目已登记的设备码 404 DEVICE_NOT_FOUND。幂等之内：登记本单或在本单做过处理动作的人（含改过登记设备的人）409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己修改登记设备，须由其他主管或最高权限修改；最高权限本人除外，平台管理员不在例外内）；与现登记设备相同 400 VALIDATION_FAILED。已关闭的故障单也可改（答复 8「故障单什么时候关不影响这些」）。改的那一刻起旧设备不再因本单停用，新设备（或整个项目）从改的那一刻起停；放行仍须故障发生之后填写、经主管确认的检修，加该检修填写之后的合格巡检（见 listAmusementDeviceStops、getAmusementOpenEligibility、listAmusementDeviceStopEvents）。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.maintenance.confirm",
         "x-data-scope": "project-amusement",
@@ -42642,6 +42690,7 @@
         ],
         "operationId": "listAmusementSafetyNotices",
         "summary": "查询游乐安全告知列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.safety_notice.view",
         "x-data-scope": "project-amusement",
@@ -42669,6 +42718,7 @@
         ],
         "operationId": "createAmusementSafetyNotice",
         "summary": "创建游乐安全告知/免责须知",
+        "description": "第十八批 HA 段第 484 条（BSM:1933；PGM:659）：选了 amusement_project_id 的安全告知归该游乐项目的商户，商户账号给别家项目发 403 CROSS_MERCHANT_FORBIDDEN，不挂商户的员工须够得着该项目所属综合体，否则 403 CROSS_PROJECT_FORBIDDEN；没选的是全场告知，商户账号归本商户，不挂商户的账号留空，并须够得着 project_id 那个综合体；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED。范围在幂等之前核。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.safety_notice.manage",
         "x-data-scope": "project-amusement",
@@ -43842,6 +43892,7 @@
         ],
         "operationId": "listInventoryRiskAlerts",
         "summary": "查询库存风险预警列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.risk_alert.view",
         "x-data-scope": "warehouse",
@@ -43872,6 +43923,7 @@
         ],
         "operationId": "scanInventoryRiskAlerts",
         "summary": "触发库存风险扫描",
+        "description": "第十八批 HA 段（BSM:1933）：每条预警归它对应的库存余额或批次的商户，不看操作人。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.risk.scan",
         "x-data-scope": "warehouse",
@@ -43933,6 +43985,7 @@
         ],
         "operationId": "listInventoryStockBatches",
         "summary": "查询库存批次列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.stock.view",
         "x-data-scope": "warehouse",
@@ -43961,6 +44014,7 @@
         ],
         "operationId": "createInventoryStockBatch",
         "summary": "创建库存批次",
+        "description": "第十八批 HA 段（BSM:1933）：批次归物料的商户，综合体取该库位所在的，不看操作人。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.stock.batch.manage",
         "x-data-scope": "warehouse",
@@ -44064,6 +44118,7 @@
         ],
         "operationId": "listSupplierQualifications",
         "summary": "查询供应商资质列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.supplier.qualification.manage",
         "x-data-scope": "supplier",
@@ -44103,6 +44158,7 @@
         ],
         "operationId": "createSupplierQualification",
         "summary": "创建/更新供应商资质",
+        "description": "第十八批 HA 段（BSM:1933）：资质归供应商的商户，不看操作人。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.supplier.qualification.manage",
         "x-data-scope": "supplier",
@@ -44204,6 +44260,7 @@
         ],
         "operationId": "listSupplierReconciliations",
         "summary": "查询供应商对账列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.supplier.reconcile",
         "x-data-scope": "supplier",
@@ -44231,6 +44288,7 @@
         ],
         "operationId": "createSupplierReconciliation",
         "summary": "创建供应商对账单",
+        "description": "第十八批 HA 段（BSM:1933）：对账单商户账号归本商户，平台管理员、最高权限代办的归供应商的商户。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.supplier.reconcile",
         "x-data-scope": "supplier",
@@ -44332,6 +44390,7 @@
         ],
         "operationId": "listSupplierSettlementMethods",
         "summary": "查询供应商结算档列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.supplier.settlement.manage",
         "x-data-scope": "supplier",
@@ -44371,6 +44430,7 @@
         ],
         "operationId": "createSupplierSettlementMethod",
         "summary": "创建/更新供应商结算档",
+        "description": "第十八批 HA 段（BSM:1933）：结算档归供应商的商户，不看操作人。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.supplier.settlement.manage",
         "x-data-scope": "supplier",
@@ -47305,7 +47365,7 @@
         ],
         "operationId": "configureAmusementOverCapacityPolicy",
         "summary": "配置游乐项目超容处置策略",
-        "description": "第十八批 CF 段第 409 条 409-R1（BSM:1267；BSM:1295「软上限处置方式后台可配：记录异常事件（出厂默认）/仅提示；不影响硬上限阻断（DEC-R7-02）」）：配置运营容量（软上限）与达到软上限时的处置方式。disposal_mode 为 block_hard＝记录异常事件（出厂默认，达到软上限即生成 over_capacity 异常事件留痕），warn_only＝仅提示（只在现场提示、不生成异常事件）；两者都不改变硬上限阻断与自动停运，游乐核销结果都带 operating_capacity_reached 现场提示（见 createTicketVerification）。 第十八批 GB 段第 1100 条 1100-R11（BSM:1268；BSM:1296「运营容量（软上限）告警放行、安全容量（硬上限）任何情况都阻断并自动停运」；规矩 112）：启用（enabled 不填按 true）时 operating_capacity 须在 1 到该项目安全容量之间，否则返回 400 VALIDATION_FAILED「软上限须在 1 人到项目安全容量 N 人之间」；停用时不核。",
+        "description": "第十八批 CF 段第 409 条 409-R1（BSM:1267；BSM:1295「软上限处置方式后台可配：记录异常事件（出厂默认）/仅提示；不影响硬上限阻断（DEC-R7-02）」）：配置运营容量（软上限）与达到软上限时的处置方式。disposal_mode 为 block_hard＝记录异常事件（出厂默认，达到软上限即生成 over_capacity 异常事件留痕），warn_only＝仅提示（只在现场提示、不生成异常事件）；两者都不改变硬上限阻断与自动停运，游乐核销结果都带 operating_capacity_reached 现场提示（见 createTicketVerification）。 第十八批 GB 段第 1100 条 1100-R11（BSM:1268；BSM:1296「运营容量（软上限）告警放行、安全容量（硬上限）任何情况都阻断并自动停运」；规矩 112）：启用（enabled 不填按 true）时 operating_capacity 须在 1 到该项目安全容量之间，否则返回 400 VALIDATION_FAILED「软上限须在 1 人到项目安全容量 N 人之间」；停用时不核。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。",
         "x-permission": "amusement.over_capacity_policy.configure",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -47353,6 +47413,7 @@
         ],
         "operationId": "listInventoryTraceCodes",
         "summary": "查询溯源码主数据列表",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "inventory.trace_code.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -47381,6 +47442,7 @@
         ],
         "operationId": "registerInventoryTraceCode",
         "summary": "贴码登记溯源码（入库）",
+        "description": "第十八批 HA 段第 568 条 568-R2：物品码归哪家——商户账号归本商户；不挂商户的账号取请求里的 merchant_id，没填按物料的商户，都没有 400 MERCHANT_REQUIRED。不挂商户的员工，物料的商户与归属商户都须在本权限可触及的综合体里经营，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。范围在幂等之前核。",
         "x-permission": "inventory.trace_code.register",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -47547,6 +47609,7 @@
         ],
         "operationId": "listAmusementEntitlementSessions",
         "summary": "查询权益会话列表（merchant scope）",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "amusement.entitlement_session.view",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -47576,6 +47639,7 @@
         ],
         "operationId": "initiateAmusementEntitlementSession",
         "summary": "发起权益会话（工作手机扫附赠权益码）",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。带了 project_id 的会话归该游乐项目的商户，不归操作人（第 484 条，BSM:1933）；会话没带游乐项目的认不出综合体，不挂商户的员工 403 MERCHANT_SCOPE_REQUIRED，商户账号、平台管理员、最高权限照旧。",
         "x-permission": "amusement.entitlement_session.initiate",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -47619,6 +47683,7 @@
         ],
         "operationId": "getAmusementEntitlementSession",
         "summary": "一体机查询展示权益会话（按 id 或 session_code）",
+        "description": "第十八批 HA 段第 483 条 483-R1（PGM:659）：商户账号只看本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。会话没带游乐项目的认不出综合体，不挂商户的员工 403 MERCHANT_SCOPE_REQUIRED，商户账号、平台管理员、最高权限照旧。",
         "x-permission": "amusement.entitlement_session.view",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -47657,7 +47722,7 @@
           "amusement"
         ],
         "operationId": "claimAmusementEntitlementSession",
-        "description": "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。",
+        "description": "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。 第十八批 HA 段第 483 条 483-R1（PGM:430；PGM:659；PGM:681；PGM:682）：范围在幂等与内容校验之前按游乐项目判——商户账号只办本商户的，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工须该游乐项目所属综合体在本权限可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN；没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；平台管理员、最高权限不限。会话没带游乐项目的认不出综合体，不挂商户的员工 403 MERCHANT_SCOPE_REQUIRED，商户账号、平台管理员、最高权限照旧。",
         "summary": "一体机领取核销权益会话（防错领 + 会话时效）",
         "x-permission": "amusement.entitlement_session.claim",
         "x-data-scope": "merchant",
@@ -47764,7 +47829,7 @@
         ],
         "operationId": "listBarEntitlementRedemptions",
         "summary": "查询酒吧酒水权益兑换台账",
-        "description": "查询由票务赠饮核销产生的酒吧兑换承接记录，按当前商户范围隔离。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
+        "description": "查询由票务赠饮核销产生的酒吧兑换承接记录，按当前商户范围隔离。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.entitlement.read",
         "x-data-scope": "project-bar",
@@ -49633,7 +49698,7 @@
         ],
         "operationId": "listAmusementProjectsWithoutDeviceRegistry",
         "summary": "待建档（无在役设备档案）的游乐项目清单",
-        "description": "T3.3 存量零档建档：列出无任何 active 设备档案、待建档的项目，供运营在开启强制建档总开关（amusement.device-registry.enforce.enabled）前照单补齐设备档案。",
+        "description": "T3.3 存量零档建档：列出无任何 active 设备档案、待建档的项目，供运营在开启强制建档总开关（amusement.device-registry.enforce.enabled）前照单补齐设备档案。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "amusement.session.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -62539,7 +62604,7 @@
         ],
         "operationId": "listBarTableAvailability",
         "summary": "酒吧空位视图(员工代订用)",
-        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
+        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "bar.reservation.create",
         "x-data-scope": "project-merchant-space",
         "x-terminal-allowed": [
@@ -66392,7 +66457,7 @@
         ],
         "operationId": "saveBarProductCategory",
         "summary": "新增或修改酒吧商品分类",
-        "description": "图形化点单 POS 分类维护（后台自建分类，可停用）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。新建时所属商户：挂商户的账号取本人商户，平台管理员取所选酒吧 bar_id（第十八批 BL 段第 389 条 389-R2，BSM:1017「桌台、商品、分类、套餐等都归属到具体的酒吧商户」）。",
+        "description": "图形化点单 POS 分类维护（后台自建分类，可停用）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。新建时所属商户：挂商户的账号取本人商户，平台管理员、最高权限取所选酒吧 bar_id（第十八批 BL 段第 389 条 389-R2，BSM:1017「桌台、商品、分类、套餐等都归属到具体的酒吧商户」）。 第十八批 HA 段第 594、1129 条（BSM:576）：最高权限可以维护任一酒吧的，不再 403 MERCHANT_SCOPE_REQUIRED。",
         "x-permission": "bar.category.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -66431,7 +66496,7 @@
         ],
         "operationId": "archiveBarProductCategory",
         "summary": "存档酒吧商品分类",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569「就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：把商品分类标为已存档，记存档时间、存档人与理由（reason）；默认分类列表与点单 POS 不再列出（includeArchived=true 仍可查），商品不能再归入该分类（409 BAR_CATEGORY_NOT_ASSIGNABLE）。reason 必填，缺失或空白 400 VALIDATION_FAILED；商品分类不存在或已删除 404 BAR_CATEGORY_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.category.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.category.archive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569「就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：把商品分类标为已存档，记存档时间、存档人与理由（reason）；默认分类列表与点单 POS 不再列出（includeArchived=true 仍可查），商品不能再归入该分类（409 BAR_CATEGORY_NOT_ASSIGNABLE）。reason 必填，缺失或空白 400 VALIDATION_FAILED；商品分类不存在或已删除 404 BAR_CATEGORY_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.category.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.category.archive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.category.manage",
         "x-data-scope": "project",
@@ -66497,7 +66562,7 @@
         ],
         "operationId": "unarchiveBarProductCategory",
         "summary": "取消存档酒吧商品分类",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空商品分类的存档时间、存档人与理由，恢复为可选用；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。商品分类不存在或已删除 404 BAR_CATEGORY_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.category.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.category.unarchive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空商品分类的存档时间、存档人与理由，恢复为可选用；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。商品分类不存在或已删除 404 BAR_CATEGORY_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.category.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.category.unarchive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.category.manage",
         "x-data-scope": "project",
@@ -66687,7 +66752,7 @@
         ],
         "operationId": "assignBarProductCategory",
         "summary": "给酒吧商品设分类",
-        "description": "将商品归入某可配置分类（categoryId 空=清除分类）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "将商品归入某可配置分类（categoryId 空=清除分类）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的。",
         "x-permission": "bar.product.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -66739,7 +66804,7 @@
         ],
         "operationId": "listBarProductsByCategory",
         "summary": "按分类查询酒吧商品",
-        "description": "图形化点单 POS 拉菜单（按 bar_id + category_id 归组，category_id 空=未分类商品）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。",
+        "description": "图形化点单 POS 拉菜单（按 bar_id + category_id 归组，category_id 空=未分类商品）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "bar.product.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -66789,7 +66854,7 @@
         ],
         "operationId": "archiveBarProduct",
         "summary": "存档酒吧商品",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569「就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：把商品标为已存档，记存档时间、存档人与理由（reason）；点单 POS 菜单不再列出；按 BSM:573「已存档的票种、商品等，不能再被拿去下单、配价、组套餐」，不能再被下单（409 BAR_PRODUCT_NOT_SELLABLE）或组进套餐（409 BAR_PRODUCT_NOT_ASSIGNABLE）。reason 必填，缺失或空白 400 VALIDATION_FAILED；商品不存在或已删除 404 BAR_PRODUCT_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.product.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.product.archive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569「就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：把商品标为已存档，记存档时间、存档人与理由（reason）；点单 POS 菜单不再列出；按 BSM:573「已存档的票种、商品等，不能再被拿去下单、配价、组套餐」，不能再被下单（409 BAR_PRODUCT_NOT_SELLABLE）或组进套餐（409 BAR_PRODUCT_NOT_ASSIGNABLE）。reason 必填，缺失或空白 400 VALIDATION_FAILED；商品不存在或已删除 404 BAR_PRODUCT_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.product.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.product.archive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.product.manage",
         "x-data-scope": "project",
@@ -66855,7 +66920,7 @@
         ],
         "operationId": "unarchiveBarProduct",
         "summary": "取消存档酒吧商品",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空商品的存档时间、存档人与理由，恢复为可选用；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。商品不存在或已删除 404 BAR_PRODUCT_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.product.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.product.unarchive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空商品的存档时间、存档人与理由，恢复为可选用；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。商品不存在或已删除 404 BAR_PRODUCT_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.product.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.product.unarchive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.product.manage",
         "x-data-scope": "project",
@@ -67075,7 +67140,7 @@
         ],
         "operationId": "saveBarCombo",
         "summary": "新增或修改酒吧套餐",
-        "description": "从既有 SKU 组合套餐、定整体售价；内部结算价不在此录入，取所挂内部结算 SKU 目录条目（catalog_item_code）的当前生效价（内部结算价只在目录维护，敏感）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。新建时所属商户：挂商户的账号取本人商户，平台管理员取所选酒吧 bar_id（第十八批 BL 段第 389 条 389-R2，BSM:1017「桌台、商品、分类、套餐等都归属到具体的酒吧商户」）。",
+        "description": "从既有 SKU 组合套餐、定整体售价；内部结算价不在此录入，取所挂内部结算 SKU 目录条目（catalog_item_code）的当前生效价（内部结算价只在目录维护，敏感）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。新建时所属商户：挂商户的账号取本人商户，平台管理员、最高权限取所选酒吧 bar_id（第十八批 BL 段第 389 条 389-R2，BSM:1017「桌台、商品、分类、套餐等都归属到具体的酒吧商户」）。 第十八批 HA 段第 594、1129 条（BSM:576）：最高权限可以维护任一酒吧的，不再 403 MERCHANT_SCOPE_REQUIRED。",
         "x-permission": "bar.combo.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -67117,7 +67182,7 @@
         ],
         "operationId": "archiveBarCombo",
         "summary": "存档酒吧套餐",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569「就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：把套餐标为已存档，记存档时间、存档人与理由（reason）；默认套餐列表与点单 POS 不再列出（includeArchived=true 仍可查），不能再被下单（409 BAR_COMBO_NOT_SELLABLE）。reason 必填，缺失或空白 400 VALIDATION_FAILED；套餐不存在或已删除 404 BAR_COMBO_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.combo.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.combo.archive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569「就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：把套餐标为已存档，记存档时间、存档人与理由（reason）；默认套餐列表与点单 POS 不再列出（includeArchived=true 仍可查），不能再被下单（409 BAR_COMBO_NOT_SELLABLE）。reason 必填，缺失或空白 400 VALIDATION_FAILED；套餐不存在或已删除 404 BAR_COMBO_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.combo.archived（business_id 为对象编号，明细记存档理由 reason），失败（含缺理由、越权）落 bar.combo.archive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.combo.manage",
         "x-data-scope": "project",
@@ -67183,7 +67248,7 @@
         ],
         "operationId": "unarchiveBarCombo",
         "summary": "取消存档酒吧套餐",
-        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空套餐的存档时间、存档人与理由，恢复为可选用；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。套餐不存在或已删除 404 BAR_COMBO_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.combo.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.combo.unarchive_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R1（BSM:569 存档可恢复：「取消存档」）：清空套餐的存档时间、存档人与理由，恢复为可选用；有待审批的删除申请时一并撤回（delete_status 回 none）。无请求体。套餐不存在或已删除 404 BAR_COMBO_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE。第十八批 AK 段第 248 条 248-R1（PGM:966「所有有过程的业务动作都必须留痕」）：成功落 bar.combo.unarchived（business_id 为对象编号；原存档人、时间与理由见存档事件），失败（含越权）落 bar.combo.unarchive_failed。 第十八批 HA 段第 594 条（BSM:576）：最高权限可以办任一酒吧的；别家酒吧的账号照旧 403 BAR_MERCHANT_SCOPE。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.combo.manage",
         "x-data-scope": "project",
@@ -75510,7 +75575,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "V296 成本台账：库存流水含移动加权成本列（unit_cost_cent/total_cost_cent，整数分；NULL=无成本基准，存量库存未录进货价不编造数字）。成本=内部口径：要求独立高危权限 inventory.cost.view（沿用内部结算价拍板范式，店员端/终端不可见；通用流水端点对无此权限的调用方把成本列脱敏置 null）。查询参数 page/size 分页、item_id 可选按物料过滤；租户口径与库存流水一致（商户员工看本商户，项目员工看本项目，平台管理员看全量）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。"
+        "description": "V296 成本台账：库存流水含移动加权成本列（unit_cost_cent/total_cost_cent，整数分；NULL=无成本基准，存量库存未录进货价不编造数字）。成本=内部口径：要求独立高危权限 inventory.cost.view（沿用内部结算价拍板范式，店员端/终端不可见；通用流水端点对无此权限的调用方把成本列脱敏置 null）。查询参数 page/size 分页、item_id 可选按物料过滤；租户口径与库存流水一致（商户员工看本商户，项目员工看本项目，平台管理员看全量）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。"
       }
     },
     "/api/v1/inventory/cost-summary": {
@@ -77308,7 +77373,7 @@
         ],
         "operationId": "listVoucherDefinitions",
         "summary": "券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态）",
-        "description": "第十八批 EE 段第 780、531 条：每行另带 transferable（能否转赠）、qualification_limited（资格限定券，为 true 时 transferable 必为 false）与 funding_entity_id（营销赠发由哪家公司出钱，主体 ID；为空＝只用于积分兑换，或不按内部结算价结）。第十八批 FQ 段第 886 条 886-R2：停车抵免券（voucher_kind=parking）每个综合体只有一条，随停车参数保存生成，没有归属商户。",
+        "description": "第十八批 EE 段第 780、531 条：每行另带 transferable（能否转赠）、qualification_limited（资格限定券，为 true 时 transferable 必为 false）与 funding_entity_id（营销赠发由哪家公司出钱，主体 ID；为空＝只用于积分兑换，或不按内部结算价结）。第十八批 FQ 段第 886 条 886-R2：停车抵免券（voucher_kind=parking）每个综合体只有一条，随停车参数保存生成，没有归属商户。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -77437,7 +77502,7 @@
         ],
         "operationId": "listVoucherFundingEntities",
         "summary": "新建券定义时可选的出资公司",
-        "description": "第十八批 EE 段第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：营销赠发由哪家公司出钱的候选。返回数组，每项 id（主体 ID）、name（主体名称），按名称排。平台侧账号为全部在用的登记主体；商户账号只有本商户档案上的经营公司，档案没填或该公司已停用时为空数组。",
+        "description": "第十八批 EE 段第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：营销赠发由哪家公司出钱的候选。返回数组，每项 id（主体 ID）、name（主体名称），按名称排。平台侧账号为全部在用的登记主体；商户账号只有本商户档案上的经营公司，档案没填或该公司已停用时为空数组。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.manage",
         "x-data-scope": "merchant",
@@ -77467,7 +77532,7 @@
         ],
         "operationId": "listVoucherInstances",
         "summary": "券实例台账（收编积分兑换券＋营销赠券＋停车抵免券；状态机 issued→redeemed/expired/revoked）",
-        "description": "第十八批 FQ 段第 886 条 886-R1（BSM:1437「抵免券有三种来源」）：券种 voucher_kind 加 parking 停车抵免券，核销方式 redeem_method 加 parking_payment 停车缴费时抵扣，来源 source_type 加 parking_open_gift 开台获赠、purchase 购买。停车续缴后不再需要的停车抵免券由已使用退回未使用。",
+        "description": "第十八批 FQ 段第 886 条 886-R1（BSM:1437「抵免券有三种来源」）：券种 voucher_kind 加 parking 停车抵免券，核销方式 redeem_method 加 parking_payment 停车缴费时抵扣，来源 source_type 加 parking_open_gift 开台获赠、purchase 购买。停车续缴后不再需要的停车抵免券由已使用退回未使用。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -77679,6 +77744,7 @@
         ],
         "operationId": "listVoucherRedemptions",
         "summary": "统一核销记录（append-only：核销点/操作员/结算挂钩一张表；settlement_amount_cent=内部结算价按 voucher.internal_price.view 权限脱敏）",
+        "description": "第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -77899,7 +77965,7 @@
         ],
         "operationId": "listVoucherOverview",
         "summary": "全部券聚合（读层并入不搬表：统一台账 ∪ 通票第三方合作券 V282）",
-        "description": "第十八批 FQ 段第 886 条 886-R8：统一台账里没使用但已过到期时间的券，status 返回 expired、remaining_times 为 0。",
+        "description": "第十八批 FQ 段第 886 条 886-R8：统一台账里没使用但已过到期时间的券，status 返回 expired、remaining_times 为 0。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.view",
         "x-data-scope": "merchant",
@@ -83890,7 +83956,7 @@
         ],
         "operationId": "uploadEvidenceAttachment",
         "summary": "上传证据照片/视频",
-        "description": "证据文件本地存储（同商品图片先例，不上云）；content_type 由服务端按扩展名判定，不信客户端自报。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.manage 与 evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。 dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。 本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection、parking_refund、service_order）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「由负责人填写结果并附凭证」）：business_type=go_live_entry（上线流程凭证）须带 business_id 即综合体编号，缺 400 VALIDATION_FAILED；商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.manage 与 evidence.attachment.create 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN；不带商户归属的员工也可上传，附件 merchant_id 记空；只收照片与视频。 第十八批 GQ 段第 1184 条 1184-R2（BSM:833「凭原收款凭据发起」）：business_type=stored_value_counter_topup_correction（柜台充值更正的原收款凭据，上传时不带业务编号）不挂商户的账号也可上传，merchant_id 记空，商户账号记本商户；更正申请只认图片（见 requestStoredValueCounterTopupCorrection）。",
+        "description": "证据文件本地存储（同商品图片先例，不上云）；content_type 由服务端按扩展名判定，不信客户端自报。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.manage 与 evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。 dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。 本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection、parking_refund、service_order）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据）与 inventory_stock_adjustment（报损照片视频），不挂商户的员工也可上传、merchant_id 记空，商户账号照旧记本商户，没有商户的外部人员账号 403 MERCHANT_SCOPE_REQUIRED；只放开上传这一步，绑定、补传完成与复核照旧（第十八批 HA 段第 611 条 611-R4，BSM:1184、BSM:1197）。游乐两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「由负责人填写结果并附凭证」）：business_type=go_live_entry（上线流程凭证）须带 business_id 即综合体编号，缺 400 VALIDATION_FAILED；商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.manage 与 evidence.attachment.create 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN；不带商户归属的员工也可上传，附件 merchant_id 记空；只收照片与视频。 第十八批 GQ 段第 1184 条 1184-R2（BSM:833「凭原收款凭据发起」）：business_type=stored_value_counter_topup_correction（柜台充值更正的原收款凭据，上传时不带业务编号）不挂商户的账号也可上传，merchant_id 记空，商户账号记本商户；更正申请只认图片（见 requestStoredValueCounterTopupCorrection）。",
         "x-permission": "evidence.attachment.create",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -83972,7 +84038,7 @@
         ],
         "operationId": "readEvidenceAttachmentFile",
         "summary": "回读证据文件",
-        "description": "主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 FX 段第 1058 条 1058-R1：business_type=go_live_entry 的上线流程凭证按综合体判——商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.view 与 evidence.timeline.view 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN，不比附件商户。 第十八批 GQ 段第 1184 条 1184-R2：business_type=stored_value_counter_topup_correction 的原收款凭据，商户账号只看本商户的；不挂商户的账号（含最高权限）只看通用卡更正申请所附的，且须是最高权限、该申请的发起人、复核单链上任一节点的审批人或被转发人，或持 customer.stored_value.topup 且可触及该综合体，否则 403 CROSS_PROJECT_FORBIDDEN——商户卡更正的凭据对不挂商户的账号一律不给看（第十八批裁决 79）。",
+        "description": "主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判，没有商户的附件（平台库管代登记时传的）按引用它的报损单是不是本商户的判（第十八批 HA 段第 611 条 611-R4），别家商户的附件照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 FX 段第 1058 条 1058-R1：business_type=go_live_entry 的上线流程凭证按综合体判——商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.view 与 evidence.timeline.view 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN，不比附件商户。 第十八批 GQ 段第 1184 条 1184-R2：business_type=stored_value_counter_topup_correction 的原收款凭据，商户账号只看本商户的；不挂商户的账号（含最高权限）只看通用卡更正申请所附的，且须是最高权限、该申请的发起人、复核单链上任一节点的审批人或被转发人，或持 customer.stored_value.topup 且可触及该综合体，否则 403 CROSS_PROJECT_FORBIDDEN——商户卡更正的凭据对不挂商户的账号一律不给看（第十八批裁决 79）。",
         "x-permission": "evidence.timeline.view",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.access.AccessActor;
+import com.complex.platform.auth.SessionIssuer;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -151,6 +152,26 @@ class TraceHandoverOutboundOrderJdbcTests {
         assertThat(JsonPath.<List<String>>read(body, "$.data[*].order_id")).containsExactly(match);
         create("tho-c-self-" + suffix, code, match).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.handover.order_id").value(match));
+    }
+
+    /** NEW1（BSM:1933）：最高权限代办出库核验，交接链归物品码的商户，本店库管接着扫得了。 */
+    @Test
+    void aChainTheMasterCreatesBelongsToTheBar() throws Exception {
+        String match = order("match", merchant, "bottle", 1, "pending");
+        RequestPostProcessor barClerk = clerk;
+        clerk = request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                    SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active"), null,
+                    List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
+        String created = create("tho-c-master-" + suffix, code, match).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String id = JsonPath.read(created, "$.data.handover.id");
+        assertThat(jdbc.queryForObject("SELECT merchant_id FROM inventory_trace_handovers WHERE id=?", String.class, id)).isEqualTo(merchant);
+        clerk = barClerk;
+        send(post("/api/v1/inventory/trace-handovers/" + id + "/scan-segment"), "{\"idempotency_key\":\"tho-s-master-" + suffix
+                + "\",\"segment\":\"out_verify\"}").andExpect(status().isOk());
     }
 
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
