@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-25T20:55:36.748Z",
+  "generated_at": "2026-12-25T21:26:25.356Z",
   "git": {
-    "head": "ad94c314a54b175ef866b0008f09853205da581e",
-    "head_short": "ad94c314a",
-    "branch": "feature/business-code-batch229-20261106",
+    "head": "ef70602fe51e73f2125961066160ce03512d82a3",
+    "head_short": "ef70602fe",
+    "branch": "feature/business-code-batch228-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "e9abcd548395eb150bd9be19ff7442523a557710f4304896bd89c882fedf3ac1",
-    "source_fingerprint_file_count": 4560,
+    "source_fingerprint": "1aad2a2aa96fb38ae2d85dc691cab74352a7cc8ef01d5915a778902150d9483c",
+    "source_fingerprint_file_count": 4563,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,16 +51,17 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 1011,
-    "tests": 10850,
+    "suites": 1013,
+    "tests": 10867,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-25T20:55:36.017Z",
+    "latest_mtime": "2026-12-25T21:26:24.551Z",
     "passed": true
   },
   "web_unit_source": {
     "files": [
+      "apps/web/src/admin/AdminApp.anyPermissionPages.test.tsx",
       "apps/web/src/admin/AdminApp.businessDay.test.tsx",
       "apps/web/src/admin/AdminApp.changePassword.test.tsx",
       "apps/web/src/admin/AdminApp.geoGate.test.tsx",
@@ -524,8 +525,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 462,
-    "test_count_from_source": 3046
+    "file_count": 463,
+    "test_count_from_source": 3065
   },
   "web_build": {
     "dist_index_exists": true,
@@ -546,15 +547,15 @@
     "asset_count": 202,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-BVPzBO8M.js",
-        "size_bytes": 4456,
-        "mtime": "2026-12-25T20:32:06.647Z"
+        "path": "apps/web/dist/assets/main-CSrFwJRB.js",
+        "size_bytes": 4458,
+        "mtime": "2026-12-25T21:03:10.414Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-25T20:32:06.653Z"
+      "mtime": "2026-12-25T21:03:10.418Z"
     },
     "no_main_bundle_warning_expected": true
   },
