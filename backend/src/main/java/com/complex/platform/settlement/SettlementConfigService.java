@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AuthorizationService.ProjectReach;
@@ -146,7 +146,19 @@ public class SettlementConfigService {
         // 1122-R2：各综合体在用的现场打折规则，只给本人看得到的综合体；出厂那一份都给，没配过的照它带出。
         List<BarDiscountRules.Rule> discounts = barDiscounts.inUse().stream()
                 .filter(rule -> rule.projectId() == null || reach.covers(rule.projectId())).toList();
-        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods, ranges, discounts);
+        // 1205-R1：现在每类收入归谁（在用、待生效）；全平台的都给，带综合体的只给本人看得到的。
+        List<RevenueAttribution> attributions = jdbcTemplate.query("""
+                SELECT a.id, a.project_id, p.name, a.revenue_stream, a.beneficiary_kind, a.management_entity_id, e.entity_name, a.status,
+                       a.effective_from, a.updated_by
+                  FROM revenue_stream_attribution a LEFT JOIN projects p ON p.id = a.project_id
+                  LEFT JOIN business_entities e ON e.id = a.management_entity_id
+                 WHERE NOT a.is_draft AND a.status IN ('active', 'scheduled')
+                 ORDER BY a.revenue_stream, a.project_id IS NOT NULL, p.name, a.project_id, a.status, a.effective_from, a.updated_at
+                """, (r, n) -> new RevenueAttribution(r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getString(6),
+                        r.getString(7), r.getString(8), r.getObject(9, LocalDate.class), r.getString(10),
+                        r.getString(2) == null ? handling.allProjects() : handling.covers(r.getString(2))))
+                .stream().filter(row -> row.projectId() == null || reach.covers(row.projectId())).toList();
+        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods, ranges, discounts, attributions);
     }
 
     /** 一份草案所属的综合体（空＝全国通用）与本人能不能办。 */
@@ -216,10 +228,19 @@ public class SettlementConfigService {
     /** 第 1139 条：某综合体结算规则生效起始日期的可选范围（最早、最晚距今天数，按营业日）。 */
     public record EffectiveDateRange(String projectId, String projectName, int earliestDays, int latestDays, LocalDate effectiveFrom) {}
 
+    /**
+     * 1205-R1（BSM:521「都必须能由有权限的运营/财务人员在后台自行配置和调整」；BSM:1710）：一类收入现在归谁，projectId 空＝全平台；status 为 active 在用或
+     * scheduled 待生效，effectiveFrom 空＝自始有效；canHandle 本人能不能下线这一行。
+     */
+    public record RevenueAttribution(String id, String projectId, String projectName, String revenueStream, String beneficiaryKind,
+                                     String managementEntityId, String managementEntityName, String status, LocalDate effectiveFrom,
+                                     String updatedBy, boolean canHandle) {}
+
     /** 结算配置总览投影(批0)。 */
     public record SettlementConfigOverview(List<ConfigItem> platformDefaults, int pendingDraftCount,
                                            List<DraftItem> pendingDrafts, List<CommissionNoticePeriod> commissionNoticePeriods,
-                                           List<EffectiveDateRange> effectiveDateRanges, List<BarDiscountRules.Rule> barDiscountRules) {
+                                           List<EffectiveDateRange> effectiveDateRanges, List<BarDiscountRules.Rule> barDiscountRules,
+                                           List<RevenueAttribution> revenueAttributions) {
     }
 
     /** 单个配置项当前生效值(展示用)。 */

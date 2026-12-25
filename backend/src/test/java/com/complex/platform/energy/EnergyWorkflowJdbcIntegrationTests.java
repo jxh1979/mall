@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 import static org.assertj.core.api.Assertions.*;
 import com.complex.platform.access.*;
 import com.complex.platform.analytics.AnalyticsRepository;
@@ -160,6 +160,32 @@ class EnergyWorkflowJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ar_ap_items WHERE source_type='energy_fee' AND merchant_id=?",Integer.class,merchant)).isZero();
     }
 
+
+    /** 第 1263 条：甲表 6 月漏抄、7 月已抄，6 月的读数再也补不进去（按计量时间顺序录），用量已算在 7 月那次里；乙表 6 月的费用照常核结。 */
+    @Test void monthReadLaterNoLongerBlocksTheOtherMetersOfThatMonth(){
+        String skipped=meter("漏抄电表","merchant",null);initialize(skipped,"100");
+        recordReviewedCharge(500);
+        assertThat(service.settleEnergyFee(PERIOD,key())).as("后面还没抄，照旧等").isEmpty();
+        act(reader);service.recordReading(new EnergyReadingRecordRequest(key(),skipped,"2026-07",n("250"),null,"manual",null,Instant.parse("2026-07-31T00:00:00Z"),List.of(photo(skipped)),"现场人工补录"));
+        assertThatThrownBy(()->read(skipped,"150",END)).hasMessageContaining("按实际计量时间顺序");
+        assertThat(service.settleEnergyFee(PERIOD,key())).singleElement().satisfies(x->assertThat(x.amountCent()).isEqualTo(500));
+    }
+
+    /** 第 1263 条：分红单问的这一句——没抄、抄了没登记、登记没核结都算没办完；核结了就算办完，0 元核结没有应收编号也一样。 */
+    @Test void energyFeeOfTheMonthIsUnfinishedUntilItsChargesAreSettled(){
+        for(long amount:List.of(700L,0L)){
+            seed();
+            assertThat(workflow.feeNotBilled(merchant,PERIOD)).as("没有表").isFalse();
+            String meter=meter("分红等费用电表","merchant",null);initialize(meter,"100");
+            assertThat(workflow.feeNotBilled(merchant,PERIOD)).as("没抄").isTrue();
+            var raw=read(meter,"150",END);
+            assertThat(workflow.feeNotBilled(merchant,PERIOD)).as("抄了没登记").isTrue();
+            act(verifier);service.reviewReading(raw.id(),new EnergyReadingReviewRequest(key(),null));service.recordCharge(charge(meter,amount,photo(meter)));
+            assertThat(workflow.feeNotBilled(merchant,PERIOD)).as("登记没核结").isTrue();
+            service.settleEnergyFee(PERIOD,key());
+            assertThat(workflow.feeNotBilled(merchant,PERIOD)).as("核结 "+amount+" 分").isFalse();
+        }
+    }
 
     @Test void ordinaryDeactivationCannotDiscardAnOpenedMetersUnmeasuredPeriod(){
         String meter=meter("已启用待抄表","merchant",null);initialize(meter,"100");

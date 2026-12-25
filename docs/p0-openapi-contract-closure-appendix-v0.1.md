@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.17
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.18
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1579 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1580 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3158 | 人工事件矩阵正文未覆盖 3109 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1579 | 人工任务映射正文未逐项覆盖 1573 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3160 | 人工事件矩阵正文未覆盖 3111 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1580 | 人工任务映射正文未逐项覆盖 1574 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 972 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -191,7 +191,7 @@
 | `customer.points.freeze` | staff-token | project | 2 | freezePointsAccount, unfreezePointsAccount | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.consume` | customer-token | self | 1 | payCustomerTicketOrderWithStoredValue | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.freeze` | staff-token | project | 3 | freezeStoredValueAccount, unfreezeStoredValueAccount, withdrawStoredValueFreezeRequest | OpenAPI 补充，以本附录为准 |
-| `customer.stored_value.refund` | staff-token | merchant, platform, project, project-merchant | 9 | refundStoredValueAccount, requestStoredValueRefundCode, configureStoredValueMerchantRefundRule, getStoredValueMerchantRefundRule, configureStoredValueMerchantCard, counterRefundStoredValueAccount, lookupStoredValueRefundCards, getMerchantCardExitNoticePolicy, saveMerchantCardExitNoticePolicy | OpenAPI 补充，以本附录为准 |
+| `customer.stored_value.refund` | staff-token | merchant, platform, project, project-merchant | 9 | getMerchantCardExitNoticePolicy, saveMerchantCardExitNoticePolicy, refundStoredValueAccount, requestStoredValueRefundCode, configureStoredValueMerchantRefundRule, getStoredValueMerchantRefundRule, configureStoredValueMerchantCard, counterRefundStoredValueAccount, lookupStoredValueRefundCards | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.topup` | customer-token, staff-token | customer, project, project-merchant | 10 | customerStoredValueTopup, customerStoredValueSettle, counterTopupStoredValue, getStoredValueCounterTopupRules, listStoredValueCounterTopupProjects, listMyStoredValueCounterTopups, requestStoredValueCounterTopupReversal, withdrawStoredValueCounterTopupReversal, listStoredValueCounterTopupCorrectionCandidates, requestStoredValueCounterTopupCorrection | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.view` | customer-token, staff-token | customer, project-merchant | 3 | customerStoredValueAccount, customerStoredValueAccounts, queryStoredValueLedger | OpenAPI 补充，以本附录为准 |
 | `customer.voucher.manage` | staff-token | merchant | 4 | createVoucherDefinition, listVoucherFundingEntities, issueVouchers, revokeVoucher | OpenAPI 补充，以本附录为准 |
@@ -314,7 +314,7 @@
 | `inventory.cost.view` | staff-token | project-warehouse | 2 | listInventoryCostLedger, getInventoryCostSummary | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.review` | staff-token | project-warehouse-bar | 1 | reviewTraceHandoverException | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.scan` | staff-token | project-warehouse-bar | 8 | scanTraceCodeHandover, listTraceHandovers, createTraceHandover, getTraceHandover, backfillTraceHandoverSegment, scanTraceSegment, reportRobotSegment, listTraceCodeOutboundOrders | OpenAPI 补充，以本附录为准 |
-| `inventory.high_value.review` | staff-token | project, project-bar-customer, project-merchant, project-warehouse-bar | 6 | markInventoryItemHighValue, listHighValueReviews, reviewHighValue, correctDamageReport, dismissSavedBottleDispute, approveSavedBottleRemedy | OpenAPI 补充，以本附录为准 |
+| `inventory.high_value.review` | staff-token | project, project-bar-customer, project-merchant, project-warehouse-bar | 6 | markInventoryItemHighValue, approveSavedBottleRemedy, listHighValueReviews, reviewHighValue, correctDamageReport, dismissSavedBottleDispute | OpenAPI 补充，以本附录为准 |
 | `inventory.purchase_request.manage` | staff-token | project-merchant | 13 | createPurchaseRequest, approvePurchaseRequest, orderPurchaseRequest, arrivePurchaseRequest, receivePurchaseRequest, getPurchaseSuggestions, resolvePurchaseQuantity, registerPurchaseConsignmentSale, requestPurchaseReturn, handoverPurchaseReturn, voidPurchaseReturn, withdrawPurchaseReturn ... | 已在权限矩阵正文出现 |
 | `inventory.purchase_request.view` | staff-token | project-merchant | 3 | listPurchaseRequests, getPurchaseWorkbenchOptions, getPurchaseWorkflowDetail | 已在权限矩阵正文出现 |
 | `inventory.purchase.approve` | staff-token | project-merchant | 1 | confirmPurchaseConsignmentSale | OpenAPI 补充，以本附录为准 |
@@ -410,7 +410,7 @@
 | `service.order.perform` | staff-token | platform | 5 | setMyServicePaymentCode, myServicePaymentCode, listMyServiceOrders, acceptServiceOrder, myServiceStats | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.post` | staff-token | platform | 1 | settlementPostBill | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.special_approve` | staff-token | platform | 6 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePoolOverflowApplication, settlementConfigRejectPoolOverflowApplication, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
-| `settlement.config.manage` | staff-token | platform, project | 32 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigSaveCommissionNoticePeriod, settlementConfigSaveEffectiveDateRange, settlementConfigSaveBarDiscountRule, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication ... | OpenAPI 补充，以本附录为准 |
+| `settlement.config.manage` | staff-token | platform, project | 33 | settlementConfigListMyDrafts, settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigSaveCommissionNoticePeriod, settlementConfigSaveEffectiveDateRange, settlementConfigSaveBarDiscountRule, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution ... | OpenAPI 补充，以本附录为准 |
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
@@ -456,7 +456,7 @@
 | `ticket.price_variant.manage` | staff-token | platform, project-channel | 5 | createTicketPriceRule, archiveTicketPriceRule, unarchiveTicketPriceRule, requestDeleteTicketPriceRule, createTicketDistributionMerchantRate | 已在权限矩阵正文出现 |
 | `ticket.price_variant.view` | staff-token | merchant | 1 | listTicketPriceRules | 已在权限矩阵正文出现 |
 | `ticket.product.manage` | staff-token | platform, project | 14 | updateTicketQrRefreshConfig, updateTicketPaymentLimit, createTicketType, configureTicketTypeMinGiftCups, bindTicketTypeEntitlement, publishTicketType, withdrawTicketTypeRuleVersion, requestTicketRefundableEnable, updateTicketTypeSaleSettings, archiveTicketType, unarchiveTicketType, requestDeleteTicketType ... | 已在权限矩阵正文出现 |
-| `ticket.product.view` | staff-token | merchant, platform, project, self | 10 | getTicketQrRefreshConfig, getTicketPaymentLimit, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
+| `ticket.product.view` | staff-token | merchant, platform, project, self | 10 | getTicketQrRefreshConfig, getTicketPaymentLimit, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, getTicketExpiryReminderPolicy, ticketTypePriceCheck | 已在权限矩阵正文出现 |
 | `ticket.refund.approve` | staff-token | project-order | 6 | confirmTicketRefundPayout, createTicketRefundPaymentConfirmation, approveTicketRefund, approveTicketSafetyEvent, rejectTicketSafetyEvent, rejectTicketRefund | 已在权限矩阵正文出现 |
 | `ticket.refund.request` | staff-token | project-order | 3 | requestTicketRefund, requestTicketSafetyEvent, withdrawTicketSafetyEvent | 已在权限矩阵正文出现 |
 | `ticket.refund.view` | staff-token | -, project-order | 3 | listTicketRefunds, listTicketSafetyEvents, listTicketRefundLines | OpenAPI 补充，以本附录为准 |
@@ -2911,6 +2911,8 @@
 | `not_applicable` | failure | `settlementConfigGetRetroApplication` | `GET` | `/api/v1/settlement/config/retro-applications/{id}` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `settlementConfigListMyDrafts` | `GET` | `/api/v1/settlement/config/my-drafts` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `settlementConfigListMyDrafts` | `GET` | `/api/v1/settlement/config/my-drafts` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
@@ -4954,6 +4956,7 @@
 | P0-待归类 | `settlementConfigExecuteRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/execute` | 执行结算配置追溯适用申请(含补分) | `settlement.config.manage` | `settlement.config.retro_application.executed` / `settlement.config.retro_application.execute_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigGetRetroApplication` | `GET` | `/api/v1/settlement/config/retro-applications/{id}` | 结算配置追溯适用申请详情(时间线·两份汇总·各家·逐笔分页) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | 内部结算SKU目录三维筛选列表 | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigListMyDrafts` | `GET` | `/api/v1/settlement/config/my-drafts` | 本人提交、还没批准的结算配置草案 | `settlement.config.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | 超池审批申请列表(按范围或本人过滤) | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | 结算配置追溯适用申请页(可申请的已生效版本与最近的申请) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroIncentives` | `GET` | `/api/v1/settlement/config/retro-incentive-applications` | 追溯激励申请列表(按范围过滤) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |

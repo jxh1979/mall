@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -282,7 +282,7 @@ describe("ContractWorkbenchPage 建设U：结算落账口径 + 退押金确认�
     await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
     await waitFor(() => {
-      const call = fetchCalls().find((c) => String(c[0]).includes("/settle") && !String(c[0]).includes("/settlements"));
+      const call = fetchCalls().find((c) => String(c[0]).endsWith("/settle"));
       expect(call).toBeTruthy();
       const body = JSON.parse(String((call![1] as { body: string }).body)) as Record<string, unknown>;
       expect(body.trigger_type).toBe("expiry");
@@ -304,13 +304,13 @@ describe("ContractWorkbenchPage 建设U：结算落账口径 + 退押金确认�
     await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
     await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith(expect.stringContaining("业务审核")));
-    expect(fetchCalls().some((c) => String(c[0]).includes("/settle") && !String(c[0]).includes("/settlements"))).toBe(false);
+    expect(fetchCalls().some((c) => String(c[0]).endsWith("/settle"))).toBe(false);
     fireEvent.change(screen.getByTestId("contract-settle-trigger"), { target: { value: "move_out" } });
     fireEvent.click(screen.getByTestId("contract-actions-contract-aaaa1111"));
     await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
     await waitFor(() =>
-      expect(fetchCalls().some((c) => String(c[0]).includes("/settle") && !String(c[0]).includes("/settlements"))).toBe(true));
+      expect(fetchCalls().some((c) => String(c[0]).endsWith("/settle"))).toBe(true));
   });
 
   it("HP-C02 到期结算行不设手动「确认退押金并落账」：只剩齐单核对，显示「由到期终止审批终审自动落账」", async () => {

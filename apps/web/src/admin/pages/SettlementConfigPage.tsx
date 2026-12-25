@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -7,7 +7,6 @@ import { BarDiscountRuleFields, BarDiscountRuleList, discountBody, discountError
 import { GuidedFlowModal, type GuidedStep, type GuidedSummaryItem } from "../components/GuidedFlowModal";
 import { PermissionButton } from "../security/Can";
 import { hasPermissions } from "../security/PermissionGate";
-import { formatBusinessStatus } from "../i18n/statusLabels";
 import { ApiError } from "../../shared/apiError";
 import type { AdminPageProps, BusinessEntityRow, GovernanceProjectRow } from "../types";
 import { InternalPayDaysPanel } from "./InternalPayDaysPanel";
@@ -16,6 +15,8 @@ import { RetroApplicationsPanel } from "./RetroApplicationsPanel";
 import { PoolOverflowApply, PoolOverflowStatus, person, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 import { PASSED_RESUBMIT, effectiveTimingText, type EffectiveTiming } from "./effectiveTiming";
 import { WITHDRAW_HINT, cannotHandleHint } from "./configVersions";
+import { PER_MERCHANT_STREAMS, REVENUE_STREAM_OPTIONS, canOwnRevenue, entityRoleLabel } from "./platformOwnCompany";
+import { RevenueAttributionTable, type RevenueAttribution } from "./RevenueAttributionTable";
 import { useScopeDates, type ScopeDates } from "../hooks/useScopeBusinessDate";
 
 // 结算配置中心（新立项）总控页 —— PRD settlement-rebuild §9（ADM-STL-001）。
@@ -43,7 +44,7 @@ type CommissionNoticePeriod = {
 };
 type Overview = {
   platformDefaults: ConfigItem[]; pendingDraftCount: number; pendingDrafts: DraftItem[]; commissionNoticePeriods?: CommissionNoticePeriod[];
-  effectiveDateRanges?: EffectiveDateRange[]; barDiscountRules?: BarDiscountRule[];
+  effectiveDateRanges?: EffectiveDateRange[]; barDiscountRules?: BarDiscountRule[]; revenueAttributions?: RevenueAttribution[];
 };
 
 // 通票分账配置块 + V340 卡座提成（configGroup 即转正泛化 configType，rank_tiers 例外走 /rank-tiers/activate）。
@@ -72,7 +73,7 @@ const BLOCKS: BlockDef[] = [
   // 339-R2（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：全平台一行，误差与上下限同填。
   { key: "combo_discount", title: "通票凑整参数（允许误差与允许尾数）", defaultKey: "rounding_tolerance_cent", endpoint: "combo-discount", note: "全平台统一配置：运营给通票填的售价与系统按各业态价格×折扣算出的售价，差额超过「通票凑整允许误差」的票一律不许开卖；允许误差须同时配置上下限。" },
   { key: "channel_fee", title: "渠道费用（通路费／销售渠道费）", endpoint: "channel-fee", note: "两层分别配、不可混用：通路费按支付通路（微信、支付宝、聚合支付、银联、刷卡及第三方回款通路，填通路码）配比例，所有付款都扣、官方渠道同样扣；销售渠道费按第三方销售渠道（美团、抖音等，填渠道码，留空＝第三方通用）配比例或每张票固定金额，只有第三方渠道售出的票才扣、官方渠道不扣。两层都在拆分各业态之前从整单扣、由各业态按份额共担。改动落草案并须填生效起始日期（按营业日，可填今天）；复核批准后，填今天的立即生效，填以后日期的到日由系统生效，旧版本留档。" },
-  { key: "revenue_stream_attribution", title: "收入流业态归因", endpoint: "revenue-stream-attribution", note: "六业态收入流 → 管理公司 / 业态主体，改动落草案；可对草案「下线」。" },
+  { key: "revenue_stream_attribution", title: "收入流业态归因", endpoint: "revenue-stream-attribution", note: "每类收入归哪家公司，留空项目＝全平台。改动落草案并须填生效起始日期（按营业日，可填今天），批准后到那天才换公司，之前的收入仍归原来的公司。某个综合体单独配的，可在下表「下线」，落回全平台那家。" },
 ];
 
 // V340（P0-D）：卡座提成费率原本写死在代码里，收进本页统一维护（「业务策略一律可配、零硬编码全后台可改」）。
@@ -129,7 +130,7 @@ const ALL_BLOCKS: BlockDef[] = [...BLOCKS, ...COMMISSION_POINTS_BLOCKS, ...HIGH_
 // 经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：这些配置的草案须带生效起始日期（不早于今天由后端按营业日判）。
 const DATED_KEYS = new Set<EditKey>([
   "distribution_method", "comprehensive_service_fee", "pass_gift_cost", "combo_discount", "channel_fee", "commission_rate", "commission_notice_period",
-  "high_value_threshold", "effective_date_range", "bar_discount_rule",
+  "high_value_threshold", "effective_date_range", "bar_discount_rule", "revenue_stream_attribution",
 ]);
 
 const ROLE_TYPE_OPTIONS: [string, string][] = [
@@ -161,36 +162,18 @@ const FEE_LAYER_OPTIONS: [string, string][] = [
   ["route", "通路费（按支付通路）"],
   ["sales", "销售渠道费（按第三方销售渠道）"],
 ];
-// V355：收入流 6 → 9，名称按业务速查表「六业态收入归属」与系统地图「通票收入分账全流程」逐字对齐。
-export const REVENUE_STREAM_OPTIONS: [string, string][] = [
-  ["all_pass_ticket", "通票收入"],
-  ["ticket_service_fee", "门票综合服务费"],
-  ["pass_gift_cost", "通票赠送权益预估成本"],
-  ["table_dining", "订台低消 / 二次消费 / 额外酒水"],
-  ["bar_service_fee", "非散台服务费（包厢 / 卡座）"],
-  ["supply_goods", "向商户供货的货款"],
-  ["amusement_ticket", "游乐票与游乐核销收入"],
-  ["performance_ticket", "演出票"],
-  ["venue_rent", "场地租金 / 商业租金"],
-];
 // 每条收入流「按业务约定该归谁」的口径提示（照抄业务口径，防止运营配反了钱的去向）。
 const REVENUE_STREAM_HINT: Record<string, string> = {
   all_pass_ticket: "业务约定：归「娱乐平台公司」。",
   ticket_service_fee: "业务约定：归「娱乐平台公司」（即项目管理费 / 娱乐平台公司留存，同一项只扣一次）。",
   pass_gift_cost: "业务约定：归「娱乐平台公司」（票里加赠权益的预估成本，先扣后与提供商户结算）。",
-  table_dining: "业务约定：归「各酒吧商户自己」→ 收款方类型请选「各商户自己」。",
-  bar_service_fee: "业务约定：归「各酒吧商户自己」→ 收款方类型请选「各商户自己」。",
+  table_dining: "业务约定：归「各酒吧商户自己」。",
+  bar_service_fee: "业务约定：归「各酒吧商户自己」。",
   supply_goods: "业务约定：归「中央餐饮公司」（供应链主体，向商户供货收货款）。",
   amusement_ticket: "业务约定：归「游乐公司」（游乐票与游乐核销收入统一归此主体，不分给各商户）。",
   performance_ticket: "业务约定：归「传媒公司」。",
-  venue_rent: "业务约定：归「长沙项目公司」（资产公司即长沙项目公司，资产业态不单设主体）。",
+  venue_rent: "业务约定：归「城市项目公司」（资产公司即城市项目公司，资产业态不单设主体）。",
 };
-// 收款方类型：有些收入流没有单一收款主体，钱归产生它的各商户自己（订台低消、非散台服务费）；其余只能归某一家公司（1114-R2，后端保存与复核同拦）。
-const PER_MERCHANT_STREAMS = ["table_dining", "bar_service_fee"];
-const BENEFICIARY_KIND_OPTIONS: [string, string][] = [
-  ["entity", "某个经营主体"],
-  ["per_merchant", "各商户自己"],
-];
 // configGroup → 中文（草案队列展示用；未列出的原样显示）。
 const GROUP_LABELS: Record<string, string> = {
   distribution_method: "分配方式",
@@ -272,7 +255,6 @@ type Form = {
   roundingAllowedEndings: string;
   revenueStream: string;
   managementEntityId: string;
-  beneficiaryKind: string;
   roleType: string;
   rateBp: string;
   minRateBp: string;
@@ -302,7 +284,6 @@ const EMPTY_FORM: Form = {
   merchantId: "", noticeDays: "", minDays: "", maxDays: "",
   perGuestCent: "", fixedAmountCent: "", monthlyCapAmountCent: "", ticketTypeId: "", feeLayer: "route", channel: "", feeBps: "", minFeeValue: "", maxFeeValue: "",
   roundingToleranceYuan: "5", roundingToleranceMinYuan: "", roundingToleranceMaxYuan: "", roundingAllowedEndings: "089", revenueStream: "all_pass_ticket", managementEntityId: "",
-  beneficiaryKind: "entity",
   roleType: "sales", rateBp: "", minRateBp: "", maxRateBp: "",
   predeductMode: "by_ticket_amount", ticketGiftAmountYuan: "", ticketGiftAmountMinYuan: "", ticketGiftAmountMaxYuan: "",
   highValueThresholdYuan: "", highValueThresholdMinYuan: "", highValueThresholdMaxYuan: "", reason: "",
@@ -422,7 +403,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     }
   }
   const setField = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((prev) => ({ ...prev, ...(k === "revenueStream" ? { beneficiaryKind: "entity" } : {}), [k]: e.target.value }));
+    setForm((prev) => ({ ...prev, ...(k === "revenueStream" ? { managementEntityId: "" } : {}), [k]: e.target.value }));
 
   // 差人转正/软删失败 → 友好提示（后端 SELF_ACTIVATION_FORBIDDEN 走 detail_code）。
   function friendlyError(e: unknown, fallback: string): string {
@@ -475,7 +456,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     }
   }
 
-  async function archive(draft: DraftItem) {
+  async function archive(draft: Pick<DraftItem, "id" | "configGroup">) {
     const reason = window.prompt("请填写下线原因（软删留痕，原则上需高权限复核）：");
     if (reason == null) return; // 取消
     if (reason.trim() === "") { setGlobalError("下线原因必填。"); return; }
@@ -489,7 +470,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
       reload();
     } catch (e: unknown) {
       setOverflow(draft.configGroup === "pass_gift_cost" ? poolOverflowOf(e, "pass_gift_cost_archive", draft.id) : null);
-      setGlobalError(friendlyError(e, "草案下线失败"));
+      setGlobalError(friendlyError(e, "下线失败"));
     } finally {
       setBusy(null);
     }
@@ -653,6 +634,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
         通票分账配置：改动一律先落草案，经另一位有权限的同事「复核转正」后才生效（草案不即时生效）。最高权限本人提交的即转正。
       </p>
       {renderBlocks(BLOCKS)}
+      <RevenueAttributionTable rows={data?.revenueAttributions ?? []} userId={user.id} isMaster={isMaster} busy={busy}
+        effectivePermissions={effectivePermissions} onArchive={(row) => void archive(row)} />
       <DistributionSchemePanel api={api} effectivePermissions={effectivePermissions} onChanged={reload} user={user} />
     </div>
   );
@@ -915,13 +898,7 @@ function editSteps(
           </select>
         </label>
         <div style={{ fontSize: 12 }} data-testid="settlement-config-revenue-stream-hint">{REVENUE_STREAM_HINT[form.revenueStream] ?? ""}</div>
-        <label>收款方类型
-          <select data-testid="settlement-config-field-beneficiaryKind" value={form.beneficiaryKind} onChange={setField("beneficiaryKind")}>
-            {BENEFICIARY_KIND_OPTIONS.filter(([v]) => v === "entity" || PER_MERCHANT_STREAMS.includes(form.revenueStream))
-              .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
-        {form.beneficiaryKind === "per_merchant" ? (
+        {PER_MERCHANT_STREAMS.includes(form.revenueStream) ? (
           <div style={{ fontSize: 12 }} data-testid="settlement-config-per-merchant-hint">
             这笔收入归产生它的各商户自己，没有单一收款主体，无需选主体。
           </div>
@@ -929,9 +906,9 @@ function editSteps(
           <label>收款主体
             <select data-testid="settlement-config-field-managementEntityId" value={form.managementEntityId} onChange={setField("managementEntityId")}>
               <option value="">请选择收款主体</option>
-              {entities.map((e) => (
+              {entities.filter((e) => canOwnRevenue(form.revenueStream, e)).map((e) => (
                 <option key={e.id} value={e.id}>
-                  {(e.entityName ?? e.id) + (e.entityRole ? `（${formatBusinessStatus(e.entityRole)}）` : "")}
+                  {`${e.entityName ?? e.id}（${entityRoleLabel(e)}）`}
                 </option>
               ))}
             </select>
@@ -1028,7 +1005,7 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
       { label: form.feeLayer === "route" ? "支付通路" : "销售渠道", value: form.channel.trim() || (form.feeLayer === "route" ? "—" : "第三方通用") },
       { label: "费率万分比", value: form.feeBps || "—" },
       ...(form.feeLayer === "sales" ? [{ label: "每张票固定金额（分）", value: form.fixedAmountCent.trim() || "—" }] : []), feeBounds];
-    case "revenue_stream_attribution": return [scope, { label: "收入流业态", value: REVENUE_STREAM_OPTIONS.find(([v]) => v === form.revenueStream)?.[1] ?? form.revenueStream }, { label: "收款方类型", value: BENEFICIARY_KIND_OPTIONS.find(([v]) => v === form.beneficiaryKind)?.[1] ?? form.beneficiaryKind }, { label: "收款主体", value: form.beneficiaryKind === "per_merchant" ? "各商户自己" : (form.managementEntityId || "—") }];
+    case "revenue_stream_attribution": return [scope, { label: "收入流业态", value: REVENUE_STREAM_OPTIONS.find(([v]) => v === form.revenueStream)?.[1] ?? form.revenueStream }, { label: "收款主体", value: PER_MERCHANT_STREAMS.includes(form.revenueStream) ? "各商户自己" : (form.managementEntityId || "—") }];
     case "commission_notice_period": return [{ label: "酒吧", value: form.merchantId },
       { label: "提前通告天数", value: form.noticeDays + " 天（下限 " + form.minDays + "，上限 " + form.maxDays + "）" }];
     case "commission_rate": return [scope, { label: "商户", value: form.merchantId.trim() || "该项目通用" }, { label: "角色档", value: ROLE_TYPE_OPTIONS.find(([v]) => v === form.roleType)?.[1] ?? form.roleType }, { label: "提成率万分比", value: `${form.rateBp}（下限 ${form.minRateBp}，上限 ${form.maxRateBp}）` }];
@@ -1105,7 +1082,7 @@ function validateFields(key: EditKey, form: Form): string | null {
       return feeBoundsError(key, form, orUndef(form.channel) === undefined ? 0 : 1);
     }
     case "revenue_stream_attribution":
-      if (form.beneficiaryKind === "per_merchant") return null;  // 归各商户自己，无单一主体
+      if (PER_MERCHANT_STREAMS.includes(form.revenueStream)) return null;  // 归各商户自己，无单一主体
       return orUndef(form.managementEntityId) === undefined ? "收款主体必选。" : null;
     case "commission_notice_period": {
       if (!form.merchantId.trim()) return "请选择酒吧。";
@@ -1190,13 +1167,14 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
         fixedAmountCent: form.feeLayer === "route" || orUndef(form.fixedAmountCent) === undefined ? null : Number(form.fixedAmountCent),
         minFeeValue: Number(form.minFeeValue), maxFeeValue: Number(form.maxFeeValue),
       };
-    case "revenue_stream_attribution":
+    case "revenue_stream_attribution": {
+      const perMerchant = PER_MERCHANT_STREAMS.includes(form.revenueStream);
       return {
-        idempotencyKey, projectId: project, revenueStream: form.revenueStream,
-        beneficiaryKind: form.beneficiaryKind,
+        idempotencyKey, projectId: project, revenueStream: form.revenueStream, beneficiaryKind: perMerchant ? "per_merchant" : "entity",
         // 归各商户自己时不得带主体 id（后端 CHECK 强制主体列为空）。
-        managementEntityId: form.beneficiaryKind === "per_merchant" ? undefined : form.managementEntityId.trim(),
+        managementEntityId: perMerchant ? undefined : form.managementEntityId.trim(),
       };
+    }
     case "commission_notice_period":
       return { idempotencyKey, merchantId: form.merchantId, noticeDays: Number(form.noticeDays),
         minDays: Number(form.minDays), maxDays: Number(form.maxDays) };

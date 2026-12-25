@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -707,6 +707,8 @@ class JdbcDividendRepository implements DividendRepository {
     private com.complex.platform.common.BusinessDayResolver businessDays;
     @org.springframework.beans.factory.annotation.Autowired
     private FinanceRepository finance;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.energy.EnergyWorkflowRepository energy;
 
     @Override
     public long sumBarRevenueCent(String merchantId, Instant from, Instant to) {
@@ -1040,7 +1042,7 @@ class JdbcDividendRepository implements DividendRepository {
                 UNION
                 SELECT i.accounting_period FROM ar_ap_items i
                  WHERE i.merchant_id = :merchant_id AND i.accounting_period IN (:months) AND i.direction = 'receivable'
-                   AND i.source_type = 'parking_credit_cost' AND i.amount_cent <> 0
+                   AND i.source_type IN ('parking_credit_cost', 'energy_fee') AND i.amount_cent <> 0
                    AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries e WHERE e.merchant_id = i.merchant_id AND e.source_ref = i.id)
                 UNION
                 SELECT to_char(v.cost_month, 'YYYY-MM') FROM parking_vouchers v
@@ -1053,7 +1055,8 @@ class JdbcDividendRepository implements DividendRepository {
                    AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries e WHERE e.merchant_id = b.merchant_id AND e.source_ref = b.id)
                 """, new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("months", months), String.class));
         for (String month : months) {
-            if (!waiting.contains(month) && (refundNotDeducted(merchantId, YearMonth.parse(month)) || propertyFeeNotBilled(merchantId, YearMonth.parse(month)))) {
+            if (!waiting.contains(month) && (refundNotDeducted(merchantId, YearMonth.parse(month)) || propertyFeeNotBilled(merchantId, YearMonth.parse(month))
+                    || energy.feeNotBilled(merchantId, month))) {
                 waiting.add(month);
             }
         }

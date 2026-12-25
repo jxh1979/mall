@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -74,7 +74,9 @@ public class JdbcSettlementConfigWriteRepository {
         CHECK_IN_TIER("customer_check_in_tiers", "check_in_tier", List.of("project_id", "streak_days")),
         BIRTHDAY_RULE("customer_birthday_rules", "birthday_rule", List.of()),
         // 第 1122 条 1122-R2：现场打折的下限、岗位分档与原因分类，一个综合体一份。
-        BAR_DISCOUNT_RULE("bar_discount_rules", "bar_discount_rule", List.of("project_id"));
+        BAR_DISCOUNT_RULE("bar_discount_rules", "bar_discount_rule", List.of("project_id")),
+        // NEW4-R1：收入归属，草案由 RevenueStreamAttributionRepository 落。
+        REVENUE_STREAM_ATTRIBUTION("revenue_stream_attribution", "revenue_stream_attribution", List.of("project_id", "revenue_stream"));
 
         private final String table;
         private final String configType;
@@ -618,7 +620,6 @@ public class JdbcSettlementConfigWriteRepository {
         String from = switch (configType) {
             case "turnover_rent_rule" -> "c.project_id, CASE WHEN c.project_id IS NULL THEN r.merchant_id END AS merchant_id"
                     + " FROM turnover_rent_rules r LEFT JOIN contracts c ON c.id = r.contract_id WHERE r.id = :id";
-            case "revenue_stream_attribution" -> "project_id, NULL AS merchant_id FROM revenue_stream_attribution WHERE id = :id";
             case "rank_tiers" -> "project_id, NULL AS merchant_id FROM ticket_distribution_rank_tiers WHERE id = :id";
             case "distribution_scheme" -> "project_id, NULL AS merchant_id FROM ticket_distribution_scheme_versions WHERE id = :id";
             case "attribution_rule" -> "NULL AS project_id, merchant_id FROM merchant_revenue_attribution_rules WHERE id = :id";
@@ -923,7 +924,7 @@ public class JdbcSettlementConfigWriteRepository {
                         rs.getInt("rank_to"), rs.getInt("share_bps")));
     }
 
-    // ================= §2 软删(每客单价/固定额条目;归属条目软删在 RevenueStreamAttributionRepository)=================
+    // ================= §2 软删(每客单价/固定额条目)=================
 
     /** merchant-rate 软删铁律:status→inactive + archive_reason(仅 active 行)。返回更新行数。 */
     public int softDeleteMerchantRate(String id, String archiveReason, String updatedBy, Instant now) {
@@ -958,8 +959,9 @@ public class JdbcSettlementConfigWriteRepository {
     /**
      * 全部结算配置表的待复核草案(供 overview 草案队列)。giveaway(废)/settlement_tax(零消费)不入。
      *
-     * <p><b>本方法不按综合体过滤，由唯一调用方逐行过滤</b>（第 1135 条 1135-R8）：{@code SettlementConfigService.overview()} 按
+     * <p><b>本方法不按综合体过滤，由调用方逐行过滤</b>（第 1135 条 1135-R8）：{@code SettlementConfigService.overview()} 按
      * {@link #findConfigScope} 取每份草案所属的综合体，只把全国通用的和本人够得着的给出去；综合体的财务也进得了总览，别的地方要用须同样过滤。
+     * {@code SettlementConfigWriteService.myDrafts()} 只给本人自己提交的（第 1152 条）。
      * 静态扫描器(verify:tenant-isolation)不识别端点级 scope 闸,同 revenue_stream_attribution 的
      * SEC-P2-TENANT-ISOLATION-BATCH1-PLATFORM-READ-001 台账口径;本表族的 scoped 读通道由
      * {@link JdbcCommissionPointsConfigRepository} / {@link JdbcSettlementBillRepository} 的 finder 提供。
@@ -1128,7 +1130,8 @@ public class JdbcSettlementConfigWriteRepository {
                     SELECT id, 'revenue_stream_attribution',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' ' || revenue_stream || ' → '
                            || CASE WHEN beneficiary_kind = 'per_merchant' THEN '各商户自己'
-                                   ELSE COALESCE(management_entity_id, '(未指定主体)') END,
+                                   ELSE COALESCE(management_entity_id, '(未指定主体)') END
+                           || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM revenue_stream_attribution WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL

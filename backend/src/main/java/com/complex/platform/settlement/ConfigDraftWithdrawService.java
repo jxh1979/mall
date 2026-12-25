@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -57,7 +57,6 @@ public class ConfigDraftWithdrawService {
         String draftId = requireText(id, "id");
         String table = switch (type) {
             case "distribution_scheme" -> "ticket_distribution_scheme_versions";
-            case "revenue_stream_attribution" -> "revenue_stream_attribution";
             case "attribution_rule" -> "merchant_revenue_attribution_rules";
             case "rank_tiers" -> "ticket_distribution_rank_tiers";
             default -> SingleRowConfig.fromConfigType(type).table();

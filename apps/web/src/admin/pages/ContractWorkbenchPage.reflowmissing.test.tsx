@@ -1,5 +1,5 @@
-// 文件版本：V0.02
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+// 文件版本：V0.03
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ContractWorkbenchPage } from "./ContractWorkbenchPage";
@@ -15,9 +15,10 @@ const MERCHANTS = [{ id: "m-food", display_name: "测试餐厅", merchant_type: 
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify({ success: status === 200, code: "OK", message: "success", ...(data as object) }),
   { status, headers: { "content-type": "application/json" } });
 
-function mount() {
+function mount(grants?: string[]) {
   const posts: { url: string; body: Record<string, unknown> }[] = [];
   const refusals: string[] = [];
+  const listings: string[] = [];
   const setGlobalError = vi.fn();
   const setActionResult = vi.fn();
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -28,12 +29,17 @@ function mount() {
       return Promise.resolve(refusal ? reply({ code: "STATE_CONFLICT", message: refusal }, 409) : reply({ data: [{ id: "crb-1" }] }));
     }
     if (url.includes("/platform/merchants")) return Promise.resolve(reply({ data: MERCHANTS }));
+    if (url.endsWith("/settlement/config/my-drafts?config_type=turnover_rent_rule")) {
+      listings.push(url);
+      return Promise.resolve(reply({ data: posts.some((p) => p.url.endsWith("/turnover-rent/rules")) ? [{ id: "trr_1", config_group: "turnover_rent_rule",
+        summary: "合同=contract-food1111 规则=一成抽成", updated_by: "u1" }] : [] }));
+    }
     return Promise.resolve(reply({ data: url.endsWith("/api/v1/contracts") ? CONTRACTS : [] }));
   }));
   render(<ContractWorkbenchPage api={new AdminApi("t")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }} setActionResult={setActionResult}
-    setGlobalError={setGlobalError} effectivePermissions={{ status: "ready", value: { grants: [], denies: [], wildcard: true } }} navigateTo={vi.fn()} />);
+    setGlobalError={setGlobalError} effectivePermissions={{ status: "ready", value: { grants: grants ?? [], denies: [], wildcard: !grants } }} navigateTo={vi.fn()} />);
   const sent = (path: string) => posts.filter((p) => p.url.endsWith(path)).map((p) => p.body);
-  return { sent, refusals, setGlobalError, setActionResult };
+  return { sent, refusals, listings, setGlobalError, setActionResult };
 }
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -79,6 +85,23 @@ describe("ContractWorkbenchPage 没按约定回传（第 1120 条）", () => {
     saveRule();
     await waitFor(() => expect(sent("/turnover-rent/rules")).toHaveLength(1));
     expect(sent("/turnover-rent/rules")[0]).toMatchObject({ reference_months: 12, reference_months_min: 6, reference_months_max: 24 });
+  });
+
+  // 第 1152 条 1152-R2（规矩 48「送审的申请没批的能撤回：申请人自己撤回」）。
+  it("提交抽成规则后，本页列出自己没批的草案并能撤回；没有出账权限的不去取", async () => {
+    const { listings } = mount();
+    await ready();
+    await waitFor(() => expect(listings).toHaveLength(1));
+    expect(screen.queryByTestId("my-config-drafts")).toBeNull();
+    fillRule("m-bar");
+    saveRule();
+    await waitFor(() => expect(screen.queryByTestId("my-config-draft-trr_1")?.textContent).toContain("合同=contract-food1111 规则=一成抽成"));
+    expect((screen.getByTestId("config-withdraw-trr_1") as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+
+    const other = mount(["contract.draft.manage"]);
+    await ready();
+    expect(other.listings).toHaveLength(0);
   });
 
   it("酒吧的抽成规则没有参照期，也不带这几项", async () => {

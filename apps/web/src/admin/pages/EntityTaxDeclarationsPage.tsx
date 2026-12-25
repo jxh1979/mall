@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -10,7 +10,7 @@ import { useAdminAction } from "../hooks/useAdminAction";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
 import { PermissionButton } from "../security/Can";
 import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
-import { REVENUE_STREAM_OPTIONS } from "./SettlementConfigPage";
+import { REVENUE_STREAM_OPTIONS } from "./platformOwnCompany";
 import type { PagedResult } from "../client/adminClient";
 import type { AdminPageProps, BusinessEntityRow } from "../types";
 

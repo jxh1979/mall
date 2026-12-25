@@ -1,11 +1,12 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.complex.platform.common.LocalZone;
@@ -22,6 +23,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -45,6 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 第 800 条、第 1112 条：本期合同租金、物业费、停车抵免券成本没出账或没自动挂接进费用台账时不出正式分红单（停车成本的扣减见 ParkingCreditExpenseProdHttpTests）；已登记关店的只等到关店日所在月，
  * 免得分红等以后月份的账、关停结算又等分红。分红与自动挂接走真实接口，合同、计划与五类最终标记为夹具直插。
  * 第 1201 条：退回商户的费用冲退成那个月，没冲先不出单；第 1207 条：按单价收的物业费能出没出、出了没挂先不出单（物业费出账走真实接口，收款与退款直插）。
+ * 第 1263 条：约定独表实费代收的店，能源费没抄、没登记、没核结、没挂先不出单（核结走真实接口，表计、读数与供能费用直插）。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -69,8 +73,11 @@ class DividendUnbilledContractFeeProdHttpTests {
     private static final YearMonth OCTOBER = YearMonth.of(2025, 10);
     private static final YearMonth NOVEMBER = YearMonth.of(2025, 11);
     private static final YearMonth DECEMBER = YearMonth.of(2025, 12);
-    private static final String WAIT_OCTOBER = "本期 2025-10 的合同租金、物业费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，"
+    private static final String WAIT_OCTOBER = "本期 2025-10 的合同租金、物业费、能源费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，"
             + "请出账并在「商户费用台账」自动挂接后再出正式单";
+
+    private static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
 
     @DynamicPropertySource
     static void masterPublicKey(DynamicPropertyRegistry registry) {
@@ -87,6 +94,7 @@ class DividendUnbilledContractFeeProdHttpTests {
     private final String project = "duf_prj_" + s;
     private final String bar = "duf_bar_" + s;
     private final String contract = "duf_contract_" + s;
+    private final String meter = "duf_em_" + s;
     private RequestPostProcessor finance;
     private int seq;
 
@@ -104,7 +112,8 @@ class DividendUnbilledContractFeeProdHttpTests {
                 """, contract, bar, project);
         EntityTaxFixture.taxDeclaredForAllMonths(jdbc, bar);
         finance = new WebLoginFixture(mockMvc, jdbc).staff("usr_duf_" + s, "staff", project, null,
-                "finance.dividend.manage", "finance.dividend.view", "finance.merchant_expense.manage", "finance.property_fee.manage");
+                "finance.dividend.manage", "finance.dividend.view", "finance.merchant_expense.manage", "finance.property_fee.manage",
+                "energy.reading.manage", "evidence.attachment.create");
     }
 
     @Test
@@ -186,6 +195,7 @@ class DividendUnbilledContractFeeProdHttpTests {
                 + "'CNY',DATE '2025-12-15',?,'pending_collection',now(),now(),?,?)", "duf_pcc_" + s, "DUFPCC" + s, bar, "duf_pcc_" + s, OCTOBER.toString(), bar, project);
         leasedAtRate(2_500L, "100");
         refund(received("contract_rent", 50_000L), 10_000L, "2025-10-20T04:00:00Z");
+        energyByMeter(OCTOBER.atDay(1));
         markRangeFinal(jdbc, "bar", bar, OCTOBER.atEndOfMonth(), OCTOBER.atEndOfMonth());
 
         JsonNode preview = compute("preview", OCTOBER.toString());
@@ -200,8 +210,7 @@ class DividendUnbilledContractFeeProdHttpTests {
         for (YearMonth month = OCTOBER; month.getYear() == 2025; month = month.plusMonths(1)) {
             feePlan(month, "rent");
         }
-        jdbc.update("INSERT INTO dividend_closeouts(id,merchant_id,closed_business_date,reason,status,created_by)"
-                + " VALUES(?,?,?,'退租关店','open',?)", "duf_close_" + s, bar, closed, "usr_duf_" + s);
+        closeOn(closed);
         markRangeFinal(jdbc, "bar", bar, LocalDate.of(2025, 7, 1), closed);
 
         JsonNode waiting = compute("official", "2025-H2");
@@ -343,8 +352,7 @@ class DividendUnbilledContractFeeProdHttpTests {
         leasedAtRate(2_500L, "100");
         LocalDate closed = OCTOBER.atDay(10);
         jdbc.update("UPDATE contracts SET effective_date=? WHERE id=?", OCTOBER.atDay(1), contract);
-        jdbc.update("INSERT INTO dividend_closeouts(id,merchant_id,closed_business_date,reason,status,created_by)"
-                + " VALUES(?,?,?,'退租关店','open',?)", "duf_close_" + s, bar, closed, "usr_duf_" + s);
+        closeOn(closed);
         markRangeFinal(jdbc, "bar", bar, LocalDate.of(2025, 7, 1), closed);
         assertThat(compute("official", "2025-H2").at("/skipped/0/reason").asText()).isEqualTo(WAIT_OCTOBER);
 
@@ -354,6 +362,82 @@ class DividendUnbilledContractFeeProdHttpTests {
         attachOctober();
         JsonNode issued = compute("official", "2025-H2");
         assertThat(issued.at("/computed/0/net_profit_cent").asLong()).as(issued.toString()).isEqualTo(-80_645L);
+    }
+
+    /**
+     * 约定独表实费代收的店，10 月能源费 1,200 元：没抄表、抄了没登记供能费用、登记了没核结、核结了没挂，四步都先不出单；
+     * 挂接后净利润 10,000 元减成 8,800 元，主理人 4,000 元减成 3,520 元。
+     */
+    @Test
+    void officialStatementWaitsUntilTheMonthsEnergyFeeIsReadChargedSettledAndAttached() throws Exception {
+        dividendPlan("monthly");
+        energyByMeter(OCTOBER.atDay(1));
+        sales(OCTOBER, SALES);
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
+        assertWaitsForOctober("没抄表");
+
+        readMeter(OCTOBER.atDay(31));
+        assertWaitsForOctober("抄了没登记");
+
+        energyCharge(120_000L);
+        assertWaitsForOctober("登记没核结");
+
+        assertThat(settleEnergy().at("/0/amount_cent").asLong()).isEqualTo(120_000L);
+        assertWaitsForOctober("核结没挂");
+
+        attachOctober();
+        assertProfit(compute("official", OCTOBER.toString()), 880_000L, 352_000L);
+    }
+
+    /** 10 月没有能源费可出的店不等：照出单、不扣能源费。漏抄的那个月用量算在 11 月那次读数里。 */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"没约定代收", "没有表", "11 月才装表", "9 月底已停用", "0 元核结", "10 月漏抄、11 月已抄"})
+    void shopsWithNoEnergyFeeLeftToBillAreNotHeldUp(String why) throws Exception {
+        dividendPlan("monthly");
+        energyByMeter(switch (why) {
+            case "11 月才装表" -> NOVEMBER.atDay(5);
+            case "9 月底已停用" -> SEPTEMBER.atDay(1);
+            default -> OCTOBER.atDay(1);
+        });
+        switch (why) {
+            case "没约定代收" -> jdbc.update("UPDATE contracts SET energy_fee_basis='none' WHERE id=?", contract);
+            case "没有表" -> jdbc.update("UPDATE energy_meters SET merchant_id=NULL, gather_object='public_area' WHERE id=?", meter);
+            case "9 月底已停用" -> {
+                readMeter(SEPTEMBER.atDay(30));
+                jdbc.update("INSERT INTO energy_meter_retirements(meter_id,terminal_reading_id,retired_at) SELECT meter_id,id,read_at"
+                        + " FROM energy_meter_readings WHERE meter_id=?", meter);
+                jdbc.update("UPDATE energy_meters SET active=FALSE WHERE id=?", meter);
+            }
+            case "0 元核结" -> {
+                readMeter(OCTOBER.atDay(31));
+                energyCharge(0L);
+                assertThat(settleEnergy()).isEmpty();
+            }
+            case "10 月漏抄、11 月已抄" -> readMeter(NOVEMBER.atDay(30));
+            default -> { }
+        }
+        sales(OCTOBER, SALES);
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
+
+        assertProfit(compute("official", OCTOBER.toString()), SALES, 400_000L);
+    }
+
+    /** 半年方案、10 月 10 日关店：只等 10 月的能源费，11、12 月没抄表也不等。 */
+    @Test
+    void closedBarWaitsOnlyForTheEnergyFeeOfItsClosingMonth() throws Exception {
+        dividendPlan("semiannual");
+        energyByMeter(OCTOBER.atDay(1));
+        LocalDate closed = OCTOBER.atDay(10);
+        closeOn(closed);
+        markRangeFinal(jdbc, "bar", bar, LocalDate.of(2025, 7, 1), closed);
+        assertThat(compute("official", "2025-H2").at("/skipped/0/reason").asText()).isEqualTo(WAIT_OCTOBER);
+
+        readMeter(closed);
+        energyCharge(120_000L);
+        settleEnergy();
+        attachOctober();
+        JsonNode issued = compute("official", "2025-H2");
+        assertThat(issued.at("/computed/0/net_profit_cent").asLong()).as(issued.toString()).isEqualTo(-120_000L);
     }
 
     private void assertWaitsForOctober(String why) throws Exception {
@@ -366,6 +450,46 @@ class DividendUnbilledContractFeeProdHttpTests {
         assertThat(issued.path("computed")).as(issued.toString()).hasSize(1);
         assertThat(issued.at("/computed/0/net_profit_cent").asLong()).as("净利润").isEqualTo(netCent);
         assertThat(issued.at("/computed/0/principal_gross_cent").asLong()).as("主理人 40%").isEqualTo(principalCent);
+    }
+
+    private void closeOn(LocalDate closed) {
+        jdbc.update("INSERT INTO dividend_closeouts(id,merchant_id,closed_business_date,reason,status,created_by)"
+                + " VALUES(?,?,?,'退租关店','open',?)", "duf_close_" + s, bar, closed, "usr_duf_" + s);
+    }
+
+    /** 合同约定独表实费代收，店里一只电表当天启用、表底 100。 */
+    private void energyByMeter(LocalDate opened) {
+        jdbc.update("UPDATE contracts SET energy_fee_basis='by_contract' WHERE id=?", contract);
+        jdbc.update("INSERT INTO energy_meters(id,name,meter_type,gather_object,merchant_id,project_id,read_mode)"
+                + " VALUES(?,'分红等能源费电表','electricity','merchant',?,?,'manual')", meter, bar, project);
+        jdbc.update("INSERT INTO energy_meter_openings(meter_id,initial_value,initial_at,recorded_by,note,attachment_ids)"
+                + " VALUES(?,100,?,?,'现场启用表底','[\"duf_opening\"]'::jsonb)", meter, noon(opened), "usr_duf_" + s);
+    }
+
+    /** 当天中午抄到 150，已审核。 */
+    private void readMeter(LocalDate day) {
+        jdbc.update("INSERT INTO energy_meter_readings(id,meter_id,period,reading_value,prev_reading_value,consumption,status,read_mode,reader_id,read_at,"
+                + "reviewed_by,reviewed_at) VALUES(?,?,?,150,100,50,'reviewed','manual',?,?,'usr_duf_reviewer',now())", "duf_er_" + s, meter,
+                YearMonth.from(day).toString(), "usr_duf_" + s, noon(day));
+    }
+
+    /** 按 10 月读数登记的供能单位账单，凭证真实上传。 */
+    private void energyCharge(long cent) throws Exception {
+        String bill = json.readTree(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
+                .file(new MockMultipartFile("file", "供能单位账单.png", "image/png", PNG)).param("business_type", "energy_meter")
+                .param("business_id", meter).with(finance)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/data/id").asText();
+        jdbc.update("INSERT INTO energy_actual_charges(id,contract_id,meter_id,merchant_id,project_id,period,amount_cent,due_date,supplier_bill_reference,"
+                + "attachment_ids,reading_ids,consumption,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,DATE '2025-11-20','供能单位 10 月账单',"
+                + "jsonb_build_array(?::text),jsonb_build_array(?::text),50,?,now())", "duf_eac_" + s, contract, meter, bar, project, OCTOBER.toString(), cent,
+                bill, "duf_er_" + s, "usr_duf_" + s);
+    }
+
+    private JsonNode settleEnergy() throws Exception {
+        return ok(post("/api/v1/energy/settlements/energy-fee"), Map.of("idempotency_key", "duf-energy-" + s, "period", OCTOBER.toString()));
+    }
+
+    private static Timestamp noon(LocalDate day) {
+        return Timestamp.from(day.atTime(12, 0).atZone(LocalZone.ID).toInstant());
     }
 
     /** 综合体物业费单价（空＝没配）与本合同的计租面积（空＝没登记）。 */
