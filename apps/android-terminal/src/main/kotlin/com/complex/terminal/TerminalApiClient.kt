@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import java.net.URI
 import java.net.URLEncoder
@@ -77,8 +77,12 @@ class TerminalApiClient(
   /** 第十八批 M 段第 116 条：本端可用的员工 App 功能（服务端按可信终端下发）。 */
   fun staffAppFunctions(): StaffAppFunctionsResponse = get("/api/v1/terminals/staff-app-functions")
 
-  fun login(username: String, password: String): LoginResponse =
-    post("/api/v1/auth/login", LoginRequest(username, password))
+  /** 第 856 条 856-R1：[terminalType] 报本端类型即按安卓终端保持登录；一体机上授权员工临时登录不带（[asStaff]）。 */
+  fun login(username: String, password: String, terminalType: String? = null): LoginResponse =
+    post("/api/v1/auth/login", LoginRequest(username, password, terminalType))
+
+  /** 856-R1：核常驻登录还在不在、有没有绑定权限；不报终端类型、不带签名，设备已被收回时也答得出。 */
+  fun effectivePermissions(): EffectivePermissions = get("/api/v1/access/effective-permissions", "")
 
   /** 第十八批 N 段第 120 条 120-R1：授权员工用完即登出（以该员工令牌发，见 [asStaff]）。 */
   fun logout(sessionId: String): JsonObject =
@@ -174,6 +178,11 @@ class TerminalApiClient(
   // 酒吧一体机/平板：点酒下单
   fun createBarOrder(request: BarOrderRequest): BarOrderRecord =
     post("/api/v1/bar/orders", request)
+
+  /** 第 1338 条 1338-R1：平板列本桌未结清的单，用网页后台同一份订单列表与开台会话列表。 */
+  fun listBarOrders(): List<BarOrderRecord> = get<Page<BarOrderRecord>>("/api/v1/bar/orders").items
+
+  fun listBarTableSessions(): List<BarTableSessionRow> = get<Page<BarTableSessionRow>>("/api/v1/bar/table-sessions").items
 
   // 第十八批 EI 段 739-R5：平板开台并提交首单（见 openBarTableWithFirstOrder）
   fun openBarTable(request: BarTableOpenRequest): BarTableOpenRecord =
@@ -508,14 +517,14 @@ class TerminalApiClient(
     return decode(path, response)
   }
 
-  /** 类型头只来自绑定/登记类型（或私人手机通道的固定声明），不按路径改报；设备签名只跳过登录（U02-001/U07-003）。 */
+  /** 类型头只来自绑定/登记类型（或私人手机通道的固定声明），不按路径改报；设备签名按 [carriesDeviceSignature]（U02-001/U07-003）。 */
   fun applyHeaders(builder: HttpRequest.Builder, path: String, method: String, body: String, terminalTypeOverride: String? = null,
       bodyDigest: String? = null) {
-    (terminalTypeOverride ?: terminalType)?.let { builder.header("X-Terminal-Type", it) }
+    (terminalTypeOverride ?: terminalType)?.takeIf { it.isNotEmpty() }?.let { builder.header("X-Terminal-Type", it) }
     sensitiveLocationHeaders(method, path, locationProvider).forEach { (name, value) -> builder.header(name, value) }
     val id = deviceId
     val signer = deviceSigner
-    if (id != null && signer != null && path != "/api/v1/auth/login") {
+    if (id != null && signer != null && carriesDeviceSignature(path)) {
       (if (bodyDigest != null) deviceRequestHeadersWithDigest(id, method, path, bodyDigest, signer)
         else deviceRequestHeaders(id, method, path, body, signer)).forEach { (name, value) -> builder.header(name, value) }
     }

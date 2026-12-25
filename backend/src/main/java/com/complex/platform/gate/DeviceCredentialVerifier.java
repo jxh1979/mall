@@ -3,7 +3,7 @@ package com.complex.platform.gate;
 import com.complex.platform.auth.AuthCookies;
 import com.complex.platform.auth.AuthService;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -114,6 +114,8 @@ public class DeviceCredentialVerifier {
     static final Set<String> CUSTOMER_TERMINALS = Set.of("app", "miniapp");
     /** 第十八批 M 段第 115 条：设备证明建立之前的启动请求（另含登录 {@link #WEB_LOGIN_PATH}），只认整串。 */
     private static final String DEVICE_BIND_PATH = "/api/v1/terminals/devices/bind";
+    /** 第 856 条 856-R1：手机已交还或绑给别人后仍要能撤掉自己这条登录（接口只撤令牌本身那一条）。 */
+    private static final String LOGOUT_PATH = "/api/v1/auth/logout";
     private static final String STAFF_DEVICE_CREDENTIAL_PATH = "/api/v1/staff/device-credentials";
     private static final java.util.regex.Pattern DEVICE_SIGNING_KEY_PATH =
             java.util.regex.Pattern.compile("/api/v1/terminals/devices/[^/]+/signing-key");
@@ -259,7 +261,7 @@ public class DeviceCredentialVerifier {
                     throw unreachable();
                 case NO_PROOF:
                 default:
-                    // 第十八批 M 段第 115 条：登录、设备绑定、登记签名公钥、私人手机凭证绑定发生在设备证明建立之前，无证明也放行并留痕。
+                    // 第十八批 M 段第 115 条：登录、设备绑定、登记签名公钥、私人手机凭证绑定发生在设备证明建立之前，无证明也放行并留痕（退出登录同，856-R1）。
                     if (write && deviceBootstrap(request.getRequestURI())) {
                         audit(terminalType, deviceId, "bootstrap_without_credential", "success");
                         return new TerminalIdentityHolder.VerifiedTerminal(terminalType, deviceId, false);
@@ -431,7 +433,7 @@ public class DeviceCredentialVerifier {
     }
 
     private static boolean deviceBootstrap(String uri) {
-        return uri != null && (WEB_LOGIN_PATH.equals(uri) || DEVICE_BIND_PATH.equals(uri)
+        return uri != null && (WEB_LOGIN_PATH.equals(uri) || LOGOUT_PATH.equals(uri) || DEVICE_BIND_PATH.equals(uri)
                 || STAFF_DEVICE_CREDENTIAL_PATH.equals(uri) || DEVICE_SIGNING_KEY_PATH.matcher(uri).matches());
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.staff.dto.EmployeeNoticeAcknowledgeRequest;
@@ -292,8 +292,9 @@ public class StaffController {
     }
 
     @GetMapping("/shifts/mine")
-    public ApiResponse<PageResponse<StaffShiftRecord>> listMyShifts() {
-        return ApiResponse.ok(service.listMyShifts());
+    public ApiResponse<PageResponse<StaffShiftPointOptionService.MyShift>> listMyShifts() {
+        PageResponse<StaffShiftRecord> shifts = service.listMyShifts();
+        return ApiResponse.ok(new PageResponse<>(shiftPointOptions.named(shifts.items()), shifts.page(), shifts.pageSize(), shifts.total()));
     }
 
     @PostMapping("/attendance/punch")

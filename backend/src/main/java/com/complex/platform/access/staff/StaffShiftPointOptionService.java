@@ -1,13 +1,17 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -30,12 +34,35 @@ public class StaffShiftPointOptionService {
     public record Option(String id, String spaceName) {
     }
 
+    /** 第 1344 条 1344-R1（PGM:287）：我的班次一行，另带各点位名称（与 point_space_ids 同序，查不到的为空）与夜班值班所在综合体名称。 */
+    public record MyShift(@JsonUnwrapped StaffShiftRecord shift, List<String> pointSpaceNames, String nightDutyProjectName) {
+    }
+
     private final NamedParameterJdbcTemplate jdbc;
     private final AuthorizationService authorizationService;
 
     public StaffShiftPointOptionService(NamedParameterJdbcTemplate jdbc, AuthorizationService authorizationService) {
         this.jdbc = jdbc;
         this.authorizationService = authorizationService;
+    }
+
+    /** 1344-R1：给本人班次取名，只取这些班次自己写着的点位与综合体；停用的也取得到。 */
+    public List<MyShift> named(List<StaffShiftRecord> shifts) {
+        Map<String, String> spaces = names("SELECT id, space_name AS name FROM spaces WHERE id IN (:ids)",
+                shifts.stream().filter(shift -> shift.pointSpaceIds() != null).flatMap(shift -> shift.pointSpaceIds().stream()).toList());
+        Map<String, String> projects = names("SELECT id, name FROM projects WHERE id IN (:ids)",
+                shifts.stream().map(StaffShiftRecord::nightDutyProjectId).filter(Objects::nonNull).toList());
+        return shifts.stream().map(shift -> new MyShift(shift,
+                shift.pointSpaceIds() == null ? null : shift.pointSpaceIds().stream().map(spaces::get).toList(),
+                projects.get(shift.nightDutyProjectId()))).toList();
+    }
+
+    private Map<String, String> names(String sql, List<String> ids) {
+        Map<String, String> names = new HashMap<>();
+        if (!ids.isEmpty()) {
+            jdbc.query(sql, Map.of("ids", ids), (RowCallbackHandler) rs -> names.put(rs.getString("id"), rs.getString("name")));
+        }
+        return names;
     }
 
     public List<Option> options(boolean includeInactive) {

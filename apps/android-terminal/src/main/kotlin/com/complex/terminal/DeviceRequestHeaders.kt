@@ -1,9 +1,17 @@
 package com.complex.terminal
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.security.MessageDigest
 import java.util.UUID
+
+/**
+ * 第 856 条 856-R1：哪些请求带设备签名——登录、退出登录、绑定设备、登记签名公钥、核本人登录与权限不带（服务端同样免证明）。手机交还或已绑给别人后
+ * 本机凭证不再认，带了反而被当设备不符拒掉：既绑不回来，也撤不掉自己这条登录，还分不清是登录失效还是设备失效。
+ */
+fun carriesDeviceSignature(path: String): Boolean =
+  path !in setOf("/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/terminals/devices/bind", "/api/v1/access/effective-permissions") &&
+    !(path.startsWith("/api/v1/terminals/devices/") && path.endsWith("/signing-key"))
 
 /** 与后端 DeviceCredentialVerifier 使用同一份请求正文、路径与毫秒时间戳。 */
 fun deviceRequestHeaders(

@@ -1,11 +1,11 @@
 package com.complex.terminal
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import java.util.UUID
 
 class TerminalWorkflow(
-  private val api: TerminalApiClient,
+  internal val api: TerminalApiClient,
   private val store: InMemoryLocalStore,
   // 第十八批 BO 段第 261 条 261-B06-R1：按一次操作持有请求编号的登记表（在线核销、点酒下单；一体机下单、领取与券核销经界面传入同一张表）。
   val operationKeys: TerminalOperationKeys = TerminalOperationKeys(),
@@ -14,12 +14,14 @@ class TerminalWorkflow(
 
   fun login(username: String, password: String): TerminalSession {
     requireOnline()
-    val response = api.login(username, password)
+    // 第 856 条 856-R1：报本端类型，服务端按安卓终端保持登录；还没绑定的新手机按工作手机报。
+    val response = api.login(username, password, api.terminalType ?: WORK_PHONE)
     api.accessToken = response.accessToken
     val session = TerminalSession(
       accessToken = response.accessToken,
       staffId = response.user.id,
       username = response.user.username,
+      sessionId = response.sessionId,
     )
     store.saveSession(session)
     operationKeys.operator(response.user.id)
@@ -34,16 +36,58 @@ class TerminalWorkflow(
     return session
   }
 
+  /** 856-R1（操作员 2026-12-22「安卓设备只要不点退出，那么就一直保持登录状态。」）：重启后接着用本机保存的登录，没有返回 false。 */
+  fun resumeSession(): Boolean {
+    val saved = store.session ?: return false
+    api.accessToken = saved.accessToken
+    operationKeys.operator(saved.staffId)
+    return true
+  }
+
+  /** 856-R1：点「退出登录」——当场清掉本机的（设备绑定留着），再由 [run] 执行撤服务端这一条登录；撤不成（断网、设备已被收回）不影响本机退出。 */
+  fun logout(run: (() -> Unit) -> Unit = { it() }) {
+    val leaving = store.session
+    endSession()
+    leaving?.takeIf { it.sessionId.isNotBlank() }?.let { run { runCatching { api.asStaff(it.accessToken) { api.logout(it.sessionId) } } } }
+  }
+
+  private fun endSession() {
+    store.clearSensitiveData()
+    api.accessToken = null
+  }
+
+  /**
+   * 856-R1（「点了下班打卡，或者交还了工作手机，那么所有的他登录的设备就自动退出了」；后台停用、重置密码同样立即作废）：请求被拒时核一次常驻登录还在不在，
+   * 已作废就清掉本机登录并返回 true，由界面回登录页。交还后的手机只看得到「设备未绑定」，所以设备被拒也核；断网不算失效。
+   */
+  fun loginEndedBy(error: Throwable): Boolean {
+    val before = store.session ?: return false
+    if (error !is ApiException || (error.statusCode != 401 && apiDetailCode(error) != "DEVICE_CREDENTIAL_INVALID")) return false
+    val ended = (runCatching { api.effectivePermissions() }.exceptionOrNull() as? ApiException)?.statusCode == 401
+    if (!ended || store.session !== before) return false
+    endSession()
+    return true
+  }
+
+  /** 856-R1：工作手机确实没绑定（没绑过、已交还或被后台收回）而登录人有绑定权限，先进绑定页；绑给别人的手机不算没绑定。 */
+  fun needsDeviceBinding(): Boolean {
+    if ((api.terminalType ?: WORK_PHONE) != WORK_PHONE) return false
+    val unbound = api.terminalType == null || store.binding?.status != "bound" ||
+      (runCatching { api.staffAppFunctions() }.exceptionOrNull() as? ApiException)?.responseBody?.contains("device_not_bound") == true
+    return unbound && runCatching { "terminal.device.bind" in api.effectivePermissions().grants }.getOrDefault(false)
+  }
+
   fun bindDevice(request: BindDeviceRequest): DeviceBinding {
     requireOnline()
-    val effectiveRequest = request.withStableIdempotencyKey()
-    val binding = api.bindDevice(effectiveRequest)
+    // 856-R1：没给编号的每次绑定是一次新操作（没拿到结果再点沿用原编号）；改前按设备与点位固定，归还后同一人再领会返回上一次的结果、绑不上。
+    val binding = if (request.idempotencyKey.isNotBlank()) api.bindDevice(request)
+      else operationKeys.submit("device-bind", request, "device-bind") { key -> api.bindDevice(request.copy(idempotencyKey = key)) to api.lastReplayedNotice.get() }
     store.saveBinding(binding)
     store.addEvent(
       TerminalEvent(
         eventType = "terminal.device.bound.local",
         summary = "终端本地保存设备绑定",
-        payload = mapOf("deviceCode" to effectiveRequest.deviceId),
+        payload = mapOf("deviceCode" to request.deviceId),
         occurredAt = nowIso(),
       ),
     )
@@ -380,32 +424,36 @@ class TerminalWorkflow(
     if (amount <= 0) {
       // 复核修正（BSM:1064「……以该笔留款抵付的部分不重复收款、不重复确认收入。」）：留款抵完、剩余应收为 0 不建支付意图（服务端金额须大于 0），
       // 没有线上付款意向，取本次结账幂等键作 payment_id，由服务端「剩余应收≤0 即关单」分支结清。
-      return settleBarBill(bill.id, 0, channel, paymentId = stableIdempotencyKey("bar-settle", bill.id, "0"), memberPhone = memberPhone)
+      return settleBarBill(bill.id, 0, channel, paymentId = null, memberPhone = memberPhone)
     }
     val intent = createBarPaymentIntent(bill.id, amount, channel)
     return settleBarBill(bill.id, amount, channel, paymentId = intent.id, memberPhone = memberPhone)
   }
 
+  /**
+   * 1338-R1（BSM:1070 反结后「按更正后的账单重新收款」）：编号按一次操作取——反结后同一张账单按同样金额重收是另一次，不能回放第一次的结果；
+   * 没拿到结果的重试沿用原编号。[paymentId] 为空取本次编号。
+   */
   fun settleBarBill(
     billId: String,
     settlementAmountCent: Long,
     paymentChannel: String,
-    paymentId: String,
+    paymentId: String?,
     posTransactionNo: String? = null,
     memberPhone: String? = null,
   ): BarBillRecord {
     requireOnline()
-    val bill = api.settleBarBill(
-      billId,
-      BarBillSettleRequest(
-        idempotencyKey = stableIdempotencyKey("bar-settle", billId, settlementAmountCent.toString()),
-        paymentId = paymentId,
-        settlementAmountCent = settlementAmountCent,
-        paymentChannel = paymentChannel,
-        posTransactionNo = posTransactionNo,
-        memberPhone = memberPhone,
-      ),
+    val content = BarBillSettleRequest(
+      idempotencyKey = "",
+      paymentId = paymentId,
+      settlementAmountCent = settlementAmountCent,
+      paymentChannel = paymentChannel,
+      posTransactionNo = posTransactionNo,
+      memberPhone = memberPhone,
     )
+    val bill = operationKeys.submit("bar-settle", billId to content, "bar-settle") { key ->
+      api.settleBarBill(billId, content.copy(idempotencyKey = key, paymentId = paymentId ?: key)) to api.lastReplayedNotice.get()
+    }
     store.addEvent(
       TerminalEvent(
         eventType = "terminal.bar.bill.settled",
@@ -511,13 +559,6 @@ class TerminalWorkflow(
     check(networkOnline) { "terminal network is offline" }
   }
 
-  private fun BindDeviceRequest.withStableIdempotencyKey(): BindDeviceRequest =
-    if (idempotencyKey.isNotBlank()) {
-      this
-    } else {
-      copy(idempotencyKey = stableIdempotencyKey("bind", deviceId, boundSpaceId ?: bindingScope))
-    }
-
   private fun returnIdempotencyKey(deviceCode: String, reason: String?): String =
     stableIdempotencyKey(
       "return-unbind-compatible",
@@ -537,3 +578,5 @@ class TerminalWorkflow(
 
   private fun newClientTaskId(prefix: String): String = "$prefix-${UUID.randomUUID()}"
 }
+
+private const val WORK_PHONE = "staff_work_phone"

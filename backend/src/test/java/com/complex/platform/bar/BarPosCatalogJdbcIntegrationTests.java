@@ -93,7 +93,7 @@ class BarPosCatalogJdbcIntegrationTests {
         barRepository.saveProduct(newProduct("product_pos_1", "bar_pos_test2", "长岛冰茶"));
         barRepository.saveProduct(newProduct("product_pos_2", "bar_pos_test2", "无类商品"));
 
-        // 未分类时列到 categoryId=null 桶
+        // 1342-R1：不带分类＝「全部」标签，分没分类都列
         assertThat(catalog.listProductsByCategory(Optional.empty(), "bar_pos_test2", null))
                 .extracting(BarProductRecord::id).contains("product_pos_1", "product_pos_2");
 
@@ -101,9 +101,12 @@ class BarPosCatalogJdbcIntegrationTests {
 
         assertThat(catalog.listProductsByCategory(Optional.empty(), "bar_pos_test2", "barcat_pos_c"))
                 .extracting(BarProductRecord::id).containsExactly("product_pos_1");
-        // product_pos_1 已归类，未分类桶只剩 product_pos_2
         assertThat(catalog.listProductsByCategory(Optional.empty(), "bar_pos_test2", null))
-                .extracting(BarProductRecord::id).containsExactly("product_pos_2");
+                .extracting(BarProductRecord::id).containsExactlyInAnyOrder("product_pos_1", "product_pos_2");
+        // 下架（存档）的不上点单屏
+        jdbcTemplate.update("UPDATE bar_products SET archived_at = now() WHERE id = 'product_pos_2'");
+        assertThat(catalog.listProductsByCategory(Optional.empty(), "bar_pos_test2", null))
+                .extracting(BarProductRecord::id).containsExactly("product_pos_1");
 
         // 设图片
         catalog.updateProductImage("product_pos_1", "bar-images/abc.jpg", now);

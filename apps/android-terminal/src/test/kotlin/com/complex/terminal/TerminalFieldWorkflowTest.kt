@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -483,6 +483,30 @@ class TerminalFieldWorkflowTest {
     val key = Regex("\"idempotency_key\":\"([^\"]+)\"").find(settle)?.groupValues?.get(1)
     assertNotNull(key)
     assertTrue("\"payment_id\":\"$key\"" in settle)
+  }
+
+  @Test
+  fun settlingAReversedBillAgainIsANewSubmissionWhileARetryWithoutAResultIsNot() {
+    // 第 1338 条 1338-R1（PGM:303「同一个操作被重复提交，系统只认一次」；BSM:1070 反结后「按更正后的账单重新收款」）：
+    // 反结后同一张账单按同样金额重收是另一次操作，换新编号；没拿到结果的重试沿用原编号。
+    val settles = mutableListOf<String>()
+    val api = newApi { req ->
+      if (req.path.endsWith("/pay-intents")) {
+        okJson("""{"id":"intent-1","status":"created"}""")
+      } else {
+        settles += req.body
+        if (settles.size == 1) throw java.io.IOException("网络断开")
+        okJson("""{"id":"bill-1","payment_status":"paid","settlement_status":"settled"}""")
+      }
+    }
+    val workflow = TerminalWorkflow(api, storeWithSessionAndBinding())
+    val bill = BarBillRecord(id = "bill-1", payableAmountCent = 8000)
+
+    assertFailsWith<java.io.IOException> { workflow.settleBarBillByScan(bill, "wechat") }
+    repeat(2) { workflow.settleBarBillByScan(bill, "wechat") }
+
+    assertEquals(key(settles[0]), key(settles[1]), "没拿到结果的重试是同一次")
+    assertTrue(key(settles[2]) != key(settles[1]), "拿到结果后再收是新的一次")
   }
 
   @Test

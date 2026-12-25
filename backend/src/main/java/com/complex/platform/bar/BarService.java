@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -671,8 +671,12 @@ public class BarService {
                 BarReadOperation.LIST_TABLE_AVAILABILITY,
                 () -> {
                     Map<String, String> reserved = repository.listActiveReservedTableIds();
-                    return repository.listTables(listScope()).stream()
-                            .map(table -> new BarTableAvailabilityRecord(table.id(), table.barId(), table.tableCode(),
+                    List<BarTableRecord> tables = repository.listTables(listScope());
+                    // 第 1344 条 1344-R1（PGM:287）：平板选桌、一体机订台按名称显示酒吧。
+                    Map<String, String> bars = displayNames == null ? Map.of()
+                            : displayNames.merchantNames(tables.stream().map(BarTableRecord::barId).collect(Collectors.toSet()));
+                    return tables.stream()
+                            .map(table -> new BarTableAvailabilityRecord(table.id(), table.barId(), bars.get(table.barId()), table.tableCode(),
                                     table.tableName(), table.tableType(), table.capacity(), table.minConsumptionCent(),
                                     table.status(), reserved.containsKey(table.id()), reserved.get(table.id())))
                             .toList();

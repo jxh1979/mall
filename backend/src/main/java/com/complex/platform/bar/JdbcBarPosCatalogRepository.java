@@ -182,15 +182,13 @@ class JdbcBarPosCatalogRepository {
         return count == null ? 0L : count;
     }
 
-    /** 按分类列某吧台 SKU（供 POS 拉菜单）。categoryId 空=列未分类商品。存档/待删商品不上菜单。 */
+    /** 按分类列某吧台 SKU（供 POS 拉菜单）。categoryId 空=不分类全列（POS「全部」标签，1342-R1）。存档/待删商品不上菜单。 */
     List<BarProductRecord> listProductsByCategory(Optional<String> merchantScope, String barId, String categoryId) {
         StringBuilder sql = new StringBuilder(
                 "SELECT * FROM bar_products WHERE bar_id = :bar_id"
                 + " AND archived_at IS NULL AND delete_status <> 'approved'");
         MapSqlParameterSource p = new MapSqlParameterSource().addValue("bar_id", barId);
-        if (categoryId == null || categoryId.isBlank()) {
-            sql.append(" AND category_id IS NULL");
-        } else {
+        if (categoryId != null && !categoryId.isBlank()) {
             sql.append(" AND category_id = :category_id");
             p.addValue("category_id", categoryId);
         }

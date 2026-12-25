@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,5 +32,18 @@ class ApiErrorTextTest {
       assertEquals(expected, text)
       assertNoLetters(text)
     }
+  }
+
+  /** 第 1292 条 1292-R1：登录失败的四种原因照显服务端的中文说明，不一律说成「请重新登录」；会话失效照旧。 */
+  @Test
+  fun signInFailuresKeepTheServerReason() {
+    fun login(code: String, message: String) = shown(401, """{"code":"UNAUTHORIZED","detail_code":"$code","message":"$message"}""")
+
+    assertEquals(
+      listOf("用户名或密码不正确（401）", "登录失败次数过多，请 15 分钟后再试（401）", "账号已停用（401）", "短信验证码不正确或已过期（401）", "请重新登录（401）", "请重新登录（401）"),
+      listOf(login("INVALID_CREDENTIALS", "用户名或密码不正确"), login("ACCOUNT_LOCKED", "登录失败次数过多，请 15 分钟后再试"),
+        login("USER_NOT_ACTIVE", "账号已停用"), login("CUSTOMER_OTP_INVALID", "短信验证码不正确或已过期"),
+        login("UNAUTHENTICATED", "请先登录"), login("INVALID_CREDENTIALS", "")),
+    )
   }
 }

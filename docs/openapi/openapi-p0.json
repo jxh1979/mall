@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V2.20",
+    "version": "V2.21",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -4815,7 +4815,7 @@
         ],
         "operationId": "login",
         "summary": "员工或商户员工登录",
-        "description": "第 23 条 23-R1（第十八批裁决 6）：网页登录（请求体不带 device_id）成功时另下发 Set-Cookie complex_device_no——浏览器设备编号（WB＋12 位），HttpOnly、SameSite=Strict、Path=/、Max-Age 400 天；Cookie 里的编号已在后台登记的沿用并续期，没有或未登记的发新号并登记；退出登录不清此 Cookie。请求体带 device_id、或请求头 X-Terminal-Type 报员工工作手机、员工私人手机、平板、一体机（设备绑定型终端）的设备端登录不下发、不登记。导出密码与页面暗纹用这个编号。第 25 条 25-R1：terminal_type=merchant_app 只接受商户账号登录，否则 403 MERCHANT_APP_ACCOUNT_REQUIRED（商户手机应用只接受商户账号）。第 25 条 25-R2：terminal_type=merchant_app 的登录不下发 complex_device_no Cookie；请求体 device_id 为本 App 上次拿到的设备编号，已登记的沿用，没有或未登记的发新号并在登录成功后登记；响应 device_id 返回本次会话设备编号（第十八批裁决 19）。 第十八批 FJ 段第 851、852、864 条：login_name 员工填档案登记的手机号或账号编号，其他账号填登录名；号码没登记、员工已离职与密码错都返回 401 INVALID_CREDENTIALS，账号、员工状态或凭证已停用 401 USER_NOT_ACTIVE。同一账号连续输错 5 次锁 15 分钟，锁定期间新登录 401 ACCOUNT_LOCKED（密码对也不放行），已登录的会话与续登录不受影响；锁满时长后失败次数从头数，登录成功、改密或重置密码后也清零。同一外网地址每分钟最多 30000 次（与客人手机号登录、取登录验证码、员工自助注册合计），超过 429 RATE_LIMITED。",
+        "description": "第 23 条 23-R1（第十八批裁决 6）：网页登录（请求体不带 device_id）成功时另下发 Set-Cookie complex_device_no——浏览器设备编号（WB＋12 位），HttpOnly、SameSite=Strict、Path=/、Max-Age 400 天；Cookie 里的编号已在后台登记的沿用并续期，没有或未登记的发新号并登记；退出登录不清此 Cookie。请求体带 device_id、或请求头 X-Terminal-Type 报员工工作手机、员工私人手机、平板、一体机（设备绑定型终端）的设备端登录不下发、不登记。导出密码与页面暗纹用这个编号。第 25 条 25-R1：terminal_type=merchant_app 只接受商户账号登录，否则 403 MERCHANT_APP_ACCOUNT_REQUIRED（商户手机应用只接受商户账号）。第 25 条 25-R2：terminal_type=merchant_app 的登录不下发 complex_device_no Cookie；请求体 device_id 为本 App 上次拿到的设备编号，已登记的沿用，没有或未登记的发新号并在登录成功后登记；响应 device_id 返回本次会话设备编号（第十八批裁决 19）。 第十八批 FJ 段第 851、852、864 条：login_name 员工填档案登记的手机号或账号编号，其他账号填登录名；号码没登记、员工已离职与密码错都返回 401 INVALID_CREDENTIALS，账号、员工状态或凭证已停用 401 USER_NOT_ACTIVE。同一账号连续输错 5 次锁 15 分钟，锁定期间新登录 401 ACCOUNT_LOCKED（密码对也不放行），已登录的会话与续登录不受影响；锁满时长后失败次数从头数，登录成功、改密或重置密码后也清零。同一外网地址每分钟最多 30000 次（与客人手机号登录、取登录验证码、员工自助注册合计），超过 429 RATE_LIMITED。 第 856 条 856-R1（操作员 2026-12-22「安卓设备只要不点退出，那么就一直保持登录状态。」）：请求体 terminal_type 报 staff_work_phone、staff_private_phone、tablet、kiosk 的登录不随时长失效，续登录后也一样；点退出登录、归还工作手机（见 returnTerminalDevice）、停用、重置密码或后台撤销登录后立即失效。其余登录（含一体机上授权员工临时登录，不报 terminal_type）照旧按配置时长失效。",
         "security": [],
         "x-permission": "public",
         "x-data-scope": "none",
@@ -4826,7 +4826,8 @@
           "staff_work_phone",
           "tablet",
           "kiosk",
-          "dealer_portal"
+          "dealer_portal",
+          "staff_private_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "auth.login.succeeded",
@@ -5271,6 +5272,7 @@
         ],
         "operationId": "logout",
         "summary": "退出登录",
+        "description": "只撤请求所带令牌自己那一条登录，本人在别的设备上的登录不受影响。第 856 条 856-R1：安卓设备退出登录同登录一样不要求设备签名——手机已交还或已绑给别人的，也撤得掉自己这一条；退出登录不解除设备绑定。",
         "x-permission": "authenticated",
         "x-data-scope": "current-session",
         "x-terminal-allowed": [
@@ -5280,7 +5282,8 @@
           "staff_work_phone",
           "tablet",
           "kiosk",
-          "dealer_portal"
+          "dealer_portal",
+          "staff_private_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "auth.logout",
@@ -5635,7 +5638,9 @@
         "x-permission": "bar.order.view",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
-          "web"
+          "web",
+          "tablet",
+          "staff_work_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "bar.order.viewed",
@@ -5652,7 +5657,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "用于查询酒吧订单。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 T 段第 157 条 157-R2：每单另带 table_type（台位类型，vip＝包厢，只有包厢能挂起）、suspension_status（挂起状态英码 hanging_unpaid/settled/cancel_pending_approval/cancelled/pending_refund/bad_debt_processing/written_off_closed，未挂起为空）与 suspension_amount_cent（挂起金额，分；未挂起为空）。第十八批 T 段第 157 条 157-R3：另带 suspension（本单挂起记录全文，未挂起为空；确认坏账后带 bad_debt_reason、bad_debt_confirmed_by、bad_debt_confirmed_at、unpaid_price_cent、inventory_cost_cent、compensation_lines〔每项 order_item_id、responsible_user_id（空＝门店损耗）、cost_cent〕，核销结案后带 written_off_by、written_off_at）。第十八批 T 段第 157 条 157-R6：suspension 另带取消申请与经理审批 cancel_item_ids、cancel_reason、cancel_reason_code、cancel_evidence_attachment_ids、cancel_requested_by、cancel_requested_at、cancel_decided_by、cancel_decided_at、cancel_decision_reason，取消后迟到到账带 refund_ar_ap_item_id（原路退款应付台账项）。第十八批 T 段第 157 条 157-R5：另带 unpaid_close_escalated_at（本单账单或挂起改指的主单关台未付清待办的升级时间，未升级为空；已升级的，被升级的店长与此刻在班的夜班值班经理也可确认坏账）。18T 复核修复⑤（照 142-R3 班次列表）：非平台管理员、无商户号的项目侧账号（如项目财务）按 bar.order.view 可触及的项目列订单，与挂起订单风险看板的项目口径一致；商户账号只看本商户、平台管理员看全部，读法不改。第十八批 AU 段第 282 条 282-R1：bills[] 每张账单摘要另带 payable_amount_cent（应付，分）、paid_amount_cent（已付，分）、tip_amount_cent（小费，分）。第十八批 AU 段第 283 条 283-R1：另带 min_spend_gap_cent（未结账单的低消差额，分；与结账闸同一算法：有开台会话按台组阈值减累计进度，无会话按台位低消减本账单消费与补足，无台位为 0；合过单的主单是合进来各桌差额的合计，同一台组几张账单只算一次（第十八批 GG 段第 1167 条）；0＝已达标；已结账单仅在所在开台会话仍开台且有差额时带差额（第十八批 AY 段第 342 条 342-R1，补足另开补足账单收取，见 adjustBarBill），否则为空；已合并、作废的账单为空）。第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限看全部酒吧订单（不走项目侧分支，不按商户、项目范围）。第十八批 CO 段第 372 条第 4 段 372-S4-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内下单的订单，发生时间取下单时刻 created_at，total 同口径；每单带出的账单摘要、明细与挂起记录随订单列出，不另按时段筛。 第十八批 GE 段第 1106 条：bills[] 每张账单的 commission_rate_bp、commission_amount_cent 只算本桌自己的提成；合到别桌收款的，显示在自己那张原账单上。"
+        "description": "用于查询酒吧订单。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 T 段第 157 条 157-R2：每单另带 table_type（台位类型，vip＝包厢，只有包厢能挂起）、suspension_status（挂起状态英码 hanging_unpaid/settled/cancel_pending_approval/cancelled/pending_refund/bad_debt_processing/written_off_closed，未挂起为空）与 suspension_amount_cent（挂起金额，分；未挂起为空）。第十八批 T 段第 157 条 157-R3：另带 suspension（本单挂起记录全文，未挂起为空；确认坏账后带 bad_debt_reason、bad_debt_confirmed_by、bad_debt_confirmed_at、unpaid_price_cent、inventory_cost_cent、compensation_lines〔每项 order_item_id、responsible_user_id（空＝门店损耗）、cost_cent〕，核销结案后带 written_off_by、written_off_at）。第十八批 T 段第 157 条 157-R6：suspension 另带取消申请与经理审批 cancel_item_ids、cancel_reason、cancel_reason_code、cancel_evidence_attachment_ids、cancel_requested_by、cancel_requested_at、cancel_decided_by、cancel_decided_at、cancel_decision_reason，取消后迟到到账带 refund_ar_ap_item_id（原路退款应付台账项）。第十八批 T 段第 157 条 157-R5：另带 unpaid_close_escalated_at（本单账单或挂起改指的主单关台未付清待办的升级时间，未升级为空；已升级的，被升级的店长与此刻在班的夜班值班经理也可确认坏账）。18T 复核修复⑤（照 142-R3 班次列表）：非平台管理员、无商户号的项目侧账号（如项目财务）按 bar.order.view 可触及的项目列订单，与挂起订单风险看板的项目口径一致；商户账号只看本商户、平台管理员看全部，读法不改。第十八批 AU 段第 282 条 282-R1：bills[] 每张账单摘要另带 payable_amount_cent（应付，分）、paid_amount_cent（已付，分）、tip_amount_cent（小费，分）。第十八批 AU 段第 283 条 283-R1：另带 min_spend_gap_cent（未结账单的低消差额，分；与结账闸同一算法：有开台会话按台组阈值减累计进度，无会话按台位低消减本账单消费与补足，无台位为 0；合过单的主单是合进来各桌差额的合计，同一台组几张账单只算一次（第十八批 GG 段第 1167 条）；0＝已达标；已结账单仅在所在开台会话仍开台且有差额时带差额（第十八批 AY 段第 342 条 342-R1，补足另开补足账单收取，见 adjustBarBill），否则为空；已合并、作废的账单为空）。第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限看全部酒吧订单（不走项目侧分支，不按商户、项目范围）。第十八批 CO 段第 372 条第 4 段 372-S4-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内下单的订单，发生时间取下单时刻 created_at，total 同口径；每单带出的账单摘要、明细与挂起记录随订单列出，不另按时段筛。 第十八批 GE 段第 1106 条：bills[] 每张账单的 commission_rate_bp、commission_amount_cent 只算本桌自己的提成；合到别桌收款的，显示在自己那张原账单上。 第 1338 条 1338-R1（BSM:959「按这一桌整单结账」）：平板与工作手机结账时用它列本桌没结清的单。"
       }
     },
     "/api/v1/bar/orders/{order_id}/bill": {
@@ -24459,7 +24464,8 @@
         "x-terminal-allowed": [
           "staff_work_phone",
           "staff_private_phone",
-          "tablet"
+          "tablet",
+          "kiosk"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
@@ -24766,7 +24772,7 @@
         ],
         "operationId": "returnTerminalDevice",
         "summary": "归还终端设备",
-        "description": "用于归还终端设备。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第 96 条 96-R2（第十八批裁决 23「停岗离职转待归还」）：在用或待归还的设备可归还；待归还的工作手机由设备管理员在后台收回办理，不要求本人收尾检查确认、不形成下班记录，归还后回待领用。",
+        "description": "用于归还终端设备。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第 96 条 96-R2（第十八批裁决 23「停岗离职转待归还」）：在用或待归还的设备可归还；待归还的工作手机由设备管理员在后台收回办理，不要求本人收尾检查确认、不形成下班记录，归还后回待领用。第 856 条 856-R1（操作员 2026-12-22「如果工作人员点了下班打卡，或者交还了工作手机，那么所有的他登录的设备就自动退出了。」）：归还在用的工作手机（同一笔记下班打卡）时，同时撤销持有人在所有设备上的登录；待归还手机的后台收回与故障换机（swapStaffWorkPhone）不撤。",
         "x-permission": "terminal.device.bind",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -24848,7 +24854,7 @@
         ],
         "operationId": "getKioskConfig",
         "summary": "一体机配置，含售票型与非售票型模式",
-        "description": "第十八批 N 段第 120 条 120-R1：一体机凭绑定时签发的设备令牌（X-Device-Token）读本机配置，按设备台账返回 kiosk_mode（绑定时选的一体机模式，ticketing 售票型、service 服务型）、ticketing_enabled（售票型一体机且后台有为本机开启的售票开关行才为真，没有本机的开关行即关，PGM:742）、bound_scope（绑定点位）、merchant_id（后台设备台账页设置的所属商户，未设置为空）。",
+        "description": "第十八批 N 段第 120 条 120-R1：一体机凭绑定时签发的设备令牌（X-Device-Token）读本机配置，按设备台账返回 kiosk_mode（绑定时选的一体机模式，ticketing 售票型、service 服务型）、ticketing_enabled（售票型一体机且后台有为本机开启的售票开关行才为真，没有本机的开关行即关，PGM:742）、bound_scope（绑定点位）、merchant_id（后台设备台账页设置的所属商户，未设置为空）。第 1344 条 1344-R1（PGM:287）：另返回 merchant_name（所属商户名称，未设置所属商户的为空）。",
         "security": [
           {
             "DeviceCredential": []
@@ -28506,7 +28512,7 @@
         ],
         "operationId": "reverseTicketVerification",
         "summary": "核销冲正",
-        "description": "对已成功核销记录做冲正：回滚 used_times、原记录置 reversed、新建 reversed 记录可追溯。reason 必填，权限 ticket.verify.reverse。 原记录有待主管处置的核销异常时 409 VERIFICATION_ANOMALY_OPEN（须走主管处置出口）。 第十八批 X 段第 196 条 196-R1：result_reason 为 session_reentry（同场次再入场）或 day_replay（游乐当天重放）的放行记录，冲正时照常置 reversed 并新建 reversed 记录，但不回补次数、不发核销冲正事件。第十八批 BR 段第 357 条 357-R2（BSM:1671「历史不得手改」）：冲正已记游乐域内结算行（kind=settled）的游乐入场，同一事务另记一行金额取反的冲减行（kind=reversed，项目、商户、付款方、价格版本照抄原行，营业日取冲正时刻所在营业日），原行不改；冲减所在营业月晚于原行营业月的，月结时另挂追收应收（台账来源 amusement_domain_settlement）。第十八批 DH 段第 395 条 E1P-R6：已执行的内部结算价追溯差额同步冲回。 第十八批 GY 段第 1240 条 1240-R1（BSM:778「必须在同一场次内核销」）：冲正后这张票（同单凑够人数按多人票价买的，看整单几张）一次有效核销都没有的，放开首场次，客人可以换一个场次再来；多人票和凑够人数按多人票价买的几张，有份额已按到期未核销归集入账的不放开，单人票照放；首次使用时刻不变，这张票仍算已开始核销，照旧不能办普通退款（BSM:804「门票或权益一经开始核销（含部分核销）即不可退款」）。",
+        "description": "对已成功核销记录做冲正：回滚 used_times、原记录置 reversed、新建 reversed 记录可追溯。reason 必填，权限 ticket.verify.reverse。 原记录有待主管处置的核销异常时 409 VERIFICATION_ANOMALY_OPEN（须走主管处置出口）。 第十八批 X 段第 196 条 196-R1：result_reason 为 session_reentry（同场次再入场）或 day_replay（游乐当天重放）的放行记录，冲正时照常置 reversed 并新建 reversed 记录，但不回补次数、不发核销冲正事件。第十八批 BR 段第 357 条 357-R2（BSM:1671「历史不得手改」）：冲正已记游乐域内结算行（kind=settled）的游乐入场，同一事务另记一行金额取反的冲减行（kind=reversed，项目、商户、付款方、价格版本照抄原行，营业日取冲正时刻所在营业日），原行不改；冲减所在营业月晚于原行营业月的，月结时另挂追收应收（台账来源 amusement_domain_settlement）。第十八批 DH 段第 395 条 E1P-R6：已执行的内部结算价追溯差额同步冲回。 第十八批 GY 段第 1240 条 1240-R1（BSM:778「必须在同一场次内核销」）：冲正后这张票（同单凑够人数按多人票价买的，看整单几张）一次有效核销都没有的，放开首场次，客人可以换一个场次再来；多人票和凑够人数按多人票价买的几张，有份额已按到期未核销归集入账的不放开，单人票照放；首次使用时刻不变，这张票仍算已开始核销，照旧不能办普通退款（BSM:804「门票或权益一经开始核销（含部分核销）即不可退款」）。 第 1339 条 1339-R1：路径里的 id 填核销记录内部编号或核销号（verification_no，检票屏幕上显示的那个）都可以，先按内部编号找、再按核销号找。查无此号 404 VERIFICATION_NOT_FOUND；别家商户的 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的人，冲正权限碰不到该订单所在综合体的 403 FORBIDDEN。这三种都在合同准入闸之前判，不建复核单，照记 ticket.verification_reverse_failed，business_id 记所填的号；要主管复核的，复核单记内部编号，批准后再填同一个号即可冲正。",
         "x-permission": "ticket.verify.reverse",
         "x-data-scope": "project-point",
         "x-terminal-allowed": [
@@ -28520,7 +28526,7 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Id",
-            "description": "Resource id path parameter."
+            "description": "核销记录内部编号或核销号（verification_no）。"
           }
         ],
         "requestBody": {
@@ -29718,12 +29724,16 @@
         ],
         "operationId": "getEffectivePermissions",
         "summary": "查询当前账号有效权限集",
-        "description": "返回当前登录账号的有效权限集（四源合并、DENY 优先、剔除未生效/已过期项；grants 已预扣 denies，denies 单列供展示）。仅需已登录，scope 安全；只读不消费单次授权。前端按 DENY 优先 + wildcard + fail-safe 渲染入口显隐，与后端 requirePermission 同口径。",
+        "description": "返回当前登录账号的有效权限集（四源合并、DENY 优先、剔除未生效/已过期项；grants 已预扣 denies，denies 单列供展示）。仅需已登录，scope 安全；只读不消费单次授权。前端按 DENY 优先 + wildcard + fail-safe 渲染入口显隐，与后端 requirePermission 同口径。 第 856 条 856-R1：安卓终端用它核本机登录还有没有效、登录人有没有绑定设备的权限，调用时不报终端类型、不带设备签名。",
         "x-permission": "authenticated",
         "x-data-scope": "self",
         "x-terminal-allowed": [
           "web",
-          "mobile_admin"
+          "mobile_admin",
+          "staff_work_phone",
+          "staff_private_phone",
+          "tablet",
+          "kiosk"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
@@ -40484,7 +40494,9 @@
         "x-permission": "bar.table_session.view",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
-          "web"
+          "web",
+          "tablet",
+          "staff_work_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "bar.table_session.list",
@@ -40513,7 +40525,8 @@
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
           "web",
-          "tablet"
+          "tablet",
+          "staff_work_phone"
         ],
         "x-idempotency-required": true,
         "x-audit-event-success": "bar.table_session.create",
@@ -62604,7 +62617,7 @@
         ],
         "operationId": "listBarTableAvailability",
         "summary": "酒吧空位视图(员工代订用)",
-        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
+        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。 第 1344 条 1344-R1（PGM:287）：每行另带 bar_name（台位所属酒吧名称，可为空）。",
         "x-permission": "bar.reservation.create",
         "x-data-scope": "project-merchant-space",
         "x-terminal-allowed": [
@@ -63206,7 +63219,7 @@
         ],
         "operationId": "listMyStaffShifts",
         "summary": "我的班次与点位(员工手机)",
-        "description": "返回本人在经营主体配置的可见天数内已发布排班，出厂包含今天在内七天。",
+        "description": "返回本人在经营主体配置的可见天数内已发布排班，出厂包含今天在内七天。第 1344 条 1344-R1（PGM:287）：每行另带 point_space_names（各点位名称，与 point_space_ids 同序，查不到的为空）与 night_duty_project_name（夜班值班所在综合体名称，可为空）。",
         "x-permission": "staff.shift.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -66433,7 +66446,8 @@
         "x-terminal-allowed": [
           "web",
           "tablet",
-          "kiosk"
+          "kiosk",
+          "staff_work_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
@@ -66804,13 +66818,14 @@
         ],
         "operationId": "listBarProductsByCategory",
         "summary": "按分类查询酒吧商品",
-        "description": "图形化点单 POS 拉菜单（按 bar_id + category_id 归组，category_id 空=未分类商品）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
+        "description": "图形化点单 POS 拉菜单（按 bar_id + category_id 归组，category_id 空=不分类，返回该酒吧全部未存档、未删除的商品（第 1342 条 1342-R1），沽清的照列）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 GY 段第 1223 条 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：持授权 U 盘密钥的最高权限本人看全部酒吧的，不按商户范围；其他人照旧按当前商户范围。 第十八批 HA 段（第十八批裁决 71）：最高权限看全部商户，不再 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户、平台管理员看全部、其余不挂商户的账号 403 MERCHANT_SCOPE_REQUIRED，都照旧。",
         "x-permission": "bar.product.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
           "web",
           "tablet",
-          "kiosk"
+          "kiosk",
+          "staff_work_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
@@ -67116,7 +67131,8 @@
         "x-terminal-allowed": [
           "web",
           "tablet",
-          "kiosk"
+          "kiosk",
+          "staff_work_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
@@ -67506,7 +67522,8 @@
         "x-auth-context": "staff-token",
         "x-terminal-allowed": [
           "tablet",
-          "kiosk"
+          "kiosk",
+          "staff_work_phone"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
@@ -77889,7 +77906,7 @@
         ],
         "operationId": "previewVoucherRedemption",
         "summary": "按客人出示的券码查券（只读：不改券状态、不落惰性过期、不消费码、不动库存与预占）",
-        "description": "第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 985 行「扫码查看客人当前可领取的赠饮、礼物、积分兑换权益和领取状态。」）：工作手机与一体机（112-R2）核销或领取前按码查券。定位与越权同 redeemVoucher——code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人，否则 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码 409 VOUCHER_DYNAMIC_CODE_REQUIRED，不存在 404 VOUCHER_NOT_FOUND，他商户的券 403 CROSS_MERCHANT_FORBIDDEN。返回券名、券种、件数（店内实物券每张件数，即核销须逐件扫的物品码个数；其他券为空）、状态（到期未落库的按 expired 折算）、到期时间与不可核销原因（为空即可核销）。查券不扣单次授权（M723 操作员 2026-10-03）。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，在此查券 409 VOUCHER_PARKING_ONLY。",
+        "description": "第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 985 行「扫码查看客人当前可领取的赠饮、礼物、积分兑换权益和领取状态。」）：工作手机与一体机（112-R2）核销或领取前按码查券。定位与越权同 redeemVoucher——code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人，否则 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码 409 VOUCHER_DYNAMIC_CODE_REQUIRED，不存在 404 VOUCHER_NOT_FOUND，他商户的券 403 CROSS_MERCHANT_FORBIDDEN。返回券名、券种、件数（店内实物券每张件数，即核销须逐件扫的物品码个数；其他券为空）、状态（到期未落库的按 expired 折算）、到期时间与不可核销原因（为空即可核销）。查券不扣单次授权（M723 操作员 2026-10-03）。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，在此查券 409 VOUCHER_PARKING_ONLY。第 1343 条 1343-R1：酒吧商户的折扣券只能在酒吧账单结账时抵扣，查券照样返回 200，block_reason 为 VOUCHER_REQUIRES_BILL，与 redeemVoucher 单独核销它的拒绝码一致；餐饮、零售商户的折扣券和其他券不变。",
         "x-auth-context": "staff-token",
         "x-permission": "customer.voucher.redeem",
         "x-data-scope": "merchant",
@@ -108987,7 +109004,8 @@
               "merchant_app",
               "staff_work_phone",
               "tablet",
-              "kiosk"
+              "kiosk",
+              "staff_private_phone"
             ],
             "maxLength": 64
           }
@@ -128899,7 +128917,7 @@
             "type": "string",
             "nullable": true,
             "maxLength": 64,
-            "description": "不可核销原因，同核销拒绝码（VOUCHER_ALREADY_REDEEMED、VOUCHER_REVOKED、VOUCHER_EXPIRED、VOUCHER_NOT_REDEEMABLE）；为空即可核销。"
+            "description": "不可核销原因，同核销拒绝码（VOUCHER_ALREADY_REDEEMED、VOUCHER_REVOKED、VOUCHER_EXPIRED、VOUCHER_NOT_REDEEMABLE、VOUCHER_REQUIRES_BILL〔酒吧商户的折扣券只能在酒吧账单结账时抵扣〕）；为空即可核销。"
           }
         }
       },
@@ -134299,6 +134317,23 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "point_space_names": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "各点位名称，与 point_space_ids 同序，查不到的为空；只有 listMyStaffShifts 返回（第 1344 条 1344-R1）。"
+          },
+          "night_duty_project_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "夜班值班所在综合体名称；只有 listMyStaffShifts 返回（第 1344 条 1344-R1）。"
           }
         },
         "required": [

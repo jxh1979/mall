@@ -1,9 +1,10 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AccessRepository;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -56,12 +57,13 @@ public class StaffWorkPhoneAttendanceService {
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
     private final ObjectMapper json;
+    private final SessionIssuer sessions;
 
     public StaffWorkPhoneAttendanceService(JdbcStaffRepository staff, TerminalDeviceRepository devices,
             NamedParameterJdbcTemplate jdbc, AuthorizationService auth, AccessRepository access,
-            IdempotencyService idempotency, AuditEventService audit, ObjectMapper json) {
+            IdempotencyService idempotency, AuditEventService audit, ObjectMapper json, SessionIssuer sessions) {
         this.staff=staff; this.devices=devices; this.jdbc=jdbc; this.auth=auth; this.access=access;
-        this.idempotency=idempotency; this.audit=audit; this.json=json;
+        this.idempotency=idempotency; this.audit=audit; this.json=json; this.sessions=sessions;
     }
 
     @Transactional
@@ -309,6 +311,8 @@ public class StaffWorkPhoneAttendanceService {
             String judgement=shift==null?"no_shift":at.isBefore(shift.endAt())?"early_leave":"normal";
             staff.saveAttendance(new StaffAttendanceRecord(checkoutId,context.userId(),"check_out",at,"device_return",
                     null,device.boundSpaceId(),device.deviceId(),context.shiftId(),judgement,Instant.now()));
+            // 第 856 条 856-R1（操作员 2026-12-22「如果工作人员点了下班打卡，或者交还了工作手机，那么所有的他登录的设备就自动退出了。」）；故障换机不是下班，不退出。
+            sessions.revokeUserSessions(context.userId());
         }
         jdbc.update("UPDATE staff_work_phone_contexts SET closed_at=:at,close_reason=:reason,checkout_attendance_id=:checkout WHERE id=:id AND closed_at IS NULL",
                 new MapSqlParameterSource().addValue("at",ts(at)).addValue("reason",swap?"fault_swap":"shift_end").addValue("id",context.id()).addValue("checkout",checkoutId));

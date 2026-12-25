@@ -1,6 +1,6 @@
 package com.complex.platform.auth;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -470,8 +470,8 @@ public class ProductionAuthService implements SessionIssuer {
                 refreshToken,
                 blankToDefault(deviceId, "unknown"),
                 blankToDefault(terminalType, "web"),
-                now.plus(accessTokenTtl),
-                now.plus(refreshTokenTtl),
+                now.plus(AuthService.sessionTtl(terminalType, accessTokenTtl)),
+                now.plus(AuthService.sessionTtl(terminalType, refreshTokenTtl)),
                 now
         );
         jdbcTemplate.update("""
@@ -490,8 +490,8 @@ public class ProductionAuthService implements SessionIssuer {
     private SessionRecord rotateSessionTokens(SessionWithUser session, Instant now) {
         String accessToken = newToken("p0_prod_access_");
         String refreshToken = newToken("p0_prod_refresh_");
-        Instant accessExpiresAt = now.plus(accessTokenTtl);
-        Instant refreshExpiresAt = now.plus(refreshTokenTtl);
+        Instant accessExpiresAt = now.plus(AuthService.sessionTtl(session.terminalType(), accessTokenTtl));
+        Instant refreshExpiresAt = now.plus(AuthService.sessionTtl(session.terminalType(), refreshTokenTtl));
         int updated = jdbcTemplate.update("""
                 UPDATE auth_sessions
                    SET access_token_hash = :access_token_hash,

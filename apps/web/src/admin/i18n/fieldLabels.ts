@@ -1,4 +1,4 @@
-// 文件版本：V1.39
+// 文件版本：V1.40
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3614,6 +3614,9 @@ export const FIELD_LABELS: Record<string, string> = {
   due: "是否到期提醒",
   active_days: "已启用天数",
   verify_code: "核验凭证",
+  shift: "班次",
+  point_space_names: "点位名称",
+  night_duty_project_name: "夜班值班项目名称",
 };
 
 // 结果对象里页面自定的取值（action 动作码、status 状态码）→ 中文；STATUS_LABELS 已有的码不重复列。

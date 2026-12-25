@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -617,7 +617,7 @@ public class TicketingController {
     ) {
         authorizationService.requirePermission("ticket.verify.reverse");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
-        return ApiResponse.ok(service.reverseVerification(id, request, resolveReversedBy()));
+        return ApiResponse.ok(service.reverseVerification(service.verificationToReverse(id), request, resolveReversedBy()));
     }
 
     // TK-14：已成功扣次的核销提起异常复核（现场核销同权限），主管再二选一处置。

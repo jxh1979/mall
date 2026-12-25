@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -74,7 +74,9 @@ class KioskConfigJdbcTests {
                 .andExpect(jsonPath("$.data.kiosk_mode").value("ticketing"))
                 .andExpect(jsonPath("$.data.ticketing_enabled").value(false))
                 .andExpect(jsonPath("$.data.bound_scope").value(point))
-                .andExpect(jsonPath("$.data.merchant_id").value(bar));
+                .andExpect(jsonPath("$.data.merchant_id").value(bar))
+                // 第 1344 条 1344-R1（PGM:287）：一体机首页写所属商户的名称，不写编号。
+                .andExpect(jsonPath("$.data.merchant_name").value("一体机酒吧"));
 
         enableTicketing(ticketing);
         config(ticketing, token)

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -104,6 +104,31 @@ class StaffShiftPointOptionsJdbcIntegrationTests {
         RequestPostProcessor supervisor = new StaffRequestFixture(jdbc).staff("usr_b84pt_ia_" + s, "staff", projectP, barA, "staff.shift.manage");
         assertThat(names(supervisor, "?include_inactive=true")).containsExactlyInAnyOrder("卡座-01" + s, "卡座-02" + s);
         assertThat(names(admin, "?include_inactive=true")).contains("卡座-02" + s);
+    }
+
+    // ⑥第 1344 条 1344-R1（PGM:287）：手机「我的排班」写点位名称与夜班值班所在综合体名称，不写编号；已停用的空间照样取得到名称。
+    @Test
+    void myShiftsCarryPointAndNightDutyProjectNames() throws Exception {
+        String user = "排班本人" + s;
+        RequestPostProcessor me = new StaffRequestFixture(jdbc).staff(user, "staff", projectP, null, "staff.shift.view");
+        jdbc.update("""
+                INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, company_id,
+                        registration_status, status, employment_status, created_at, updated_at)
+                VALUES (?, ?, NULL, ?, '排班本人', ?, 'approved', 'active', 'employed', now(), now())
+                """, "排班档案" + s, projectP, user, projectP);
+        String closed = jdbc.queryForObject("SELECT id FROM spaces WHERE space_name = ?", String.class, "卡座-02" + s);
+        String open = jdbc.queryForObject("SELECT id FROM spaces WHERE space_name = ?", String.class, "卡座-01" + s);
+        jdbc.update("""
+                INSERT INTO staff_shift_schedules (id, user_id, work_date, start_at, end_at, point_space_ids, project_id, night_duty_project_id, created_at, updated_at)
+                VALUES (?, ?, ?, now(), now() + interval '8 hours', to_jsonb(ARRAY[?, ?]), ?, ?, now(), now())
+                """, "排班" + s, user, java.sql.Date.valueOf(java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID)), closed, open, projectP, projectP);
+
+        String content = mockMvc.perform(get("/api/v1/staff/shifts/mine").with(me)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JsonPath.<List<String>>read(content, "$.data.items[*].id")).containsExactly("排班" + s);
+        assertThat(JsonPath.<List<String>>read(content, "$.data.items[*].point_space_ids[*]")).containsExactly(closed, open);
+        assertThat(JsonPath.<List<String>>read(content, "$.data.items[*].point_space_names[*]")).containsExactly("卡座-02" + s, "卡座-01" + s);
+        assertThat(JsonPath.<List<String>>read(content, "$.data.items[*].night_duty_project_name")).containsExactly("排班点位综合体" + projectP);
     }
 
     private void space(String project, String merchant, String name, String spaceStatus) throws Exception {
