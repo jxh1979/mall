@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 我的券包（BSM「我的券包：客人可查看自己名下全部虚拟券，按「可用 / 已核销（已使用） / 已过期 / 已失效」分组；已失效详情显示原因以及是否退回积分。
 // 核销后的券不能再次使用；可用券只有在券种允许时才显示转赠入口」）：
 // - 可用的统一台账券可「使用」：出示按全场统一间隔刷新的动态核销码（components/dynamic-code，kind=voucher；BSM「凡是出示出来给人验证的二维码……都不是一张
@@ -27,18 +27,22 @@ function voucherView(v) {
   const status = (v.status || '').toLowerCase()
   const group = GROUP_OF[status] || 'invalid'
   const lines = [KIND_SCOPE[v.voucherKind] || '券']
+  // 停车抵免券里只有开台获赠的带时刻，管的是入场（BSM:1437）。券上没有车牌，不知道哪辆车在场：过了入场时限，此前已入场的车仍能抵，不能写成已过期。
+  const parking = v.voucherKind === 'parking'
+  const entryClosed = parking && group === 'expired'
   if (v.faceValueCent > 0) lines.push(v.voucherKind === 'merchant_discount' ? `抵扣 ${yuan(v.faceValueCent)}` : `面额 ${yuan(v.faceValueCent)}`)
-  if (v.expiresAt) lines.push(`有效期至 ${timeText(v.expiresAt)}`)
+  if (v.expiresAt) lines.push(parking ? `抵一次停车，须在 ${timeText(v.expiresAt)} 前入场` : `有效期至 ${timeText(v.expiresAt)}`)
+  if (entryClosed) lines.push('此前已入场的车仍可在停车页抵')
   if (group === 'available' && METHOD_TEXT[v.redeemMethod]) lines.push(`核销方式：${METHOD_TEXT[v.redeemMethod]}`)
   if (group === 'invalid') {
     lines.push(`失效原因：${v.invalidReason || '未注明'}`)
     if (v.pointsRefunded != null) lines.push(v.pointsRefunded > 0 ? `已退回 ${v.pointsRefunded} 积分` : '未退回积分')
   }
   // 统一台账券且可用才可自助使用；转赠另须券种允许（服务端 transferable）。停车抵免券只在停车缴费时抵扣（BSM:1437），后端不给取码，不给入口。
-  const usable = group === 'available' && v.source === 'unified' && v.voucherKind !== 'parking'
+  const usable = group === 'available' && v.source === 'unified' && !parking
   return Object.assign({}, v, {
     group, lines, usable, transferable: usable && v.transferable === true,
-    statusText: STATUS_TEXT[status] || core.formatBusinessStatus(v.status),
+    statusText: entryClosed ? '已过入场时限' : STATUS_TEXT[status] || core.formatBusinessStatus(v.status),
     remainText: v.remainingTimes > 1 ? `剩余 ${v.remainingTimes} 次` : '',
   })
 }

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 停车缴费（BSM「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场……不做车牌绑定无感支付」；BSM「无牌车在入口扫码领取临时码、
 // 出口凭码缴费」；BSM「连接客人端，客人在官方App/小程序缴费并查看停车抵免券」）：出口码链接（/c/parking?project_id=&code=）经客人链接入口打开本页，
 // 按车牌或临时码查费、付款、看离场宽限截止。第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」；规矩 100）：显示本项目券规则与可用张数，可用积分兑换、
@@ -15,7 +15,7 @@ const PURCHASE_STATUS = { refundable: '', refunding: ' · 退款处理中', refu
 
 function vouchersView(view) {
   return Object.assign({}, view, {
-    text: `停车抵免券：每张抵 ${view.creditMinutes} 分钟停车，${view.voucherPointsCost} 积分兑换一张，或 ${yuan(view.voucherPriceCent)} 购买一张；我可用 ${view.availableCount} 张`,
+    text: `停车抵免券：兑换或购买的每张抵 ${view.creditMinutes} 分钟停车，${view.voucherPointsCost} 积分兑换一张，或 ${yuan(view.voucherPriceCent)} 购买一张；我可用 ${view.availableCount} 张`,
     purchases: view.purchases.map((p) => Object.assign({}, p, {
       text: `${yuan(p.amountCent)} · 抵 ${p.creditMinutes} 分钟 · 付款于 ${timeText(p.paidAt)}${PURCHASE_STATUS[p.status]}`,
     })),
@@ -35,6 +35,13 @@ function ask(content, confirmText) {
   })
 }
 
+/** 获赠券按次抵、只写免费到几点；兑换与购买的券按时长抵（BSM:1437）。 */
+function creditText(quote) {
+  const minutes = quote.creditMinutes || 0
+  if (!quote.freeUntil) return `共 ${minutes} 分钟`
+  return `获赠券免费到 ${timeText(quote.freeUntil)}${minutes > 0 ? `，另抵 ${minutes} 分钟` : ''}`
+}
+
 function quoteView(quote) {
   const gross = quote.grossFeeCent != null ? quote.grossFeeCent : quote.feeCent
   return Object.assign({}, quote, {
@@ -42,11 +49,11 @@ function quoteView(quote) {
     enteredText: timeText(quote.enteredAt),
     grossText: yuan(gross),
     // 只在实际抵掉小时数大于 0 时显示抵扣一行；金额＝停车费−max(抵后应收, 已缴)（与 App 同口径）。
-    offsetText: (quote.creditOffsetHours || 0) > 0 ? `停车抵免券 ${quote.voucherCount} 张（共 ${quote.creditMinutes || 0} 分钟）−${yuan(gross - Math.max(quote.feeCent, quote.paidCent))}` : '',
+    offsetText: (quote.creditOffsetHours || 0) > 0 ? `停车抵免券 ${quote.voucherCount} 张（${creditText(quote)}）−${yuan(gross - Math.max(quote.feeCent, quote.paidCent))}` : '',
     paidText: yuan(quote.paidCent),
     dueText: yuan(quote.dueCent),
     payLabel: quote.dueCent > 0 ? '去缴费' : '使用抵免券离场',
-    payable: quote.dueCent > 0 || (quote.voucherCount > 0 && !(quote.graceUntil && new Date(quote.graceUntil) > new Date())),
+    payable: quote.dueCent > 0 || (quote.newVoucherIncluded && !(quote.graceUntil && new Date(quote.graceUntil) > new Date())),
   })
 }
 
@@ -153,7 +160,7 @@ Component({
       this.setData({
         payment,
         awaiting: payment.status === 'pending',
-        paidText: payment.status === 'paid' ? `已缴费 ${yuan(payment.amountCent)}，请在 ${timeText(payment.graceUntil)} 前离场；超过离场宽限时限须补缴。` : '',
+        paidText: payment.status === 'paid' ? `已缴费 ${yuan(payment.amountCent)}，请在 ${timeText(payment.graceUntil)} 前离场；超过这个时间须补缴。` : '',
       })
       if (payment.status === 'paid') await this.loadVouchers()
     },

@@ -1,14 +1,13 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.function.UnaryOperator;
 
 /**
- * HP-P01 停车费试算（BSM L1434「免费时长、超出后按小时计费（不足一小时按一小时）、每日封顶」；ENUM「全系统的钱账统一按营业日归集」）：
- * 入场起先扣免费时长（与所用停车抵免券的合计时长），剩余计费时长按营业日切段，每段不足一小时按一小时×小时费率、再与每日封顶取小，逐段相加。
+ * HP-P01 停车费试算（BSM:1435）：停车没超过免费时长不收费；超过的从入场时起全部收费、不减免费时长，不足一小时按一小时；从入场起每满 24 小时为一天，
+ * 每天不超过每日封顶，与营业日无关。用了停车抵免券的（BSM:1437）从赠券的免费截止（没用赠券就从入场）再加时长券合计时长起收，封顶的天仍从入场时刻数。
  * 与下发给停车系统的是同一套规则；道闸出场计费以停车系统为准，差额进对账。
  */
 public final class ParkingFeeCalculator {
@@ -22,12 +21,15 @@ public final class ParkingFeeCalculator {
      */
     public record Quote(long grossFeeCent, long netFeeCent, long offsetHours) {}
 
-    /** dayEnd：给定时刻所属营业日的结束时刻（不含）。 */
+    /** freeUntil：所用赠券的免费截止时刻，没用赠券为空；creditMinutes：所用时长券合计分钟。 */
     public static Quote quote(Instant enteredAt, Instant until, int freeMinutes, long hourlyRateCent, long dailyCapCent,
-            int creditMinutes, UnaryOperator<Instant> dayEnd) {
-        Instant billFrom = enteredAt.plus(Duration.ofMinutes(freeMinutes));
-        long[] gross = fee(billFrom, until, hourlyRateCent, dailyCapCent, dayEnd);
-        long[] net = fee(billFrom.plus(Duration.ofMinutes(creditMinutes)), until, hourlyRateCent, dailyCapCent, dayEnd);
+            Instant freeUntil, int creditMinutes) {
+        if (!until.isAfter(enteredAt.plus(Duration.ofMinutes(freeMinutes)))) {
+            return new Quote(0, 0, 0);
+        }
+        long[] gross = fee(enteredAt, enteredAt, until, hourlyRateCent, dailyCapCent);
+        Instant billFrom = (freeUntil == null ? enteredAt : freeUntil).plus(Duration.ofMinutes(creditMinutes));
+        long[] net = fee(enteredAt, billFrom, until, hourlyRateCent, dailyCapCent);
         return new Quote(gross[0], net[0], offsetHours(gross[0] - net[0], hourlyRateCent, gross[1] - net[1]));
     }
 
@@ -39,13 +41,13 @@ public final class ParkingFeeCalculator {
         return shortfallCent <= 0 ? 0 : Math.min((shortfallCent + hourlyRateCent - 1) / hourlyRateCent, maxHours);
     }
 
-    /** 返回 {金额, 计费小时数}。 */
-    private static long[] fee(Instant from, Instant until, long hourlyRateCent, long dailyCapCent, UnaryOperator<Instant> dayEnd) {
+    /** 从 billFrom 收到 until，每日封顶的天从入场时刻数；返回 {金额, 计费小时数}。 */
+    private static long[] fee(Instant enteredAt, Instant billFrom, Instant until, long hourlyRateCent, long dailyCapCent) {
         long cent = 0;
         long hours = 0;
-        for (Instant start = from; start.isBefore(until); ) {
-            Instant end = dayEnd.apply(start);
-            Instant segmentEnd = end.isBefore(until) ? end : until;
+        for (Instant start = billFrom; start.isBefore(until); ) {
+            Instant dayEnd = enteredAt.plus(Duration.ofDays(Duration.between(enteredAt, start).toDays() + 1));
+            Instant segmentEnd = dayEnd.isBefore(until) ? dayEnd : until;
             long seconds = Duration.between(start, segmentEnd).toSeconds();
             long segmentHours = (seconds + 3599) / 3600;
             hours += segmentHours;

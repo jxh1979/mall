@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import {
   Alert,
   Button,
@@ -110,7 +110,10 @@ function methodText(v: CustomerVoucher): string | null {
 function expiryText(v: CustomerVoucher): string | null {
   if (!v.expiresAt) return null;
   const d = dayjs(v.expiresAt);
-  return d.isValid() ? `有效期至 ${d.format("YYYY-MM-DD HH:mm")}` : null;
+  if (!d.isValid()) return null;
+  const at = d.format("YYYY-MM-DD HH:mm");
+  // 停车抵免券里只有开台获赠的带时刻，管的是入场（BSM:1437）。
+  return v.voucherKind === "parking" ? `抵一次停车，须在 ${at} 前入场` : `有效期至 ${at}`;
 }
 
 // 统一台账券（source=unified）且可用时，才可自助「使用」（出示动态核销码）；「转赠」另须券种允许（服务端 transferable）。
@@ -142,6 +145,8 @@ function VoucherCard({
   const method = group === "available" ? methodText(v) : null;
   const remaining = v.remainingTimes != null && v.remainingTimes > 1 ? `剩余 ${v.remainingTimes} 次` : null;
   const selfService = isSelfServiceable(v, group);
+  // 券上没有车牌，不知道哪辆车在场：过了入场时限，此前已入场的车仍能抵，不能写成已过期。
+  const entryClosed = v.voucherKind === "parking" && group === "expired";
   return (
     <List.Item
       data-testid="voucher-item"
@@ -165,7 +170,7 @@ function VoucherCard({
       <List.Item.Meta
         title={
           <span>
-            {v.name} <Tag color={GROUP_TAG_COLOR[group]}>{statusText(v.status)}</Tag>
+            {v.name} <Tag color={GROUP_TAG_COLOR[group]}>{entryClosed ? "已过入场时限" : statusText(v.status)}</Tag>
             {remaining ? <Tag color="gold">{remaining}</Tag> : null}
           </span>
         }
@@ -174,6 +179,7 @@ function VoucherCard({
             <Text type="secondary">{scopeText(v)}</Text>
             {value ? <Text strong>{value}</Text> : null}
             {expiry ? <Text type="secondary">{expiry}</Text> : null}
+            {entryClosed ? <Text type="secondary">此前已入场的车仍可在停车页抵</Text> : null}
             {method ? <Text type="secondary">核销方式：{method}</Text> : null}
             {group === "invalid" ? invalidLines(v).map((line) => <Text key={line} type="secondary">{line}</Text>) : null}
           </Space>

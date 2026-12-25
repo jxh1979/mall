@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -96,7 +96,7 @@ describe("VoucherWalletPage", () => {
     expect(within(available).getByText("满100减20券")).toBeInTheDocument();
     expect(within(available).getByText("抵扣 ¥20.00")).toBeInTheDocument();
     expect(within(available).getByText(/到店由店员核销/)).toBeInTheDocument();
-    // 开台获赠的停车抵免券到期在换营业日的钟点，只写日期会让人以为当天全天能用。
+    // 到期写到时分，只写日期会让人以为当天全天能用。
     expect(available.textContent).toMatch(/有效期至 2026-12-3\d \d{2}:00/);
     expect(within(available).getAllByTestId("voucher-use")).toHaveLength(2);
     expect(within(available).getAllByTestId("voucher-transfer")).toHaveLength(1);
@@ -119,6 +119,22 @@ describe("VoucherWalletPage", () => {
     expect(screen.queryByTestId("voucher-use")).toBeNull();
     expect(screen.queryByTestId("voucher-transfer")).toBeNull();
     expect(screen.getByTestId("voucher-item").textContent).not.toMatch(/有效期|parking/);
+  });
+
+  // 第 1186 条（BSM:1437「赠送时间后满 24 小时车辆仍未入场的，这张券作废」）：停车抵免券里只有开台获赠的带时刻，管的是入场，不是离场。
+  it("giftedParkingVoucherShowsEntryDeadline：获赠券写抵一次停车、须在几点前入场", async () => {
+    render(<VoucherWalletPage service={svc({ listMyVouchers: vi.fn().mockResolvedValue([{ ...parkingVoucher, expiresAt: "2026-12-31T00:00:00Z" }]) })} />);
+    await waitFor(() => expect(screen.queryByTestId("voucher-item")?.textContent ?? "").toMatch(/抵一次停车，须在 2026-12-3\d \d{2}:00 前入场/));
+    expect(screen.getByTestId("voucher-item").textContent).not.toContain("有效期至");
+  });
+
+  it("giftedParkingVoucherPastDeadlineIsNotCalledExpired：过了入场时限的写明此前已入场的车仍可抵", async () => {
+    render(<VoucherWalletPage service={svc({ listMyVouchers: vi.fn().mockResolvedValue([{ ...parkingVoucher, status: "expired",
+      expiresAt: "2026-12-01T00:00:00Z" }]) })} />);
+    await waitFor(() => expect(screen.queryByTestId("voucher-item")?.textContent ?? "").toContain("已过入场时限"));
+    expect(screen.getByTestId("voucher-item").textContent).toContain("此前已入场的车仍可在停车页抵");
+    expect(screen.getByTestId("voucher-item").textContent).not.toContain("已过期");
+    expect(within(screen.getByTestId("voucher-group-expired")).getByTestId("voucher-item")).toBeInTheDocument();
   });
 
   it("useShowsDynamicCodeNotStaticCode：「使用」出示按统一间隔刷新的动态码，不显示也不能复制固定券码", async () => {

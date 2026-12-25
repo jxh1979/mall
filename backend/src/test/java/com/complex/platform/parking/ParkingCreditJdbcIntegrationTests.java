@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第 886 条真库、真接口（客人端请求体蛇形键）：BSM:1437 停车费只能用停车抵免券抵扣，赠券成本按实际抵掉的计费小时数×每小时内部价。
  * 第十二批操作员裁决补充第 4 条：免费时长内离场、没抵掉计费时长的不算用掉抵免、不产生成本；第 11 条：按实际少收的钱算，一分没少收＝没用掉抵免、不计成本。
- * 本项目参数：免费 30 分、5 元/时、封顶 30 元、一张券抵 120 分；城市项目公司每小时内部结算价 10 元。多张券的用例在 {@link ParkingVoucherPaymentJdbcTests}。
+ * 本项目参数：免费 30 分、5 元/时、封顶 30 元、兑换券一张抵 120 分，用例里的赠券都免前 2 小时；城市项目公司每小时内部结算价 10 元。多张券的用例在 {@link ParkingVoucherPaymentJdbcTests}。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -86,7 +86,7 @@ class ParkingCreditJdbcIntegrationTests {
         f.barBill(a[0], customer, null, 60_000, entered.plus(Duration.ofMinutes(1)));
         f.session("C5", "粤A50005", entered.toString());
         lookup("粤A50005").andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_available_count").value(0))
-                .andExpect(jsonPath("$.data.credit_minutes").value(0)).andExpect(jsonPath("$.data.due_cent").value(1_000));
+                .andExpect(jsonPath("$.data.credit_minutes").value(0)).andExpect(jsonPath("$.data.due_cent").value(1_500));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM parking_vouchers WHERE customer_id=?", Integer.class, customer)).isZero();
     }
 
@@ -94,7 +94,7 @@ class ParkingCreditJdbcIntegrationTests {
     @Test
     void zeroAmountCreditPaymentNotReconciledAtExit() throws Exception {
         f.voucher(customer, "points_redemption");
-        String session = f.session("C12", "粤A12012", Instant.now().minus(Duration.ofMinutes(140)).toString());
+        String session = f.session("C12", "粤A12012", Instant.now().minus(Duration.ofMinutes(110)).toString());
         String payment = id(pay(session, "zero_" + f.suffix).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(0)));
         mockMvc.perform(f.webhook("vehicle_exited", "zx_" + f.suffix, Map.of("session_ref", "C12", "exited_at", Instant.now().toString(),
                 "fee_cent", 0, "paid_cent", 0))).andExpect(status().isOk());
@@ -125,7 +125,7 @@ class ParkingCreditJdbcIntegrationTests {
                 {"idempotency_key":"ipc-pk-%s","provider_entity_id":"%s","category":"parking_credit","item_name":"停车抵免（每小时）","price_cent":800,"effective_from":"%s"}
                 """.formatted(f.suffix, company, java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).plusDays(1)), com.complex.platform.settlement.SettlementConfigWriteRequests.InternalPriceItemRequest.class);
         String code = catalog.saveInternalPriceItem(request, "pk_drafter_" + f.suffix);
-        Instant entered = Instant.now().minus(Duration.ofMinutes(140));
+        Instant entered = Instant.now().minus(Duration.ofMinutes(110));
         String first = gift(entered);
         pay(f.session("C11", "粤A11011", entered.toString()), "dr_" + f.suffix).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
         assertThat(used(first)).containsEntry("hour_price_cent", null).containsEntry("settlement_cent", null);
@@ -146,13 +146,12 @@ class ParkingCreditJdbcIntegrationTests {
     }
 
     // ── 第十二批裁决补充第 11 条「按实际少收的钱算」──────────────
-    // 入场在上一营业日、跨当前营业日起点：抵免前后的差额只在前一营业日一段，当日一段抵免前后相同（与跑测时刻无关）。
 
     /** 封顶下抵免前后同价：一分没少收＝没用掉抵免——缴费不带券、券仍可用、不产生成本。 */
     @Test
     void creditNotUsedWhenDailyCapLeavesNoShortfall() throws Exception {
         f.hourPrice(company, 1_000);
-        Instant entered = todayStart().minus(Duration.ofHours(8));
+        Instant entered = Instant.now().minus(Duration.ofHours(10));
         String voucher = gift(entered);
         String session = f.session("C13", "粤A13013", entered.toString());
         lookup("粤A13013").andExpect(status().isOk()).andExpect(jsonPath("$.data.credit_offset_hours").value(0))
@@ -166,7 +165,7 @@ class ParkingCreditJdbcIntegrationTests {
     @Test
     void costCountsOnlyTheHourActuallyUncollected() throws Exception {
         f.hourPrice(company, 1_000);
-        Instant entered = todayStart().minus(Duration.ofHours(7));
+        Instant entered = Instant.now().minus(Duration.ofMinutes(415));
         String voucher = gift(entered);
         String session = f.session("C14", "粤A14014", entered.toString());
         lookup("粤A14014").andExpect(jsonPath("$.data.credit_offset_hours").value(1));
@@ -180,7 +179,7 @@ class ParkingCreditJdbcIntegrationTests {
     @Test
     void paidBeforeHoldingAVoucherUsesCumulativeShortfall() throws Exception {
         f.hourPrice(company, 1_000);
-        Instant entered = todayStart().minus(Duration.ofHours(5));
+        Instant entered = Instant.now().minus(Duration.ofMinutes(295));
         String session = f.session("C15", "粤A15015", entered.toString());
         long gross = ((Number) JsonPath.read(body(lookup("粤A15015").andExpect(status().isOk())), "$.data.gross_fee_cent")).longValue();
         Instant now = Instant.now();
@@ -198,12 +197,12 @@ class ParkingCreditJdbcIntegrationTests {
 
     /**
      * 带券缴费后继续停到每日封顶：续缴按整次停车累计重算——累计少收从 2 小时降到 1 小时，券仍算用掉，成本改按 1 小时。
-     * 前一营业日入场 7.5 小时、第 3 小时带券实缴 5 元（抵掉 2 小时）；整段封顶后不抵免应缴 30 元、抵免后 25 元。
+     * 停近 7 小时、第 3 小时带券实缴 5 元（抵掉 2 小时）；整段封顶后不抵免应缴 30 元、抵免后 25 元。
      */
     @Test
     void renewalAfterCapLowersOffsetToCumulativeShortfall() throws Exception {
         f.hourPrice(company, 1_000);
-        Instant entered = todayStart().minus(Duration.ofMinutes(450));
+        Instant entered = Instant.now().minus(Duration.ofMinutes(415));
         String voucher = gift(entered);
         String session = usedOnFirstPayment("C16", "粤A16016", entered, voucher);
         lookup("粤A16016").andExpect(jsonPath("$.data.credit_offset_hours").value(1));
@@ -213,12 +212,12 @@ class ParkingCreditJdbcIntegrationTests {
 
     /**
      * 第 11 条「一分没少收＝没用掉抵免、不计成本」按整次停车累计：带券缴费后停到封顶，续缴后累计实缴＝不抵免应缴——
-     * 券退回未用（不挂本次停车）、不计成本。前一营业日入场 9 小时、第 3 小时带券实缴 5 元（抵掉 2 小时）。
+     * 券退回未用（不挂本次停车）、不计成本。停近 9 小时、第 3 小时带券实缴 5 元（抵掉 2 小时）。
      */
     @Test
     void renewalReturnsCreditWhenCumulativelyNothingUncollected() throws Exception {
         f.hourPrice(company, 1_000);
-        Instant entered = todayStart().minus(Duration.ofHours(9));
+        Instant entered = Instant.now().minus(Duration.ofMinutes(535));
         String voucher = gift(entered);
         String session = usedOnFirstPayment("C17", "粤A17017", entered, voucher);
         lookup("粤A17017").andExpect(jsonPath("$.data.credit_offset_hours").value(0));
@@ -228,9 +227,9 @@ class ParkingCreditJdbcIntegrationTests {
 
     // ── 工具 ─────────────────────────────────────────────
 
-    /** 开台赠券：抵 entered 入场的这辆车，一小时后到期。 */
+    /** 开台赠券：抵 entered 入场的这辆车，免费到入场后 2 小时（赠送已满 24 小时）。 */
     private String gift(Instant entered) {
-        return f.gift(customer, a, entered.minusSeconds(60), Instant.now().plus(Duration.ofHours(1)));
+        return f.gift(customer, a, entered.minusSeconds(60), entered.plus(Duration.ofHours(2)));
     }
 
     private Map<String, Object> row(String voucher) {
@@ -252,8 +251,8 @@ class ParkingCreditJdbcIntegrationTests {
     }
 
     /**
-     * 前一营业日 entered 入场；入场后第 3 小时带一张券缴费成功：免费 30 分后计费 2.5 小时（按 3 小时 15 元），
-     * 抵 120 分后只剩 0.5 小时（按 1 小时 5 元），实缴 5 元、实际抵掉 2 小时——按缴费成功的既有路径（占用→use）算用掉。
+     * entered 入场后第 3 小时带一张赠券缴费成功：3 小时 15 元，前 2 小时免费、剩 1 小时 5 元，实缴 5 元、实际抵掉 2 小时——
+     * 按缴费成功的既有路径（占用→use）算用掉。
      */
     private String usedOnFirstPayment(String ref, String plate, Instant entered, String voucher) {
         String session = f.session(ref, plate, entered.toString());
@@ -261,18 +260,14 @@ class ParkingCreditJdbcIntegrationTests {
         Instant paidAt = entered.plus(Duration.ofHours(3));
         jdbc.update("""
                 INSERT INTO parking_payments(id,project_id,session_id,customer_id,amount_cent,payment_intent_id,status,paid_at,grace_until,
-                    receiver_entity_id,idempotency_key,voucher_count,credit_minutes,credit_offset_hours,created_at)
-                VALUES(?,?,?,?,500,?,'paid',?,?,?,?,1,120,2,?)""", first, f.project, session, customer, "pi_" + first,
+                    receiver_entity_id,idempotency_key,voucher_count,credit_minutes,credit_offset_hours,free_until,gift_offset_hours,created_at)
+                VALUES(?,?,?,?,500,?,'paid',?,?,?,?,1,0,2,?,2,?)""", first, f.project, session, customer, "pi_" + first,
                 java.sql.Timestamp.from(paidAt), java.sql.Timestamp.from(paidAt.plus(Duration.ofMinutes(15))), company, first,
-                java.sql.Timestamp.from(paidAt));
+                java.sql.Timestamp.from(entered.plus(Duration.ofHours(2))), java.sql.Timestamp.from(paidAt));
         jdbc.update("UPDATE parking_vouchers SET pending_payment_id=? WHERE voucher_instance_id=?", first, voucher);
-        vouchers.use(f.project, session, first, 1, 2, company, paidAt);
+        vouchers.use(f.project, session, first, 1, 2, 2, company, paidAt);
         assertThat(used(voucher)).containsEntry("offset_hours", 2).containsEntry("settlement_cent", 2_000L);
         return session;
-    }
-
-    private Instant todayStart() {
-        return businessDays.start(null, null, businessDays.businessDate(null, null, Instant.now()));
     }
 
     private ResultActions confirm(String paymentId) throws Exception {

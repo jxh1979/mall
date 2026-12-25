@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -90,7 +90,9 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
     /** ①⑤⑦：两家酒吧各一笔应收，金额＝各自抵掉的小时×每小时价；购买券没有台账；重跑不多一条。 */
     @Test
     void giftsPostOneReceivablePerBarWithPayDaySchedule() {
-        park(JUNE_20, 5, gift(a, 10), gift(a, 11), gift(b, 12));
+        park(JUNE_20, 2, gift(a, 10));
+        park(JUNE_20, 2, gift(a, 11));
+        park(JUNE_20, 1, gift(b, 12));
         park(JUNE_20, 2, f.voucher(customer, "purchase"));
         assertThat(job.run(Instant.now())).isPositive();
         job.run(Instant.now());
@@ -200,7 +202,8 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
         String ready = gift(a, 10), waiting = gift(a, 11);
         jdbc.update("UPDATE parking_vouchers SET bearer_entity_id=NULL WHERE voucher_instance_id=?", waiting);
         jdbc.update("UPDATE merchants SET contract_entity_id=NULL WHERE id=?", a[0]);
-        park(JUNE_20, 3, ready, waiting);
+        park(JUNE_20, 2, ready);
+        park(JUNE_20, 1, waiting);
         job.run(Instant.now());
         assertThat(months()).extracting(r -> r.get("amount_cent")).containsExactly(2_000L);
         assertThat(settled(waiting).get("settled_at")).isNull();
@@ -238,10 +241,11 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
                 .containsEntry("settlement_cent", 1_600L);
     }
 
-    /** ⑫（规矩 100）：一次停车用了两家酒吧的赠券各一张加一张兑换券：两笔应收按各自抵掉的小时，一笔应付按整张。 */
+    /** ⑫（规矩 100）：一次停车用了一张赠券加一张兑换券、共抵 3 小时，赠券占 2 小时；另一次停车用了另一家酒吧的赠券：应收按各自抵掉的小时，应付按整张。 */
     @Test
-    void oneParkingWithThreeVouchersSettlesEachVoucherOnItsOwn() {
-        park(JUNE_20, 5, gift(a, 10), gift(b, 11), redeemed(entity("center", "全国积分结算中心"), 2_000));
+    void eachVoucherSettlesOnItsOwn() {
+        exit(parkInLot(JUNE_20, 3, 2, gift(a, 10), redeemed(entity("center", "全国积分结算中心"), 2_000)), JUNE_20);
+        park(JUNE_20, 2, gift(b, 11));
         job.run(Instant.now());
         assertThat(items("receivable")).extracting(r -> r.get("counterparty_id"), r -> r.get("amount_cent"))
                 .containsExactly(tuple(a[0], 2_000L), tuple(b[0], 2_000L));
@@ -273,7 +277,8 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
      */
     @Test
     void merchantPortalListsCostFromStatementDayOnly() throws Exception {
-        park(JUNE_20, 3, gift(a, 10), gift(a, 11));
+        park(JUNE_20, 2, gift(a, 10));
+        park(JUNE_20, 1, gift(a, 11));
         assertThat(job.run(Instant.now())).isPositive();
         String item = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type='parking_credit_cost' AND project_id=? AND counterparty_id=?",
                 String.class, f.project, a[0]);
@@ -314,7 +319,8 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
     void costStatementSmsSentOnStatementDayWithReasonAndDeadline() throws Exception {
         String phone = "136" + String.format("%08d", Math.floorMod(f.suffix.hashCode(), 100_000_000));
         jdbc.update("UPDATE merchants SET contact_phone=? WHERE id=?", cipher.encrypt(phone), a[0]);
-        park(JUNE_20, 3, gift(a, 10), gift(a, 11));
+        park(JUNE_20, 2, gift(a, 10));
+        park(JUNE_20, 1, gift(a, 11));
         assertThat(job.run(Instant.now())).isPositive();
         String item = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type='parking_credit_cost' AND project_id=? AND counterparty_id=?",
                 String.class, f.project, a[0]);
@@ -351,6 +357,7 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
         jdbc.update("DELETE FROM notification_send_log WHERE request_id=?", requests[1]);
         jdbc.update("UPDATE merchants SET contact_phone=NULL WHERE id=?", a[0]);
         jdbc.update("UPDATE customers SET phone=NULL WHERE id=?", customer);
+        jdbc.update("UPDATE projects SET status='inactive' WHERE id=?", f.project);
     }
 
     private List<Map<String, Object>> sms(String[] requests) {
@@ -399,19 +406,25 @@ class ParkingCreditCostMonthlyJdbcIntegrationTests {
         return id;
     }
 
-    /** 一次停车在 at 用掉这几张券、合计抵 hours 小时，随后出场。 */
-    private void park(Instant at, int hours, String... used) {
+    /** 一次停车在 at 用掉这张券、抵 hours 小时，随后出场。 */
+    private void park(Instant at, int hours, String used) {
         exit(parkInLot(at, hours, used), at);
     }
 
-    private String parkInLot(Instant at, int hours, String... used) {
+    private String parkInLot(Instant at, int hours, String used) {
+        boolean gift = jdbc.queryForObject("SELECT bar_id IS NOT NULL FROM parking_vouchers WHERE voucher_instance_id=?", Boolean.class, used);
+        return parkInLot(at, hours, gift ? hours : 0, used);
+    }
+
+    /** 合计抵 hours 小时，其中赠券占 giftHours 小时。 */
+    private String parkInLot(Instant at, int hours, int giftHours, String... used) {
         String k = "pcm_" + ++seq + "_" + f.suffix;
         String session = f.session(k, "粤M1000" + seq, at.minusSeconds(18_000).toString());
         jdbc.update("INSERT INTO parking_payments (id, project_id, session_id, customer_id, amount_cent, status, paid_at, grace_until, receiver_entity_id,"
                 + " idempotency_key, voucher_count, credit_minutes, credit_offset_hours) VALUES (?,?,?,?,0,'paid',?,?,?,?,?,?,?)", k, f.project, session,
                 customer, Timestamp.from(at), Timestamp.from(at.plusSeconds(900)), company, k, used.length, 120 * used.length, hours);
         vouchers.reserve(session, k, Arrays.asList(used));
-        vouchers.use(f.project, session, k, used.length, hours, company, at);
+        vouchers.use(f.project, session, k, used.length, hours, giftHours, company, at);
         return session;
     }
 

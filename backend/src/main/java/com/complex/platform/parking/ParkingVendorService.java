@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -35,11 +35,13 @@ public class ParkingVendorService {
     private final JdbcTemplate jdbc;
     private final ParkingService parking;
     private final RiskAlertService alerts;
+    private final ParkingCustomerService customerPayments;
 
-    public ParkingVendorService(JdbcTemplate jdbc, ParkingService parking, RiskAlertService alerts) {
+    public ParkingVendorService(JdbcTemplate jdbc, ParkingService parking, RiskAlertService alerts, ParkingCustomerService customerPayments) {
         this.jdbc = jdbc;
         this.parking = parking;
         this.alerts = alerts;
+        this.customerPayments = customerPayments;
     }
 
     /** 停车系统回写（字段已按适配器映射成标准键）：session_ref／plate_no／temp_code／entered_at／exited_at／fee_cent／paid_cent 等。 */
@@ -89,12 +91,15 @@ public class ParkingVendorService {
         return out;
     }
 
-    /** 平台已收的停车费（供道闸放行）：按收款时间顺序，after 为上一页最后一笔的 payment_id；credit_minutes＝这次停车所用几张停车抵免券的合计时长（未用为 0）。 */
+    /**
+     * 平台已收的停车费（供道闸放行）：按收款时间顺序，after 为上一页最后一笔的 payment_id。free_until＝这次停车所用赠券的免费截止（没用赠券为空），
+     * credit_minutes＝所用兑换、购买的券合计时长（没用为 0），停车系统从前者（为空就从入场）加后者起收费。
+     */
     public List<Map<String, Object>> payments(String endpointKey, String after) {
         String project = boundProject(endpointKey);
         return jdbc.queryForList("""
                 SELECT p.id AS payment_id, s.vendor_session_ref AS session_ref, s.plate_no, s.temp_code, p.amount_cent,
-                       p.paid_at, p.grace_until, p.credit_minutes
+                       p.paid_at, p.grace_until, p.credit_minutes, p.free_until
                   FROM parking_payments p JOIN parking_sessions s ON s.id = p.session_id
                  WHERE p.project_id = ? AND p.status = 'paid'
                    AND (?::text IS NULL OR (p.paid_at, p.id) > (SELECT q.paid_at, q.id FROM parking_payments q WHERE q.id = ?))
@@ -144,13 +149,15 @@ public class ParkingVendorService {
 
     private void exited(String project, String provider, Map<String, Object> m) {
         String sessionId = session(project, text(m, "session_ref", true), true);
+        Instant exitedAt = instant(m, "exited_at");
         int updated = jdbc.update("""
                 UPDATE parking_sessions SET status = 'exited', exited_at = ?, vendor_fee_cent = ?, vendor_paid_cent = ?, updated_at = now()
-                 WHERE id = ? AND status = 'in_lot'""", ts(instant(m, "exited_at")), optNumber(m, "fee_cent"),
+                 WHERE id = ? AND status = 'in_lot'""", ts(exitedAt), optNumber(m, "fee_cent"),
                 optNumber(m, "paid_cent"), sessionId);
         if (updated == 0) {
             return;
         }
+        customerPayments.exited(sessionId, exitedAt);
         checkFeeEvasion(sessionId);
         // 平台已收、停车系统到出场仍没回报的，进对账差异；抵到 0 元的已缴记录没有资金往来，不进停车系统对账。
         jdbc.queryForList("""

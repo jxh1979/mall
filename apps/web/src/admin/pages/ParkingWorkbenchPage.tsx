@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { Tabs } from "antd";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -44,8 +44,8 @@ type Overview = { occupancy?: { totalSpaces: number; occupiedTotal: number; occu
 type Vehicle = { id: string; contractId?: string | null; userId?: string | null; plateNo: string; status: string; registeredAt: string };
 type Release = { id: string; plateNo: string; releaseReason: string; reason: string; operatorId: string; releasedAt: string;
   waiveType: string; reductionCent?: number | null; status: string };
-type Voucher = { id: string; issuedAt: string; customerId: string; sourceType: string; creditMinutes: number; status: string; revokeReason?: string | null;
-  expiresAt?: string | null; plateNo?: string | null; tempCode?: string | null; usedAt?: string | null; offsetHours?: number | null;
+type Voucher = { id: string; issuedAt: string; customerId: string; sourceType: string; creditMinutes?: number | null; status: string; revokeReason?: string | null;
+  expiresAt?: string | null; freeUntil?: string | null; plateNo?: string | null; tempCode?: string | null; usedAt?: string | null; offsetHours?: number | null;
   bearerName?: string | null; settlementCent?: number | null; costMonth?: string | null; settled: boolean };
 
 /** 写动作通用：忙碌、报错、成功后刷新。 */
@@ -251,7 +251,8 @@ function MonthlyVehiclesPanel({ props, project }: { props: AdminPageProps; proje
   );
 }
 
-/** 停车抵免券台账：一张券一行，最新发的在前。购买券已随付款收了钱，没有承担方与内部结算。 */
+/** 停车抵免券台账：一张券一行，最新发的在前。购买券已随付款收了钱，没有承担方与内部结算。
+    只有开台获赠的按次抵（没有分钟）、带时刻：时刻管的是入场，用掉的改写免费到几点（BSM:1437）。 */
 function VouchersPanel({ props, project }: { props: AdminPageProps; project: string }) {
   const [rows, setRows] = React.useState<Voucher[]>([]);
   const [issuedDate, setIssuedDate] = React.useState("");
@@ -274,9 +275,9 @@ function VouchersPanel({ props, project }: { props: AdminPageProps; project: str
         <tbody>
           {rows.map((v) => (
             <tr key={v.id} data-testid={`parking-voucher-${v.id}`}>
-              <td>{time(v.issuedAt)}</td><td>{v.customerId}</td><td>{SOURCE_LABELS[v.sourceType] ?? v.sourceType}</td><td>{v.creditMinutes}</td>
-              <td>{STATUS_LABELS[v.status] ?? v.status}{v.revokeReason ? `（${v.revokeReason}）` : ""}</td>
-              <td>{v.expiresAt ? time(v.expiresAt) : "不过期"}</td><td>{v.plateNo ?? v.tempCode ?? "-"}</td><td>{time(v.usedAt)}</td><td>{v.offsetHours ?? "-"}</td>
+              <td>{time(v.issuedAt)}</td><td>{v.customerId}</td><td>{SOURCE_LABELS[v.sourceType] ?? v.sourceType}</td><td>{v.creditMinutes ?? "抵一次停车"}</td>
+              <td>{v.status === "expired" ? "已过入场时限" : STATUS_LABELS[v.status] ?? v.status}{v.revokeReason ? `（${v.revokeReason}）` : ""}</td>
+              <td>{v.freeUntil ? `免费到 ${time(v.freeUntil)}` : v.expiresAt ? `须在 ${time(v.expiresAt)} 前入场` : "不过期"}</td><td>{v.plateNo ?? v.tempCode ?? "-"}</td><td>{time(v.usedAt)}</td><td>{v.offsetHours ?? "-"}</td>
               <td>{v.bearerName ?? "—"}</td><td>{yuan(v.settlementCent)}</td>
               <td>{v.costMonth ? `${Number(v.costMonth.slice(0, 4))}年${Number(v.costMonth.slice(5, 7))}月` : "-"}</td>
               <td>{v.bearerName ? (v.settled ? "是" : "否") : "—"}</td>

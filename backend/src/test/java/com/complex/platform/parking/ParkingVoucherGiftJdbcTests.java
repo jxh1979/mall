@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -24,7 +24,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 886-R4（BSM:1437「当天的卡座预订人开台后在当场次获赠一张。被邀请人不获赠，只能用积分兑换或者购买」「过了当场次作废。获赠券的成本由该卡座所属酒吧承担」；
+ * 886-R4、1186-R1（BSM:1437「当天的卡座预订人达到最低消费、开台成功后在当场次获赠一张。被邀请人不获赠，只能用积分兑换或者购买」「获赠券按次数抵扣……
+ * 赠送时间后满 24 小时车辆仍未入场的，这张券作废。获赠券的成本由该卡座所属酒吧承担」；
  * BSM:870 开卡人＝订下这个卡座的人；第十八批裁决 34「我是订台人」）：酒吧主管网页登录开台、代订、签发邀请函，客人在小程序认领与查看，都是真接口。
  */
 class ParkingVoucherGiftJdbcTests extends ParkingVoucherProdHttpSupport {
@@ -49,7 +50,7 @@ class ParkingVoucherGiftJdbcTests extends ParkingVoucherProdHttpSupport {
         manager = barManager("a", bar);
     }
 
-    /** ①：卡座订台开台→订台客人一张赠券：抵多少分、哪家酒吧哪个场次、过了当场次作废、成本归该酒吧的合同主体；客人自己查得到。 */
+    /** ①：卡座订台开台→订台客人一张赠券：按次抵、不记分钟，哪家酒吧哪个场次、赠送满 24 小时没入场作废、成本归该酒吧的合同主体；客人自己查得到。 */
     @Test
     void theReservationHolderOfACardSeatGetsOneVoucher() throws Exception {
         String seat = table("card_seat");
@@ -59,12 +60,11 @@ class ParkingVoucherGiftJdbcTests extends ParkingVoucherProdHttpSupport {
         Map<String, Object> v = gift(customer);
         LocalDate day = sessionDay(reservation);
         assertThat(v).containsEntry("source_type", "parking_open_gift").containsEntry("source_ref", reservation).containsEntry("status", "issued")
-                .containsEntry("project_id", f.project).containsEntry("customer_id", customer).containsEntry("credit_minutes", 120)
+                .containsEntry("project_id", f.project).containsEntry("customer_id", customer).containsEntry("credit_minutes", null)
                 .containsEntry("bar_id", bar).containsEntry("reservation_id", reservation).containsEntry("bearer_entity_id", entity)
                 .containsEntry("business_date", java.sql.Date.valueOf(day)).containsEntry("settlement_price_cent", null)
                 .containsEntry("entered_from", Timestamp.from(businessDays.start(null, bar, day)))
-                .containsEntry("entered_until", Timestamp.from(businessDays.end(null, bar, day)))
-                .containsEntry("expires_at", Timestamp.from(businessDays.end(null, bar, day)));
+                .containsEntry("entered_until", dayAfterGift(v)).containsEntry("expires_at", dayAfterGift(v));
         assertThat(audits("parking.voucher.gifted", (String) v.get("voucher_instance_id"))).isEqualTo(1);
         customerGet(token, PARKING + "/vouchers?project_id=" + f.project).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.available_count").value(1));
@@ -119,8 +119,12 @@ class ParkingVoucherGiftJdbcTests extends ParkingVoucherProdHttpSupport {
         Invitation invitation = invite(reservation, other);
         open(other, reservation).andExpect(status().isOk());
         assertThat(giftsOf(reservation)).isZero();
+        Timestamp claimed = Timestamp.from(Instant.now());
         confirm(claimer[1], invitation, true).andExpect(status().isOk());
-        assertThat(gift(claimer[0])).containsEntry("reservation_id", reservation).containsEntry("bar_id", bar).containsEntry("bearer_entity_id", entity);
+        Map<String, Object> late = gift(claimer[0]);
+        assertThat(late).containsEntry("reservation_id", reservation).containsEntry("bar_id", bar).containsEntry("bearer_entity_id", entity)
+                .containsEntry("entered_until", dayAfterGift(late));
+        assertThat((Timestamp) late.get("issued_at")).as("24 小时从归名补赠那一刻数，不从开台数").isAfterOrEqualTo(claimed);
     }
 
     /** ⑥：开台时已赠给留存手机号的会员甲，乙再点「我是订台人」归名成功，全台仍只有甲那一张。 */
@@ -214,7 +218,7 @@ class ParkingVoucherGiftJdbcTests extends ParkingVoucherProdHttpSupport {
         jdbc.update("UPDATE merchants SET contract_entity_id=NULL WHERE id=?", bar);
         String seat = table("card_seat");
         open(seat, reservation(seat, customer)).andExpect(status().isOk());
-        assertThat(gift(customer)).containsEntry("bearer_entity_id", null).containsEntry("credit_minutes", 120);
+        assertThat(gift(customer)).containsEntry("bearer_entity_id", null).containsEntry("credit_minutes", null);
 
         // 午夜后换了合同主体、但仍在同一场次里开台：取那个营业日的旧主体。
         LocalDate day = businessDays.businessDate(null, bar, Instant.now());
@@ -370,6 +374,11 @@ class ParkingVoucherGiftJdbcTests extends ParkingVoucherProdHttpSupport {
 
     private int giftsOf(String reservation) {
         return jdbc.queryForObject("SELECT count(*) FROM parking_vouchers WHERE reservation_id=?", Integer.class, reservation);
+    }
+
+    /** 赠送时间后满 24 小时。 */
+    private static Timestamp dayAfterGift(Map<String, Object> voucher) {
+        return Timestamp.from(((Timestamp) voucher.get("issued_at")).toInstant().plusSeconds(86_400));
     }
 
     /** 客人名下唯一的那张赠券。 */

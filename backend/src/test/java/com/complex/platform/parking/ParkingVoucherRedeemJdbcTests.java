@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,7 +71,7 @@ class ParkingVoucherRedeemJdbcTests extends ParkingVoucherProdHttpSupport {
                 .containsEntry("settlement_issue_date", java.sql.Date.valueOf(businessDays.businessDate(f.project, null, Instant.now())))
                 .containsEntry("settlement_payer_entity_id", center).containsEntry("settlement_payer_config_id", config);
 
-        String session = f.session("pvr_" + f.suffix, "粤R10001", Instant.now().minusSeconds(140 * 60).toString());
+        String session = f.session("pvr_" + f.suffix, "粤R10001", Instant.now().minusSeconds(110 * 60).toString());
         customerPost(token, PARKING + "/payments", Map.of("idempotency_key", key(), "parking_session_id", session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("paid"));
         assertThat(voucher(id)).containsEntry("status", "redeemed").containsEntry("used_session_id", session).containsEntry("offset_hours", 2);

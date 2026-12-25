@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -420,7 +420,7 @@ class ContractTicketDebtProdHttpTests {
         jdbc.update("INSERT INTO parking_sessions (id, project_id, vendor_session_ref, plate_no, entered_at, exited_at, status) VALUES (?, ?, ?, '粤A00001', ?, ?, 'exited')",
                 id, flow.project, id, used, used);
         jdbc.update("INSERT INTO parking_vouchers (voucher_instance_id, project_id, customer_id, credit_minutes, bar_id, reservation_id, business_date, entered_from,"
-                + " entered_until, receiver_entity_id, settlement_cent, cost_month, used_session_id, used_at, offset_hours) VALUES (?, ?, ?, 120, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+                + " entered_until, receiver_entity_id, settlement_cent, cost_month, used_session_id, used_at, offset_hours) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
                 id, flow.project, id, flow.merchant, id, month.atDay(20), used, used, flow.subject, cent, month.atDay(1), id, used);
         return id;
     }

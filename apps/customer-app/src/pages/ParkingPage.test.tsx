@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,7 +16,7 @@ const VOUCHERS = { projectId: "proj-1", creditMinutes: 120, voucherPointsCost: 5
 /** 停了 3 小时、每小时 ¥10：不用券 ¥30，用一张（2 小时）¥10，用两张 ¥0。 */
 const quoteWith = (count: number, over = {}) => ({ parkingSessionId: "ps-7", projectId: "proj-1", plateNo: "粤A77777", tempCode: null,
   enteredAt: "2026-10-21T02:00:00Z", grossFeeCent: 3000, feeCent: [3000, 1000, 0][count], paidCent: 0, dueCent: [3000, 1000, 0][count], graceUntil: null,
-  voucherCount: count, voucherAvailableCount: 2, creditMinutes: count * 120, creditOffsetHours: [0, 2, 3][count], ...over });
+  voucherCount: count, voucherAvailableCount: 2, creditMinutes: count * 120, creditOffsetHours: [0, 2, 3][count], freeUntil: null, newVoucherIncluded: count > 0, ...over });
 const CASHIER = { kind: "h5_url", params: { url: "https://pay.example.com/cashier?no=7" } };
 const parkingService = (over = {}) => ({
   getParkingVouchers: vi.fn().mockResolvedValue(VOUCHERS),
@@ -73,7 +73,7 @@ describe("ParkingPage", () => {
     const { unmount } = render(<ParkingPage service={parkingService() as unknown as CustomerService} initialProjectId="proj-1" />);
     await waitFor(() => expect(screen.queryByTestId("parking-vouchers")?.textContent ?? "").toContain("可用 2 张"));
     const text = screen.getByTestId("parking-vouchers").textContent ?? "";
-    expect(text).toContain("每张抵 120 分钟");
+    expect(text).toContain("兑换或购买的每张抵 120 分钟停车");
     expect(text).toContain("500 积分");
     expect(text).toContain("¥20.00");
     unmount();
@@ -128,6 +128,36 @@ describe("ParkingPage", () => {
     expect(service.createParkingPayment).toHaveBeenCalledWith("ps-7", 2);
     expect(service.confirmParkingPayment).not.toHaveBeenCalled();
     expect(service.getParkingVouchers).toHaveBeenCalledTimes(2);
+  });
+
+  // 第 1186 条（BSM:1437「获赠券按次数抵扣，一张抵一次停车」「从车辆入场起免费，最多免费 24 小时，并且最晚免费到赠送时间后满 24 小时」）。
+  const FREE_UNTIL = "2026-10-22T02:00:00Z";
+  const localTime = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false });
+
+  it("giftShowsFreeUntil：只用获赠券时写免费到几点，不写分钟", async () => {
+    await openPage(parkingService({ findParkingSession: vi.fn().mockResolvedValue(quoteWith(1, { feeCent: 0, dueCent: 0, creditMinutes: 0,
+      creditOffsetHours: 3, freeUntil: FREE_UNTIL })) }));
+    await waitFor(() => expect(screen.getByTestId("parking-page").textContent).toContain(`停车抵免券 1 张（获赠券免费到 ${localTime(FREE_UNTIL)}）`));
+  });
+
+  it("giftPlusTimeVoucherShowsBoth：获赠券与按时长的券一起用时两样都写", async () => {
+    await openPage(parkingService({ findParkingSession: vi.fn().mockResolvedValue(quoteWith(2, { creditMinutes: 120, freeUntil: FREE_UNTIL })) }));
+    await waitFor(() => expect(screen.getByTestId("parking-page").textContent)
+      .toContain(`停车抵免券 2 张（获赠券免费到 ${localTime(FREE_UNTIL)}，另抵 120 分钟）`));
+  });
+
+  it("paidTextUsesTheLatestLeaveTime：用获赠券抵到 0 后写服务端给的最晚离场时刻，不说成离场宽限", async () => {
+    await openPage(parkingService({ createParkingPayment: vi.fn().mockResolvedValue({ id: "ppay-3", amountCent: 0, status: "paid", graceUntil: FREE_UNTIL }) }));
+    fireEvent.click(screen.getByRole("button", { name: "使用抵免券离场" }));
+    await waitFor(() => expect(screen.queryByTestId("parking-grace")?.textContent ?? "")
+      .toBe(`已缴费 ¥0.00，请在 ${localTime(FREE_UNTIL)} 前离场；超过这个时间须补缴。`));
+  });
+
+  // 第 703 条查费按钮：券已用在本次停车上，再点只会得到「没有要缴的」。
+  it("noNewVoucherShowsNothingToPay：应缴 0 又没有新用的券时不给按钮，写「当前无需缴费」", async () => {
+    await openPage(parkingService({ findParkingSession: vi.fn().mockResolvedValue(quoteWith(1, { feeCent: 0, dueCent: 0, newVoucherIncluded: false })) }));
+    await waitFor(() => expect(screen.getByTestId("parking-page").textContent).toContain("当前无需缴费"));
+    expect(screen.queryByRole("button", { name: /去缴费|使用抵免券离场/ })).toBeNull();
   });
 
   // 台账旧条第 11 条「少收了就按少收金额折回的小时数」：金额＝停车费−max(抵后应收, 已缴)。停 4 小时 ¥40、已缴 ¥30、抵后 ¥20 → 只少收 ¥10。

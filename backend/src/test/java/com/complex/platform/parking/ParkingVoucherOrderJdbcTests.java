@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -138,7 +138,7 @@ class ParkingVoucherOrderJdbcTests extends ParkingVoucherProdHttpSupport {
     void aUsedVoucherIsNotRefundableUntilItComesBackUnused() throws Exception {
         String order = bought();
         String session = park("粤S10001", 200);
-        String payment = id(pay(session).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(500)));
+        String payment = id(pay(session).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_000)));
         paid(payment);
         assertThat(voucher(voucherOf(order))).containsEntry("status", "redeemed");
         notRefundable(order);

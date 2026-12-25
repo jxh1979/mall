@@ -1,6 +1,6 @@
-# 客人购票 App/小程序开发设计 V0.19
+# 客人购票 App/小程序开发设计 V0.20
 
-> 版本：V0.19 ｜ 最后更新：2026-12-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.20 ｜ 最后更新：2026-12-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -241,7 +241,7 @@ flowchart TB
 
 > 实现现状（第十三批 C 段 C3-app-bar-account）：App 积分页已接 `GET /api/v1/customer/points/ledger`（积分明细）、`GET /api/v1/customer/points/redemption-items`、`POST`/`GET /api/v1/customer/points/redemptions`；明细按 `source_type`／`change_type` 显示中文来源，不显示后端 `description`。券包接 `GET /api/v1/customer/vouchers`（四组、`invalid_reason`、`points_refunded`、`transferable`）、`GET /api/v1/customer/vouchers/{voucher_instance_id}/redeem-code`（动态核销码）与券转赠全套（领取深链 `/c/voucher-claim?claim_code=` 只预览）。储值页接 `GET /api/v1/customer/stored-value/topup-rules`（选卡即读，读不到不许充值）、`GET /api/v1/customer/merchant-card-exit-notices`、逐笔记录的 `payment_channel`／`merchant_name`，充值 `POST …/stored-value/topup` 后回前台 `POST …/stored-value/settle`；不再用浏览器存储记待查充值单（未回前台的由服务端结算作业入账）。存酒页接 `GET /api/v1/customer/my-saved-bottles`、`GET …/saved-bottles/{id}/pickup-code`（动态码）、`POST …/renewal-code` 与 `POST …/renew`（`{sms_code}`）。
 
-> 停车抵免券（第十八批 FQ 段第 886 条，2026-12-24）：兑换项 `item_type`＝`parking_voucher` 是虚拟券，库存三项为空，不扣库存；两端积分页对没有库存数的兑换项不判兑罄。停车页（App `ParkingPage`、小程序 `pages/parking`）接 `GET /api/v1/customer/parking/vouchers`、`POST …/parking/voucher-orders` 及其 `…/confirm`、`…/refund`，查费与缴费带可空的 `voucher_count`；客人少选后，「多用一张」从上次要的张数往上加。
+> 停车抵免券（第十八批 FQ 段第 886 条，2026-12-24）：兑换项 `item_type`＝`parking_voucher` 是虚拟券，库存三项为空，不扣库存；两端积分页对没有库存数的兑换项不判兑罄。停车页（App `ParkingPage`、小程序 `pages/parking`）接 `GET /api/v1/customer/parking/vouchers`、`POST …/parking/voucher-orders` 及其 `…/confirm`、`…/refund`，查费与缴费带可空的 `voucher_count`；客人少选后，「多用一张」从上次要的张数往上加。查费另返回 `free_until`（所用获赠券的免费截止，没用为空）与 `new_voucher_included`（这个价里有没有还没用在本次停车上的券），`credit_minutes` 只含兑换、购买的券（第十八批 GN 段第 1186、703 条，2026-12-25）。出按钮的条件是应缴大于 0，或 `new_voucher_included` 为真且不在离场宽限内；都不满足写「当前无需缴费」。抵扣行三种写法：只有获赠券写「获赠券免费到 T」，两样都有写「获赠券免费到 T，另抵 N 分钟」，只有按时长的券写「共 N 分钟」。付完提示用返回的 `grace_until`：「请在 T 前离场；超过这个时间须补缴」。券包（App `VoucherWalletPage`、小程序 `pages/vouchers`）里带到期时刻的停车抵免券写「抵一次停车，须在 T 前入场」，过了写「已过入场时限」与「此前已入场的车仍可在停车页抵」。
 
 > 扣库存口径（pass-2）：兑换成功须触发供应链礼品库库存扣减（库存流水类型含"积分兑换/礼物领取"），并保证幂等；库存不足时兑换失败、不扣积分。兑换的库存成本入账与对账口径见 `finance-settlement` / `supply-chain`（pass-3），客人端不展示成本。兑换得到的"可领取权益/礼物"在一体机或工作手机领取核销（票务 PRD 一体机领取流程）。
 
@@ -401,6 +401,7 @@ flowchart TB
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | 版本、§4.5 | V0.20：第十八批 GN 段第 1186 条与第 703 条查费按钮——查费返回加 `free_until`、`new_voucher_included`，写明缴费按钮条件、抵扣行三种写法、付完提示与券包里获赠停车抵免券的写法 | BSM:1437；待开发清单第 703、1186 条 |
 | 2026-12-25 | 改 | 版本、§1.4、§4.4 | V0.19：第十八批 GJ 段第 1214 条——加「到场登记」接口与我的票延期标注；两个 App 与小程序只在点登记时取前台定位 | ENUM:148；BSM:801；规矩 117；待开发清单第 1214 条 |
 | 2026-12-25 | 改 | 版本、§4.2、§4.4 | V0.18：第十八批 GI 段——第 1138 条多人票价按人数判、我的价格按买 1 张算、没来的票场次结束后返回 `forfeited`；第 1145 条我的订单带 `close_reason` | BSM:733、807、2013；ENUM:40、41；规矩 115；待开发清单第 1138、1145 条 |
 | 2026-06-07 | 增 | 新建本文档 | 新建《客人购票 App/小程序开发设计》，覆盖购票/预定/订台+定金/我的票权益/防伪二维码刷新/会员积分摘要页面与 API 映射；积分兑换扣库存作为底层业务规则保留 | 前端开发设计缺客人端落点致需求悬空（finding webmobile-3）；订台+定金缺页（webmobile-6）；对齐基准 D1/D4/D5/D9 与 compliance §3 |

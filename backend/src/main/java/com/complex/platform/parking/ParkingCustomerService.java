@@ -1,11 +1,10 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 
-import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.common.money.MoneyRounding;
@@ -18,10 +17,13 @@ import com.complex.platform.settlement.JdbcSettlementTransactionRepository;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.IntFunction;
 import java.util.function.LongUnaryOperator;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,8 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
  * L1433「无牌车在入口扫码领取临时码、出口凭码缴费」；L1447「客人在官方 App/小程序缴费」；L1445「停车费收入归城市项目公司」）。
  * 按车牌或临时码查在场车辆、按本平台下发的同一套规则试算应缴，经统一支付意向收款，收款主体为本项目唯一有效的城市项目公司；
  * 付款成功后给出离场宽限截止，供停车系统按下发的缴费记录放行。不保存车牌与账户的代扣绑定。
- * 第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」；规矩 100「一次停车按张数累加抵扣时长，每张券各自记抵了几小时」）：试算先扣免费时长，再扣所用几张券的
- * 合计时长；用几张由系统取「能用的全用上」那个最低价所需的最少张数，客人可以少用。合计抵掉小时按实际少收的钱折回（整次停车累计不抵免应缴与累计实缴
+ * 第 886、1186 条（BSM:1437「停车费只能用停车抵免券抵扣」；规矩 100「一次停车按张数累加抵扣时长，每张券各自记抵了几小时」）：赠券按次，从入场免到免费截止，
+ * 兑换、购买的券再从那一刻（没用赠券就从入场）按合计时长接着抵；用几张由系统取「能用的全用上」那个最低价所需的最少张数，客人可以少用。合计抵掉小时按实际少收的钱折回（整次停车累计不抵免应缴与累计实缴
  * 之差，不足一小时按一小时）；下单即占用券，抵到 0 元的直接记已缴，付款成功才算用掉，续缴按整次停车累计重算。
  * 同一次停车先付成的算数，之后又付成的、或所用的券已换到别的车的，登记原路待退，不计已缴（第 868 条、BSM:1099）。
  */
@@ -46,20 +48,17 @@ public class ParkingCustomerService {
     private final ParkingVoucherService vouchers;
     private final FinanceService finance;
     private final JdbcSettlementTransactionRepository settlement;
-    private final BusinessDayResolver businessDays;
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
     private final TerminalSwitchGuard terminalSwitch;
 
     public ParkingCustomerService(JdbcTemplate jdbc, ParkingService parking, ParkingVoucherService vouchers, FinanceService finance,
-            JdbcSettlementTransactionRepository settlement, BusinessDayResolver businessDays, IdempotencyService idempotency,
-            AuditEventService audit, TerminalSwitchGuard terminalSwitch) {
+            JdbcSettlementTransactionRepository settlement, IdempotencyService idempotency, AuditEventService audit, TerminalSwitchGuard terminalSwitch) {
         this.jdbc = jdbc;
         this.parking = parking;
         this.vouchers = vouchers;
         this.finance = finance;
         this.settlement = settlement;
-        this.businessDays = businessDays;
         this.idempotency = idempotency;
         this.audit = audit;
         this.terminalSwitch = terminalSwitch;
@@ -131,7 +130,7 @@ public class ParkingCustomerService {
                     throw ApiException.conflict("PARKING_ALREADY_PAID", "已缴费，请在离场宽限时限内离场");
                 }
                 long due = ((Number) q.view().get("due_cent")).longValue();
-                if (due <= 0 && !q.fresh()) {
+                if (due <= 0 && !Boolean.TRUE.equals(q.view().get("new_voucher_included"))) {
                     throw ApiException.conflict("PARKING_NO_FEE_DUE", "当前无需缴费");
                 }
                 vouchers.reserve(sessionId, id, q.vouchers());
@@ -139,18 +138,25 @@ public class ParkingCustomerService {
                 PaymentIntentRecord intent = due == 0 ? null : finance.createPaymentIntent(new PaymentIntentRequest("parking_" + id, null, List.of(),
                         "parking_fee", id, due, "CNY", "wechat"));
                 int count = q.vouchers().size();
+                // 用赠券抵到 0 元的，免费截止前都不用再缴。
+                Timestamp freeUntil = q.freeUntil() == null ? null : Timestamp.from(q.freeUntil());
+                Timestamp grace = intent == null ? graceUntil(project, now) : null;
+                if (grace != null && freeUntil != null && freeUntil.after(grace)) {
+                    grace = freeUntil;
+                }
                 // 建单时刻与付成时刻同取本机时钟，判「建单之后已有别的单付成」才比得准。
                 jdbc.update("""
                         INSERT INTO parking_payments (id, project_id, session_id, customer_id, amount_cent, payment_intent_id, status, paid_at, grace_until,
-                            receiver_entity_id, idempotency_key, voucher_count, credit_minutes, credit_offset_hours, created_at)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", id, project, sessionId, customerId, due, intent == null ? null : intent.id(),
-                        intent == null ? "paid" : "pending", intent == null ? Timestamp.from(now) : null, intent == null ? graceUntil(project, now) : null,
+                            receiver_entity_id, idempotency_key, voucher_count, credit_minutes, credit_offset_hours, free_until, gift_offset_hours, created_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", id, project, sessionId, customerId, due, intent == null ? null : intent.id(),
+                        intent == null ? "paid" : "pending", intent == null ? Timestamp.from(now) : null, grace,
                         companies.getFirst(), key, count, count == 0 ? 0 : q.view().get("credit_minutes"),
-                        count == 0 ? null : q.view().get("credit_offset_hours"), Timestamp.from(now));
+                        count == 0 ? null : q.view().get("credit_offset_hours"), freeUntil, freeUntil == null ? null : q.giftHours(), Timestamp.from(now));
                 audit.recordSuccess(intent == null ? "parking.payment_paid" : "parking.payment_created", "not_applicable", "parking_payment", id, null, key,
                         Map.of("session_id", sessionId, "amount_cent", due, "voucher_count", count, "receiver_entity_id", companies.getFirst()));
                 if (intent == null) {
-                    vouchers.use(project, sessionId, id, count, ((Number) q.view().get("credit_offset_hours")).longValue(), companies.getFirst(), now);
+                    vouchers.use(project, sessionId, id, count, ((Number) q.view().get("credit_offset_hours")).longValue(), q.giftHours(),
+                            companies.getFirst(), now);
                     return payment(id);
                 }
                 Map<String, Object> view = payment(id);
@@ -211,18 +217,26 @@ public class ParkingCustomerService {
         }
         jdbc.update("UPDATE parking_payments SET status='paid', paid_at=?, grace_until=? WHERE id=?", Timestamp.from(now), graceUntil(project, now), paymentId);
         vouchers.use(project, sessionId, paymentId, count, count == 0 ? 0 : ((Number) p.get("credit_offset_hours")).longValue(),
-                (String) p.get("receiver_entity_id"), now);
+                p.get("gift_offset_hours") instanceof Number gift ? gift.longValue() : 0, (String) p.get("receiver_entity_id"), now);
         audit.recordSuccess("parking.payment_paid", "not_applicable", "parking_payment", paymentId, null, paymentId,
                 Map.of("amount_cent", p.get("amount_cent"), "receiver_entity_id", p.get("receiver_entity_id")));
         return payment(paymentId);
+    }
+
+    /**
+     * 车辆出场：赠券抵掉的小时算到离场那一刻，酒吧按它承担（第十二批操作员裁决补充第 4 条「实际抵掉小时数×每小时内部价」）。
+     * 没用赠券的不读停车参数，免得没配参数的综合体出场回写不成。
+     */
+    void exited(String sessionId, Instant exitedAt) {
+        vouchers.usedGift(sessionId).ifPresent(gift -> vouchers.recountGift(gift, sessionId, quote(sessionId, exitedAt, null, null).giftHours()));
     }
 
     private Timestamp graceUntil(String project, Instant paidAt) {
         return Timestamp.from(paidAt.plus(Duration.ofMinutes(parking.requirePolicy(project).exitGraceMinutes())));
     }
 
-    /** 试算结果：vouchers＝这个价要用的券（按先后），fresh＝其中有没用过的。 */
-    private record Quoted(Map<String, Object> view, List<String> vouchers, boolean fresh) {}
+    /** 试算结果：vouchers＝这个价要用的券（按先后），freeUntil＝其中赠券的免费截止（没有为空），giftHours＝抵掉小时里归赠券的。 */
+    private record Quoted(Map<String, Object> view, List<String> vouchers, Instant freeUntil, long giftHours) {}
 
     /** voucherCount 为空＝系统自动；给了几张就只在前几张里取最少张数，少于已用在本次停车上的按已用的算。 */
     private Quoted quote(String sessionId, Instant now, String customerId, Integer voucherCount) {
@@ -237,7 +251,7 @@ public class ParkingCustomerService {
         String project = (String) s.get("project_id");
         ParkingService.Policy policy = parking.requirePolicy(project);
         Instant entered = ((Timestamp) s.get("entered_at")).toInstant();
-        List<ParkingVoucherService.Usable> usable = vouchers.usable(customerId, project, sessionId, entered, now);
+        List<ParkingVoucherService.Usable> usable = vouchers.usable(customerId, project, sessionId, entered);
         int usedHere = (int) usable.stream().filter(ParkingVoucherService.Usable::usedHere).count();
         int limit = voucherCount == null ? usable.size() : Math.max(voucherCount, usedHere);
         if (limit > usable.size()) {
@@ -245,8 +259,9 @@ public class ParkingCustomerService {
         }
         // 停车系统按下发的员工车牌认定为员工车辆的，按本项目员工优惠（万分比减免，10000＝免费）。
         LongUnaryOperator discounted = cent -> "staff".equals(s.get("vehicle_kind")) ? cent - MoneyRounding.bpsOf(cent, policy.staffDiscountBp()) : cent;
-        IntFunction<ParkingFeeCalculator.Quote> withVouchers = n -> ParkingFeeCalculator.quote(entered, now, (int) policy.freeMinutes(),
-                policy.hourlyRateCent(), policy.dailyCapCent(), minutes(usable, n), t -> businessDays.end(project, null, businessDays.businessDate(project, null, t)));
+        BiFunction<Instant, Integer, ParkingFeeCalculator.Quote> price = (freeUntil, minutes) -> ParkingFeeCalculator.quote(entered, now,
+                (int) policy.freeMinutes(), policy.hourlyRateCent(), policy.dailyCapCent(), freeUntil, minutes);
+        IntFunction<ParkingFeeCalculator.Quote> withVouchers = n -> price.apply(freeUntil(usable, n), minutes(usable, n));
         long paid = ((Number) s.get("paid_cent")).longValue();
         // 用几张：能用的全用上那个最低价所需的最少张数；已缴的不倒退，多余的券不动。
         long lowest = Math.max(discounted.applyAsLong(withVouchers.apply(limit).netFeeCent()), paid);
@@ -259,6 +274,11 @@ public class ParkingCustomerService {
         long fee = discounted.applyAsLong(q.netFeeCent());
         // 按实际少收的钱算：整次停车累计不抵免应缴与累计实缴（已缴＋本次应缴）之差折回小时，已缴部分没有少收。
         long offsetHours = ParkingFeeCalculator.offsetHours(gross - Math.max(fee, paid), policy.hourlyRateCent(), q.offsetHours());
+        // 赠券先抵：只算赠券时少收的归赠券，其余归时长券。
+        Instant freeUntil = freeUntil(usable, count);
+        ParkingFeeCalculator.Quote giftOnly = price.apply(freeUntil, 0);
+        long giftHours = ParkingFeeCalculator.offsetHours(gross - Math.max(discounted.applyAsLong(giftOnly.netFeeCent()), paid), policy.hourlyRateCent(),
+                giftOnly.offsetHours());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("parking_session_id", s.get("id"));
         out.put("project_id", s.get("project_id"));
@@ -271,10 +291,17 @@ public class ParkingCustomerService {
         out.put("voucher_available_count", usable.size());
         out.put("credit_minutes", minutes(usable, count));
         out.put("credit_offset_hours", offsetHours);
+        out.put("free_until", freeUntil == null ? null : freeUntil.toString());
+        out.put("new_voucher_included", count > usedHere);
         out.put("paid_cent", paid);
         out.put("due_cent", Math.max(0, fee - paid));
         out.put("grace_until", s.get("grace_until") instanceof Timestamp t ? t.toInstant().toString() : null);
-        return new Quoted(out, usable.stream().limit(count).map(ParkingVoucherService.Usable::id).toList(), count > usedHere);
+        return new Quoted(out, usable.stream().limit(count).map(ParkingVoucherService.Usable::id).toList(), freeUntil, giftHours);
+    }
+
+    /** 前 count 张里赠券最晚的免费截止。 */
+    private static Instant freeUntil(List<ParkingVoucherService.Usable> usable, int count) {
+        return usable.stream().limit(count).map(ParkingVoucherService.Usable::freeUntil).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
     }
 
     private static int minutes(List<ParkingVoucherService.Usable> usable, int count) {

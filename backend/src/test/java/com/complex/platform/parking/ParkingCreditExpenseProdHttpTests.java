@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,7 +14,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.YearMonth;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +71,8 @@ class ParkingCreditExpenseProdHttpTests extends ParkingVoucherProdHttpSupport {
     @Test
     void postedGiftParkingCostReducesTheBarsProfitAndDividendBase() throws Exception {
         f.hourPrice(company, 1_000);
-        park(4, gift(19), gift(20));
+        park(2, gift(19));
+        park(2, gift(20));
         assertThat(job.run(Instant.now())).isPositive();
 
         long inserted = sync();
@@ -121,16 +121,16 @@ class ParkingCreditExpenseProdHttpTests extends ParkingVoucherProdHttpSupport {
         return f.gift(customer, bar, from, from.plusSeconds(86_400));
     }
 
-    /** 一次停车在 10 月 20 日用掉这几张券、合计抵 hours 小时，随后出场。 */
-    private void park(int hours, String... used) {
+    /** 一次停车在 10 月 20 日用掉这张赠券、抵 hours 小时，随后出场。 */
+    private void park(int hours, String gift) {
         Instant at = Instant.parse("2026-10-20T08:00:00Z");
         String k = "pce_" + ++seq + "_" + f.suffix;
         String session = f.session(k, "粤E1000" + seq, at.minusSeconds(18_000).toString());
         jdbc.update("INSERT INTO parking_payments (id, project_id, session_id, customer_id, amount_cent, status, paid_at, grace_until, receiver_entity_id,"
-                + " idempotency_key, voucher_count, credit_minutes, credit_offset_hours) VALUES (?,?,?,?,0,'paid',?,?,?,?,?,?,?)", k, f.project, session,
-                customer, Timestamp.from(at), Timestamp.from(at.plusSeconds(900)), company, k, used.length, 120 * used.length, hours);
-        vouchers.reserve(session, k, Arrays.asList(used));
-        vouchers.use(f.project, session, k, used.length, hours, company, at);
+                + " idempotency_key, voucher_count, credit_minutes, credit_offset_hours, free_until, gift_offset_hours) VALUES (?,?,?,?,0,'paid',?,?,?,?,?,?,?,?,?)", k, f.project, session,
+                customer, Timestamp.from(at), Timestamp.from(at.plusSeconds(900)), company, k, 1, 0, hours, Timestamp.from(at), hours);
+        vouchers.reserve(session, k, List.of(gift));
+        vouchers.use(f.project, session, k, 1, hours, hours, company, at);
         jdbc.update("UPDATE parking_sessions SET status='exited', exited_at=? WHERE id=?", Timestamp.from(at), session);
     }
 

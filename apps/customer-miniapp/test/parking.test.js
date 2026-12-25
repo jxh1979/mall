@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 停车缴费（BSM「出口扫码支付，或在官方 App/小程序提前缴费后在离场宽限时限内离场」）：拉起参数为空显示「支付暂不可用，未扣款」；
 // 有小程序微信支付参数才拉起，回来查单，渠道确认收款才显示已缴与离场宽限截止。
 import path from "node:path";
@@ -23,7 +23,8 @@ const ROUTES = {
 /** 停了 3 小时、每小时 ¥10：不用券 ¥30，用一张（2 小时）¥10，用两张 ¥0。 */
 const quoteWith = (count, over = {}) => ok({ parking_session_id: "ps1", project_id: "p1", plate_no: "粤B12345", temp_code: null,
   entered_at: "2026-10-24T10:00:00Z", gross_fee_cent: 3000, fee_cent: [3000, 1000, 0][count], voucher_count: count, voucher_available_count: 2,
-  credit_minutes: count * 120, credit_offset_hours: [0, 2, 3][count], paid_cent: 0, due_cent: [3000, 1000, 0][count], grace_until: null, ...over });
+  credit_minutes: count * 120, credit_offset_hours: [0, 2, 3][count], free_until: null, new_voucher_included: count > 0, paid_cent: 0,
+  due_cent: [3000, 1000, 0][count], grace_until: null, ...over });
 const countOf = (req) => new URLSearchParams(req.path.split("?")[1]).get("voucher_count");
 const byCount = (req) => quoteWith(Number(countOf(req) ?? 2));
 
@@ -75,7 +76,7 @@ const paymentRow = (over) => ok({ id: "pp1", parking_session_id: "ps1", amount_c
 test("parkingVoucherRulesShownOnlyWhenConfigured", async () => {
   const { page } = await lookedUp({ [VOUCHERS]: vouchers({ available_count: 2 }) });
   const rules = text(q(page, "#parking-vouchers"));
-  expect(rules).toContain("每张抵 120 分钟");
+  expect(rules).toContain("兑换或购买的每张抵 120 分钟停车");
   expect(rules).toContain("500 积分");
   expect(rules).toContain("¥20.00");
   expect(rules).toContain("可用 2 张");
@@ -101,6 +102,34 @@ test("parkingVoucherCountCanBeReducedAndIsSentWithPayment", async () => {
   fire(page, ["#pay"], "tap");
   await flush();
   expect(requests.find((r) => r.key === PAY)?.body).toMatchObject({ parking_session_id: "ps1", voucher_count: 0 });
+});
+
+// 第 1186 条（BSM:1437「获赠券按次数抵扣，一张抵一次停车」「从车辆入场起免费，最多免费 24 小时，并且最晚免费到赠送时间后满 24 小时」）。
+const FREE_UNTIL = "2026-10-25T10:00:00Z";
+const { timeText } = require(path.join(ROOT, "lib/format.js"));
+
+test.each([
+  ["只用获赠券", quoteWith(1, { fee_cent: 0, due_cent: 0, credit_minutes: 0, credit_offset_hours: 3, free_until: FREE_UNTIL }),
+    `停车抵免券 1 张（获赠券免费到 ${timeText(FREE_UNTIL)}）−¥30.00`],
+  ["获赠券与按时长的券一起用", quoteWith(2, { credit_minutes: 120, free_until: FREE_UNTIL }),
+    `停车抵免券 2 张（获赠券免费到 ${timeText(FREE_UNTIL)}，另抵 120 分钟）−¥30.00`],
+])("parkingGiftShowsFreeUntil：%s", async (_name, quote, line) => {
+  const { page } = await lookedUp({ [SESSIONS]: quote });
+  expect(text(q(page, "#quote"))).toContain(line);
+});
+
+test("parkingPaidTextUsesTheLatestLeaveTime", async () => {
+  const { page } = await lookedUp({ [SESSIONS]: byCount, [PAY]: paymentRow({ amount_cent: 0, status: "paid", launch: undefined, grace_until: FREE_UNTIL }) });
+  fire(page, ["#pay"], "tap");
+  await flush(12);
+  expect(text(q(page, "#grace"))).toBe(`已缴费 ¥0.00，请在 ${timeText(FREE_UNTIL)} 前离场；超过这个时间须补缴。`);
+});
+
+// 第 703 条查费按钮：券已用在本次停车上，再点只会得到「没有要缴的」。
+test("parkingNoNewVoucherShowsNothingToPay", async () => {
+  const { page } = await lookedUp({ [SESSIONS]: quoteWith(1, { fee_cent: 0, due_cent: 0, new_voucher_included: false }) });
+  expect(text(page)).toContain("当前无需缴费");
+  expect(q(page, "#pay")).toBeNull();
 });
 
 // 每日封顶时少一张就一分不少收：返回的张数落到 0，再加从客人上次选的张数往上加，不会卡在 0。

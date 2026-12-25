@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -71,6 +71,16 @@ class ParkingVoucherSchemaJdbcTests {
         rejected("uq_parking_vouchers_reservation", () -> gift("g3", other, "rsv_1_" + f.suffix));
     }
 
+    /** 1186-R1：赠券按次抵、不记分钟；购买、兑换的券必须有分钟。 */
+    @Test
+    void onlyTimedVouchersCarryMinutes() {
+        accepted("停车抵免券定义", this::definition);
+        accepted("赠券", () -> gift("m1", customer, "rsv_m_" + f.suffix));
+        accepted("购买券", () -> plain("m2"));
+        rejected("chk_pv_minutes", () -> jdbc.update("UPDATE parking_vouchers SET credit_minutes=120 WHERE voucher_instance_id=?", "m1" + f.suffix));
+        rejected("chk_pv_minutes", () -> jdbc.update("UPDATE parking_vouchers SET credit_minutes=NULL WHERE voucher_instance_id=?", "m2" + f.suffix));
+    }
+
     /** R1④：同一次停车能记两张已用券，两张券能指向同一张待付缴费单。 */
     @Test
     void oneStayTakesSeveralVouchers() {
@@ -138,17 +148,20 @@ class ParkingVoucherSchemaJdbcTests {
                 + " AND column_name LIKE 'credit_threshold%'", Integer.class)).isZero();
     }
 
-    /** R3④⑤：0 元缴费单须用了至少一张券；没用券不能记抵掉小时；「退款中」没有付款时刻。 */
+    /** R3④⑤、1186-R1：0 元缴费单须用了至少一张券；没用券不能记抵掉小时；用了券的要么有时长券分钟、要么有赠券免费截止；「退款中」没有付款时刻。 */
     @Test
     void paymentRowCarriesVoucherTotalsAndRefunding() {
         String session = f.session("pvp_" + f.suffix, "粤S10002", "2026-11-05T02:00:00Z");
         accepted("用两张券抵到 0 元", () -> payment(session, "z2", 0, "paid", 2, 240, 3));
+        accepted("只用赠券抵到 0 元", () -> payment(session, "gift", 0, "paid", 1, 0, 3, "2026-11-06T02:00:00Z", 3));
         accepted("钱没用于本次停车", () -> payment(session, "rf", 500, "refunding", 0, 0, null));
         assertThat(jdbc.queryForMap("SELECT paid_at, grace_until FROM parking_payments WHERE id=?", "ppay_rf_" + f.suffix).values())
                 .containsOnlyNulls();
         rejected("chk_ppay_amount", () -> payment(session, "z0", 0, "paid", 0, 0, null));
         rejected("chk_ppay_credit", () -> payment(session, "off", 500, "pending", 0, 0, 2));
         rejected("chk_ppay_credit", () -> payment(session, "nom", 500, "pending", 1, 0, 0));
+        rejected("chk_ppay_credit", () -> payment(session, "half", 500, "pending", 1, 0, 3, "2026-11-06T02:00:00Z", null));
+        rejected("chk_ppay_credit", () -> payment(session, "over", 500, "pending", 1, 0, 3, "2026-11-06T02:00:00Z", 4));
     }
 
     /** R3⑥（规矩 90）：同店当月换公司拆两行，同一主体后补的也能再入一行。 */
@@ -190,7 +203,7 @@ class ParkingVoucherSchemaJdbcTests {
         instance(tag, "parking_open_gift", holder);
         jdbc.update("""
                 INSERT INTO parking_vouchers(voucher_instance_id,project_id,customer_id,credit_minutes,bar_id,reservation_id,business_date,entered_from,entered_until)
-                VALUES(?,?,?,120,'bar_pvs',?,'2026-11-05','2026-11-05T02:00:00Z','2026-11-06T02:00:00Z')""", tag + f.suffix, f.project, holder,
+                VALUES(?,?,?,NULL,'bar_pvs',?,'2026-11-05','2026-11-05T02:00:00Z','2026-11-06T02:00:00Z')""", tag + f.suffix, f.project, holder,
                 reservation);
     }
 
@@ -201,12 +214,17 @@ class ParkingVoucherSchemaJdbcTests {
     }
 
     private void payment(String session, String tag, long amount, String status, int vouchers, int minutes, Integer offsetHours) {
+        payment(session, tag, amount, status, vouchers, minutes, offsetHours, null, null);
+    }
+
+    private void payment(String session, String tag, long amount, String status, int vouchers, int minutes, Integer offsetHours, String freeUntil,
+            Integer giftHours) {
         boolean paid = "paid".equals(status);
         jdbc.update("""
                 INSERT INTO parking_payments(id,project_id,session_id,customer_id,amount_cent,payment_intent_id,status,paid_at,grace_until,
-                    receiver_entity_id,idempotency_key,voucher_count,credit_minutes,credit_offset_hours)
-                VALUES(?,?,?,?,?,?,?,CASE WHEN ? THEN now() END,CASE WHEN ? THEN now() END,'be_r',?,?,?,?)""", "ppay_" + tag + "_" + f.suffix, f.project,
-                session, customer, amount, amount == 0 ? null : "pi_" + tag + f.suffix, status, paid, paid, tag + f.suffix, vouchers, minutes, offsetHours);
+                    receiver_entity_id,idempotency_key,voucher_count,credit_minutes,credit_offset_hours,free_until,gift_offset_hours)
+                VALUES(?,?,?,?,?,?,?,CASE WHEN ? THEN now() END,CASE WHEN ? THEN now() END,'be_r',?,?,?,?,?::timestamptz,?)""", "ppay_" + tag + "_" + f.suffix, f.project,
+                session, customer, amount, amount == 0 ? null : "pi_" + tag + f.suffix, status, paid, paid, tag + f.suffix, vouchers, minutes, offsetHours, freeUntil, giftHours);
     }
 
     private Set<String> closedList(String table, String constraint) {
