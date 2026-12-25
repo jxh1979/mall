@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-25T00:21:35.417Z",
+  "generated_at": "2026-12-25T00:45:46.266Z",
   "git": {
-    "head": "2b6d7269a5cf89f0d036e0170f0328a9695b4a64",
-    "head_short": "2b6d7269a",
-    "branch": "feature/business-code-batch209-20261106",
+    "head": "97d5f5f6fe140919a406332e5c5ea3d2d8f2b997",
+    "head_short": "97d5f5f6f",
+    "branch": "feature/business-code-batch208-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "423440f1ae564eb617fa5b7c83b6b30af5aee273cc04f25fc8e1406c320dc3a9",
-    "source_fingerprint_file_count": 4453,
+    "source_fingerprint": "412bb31ebcbdb3a7416bd4a03429d7745268eb6fd84a8135bb027707dcc6c4cb",
+    "source_fingerprint_file_count": 4460,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 969,
-    "tests": 10132,
+    "suites": 973,
+    "tests": 10161,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-25T00:21:34.958Z",
+    "latest_mtime": "2026-12-25T00:45:45.775Z",
     "passed": true
   },
   "web_unit_source": {
@@ -516,7 +516,7 @@
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
     "file_count": 453,
-    "test_count_from_source": 2943
+    "test_count_from_source": 2947
   },
   "web_build": {
     "dist_index_exists": true,
@@ -537,15 +537,15 @@
     "asset_count": 200,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-D_MjmfUz.js",
+        "path": "apps/web/dist/assets/main-BDWgMJ5_.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-25T00:00:15.504Z"
+        "mtime": "2026-12-25T00:24:55.038Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-25T00:00:15.507Z"
+      "mtime": "2026-12-25T00:24:55.042Z"
     },
     "no_main_bundle_warning_expected": true
   },
