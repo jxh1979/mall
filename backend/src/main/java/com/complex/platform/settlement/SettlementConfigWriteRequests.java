@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import java.util.List;
 import java.util.Map;
@@ -89,9 +89,10 @@ public final class SettlementConfigWriteRequests {
      * revenue_stream_attribution:业态收入流 → 收款方。
      * beneficiaryKind 留空视同 {@code entity}(归某个经营主体,managementEntityId 必填);
      * {@code per_merchant}=归产生该笔收入的各商户自己(订台低消/二次消费/额外酒水、非散台服务费),此时不得填主体。
+     * NEW4-R1（BSM:521「必须填写生效起始日期」）：effectiveFrom 必填，不早于当天（按营业日）。
      */
     public record RevenueStreamAttributionRequest(String idempotencyKey, String projectId, String revenueStream,
-                                                  String managementEntityId, String beneficiaryKind) {
+                                                  String managementEntityId, String beneficiaryKind, String effectiveFrom) {
     }
 
     public record CommissionNoticePeriodRequest(String idempotencyKey, String merchantId, Integer noticeDays,

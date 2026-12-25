@@ -1,4 +1,4 @@
-// 文件版本：V1.37
+// 文件版本：V1.38
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2721,6 +2721,8 @@ export const FIELD_LABELS: Record<string, string> = {
   locked_reason: "不能改的原因",
   position: "岗位",
   internal_cost_cent: "按内部结算价的成本",
+  revenue_attributions: "现在每类收入归谁",
+  management_entity_name: "管理公司名称",
   rate_id: "所用单价版本",
   rank: "等级排序",
   multiplier: "倍率",

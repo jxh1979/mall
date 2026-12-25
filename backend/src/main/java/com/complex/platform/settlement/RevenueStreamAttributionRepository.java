@@ -8,7 +8,6 @@ import java.util.Set;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 业态收入归属读写:把 9 类收入流映射到收款方 —— 或某个经营主体(L2 项目公司 / L3 业态主体),
@@ -16,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>读(结算用):{@link #resolveManagementEntity} 项目特例优先→平台默认→未配置返 null,
  * 范式照 {@code JdbcSettlementBillRepository.findRetentionBps}(COALESCE(project_id,'__DEFAULT__'))。
- * <p>写(后台可配):{@link #upsert} 覆盖同 (项目, 业态流) 的 active 归属;{@link #list} 全量读。
+ * <p>写(后台可配):{@link #upsert} 覆盖同 (项目, 业态流) 的 active 归属;草案由 {@link #upsertDraft} 落，转正、下线、到日换走结算配置通用做法（NEW4-R1）。
  */
 // ponytail: 单表读写仓储,无接口(one impl);REST/OpenAPI 管理面延后,先打通层级+归属+结算标注。
 @Repository
@@ -39,6 +38,39 @@ public class RevenueStreamAttributionRepository {
 
     /** 能归「各商户自己」的收入流（1114-R2；BSM:1719～1724、ENUM:230：订台低消、二次消费、额外酒水与非散台服务费），其余每类都有一家公司。 */
     public static final Set<String> PER_MERCHANT_STREAMS = Set.of("table_dining", "bar_service_fee");
+
+    /**
+     * 1244-R1（BSM:1717～1724、752；ENUM:230；看-6「你应该设想是如何不出现」）：每类收入只能归写明的那家公司，否则 400。域公司按出厂编号认、城市项目公司按角色认，
+     * 同 {@code MerchantOperationEntityGate.platformOwnCompany}；前端 platformOwnCompany.ts 有同一张对照。
+     */
+    public void requireOwner(String stream, String kind, String companyId) {
+        String refusal = switch (stream) {
+            case "all_pass_ticket", "ticket_service_fee", "pass_gift_cost" -> "be_ent_platform".equals(companyId) ? null : "这类收入只能归娱乐平台公司";
+            case "amusement_ticket" -> "be_amusement".equals(companyId) ? null : "这类收入只能归游乐公司";
+            case "performance_ticket" -> "be_media".equals(companyId) ? null : "这类收入只能归传媒公司";
+            case "supply_goods" -> "be_central_catering".equals(companyId) ? null : "这类收入只能归中央餐饮公司";
+            case "venue_rent" -> cityProjectCompany(companyId) ? null : "这类收入只能归城市项目公司";
+            case "table_dining", "bar_service_fee" -> "per_merchant".equals(kind) ? null : "这类收入只能归各商户自己";
+            default -> "未知业态收入流：" + stream;
+        };
+        if (refusal != null) {
+            throw com.complex.platform.common.api.ApiException.badRequest("VALIDATION_FAILED", refusal);
+        }
+    }
+
+    /** 1244-R1：复核时按草案行再核一次；不是在审草案的不管，由转正报错。 */
+    public void requireDraftOwner(String id) {
+        jdbcTemplate.query("SELECT revenue_stream, beneficiary_kind, management_entity_id FROM revenue_stream_attribution"
+                + " WHERE id = :id AND is_draft = TRUE AND status = 'active'", new MapSqlParameterSource("id", id), rs -> {
+                    requireOwner(rs.getString(1), rs.getString(2), rs.getString(3));
+                });
+    }
+
+    private boolean cityProjectCompany(String companyId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM business_entities WHERE id = :id AND entity_role = 'project_company')",
+                new MapSqlParameterSource("id", companyId), Boolean.class));
+    }
 
     /** 某个在用综合体的一类收入还没指定归哪家公司（1114-R3）。 */
     public record Unattributed(String projectId, String projectName, String revenueStream) {
@@ -124,11 +156,13 @@ public class RevenueStreamAttributionRepository {
     /**
      * 1202-R1（PGM:498「所有调整一律只对生效时间之后的业务有效，不追溯改变历史」；BSM:521）：某一刻这类收入归谁的子查询，一行 beneficiary_kind、management_entity_id；
      * 参数是外层列或绑定变量。本综合体的先于平台默认；那一刻还没有任何归属的取现行。
+     * NEW4-R1：批了没用过就被后批的一版顶掉的（停用、有生效起始日期、没有启用时刻）不算；出厂行也没有启用时刻，但用过，靠没有生效起始日期区分。
      */
     public static String attributionAt(String project, String stream, String at) {
         String inForce = "(" + ConfigVersionAt.inForce(at) + ")";
         return "SELECT beneficiary_kind, management_entity_id FROM revenue_stream_attribution WHERE is_draft = FALSE AND revenue_stream = " + stream
                 + " AND (project_id = " + project + " OR project_id IS NULL) AND (status = 'active' OR " + inForce + ")"
+                + " AND NOT (status = 'inactive' AND effective_from IS NOT NULL AND activated_at IS NULL)"
                 + " ORDER BY " + inForce + " DESC, (project_id IS NOT NULL) DESC, activated_at DESC NULLS LAST LIMIT 1";
     }
 
@@ -211,66 +245,26 @@ public class RevenueStreamAttributionRepository {
      * ((scope, revenue_stream, is_draft) WHERE status='active'),<b>不动生效行</b>(is_draft=FALSE),编辑期归属不回落 null(保值)。
      * RETURNING id 返回真实落地行 id(草案槽命中保留首行 id),供审计 business_id 用。
      */
-    public String upsertDraft(RevenueStreamAttributionRecord record) {
-        MapSqlParameterSource params = bindParams(record);
+    public String upsertDraft(RevenueStreamAttributionRecord record, LocalDate effectiveFrom) {
+        MapSqlParameterSource params = bindParams(record).addValue("effective_from", effectiveFrom);
         return jdbcTemplate.queryForObject("""
                 INSERT INTO revenue_stream_attribution (
                     id, project_id, revenue_stream, management_entity_id, beneficiary_kind,
-                    status, is_draft, updated_by, updated_at
+                    status, is_draft, effective_from, updated_by, updated_at
                 )
                 VALUES (
                     :id, :project_id, :revenue_stream, :management_entity_id, :beneficiary_kind,
-                    'active', TRUE, :updated_by, :updated_at
+                    'active', TRUE, :effective_from, :updated_by, :updated_at
                 )
                 ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), revenue_stream, is_draft) WHERE status = 'active'
                 DO UPDATE SET
                     management_entity_id = EXCLUDED.management_entity_id,
                     beneficiary_kind     = EXCLUDED.beneficiary_kind,
+                    effective_from       = EXCLUDED.effective_from,
                     updated_by           = EXCLUDED.updated_by,
                     updated_at           = EXCLUDED.updated_at
                 RETURNING id
                 """, params, String.class);
-    }
-
-    /**
-     * V329(复核修订):复核转正走 <b>Path 2 换行</b>(@Transactional):① 旧生效归属行软替换 status→inactive(留库不物理删);
-     * ② 翻草案为生效。返回②行数(0=不存在/非草案)。scope「同一」= 同 (COALESCE(project_id),revenue_stream)。
-     */
-    @Transactional
-    public int activateDraft(String id, String actorId, Instant now) {
-        MapSqlParameterSource p = new MapSqlParameterSource()
-                .addValue("id", id).addValue("updated_by", actorId)
-                .addValue("now", java.sql.Timestamp.from(now));
-        // ① 旧生效归属行软替换 → inactive
-        jdbcTemplate.update("""
-                UPDATE revenue_stream_attribution l
-                   SET status = 'inactive', updated_by = :updated_by, updated_at = :now
-                  FROM revenue_stream_attribution d
-                 WHERE d.id = :id AND d.is_draft = TRUE AND d.status = 'active'
-                   AND l.is_draft = FALSE AND l.status = 'active' AND l.id <> d.id
-                   AND COALESCE(l.project_id, '__DEFAULT__') = COALESCE(d.project_id, '__DEFAULT__')
-                   AND l.revenue_stream = d.revenue_stream
-                """, p);
-        // ② 翻草案为生效
-        return jdbcTemplate.update("""
-                UPDATE revenue_stream_attribution
-                   SET is_draft = FALSE, updated_by = :updated_by, updated_at = :now
-                 WHERE id = :id AND is_draft = TRUE AND status = 'active'
-                """, p);
-    }
-
-    /** V329 软删铁律:归属条目下线 = status→inactive + archive_reason(不物理删,仅 active 行可下线)。返回更新行数。 */
-    public int softDelete(String id, String archiveReason, String actorId, Instant now) {
-        return jdbcTemplate.update("""
-                UPDATE revenue_stream_attribution
-                   SET status = 'inactive', archive_reason = :archive_reason,
-                       updated_by = :updated_by, updated_at = :now
-                 WHERE id = :id AND status = 'active'
-                """, new MapSqlParameterSource()
-                .addValue("id", id)
-                .addValue("archive_reason", archiveReason)
-                .addValue("updated_by", actorId)
-                .addValue("now", java.sql.Timestamp.from(now)));
     }
 
     /** 1114-R1：这行生效归属下线后，它管的范围是否再没有归属——全平台默认行一律是，综合体自己的行看有没有默认行兜着；草案不影响，返回 false。 */
@@ -283,15 +277,6 @@ public class RevenueStreamAttributionRepository {
                                         WHERE d.project_id IS NULL AND d.revenue_stream = a.revenue_stream
                                           AND d.status = 'active' AND d.is_draft = FALSE)))
                 """, new MapSqlParameterSource("id", id), Boolean.class));
-    }
-
-    /** 1114-R2：这份草案是不是把只能归某一家公司的收入归给了「各商户自己」。 */
-    public boolean draftLacksCompany(String id) {
-        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM revenue_stream_attribution
-                                WHERE id = :id AND is_draft = TRUE AND status = 'active'
-                                  AND beneficiary_kind = 'per_merchant' AND revenue_stream NOT IN (:per_merchant))
-                """, new MapSqlParameterSource("id", id).addValue("per_merchant", PER_MERCHANT_STREAMS), Boolean.class));
     }
 
     /** 1114-R3：在用综合体里要归某一家公司、却既没有本综合体也没有全平台默认归属的收入。 */
@@ -308,40 +293,5 @@ public class RevenueStreamAttributionRepository {
                 """, new MapSqlParameterSource("streams",
                         REVENUE_STREAMS.stream().filter(stream -> !PER_MERCHANT_STREAMS.contains(stream)).toList()),
                 (rs, i) -> new Unattributed(rs.getString("id"), rs.getString("name"), rs.getString("stream")));
-    }
-
-    /** 草案归属起草人(供差人转正守卫;不存在/非草案返 null)。 */
-    public String draftUpdatedBy(String id) {
-        return jdbcTemplate.query(
-                "SELECT updated_by FROM revenue_stream_attribution WHERE id = :id AND is_draft = TRUE AND status = 'active'",
-                new MapSqlParameterSource().addValue("id", id),
-                rs -> rs.next() ? rs.getString(1) : null);
-    }
-
-    /** active 归属行最后编辑人(供软删差人守卫;不存在返 null)。 */
-    public String activeUpdatedBy(String id) {
-        return jdbcTemplate.query(
-                "SELECT updated_by FROM revenue_stream_attribution WHERE id = :id AND status = 'active'",
-                new MapSqlParameterSource().addValue("id", id),
-                rs -> rs.next() ? rs.getString(1) : null);
-    }
-
-    /** 全量读(后台展示/审阅用)。 */
-    public List<RevenueStreamAttributionRecord> list() {
-        return jdbcTemplate.query("""
-                SELECT id, project_id, revenue_stream, management_entity_id, beneficiary_kind,
-                       status, updated_by, updated_at
-                  FROM revenue_stream_attribution
-                 ORDER BY COALESCE(project_id, '__DEFAULT__'), revenue_stream
-                """,
-                (rs, i) -> new RevenueStreamAttributionRecord(
-                        rs.getString("id"),
-                        rs.getString("project_id"),
-                        rs.getString("revenue_stream"),
-                        rs.getString("management_entity_id"),
-                        rs.getString("status"),
-                        rs.getString("updated_by"),
-                        rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toInstant(),
-                        rs.getString("beneficiary_kind")));
     }
 }

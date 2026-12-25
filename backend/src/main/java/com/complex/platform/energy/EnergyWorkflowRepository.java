@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -102,6 +102,13 @@ public class EnergyWorkflowRepository {
     public boolean hasUnchargedReadings(String merchant,String project,String period) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM energy_meter_readings r JOIN energy_meters m ON m.id=r.meter_id WHERE m.merchant_id=? AND m.project_id=? AND r.period=? AND NOT EXISTS(SELECT 1 FROM energy_actual_charges c WHERE c.meter_id=m.id AND c.period=r.period))",Boolean.class,merchant,project,period));
     }
+    /** 第 1263 条（BSM:1775、ENUM:199）：约定独表实费代收的店，当月能源费漏抄、抄了没登记或登记了没核结；0 元核结没有应收编号，按核结时刻算办完。 */
+    public boolean feeNotBilled(String merchant,String period) {
+        return jdbc.queryForList("SELECT id,project_id FROM contracts WHERE merchant_id=?",merchant).stream()
+            .filter(c->validContract((String)c.get("id"),merchant,(String)c.get("project_id"),period)).map(c->(String)c.get("project_id")).distinct()
+            .anyMatch(project->hasMissingReadings(merchant,project,period)||hasUnchargedReadings(merchant,project,period)
+                ||Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM energy_actual_charges WHERE merchant_id=? AND project_id=? AND period=? AND settled_at IS NULL)",Boolean.class,merchant,project,period)));
+    }
     public Optional<Settings> settings(String projectId) { return jdbc.query("SELECT * FROM energy_review_settings WHERE project_id=? AND status='approved' ORDER BY created_at DESC,id DESC LIMIT 1",this::mapSettings,projectId).stream().findFirst(); }
     public List<Settings> settingsHistory(String projectId) { return jdbc.query("SELECT * FROM energy_review_settings WHERE project_id=? ORDER BY created_at DESC,id DESC",this::mapSettings,projectId); }
     public void saveSettings(Settings s) { jdbc.update("INSERT INTO energy_review_settings(id,project_id,days,min_days,max_days,supervisor_id,review_id,status,created_at,anomaly_thresholds) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb)",s.id(),s.projectId(),s.days(),s.minDays(),s.maxDays(),s.supervisorId(),s.reviewId(),s.status(),java.sql.Timestamp.from(s.createdAt()),encode(s.anomalyThresholds())); }
@@ -130,6 +137,7 @@ public class EnergyWorkflowRepository {
         jdbc.update("INSERT INTO energy_meter_parent_transfers(meter_id,old_parent_id,new_parent_id,effective_at,replacement_id) SELECT id,parent_meter_id,?,?,? FROM energy_meters WHERE parent_meter_id=?",newParent,java.sql.Timestamp.from(at),replacement,oldParent);
         jdbc.update("UPDATE energy_meters SET parent_meter_id=?,updated_at=now() WHERE parent_meter_id=?",newParent,oldParent);
     }
+    /** 第 1263 条：已有更晚账期读数的不算漏抄——读数只能按时间顺序录，那个月再也补不进去，用量已算在后一次读数里。 */
     public boolean hasMissingReadings(String merchant,String project,String period){
         var ym=java.time.YearMonth.parse(period);
         return Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -139,7 +147,7 @@ public class EnergyWorkflowRepository {
               AND (m.active OR o.meter_id IS NOT NULL OR EXISTS(SELECT 1 FROM energy_meter_readings old WHERE old.meter_id=m.id))
               AND NOT EXISTS(SELECT 1 FROM energy_meter_replacements x WHERE x.old_meter_id=m.id AND x.replaced_at<?)
               AND NOT EXISTS(SELECT 1 FROM energy_meter_retirements x WHERE x.meter_id=m.id AND x.retired_at<?)
-              AND NOT EXISTS(SELECT 1 FROM energy_meter_readings r WHERE r.meter_id=m.id AND r.period=?))
+              AND NOT EXISTS(SELECT 1 FROM energy_meter_readings r WHERE r.meter_id=m.id AND r.period>=?))
             """,Boolean.class,merchant,project,java.sql.Timestamp.from(ym.plusMonths(1).atDay(1).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant()),java.sql.Timestamp.from(ym.atDay(1).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant()),java.sql.Timestamp.from(ym.atDay(1).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant()),period));
     }
     public List<Map<String,Object>> pendingEscalations(String supervisor){return jdbc.queryForList("SELECT e.reading_id,e.supervisor_id,e.deadline_at,e.escalated_at,r.meter_id,r.period,m.project_id FROM energy_anomaly_escalations e JOIN energy_meter_readings r ON r.id=e.reading_id JOIN energy_meters m ON m.id=r.meter_id WHERE e.supervisor_id=? AND r.status='abnormal' ORDER BY e.deadline_at,e.reading_id",supervisor);}

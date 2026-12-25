@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -97,6 +97,13 @@ public class SettlementConfigController {
         authorizationService.requirePermission("settlement.config.view");
         authorizationService.requirePlatformScope();
         return ApiResponse.ok(settlementConfigService.overview());
+    }
+
+    /** 1152-R2（规矩 48）：本人提交、还没批的某一类草案；权限码按该类草案保存口。 */
+    @GetMapping("/my-drafts")
+    public ApiResponse<java.util.List<JdbcSettlementConfigWriteRepository.PendingConfigDraft>> myDrafts(
+            @RequestParam(name = "config_type") String configType) {
+        return ApiResponse.ok(writeService.myDrafts(configType));
     }
 
     // ================= §2 写入面(落草案;settlement.config.manage + 平台域)=================

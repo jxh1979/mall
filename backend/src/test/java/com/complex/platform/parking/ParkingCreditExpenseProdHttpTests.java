@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -102,7 +102,7 @@ class ParkingCreditExpenseProdHttpTests extends ParkingVoucherProdHttpSupport {
     void officialStatementWaitsForUsedGiftsToBePostedAndAttached() throws Exception {
         park(2, gift(20));
         job.run(Instant.now());
-        String waiting = "本期 2026-10 的合同租金、物业费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单";
+        String waiting = "本期 2026-10 的合同租金、物业费、能源费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单";
         JsonNode unpriced = compute();
         assertThat(unpriced.at("/skipped/0/reason").asText()).as("缺内部价没入账：" + unpriced).isEqualTo(waiting);
 

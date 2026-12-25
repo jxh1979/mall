@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-25T18:59:54.809Z",
+  "generated_at": "2026-12-25T19:35:46.678Z",
   "git": {
-    "head": "75e0d1f09d0da00b94ffb5c55993944ee1bb8a27",
-    "head_short": "75e0d1f09",
-    "branch": "feature/business-code-batch224-20261106",
+    "head": "3d2ed519472c60c4fd8bf3763b046801ee69d6a3",
+    "head_short": "3d2ed5194",
+    "branch": "feature/business-code-batch225-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "7abfeb9313327e57619e7a26041baa01e0f2bcdecb0d128864793356d81141c7",
-    "source_fingerprint_file_count": 4551,
+    "source_fingerprint": "01f42ce68be38c7b857131ce4c1320add4f02837c8d92e7b99feb456a1ee44c3",
+    "source_fingerprint_file_count": 4556,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -52,11 +52,11 @@
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
     "suites": 1008,
-    "tests": 10730,
+    "tests": 10748,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-25T18:59:54.139Z",
+    "latest_mtime": "2026-12-25T19:35:45.857Z",
     "passed": true
   },
   "web_unit_source": {
@@ -351,6 +351,7 @@
       "apps/web/src/admin/pages/MetricDetailPage.groups.test.tsx",
       "apps/web/src/admin/pages/MetricDetailPage.test.tsx",
       "apps/web/src/admin/pages/MonthlyComparisonPage.kpi.test.tsx",
+      "apps/web/src/admin/pages/MyConfigDrafts.test.tsx",
       "apps/web/src/admin/pages/MySecurityExportsPage.test.tsx",
       "apps/web/src/admin/pages/NotificationWindowsPage.test.tsx",
       "apps/web/src/admin/pages/OccupancyAnalyticsPage.rentToSales.test.tsx",
@@ -391,6 +392,7 @@
       "apps/web/src/admin/pages/ReconciliationPage.metricdetail.test.tsx",
       "apps/web/src/admin/pages/ReconciliationPage.test.tsx",
       "apps/web/src/admin/pages/RefundAuthorityPage.test.tsx",
+      "apps/web/src/admin/pages/RevenueAttributionTable.test.tsx",
       "apps/web/src/admin/pages/RevenueMetricNotes.test.tsx",
       "apps/web/src/admin/pages/RiskAlertsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/RiskAlertsPage.test.tsx",
@@ -522,8 +524,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 460,
-    "test_count_from_source": 3037
+    "file_count": 462,
+    "test_count_from_source": 3044
   },
   "web_build": {
     "dist_index_exists": true,
@@ -544,15 +546,15 @@
     "asset_count": 202,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-bqfq6mWC.js",
+        "path": "apps/web/dist/assets/main-xlpYVN0G.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-25T18:33:31.232Z"
+        "mtime": "2026-12-25T19:10:35.095Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-25T18:33:31.236Z"
+      "mtime": "2026-12-25T19:10:35.098Z"
     },
     "no_main_bundle_warning_expected": true
   },

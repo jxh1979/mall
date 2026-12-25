@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -283,33 +283,57 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     ));
   });
 
-  // 1114-R2（BSM:1719～1724；ENUM:230）：只有订台低消、非散台服务费归各酒吧商户，其余收入都有一家公司。
-  it("「改」收入流归因：场地租金只能选某个经营主体，订台低消才能选各商户自己；换收入流时收款方类型复位", async () => {
+  // 1244-R1（BSM:1717～1724、752；ENUM:230；规矩 48）：每类收入只能归写明的那家公司，下拉只列它；订台低消、非散台服务费归各酒吧商户，没有公司可选。
+  // NEW4-R1（BSM:521「必须填写生效起始日期」）。
+  it("「改」收入流归因：公司下拉只列这类收入该归的那家，换收入流时清空；生效起始日期必填", async () => {
     const post = vi.fn().mockResolvedValue({});
-    const get = vi.fn().mockImplementation((path: string) => Promise.resolve(path === "/api/v1/platform/business-entities"
-      ? [{ id: "be_1", entityName: "城市项目公司", status: "active" }] : OVERVIEW_NO_DRAFT));
+    const entities = [["be_top", "平台公司", "platform_company"], ["be_ent_platform", "娱乐平台", "management_company"], ["be_amusement", "游乐", "management_company"],
+      ["be_media", "传媒", "management_company"], ["be_central_catering", "中央餐饮", "management_company"], ["be_city", "甲城市", "project_company"],
+      ["be_cp", "某某贸易", "management_company"]].map(([id, entityName, entityRole]) => ({ id, entityName, entityRole, status: "active" }));
+    const get = vi.fn().mockImplementation((path: string) => Promise.resolve(path === "/api/v1/platform/business-entities" ? entities : OVERVIEW_NO_DRAFT));
     renderPage(makeApi(get, post));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-revenue_stream_attribution")).not.toBeNull());
     fireEvent.click(screen.getByTestId("settlement-config-edit-revenue_stream_attribution"));
-    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-beneficiaryKind")).not.toBeNull());
-    const kind = () => screen.getByTestId("settlement-config-field-beneficiaryKind") as HTMLSelectElement;
-    const kinds = () => Array.from(kind().options).map((option) => option.textContent);
+    const company = () => screen.queryByTestId("settlement-config-field-managementEntityId") as HTMLSelectElement | null;
+    const offered = () => Array.from(company()!.options).map((option) => option.value).filter(Boolean);
     const pick = (stream: string) => fireEvent.change(screen.getByTestId("settlement-config-field-revenueStream"), { target: { value: stream } });
+    await waitFor(() => expect(offered()).toEqual(["be_ent_platform"]));
+    expect(screen.queryByTestId("settlement-config-field-beneficiaryKind")).toBeNull();
 
-    pick("venue_rent");
-    expect(kinds()).toEqual(["某个经营主体"]);
-    pick("table_dining");
-    expect(kinds()).toEqual(["某个经营主体", "各商户自己"]);
-    fireEvent.change(kind(), { target: { value: "per_merchant" } });
-    pick("venue_rent");
-    expect(kinds()).toEqual(["某个经营主体"]);
-
-    await waitFor(() => expect(screen.getByTestId("settlement-config-field-managementEntityId").textContent).toContain("城市项目公司"));
-    fireEvent.change(screen.getByTestId("settlement-config-field-managementEntityId"), { target: { value: "be_1" } });
+    for (const [stream, id] of Object.entries({ ticket_service_fee: "be_ent_platform", pass_gift_cost: "be_ent_platform", amusement_ticket: "be_amusement",
+      performance_ticket: "be_media", supply_goods: "be_central_catering", venue_rent: "be_city" })) {
+      pick(stream);
+      expect(offered()).toEqual([id]);
+      fireEvent.change(company()!, { target: { value: id } });
+    }
+    for (const stream of ["table_dining", "bar_service_fee"]) {
+      pick(stream);
+      expect(company()).toBeNull();
+      expect(screen.getByTestId("settlement-config-per-merchant-hint").textContent).toContain("归产生它的各商户自己");
+    }
+    fillEffectiveFrom();
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/revenue-stream-attribution",
-      expect.objectContaining({ revenueStream: "venue_rent", beneficiaryKind: "entity", managementEntityId: "be_1" })));
+      expect.objectContaining({ revenueStream: "bar_service_fee", beneficiaryKind: "per_merchant", managementEntityId: undefined, effectiveFrom: "2026-12-01" })));
+
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-submit")).toBeNull());
+    post.mockClear();
+    fireEvent.click(screen.getByTestId("settlement-config-edit-revenue_stream_attribution"));
+    pick("performance_ticket");
+    fireEvent.change(company()!, { target: { value: "be_media" } });
+    pick("venue_rent");
+    expect(company()!.value).toBe("");
+    expect(company()!.textContent).toContain("甲城市");
+    fireEvent.change(company()!, { target: { value: "be_city" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent ?? "").toContain("生效起始日期必填。"));
+    expect(post).not.toHaveBeenCalled();
+    fillEffectiveFrom("2026-12-05");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/revenue-stream-attribution",
+      expect.objectContaining({ revenueStream: "venue_rent", beneficiaryKind: "entity", managementEntityId: "be_city", effectiveFrom: "2026-12-05" })));
   });
 
   // 511-R8（BSM:749「不得减免」）：费率填 0 等于免收。

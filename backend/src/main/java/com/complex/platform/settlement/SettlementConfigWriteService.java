@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -20,6 +20,7 @@ import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewRepository;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.PendingConfigDraft;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.TierRow;
 import com.complex.platform.settlement.SettlementConfigWriteRequests.ArchiveRequest;
@@ -70,10 +71,11 @@ public class SettlementConfigWriteService {
     /** V340 全局默认种子行 id(禁止软删;见 {@link #rejectDefaultSeedArchive})。V373:pgc_default(G 预扣全局默认)。 */
     private static final Set<String> DEFAULT_SEED_IDS =
             Set.of("bcrc_default_sales", "bcrc_default_non_sales", "pgc_default");
-    /** 1135-R2：在别的页面保存、并进同一条草案队列的配置，撤回按各自保存口的权限码；没列的都是 {@link #PERM}。 */
+    /** 1135-R2：在别的页面保存、并进同一条草案队列的配置，撤回与 {@link #myDrafts} 按各自保存口的权限码；没列的都是 {@link #PERM}。 */
     private static final Map<String, String> DRAFT_PERMISSIONS = Map.of("property_fee_rate", "finance.property_fee.manage",
             "refund_authority_limit", "refund.authority.manage",
-            "member_level", "customer.loyalty.manage", "check_in_tier", "customer.loyalty.manage", "birthday_rule", "customer.loyalty.manage");
+            "member_level", "customer.loyalty.manage", "check_in_tier", "customer.loyalty.manage", "birthday_rule", "customer.loyalty.manage",
+            "turnover_rent_rule", "finance.turnover_rent.bill", "attribution_rule", "analytics.operating_params.manage");
     /** 第十八批第 24 条:高价值判定阈值调整的统一审批策略(SupervisorReviewService 同名策略,最高权限)。 */
     public static final String HIGH_VALUE_THRESHOLD_ACTION = "settlement.high_value_threshold.configure";
     public static final String HIGH_VALUE_THRESHOLD_OBJECT = "high_value_threshold";
@@ -147,6 +149,15 @@ public class SettlementConfigWriteService {
     /** 1135-R2：撤回按这一类草案保存口的权限码核，范围同样按行取。 */
     public String requireWithdrawRow(String configType, String id) {
         return requireRowScope(DRAFT_PERMISSIONS.getOrDefault(configType, PERM), configType, id);
+    }
+
+    /** 1152-R2（规矩 48「送审的申请没批的能撤回：申请人自己撤回」）：这一类里本人提交、还没批的草案，给提交页面列出来撤回。 */
+    public List<PendingConfigDraft> myDrafts(String configType) {
+        auth.requirePermission(DRAFT_PERMISSIONS.getOrDefault(configType, PERM));
+        auth.requirePlatformScope();
+        String me = auth.currentActor().id();
+        return writeRepository.listPendingConfigDrafts().stream()
+                .filter(draft -> draft.configGroup().equals(configType) && me.equals(draft.updatedBy())).toList();
     }
 
     private String requireRowScope(String permission, String configType, String id) {
@@ -699,20 +710,20 @@ public class SettlementConfigWriteService {
             throw ApiException.badRequest("VALIDATION_FAILED",
                     "受益方类型必须为以下之一：" + RevenueStreamAttributionRepository.BENEFICIARY_KINDS);
         }
-        // 1114-R2（看-6「保存和复核两处都拦」）：归「各商户自己」等于没有归属公司。
-        if ("per_merchant".equals(kind) && !RevenueStreamAttributionRepository.PER_MERCHANT_STREAMS.contains(stream)) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "这类收入只能归某一家公司");
-        }
         // 归「各商户自己」的收入流(订台低消/二次消费/额外酒水、非散台服务费)没有单一收款主体,主体列必须留空。
-        String entityId = "entity".equals(kind) ? requireText(req.managementEntityId(), "management_entity_id") : null;
+        String entityId = "entity".equals(kind) ? trimToNull(req.managementEntityId()) : null;
+        // 1244-R1（看-6「保存和复核两处都拦」）。
+        attributionRepository.requireOwner(stream, kind, entityId);
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + stream;
         String landedId = attributionRepository.upsertDraft(new RevenueStreamAttributionRecord(
                 draftId("rsa_d_", scopeKey, idem), req.projectId(), stream, entityId, "active",
-                actorId, Instant.now(), kind));
+                actorId, Instant.now(), kind), effectiveFrom);
         audit("settlement.config.revenue_stream_attribution.updated", "revenue_stream_attribution", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "revenue_stream", stream,
                         "beneficiary_kind", kind,
-                        "management_entity_id", entityId == null ? "(归各商户自己)" : entityId));
+                        "management_entity_id", entityId == null ? "(归各商户自己)" : entityId,
+                        "effective_from", effectiveFrom.toString()));
         activateOwn("revenue_stream_attribution", landedId, actorId);
     }
 
@@ -890,14 +901,6 @@ public class SettlementConfigWriteService {
         switch (type) {
             case "attribution_rule" -> // 差人守卫 + Path 2 转正在 batch0 OperatingParamsService 内;394-R1 最高权限本人起草的可本人转正。
                     operatingParamsService.activateRevenueAttributionRuleDraft(draftId, actorId, auth.isMasterAuthority(auth.currentActor()));
-            case "revenue_stream_attribution" -> {
-                requireDifferentActor(attributionRepository.draftUpdatedBy(draftId), actorId);
-                if (attributionRepository.draftLacksCompany(draftId)) {
-                    throw ApiException.badRequest("VALIDATION_FAILED", "这类收入只能归某一家公司");
-                }
-                requireActivated(attributionRepository.activateDraft(draftId, actorId, now));
-                auditActivated("revenue_stream_attribution", draftId);
-            }
             // 批10/E:目录条目转正走专案分支(转正 + 快照传播同一事务,见方法注释)。
             case "internal_price_item" -> activateInternalPriceItem(draftId, actorId);
             // 第十八批第 24 条(ENUM:164「调整须最高权限审批并留痕」):高价值判定阈值只经最高权限审批生效,不在此差人转正。
@@ -912,6 +915,9 @@ public class SettlementConfigWriteService {
                 }
                 if (cfg == SingleRowConfig.MEMBER_LEVEL) {
                     levelMultipliers.requireAscendingOnApproval(draftId);
+                }
+                if (cfg == SingleRowConfig.REVENUE_STREAM_ATTRIBUTION) {
+                    attributionRepository.requireDraftOwner(draftId);
                 }
                 if (SettlementConfigScheduledActivationService.DATED.contains(cfg)) {
                     // 第十八批 BQ 段第 371 条 371-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准后待生效，
@@ -977,15 +983,6 @@ public class SettlementConfigWriteService {
                 requireDifferentActor(writeRepository.merchantRateActiveUpdatedBy(targetId), actorId);
                 rows = writeRepository.softDeleteMerchantRate(targetId, reason, actorId, now);
             }
-            case "revenue_stream_attribution" -> {
-                table = "revenue_stream_attribution";
-                requireDifferentActor(attributionRepository.activeUpdatedBy(targetId), actorId);
-                // 1114-R1（看-6「你应该设想是如何不出现」）：换公司走改归属加复核，旧行与新行同一事务替换。
-                if (attributionRepository.leavesRevenueUnattributed(targetId)) {
-                    throw ApiException.conflict("REVENUE_ATTRIBUTION_REQUIRED", "下线后这类收入没有归属公司，要换公司请直接改归属");
-                }
-                rows = attributionRepository.softDelete(targetId, reason, actorId, now);
-            }
             // V340:提成费率的商户级特例条目可下线(回落项目/全局默认);全局默认种子受守卫保护。
             // 第十八批第 24 条:高价值判定阈值全平台只一行、只经最高权限审批调整,不再可软删。
             // V346(P0-E):营业额抽成规则可下线(合同终止/换规则),下线后该合同回落"无抽成规则"=不产生抽成应收。
@@ -993,7 +990,7 @@ public class SettlementConfigWriteService {
             //   (种子被删 → findPassGiftCostConfig 对全部核销结算 fail-loud)。
             // 批10/E:目录条目下线归档(软删留库):历史引用照旧可追溯;后续核销/结算解析不到生效价 → fail-closed。
             case "commission_rate", "turnover_rent_rule",
-                    "pass_gift_cost", "internal_price_item" -> {
+                    "pass_gift_cost", "internal_price_item", "revenue_stream_attribution" -> {
                 SingleRowConfig cfg = SingleRowConfig.fromConfigType(type);
                 table = cfg.table();
                 rejectDefaultSeedArchive(targetId);
@@ -1004,6 +1001,10 @@ public class SettlementConfigWriteService {
                     if (item != null) {
                         internalPriceScope.requireApprover(item, actorId);
                     }
+                }
+                // 1114-R1（看-6「你应该设想是如何不出现」）：换公司走改归属加复核，旧行与新行同一事务替换。
+                if (cfg == SingleRowConfig.REVENUE_STREAM_ATTRIBUTION && attributionRepository.leavesRevenueUnattributed(targetId)) {
+                    throw ApiException.conflict("REVENUE_ATTRIBUTION_REQUIRED", "下线后这类收入没有归属公司，要换公司请直接改归属");
                 }
                 // 第十八批 DH 段第 395 条 E1-GC-R5（追-136「配置时就拦」）：下线预估成本特例会回落到更粗的版本，先试算（别的配置直接放过）。
                 // 第十八批 DP 段第 512 条 512-R1：下线即生效点，另试超池（改动类型 pass_gift_cost_archive）。
