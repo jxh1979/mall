@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,11 +9,14 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.settlement.JdbcSettlementBillRepository;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
 import com.complex.platform.ticketing.TicketCodeFixture;
+import com.complex.platform.ticketing.TicketDynamicPricingRuleRecord;
+import com.complex.platform.ticketing.TicketPriceRuleRecord;
 import com.complex.platform.ticketing.TicketTypeEntitlementRecord;
 import com.complex.platform.ticketing.TicketTypeRecord;
 import com.complex.platform.ticketing.TicketingRepository;
 import com.complex.platform.ticketing.TicketingService;
 import com.complex.platform.ticketing.dto.VerificationRequest;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -133,6 +136,8 @@ class ThirdPartyPassTicketEndToEndJdbcTests {
         jdbcTemplate.update("DELETE FROM integration_retry_tasks WHERE provider_code = ?", provider);
         jdbcTemplate.update("UPDATE integration_provider_adapters SET webhook_enabled=FALSE, polling_check_enabled=FALSE WHERE provider_code=?", provider);
         jdbcTemplate.update("DELETE FROM channel_fee_configs WHERE id IN (?, ?)", "cfc_tp_" + suffix, "cfc_tp2_" + suffix);
+        jdbcTemplate.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", merchantId);
+        jdbcTemplate.update("UPDATE projects SET status = 'suspended' WHERE id = ?", projectId);
     }
 
     private IntegrationOrderSyncRequest reflowRequest(String idempotencyKey, String externalBusinessId) {
@@ -236,6 +241,54 @@ class ThirdPartyPassTicketEndToEndJdbcTests {
                 "SELECT * FROM settlement_transactions WHERE entitlement_id = ? AND transaction_type = 'unverified_expired'", entitlement);
         assertThat(((Number) fact.get("channel_fee_cent")).longValue()).as("按付款时固化的美团 10%：8800 × 10%").isEqualTo(880L);
         assertThat(fact.get("channel_fee_config_id")).as("记售出时所用那一版").isEqualTo("cfc_tp_" + suffix);
+    }
+
+    /**
+     * 第 1195 条（BSM:756「多种资格价不叠加」；BSM:782「会员价、渠道价、动态价都在对应基础价上按打折/减免/加价/固定额派生」）：门市价 88.00 元，渠道映射选了 80.00 元的
+     * 渠道价规则，又有一条不限渠道的动态加价 20%——订单按 80.00 元记，和客人在美团实付的一致。改前是 80.00 再加 20%＝96.00 元。
+     */
+    @Test
+    void channelPriceRuleIsNotRaisedByDynamicPrice() {
+        assertThat(channelPricedOrder(20)).isEqualTo("8000|8000|0|无|true");
+    }
+
+    /** 第 1195 条：动态价改成降 20% 也不叠，仍是 80.00 元。改前是 64.00 元。 */
+    @Test
+    void channelPriceRuleIsNotCutByDynamicPrice() {
+        assertThat(channelPricedOrder(-20)).isEqualTo("8000|8000|0|无|true");
+    }
+
+    /** 第 1195 条（守护）：映射没选价格规则的按公开价卖，门市价 88.00 元加 20%＝105.60 元。 */
+    @Test
+    void channelWithoutPriceRuleKeepsDynamicPrice() {
+        dynamicPrice(20);
+        assertThat(priced(integrationService.createOrderSync(reflowRequest("tp-dyn-" + suffix, "ext-dyn-" + suffix))))
+                .isEqualTo("10560|8800|1760|dyn_tp_" + suffix + "|false");
+    }
+
+    /** 映射选了 80.00 元渠道价规则的一笔美团回流，动态价规则按 rate% 加减：返回订单金额、基础价、动态调整额、命中的动态规则、与渠道金额是否相符。 */
+    private String channelPricedOrder(int rate) {
+        dynamicPrice(rate);
+        Instant now = Instant.now();
+        ticketingRepository.savePriceRule(new TicketPriceRuleRecord("pr_tp_" + suffix, ticketTypeId, "channel", "fixed_price", 8000L, 8000L, 8000L,
+                null, null, "CNY", "active", Map.of(), now, now));
+        integrationService.saveChannelTicketTypeMap(new IntegrationChannelTicketTypeMapRequest(
+                "map-pr-" + suffix, provider, "meituan", "mt-rule-" + suffix, ticketTypeId, "pr_tp_" + suffix));
+        return priced(integrationService.createOrderSync(new IntegrationOrderSyncRequest("tp-rule-" + suffix, "e2e", List.of(), provider, "ticket", "order",
+                "ext-rule-" + suffix, "received", 8000L, "CNY", "meituan", "mtord-rule-" + suffix, null,
+                Map.of("external_product_id", "mt-rule-" + suffix, "quantity", 1))));
+    }
+
+    private void dynamicPrice(int rate) {
+        Instant now = Instant.now();
+        ticketingRepository.saveDynamicPricingRule(new TicketDynamicPricingRuleRecord("dyn_tp_" + suffix, ticketTypeId, "不限渠道动态价", 100,
+                LocalDate.of(2026, 1, 1), LocalDate.of(2099, 12, 31), null, "percent_delta", BigDecimal.valueOf(rate), null, null, null, "published",
+                Map.of(), "渠道价不叠动态价", List.of(), now, now));
+    }
+
+    private String priced(IntegrationOrderSyncRecord sync) {
+        return jdbcTemplate.queryForObject("SELECT concat_ws('|', amount_cent, base_amount_cent, dynamic_adjustment_cent, COALESCE(dynamic_pricing_rule_id, '无'))"
+                + " FROM ticket_orders WHERE id = ?", String.class, sync.providerPayload().get("local_ticket_order_id")) + "|" + sync.providerPayload().get("amount_matched");
     }
 
     @Test

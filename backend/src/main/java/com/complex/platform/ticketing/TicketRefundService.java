@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -28,7 +28,7 @@ import static com.complex.platform.common.Strings.requireText;
  * <ul>
  *   <li>金额由服务端按每票出票时定格的实付分摊额算定（复现方案1 出票均分），客户端不定价；</li>
  *   <li>票种 refundable=false → 拒申请退（默认不可退）；</li>
- *   <li>整票连坐：父票任一权益已核销/已冻结 → 整张不可退；</li>
+ *   <li>整票连坐：父票任一权益已核销/已冻结 → 整张不可退；多人通票按安全例外退过部分客人的，其余客人的余额一次退清（第 1183 条）；</li>
  *   <li>申请即冻结：父票 active→refund_pending，复核驳回恢复 active；</li>
  *   <li>限量票名额回补：退成功的父票实例数即释放同数可售名额（退一张放一个）。</li>
  * </ul>
@@ -76,6 +76,11 @@ public class TicketRefundService {
     // 第 1238 条：故障当天到场登记延期的票不受原场次终结限制。字段注入免改构造点；未注入照旧判。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     TicketFaultExtensions faultExtensions;
+
+    // 第 1183 条：多人通票按安全例外退过的钱。该服务已依赖本类，@Lazy 断开构造环；未注入按没有退过算。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    TicketSafetyExceptionService safetyExceptions;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketRefundService(
@@ -165,6 +170,9 @@ public class TicketRefundService {
         Map<String, Long> shareByInstance = perInstanceShares(order, allInstances);
         Map<String, List<IssuedEntitlementRecord>> entByInstance =
                 groupByParent(repository.listIssuedEntitlementsByOrderId(targetId));
+        // 第 1183 条（BSM:804）：父票仍可用、权益却已退且没用过的，只会是按安全例外退过的那位客人的，剔掉后按其余客人判。
+        allInstances.stream().filter(ti -> "active".equals(ti.status())).forEach(ti -> entByInstance.computeIfPresent(ti.id(),
+                (id, ents) -> ents.stream().filter(e -> e.usedTimes() > 0 || !"refunded".equals(e.status())).toList()));
         // 解析要退的父票实例：不传/空=该单全部"完全未核销"的实例；传=校验属本单、去重、整票连坐可退。
         List<TicketInstanceRecord> targets =
                 resolveRefundInstances(allInstances, entByInstance, actual.ticketInstanceIds());
@@ -172,7 +180,10 @@ public class TicketRefundService {
             throw ApiException.conflict("TICKET_INSTANCE_VERIFIED_NO_REFUND",
                     "该订单没有完全未使用且可退款的票");
         }
-        // 金额=服务端算定的所选实例分摊额合计；客户端不定价，若带 refund_amount_cent 必须相等。
+        if (safetyExceptions != null) {
+            targets.forEach(ti -> shareByInstance.merge(ti.id(), -safetyExceptions.settledRefundCent(ti), Long::sum));
+        }
+        // 金额=服务端算定的所选实例分摊额（减去已按安全例外退的）合计；客户端不定价，若带 refund_amount_cent 必须相等。
         long amountCent = targets.stream().mapToLong(ti -> shareByInstance.getOrDefault(ti.id(), 0L)).sum();
         if (amountCent <= 0) {
             throw ApiException.badRequest("VALIDATION_FAILED",
@@ -490,8 +501,12 @@ public class TicketRefundService {
         if (amountCent <= 0 || slotEntitlements.isEmpty()) {
             throw ApiException.conflict("TICKET_SAFETY_REFUND_NOTHING", "该人份没有可退的票款");
         }
-        if (people == 1 && repository.markTicketInstanceRefundPending(ticket.id(), now) == 0) {
+        // 第 1183 条（BSM:804 两种退款合计不超过整票实付）：不分人数都先占住父票，整张已在退或已退的拦下；多人票随即放回可用，其他客人照常使用。
+        if (repository.markTicketInstanceRefundPending(ticket.id(), now) == 0) {
             throw ApiException.conflict("TICKET_INSTANCE_REFUND_IN_PROGRESS", "票 " + ticket.id() + " 当前状态不能退款");
+        }
+        if (people > 1) {
+            repository.restoreTicketInstanceActive(ticket.id(), now);
         }
         TicketTypeRecord ticketType = repository.findTicketTypeById(order.ticketTypeId()).orElse(null);
         TicketRefundRecord refund = repository.saveTicketRefund(new TicketRefundRecord(

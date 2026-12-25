@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -89,18 +89,16 @@ final class GeneralCardBonusDiscountRows {
         long usedBonus = 0L;
         boolean closed = false;
         for (Txn t : txns.stream().sorted(Comparator.comparing(Txn::at).thenComparing(Txn::id)).toList()) {
+            if (closed && ("topup".equals(t.type()) || "adjust".equals(t.type()) && t.amountCent() > 0L)) {
+                // 关卡后柜台再充值、或录错手机号更正转进来（正的 adjust）复开：从新一轮算，已出的补回不动。
+                bonus = 0L;
+                sumDiscount = 0L;
+                usedBonus = 0L;
+                round.clear();
+                closed = false;
+            }
             switch (t.type()) {
-                case "topup" -> {
-                    if (closed) {
-                        // 关卡后柜台再充值复开：从新一轮算，已出的补回不动。
-                        bonus = 0L;
-                        sumDiscount = 0L;
-                        usedBonus = 0L;
-                        round.clear();
-                        closed = false;
-                    }
-                    bonus += t.bonusCent();
-                }
+                case "topup" -> bonus += t.bonusCent();
                 case "consume" -> {
                     long amount = -t.amountCent();
                     long discount = MoneyRounding.prorate(amount, bonus, t.balanceAfterCent() + amount);
@@ -133,7 +131,7 @@ final class GeneralCardBonusDiscountRows {
                         reversalsByKey.put(t.key(), delta);
                     }
                 }
-                // 三处「|bonus_void」（退卡、关卡后的消费退款、拉黑或默认注销）与放弃余额 svwaive_ 都是关卡；其余 adjust 是柜台充值撤销，赠送随之减。
+                // 三处「|bonus_void」（退卡、关卡后的消费退款、拉黑或默认注销）与放弃余额 svwaive_ 都是关卡；其余 adjust 是柜台充值撤销、录错手机号更正，赠送随之增减。
                 case "adjust" -> {
                     if (t.key() != null && (t.key().endsWith("|bonus_void") || t.key().startsWith("svwaive_"))) {
                         closed = true;

@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +53,9 @@ class ServerModuleRoutesTests {
         assertThat(web("GET", "/api/v1/loyalty/stored-value/counter-topups/mine")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topups/svtxn_1/reversal-requests")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topup-reversal-requests/svctr_1/withdraw")).isEqualTo("governance");
+        // 第 1184 条：录错手机号更正的清单与发起同在该页。
+        assertThat(web("GET", "/api/v1/loyalty/stored-value/counter-topup-corrections/candidates")).isEqualTo("governance");
+        assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topups/svtxn_1/correction-requests")).isEqualTo("governance");
         // 18BC 收尾复核修正（365-R1 后冻结、解冻只有储值退卡页调；PGM:737「关闭后菜单不可见或不可点，接口也要拒绝业务动作。」）。
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/freeze")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/unfreeze")).isEqualTo("governance");

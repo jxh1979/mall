@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.84
+// 文件版本：V0.85
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -253,6 +253,10 @@ public final class FieldLabels {
         p("reversal_request_id", "撤销申请编号");
         p("reversal_request_status", "撤销申请状态");
         p("reversible", "可撤销");
+        // 第 1184 条：柜台充值录错手机号更正
+        p("correct_phone", "正确手机号");
+        p("finance_reviewer_id", "财务复核人账号");
+        p("correctable", "可更正");
         p("sales_channel", "销售渠道");
         p("customer_paid_at", "客人付款时间");
         p("fee_layer", "费用层");

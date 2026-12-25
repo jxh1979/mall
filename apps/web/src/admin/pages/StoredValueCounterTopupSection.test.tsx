@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoredValueRefundPage } from "./StoredValueRefundPage";
@@ -98,6 +98,7 @@ describe("储值开卡与退卡页 · 柜台开卡充值", () => {
     fireEvent.click(open);
     expect(topups(calls)).toHaveLength(0);
     expect(calls.some((c) => c.url.endsWith("/counter-topups/mine"))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith("/counter-topup-corrections/candidates"))).toBe(true);
   });
 
   it("商户账号：标题写本店商户卡，读规则不带综合体，写明本店当前充值赠送，正常可发卡时不出发卡提示", async () => {

@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -48,6 +48,7 @@ function makeApi(extraPending: unknown[] = []): AdminApi {
         contract_snapshot: { contract: { contract_mode: "platform_purchase_distribution" }, approved_at: "2099-07-01" },
       }),
     }));
+    if (url.includes("/review_shop_fix/chain")) return Promise.resolve(raw([NODES[1], { ...NODES[2], review_id: "review_shop_fix", line_code: "merchant_finance_review" }]));
     if (url.includes("/review_day/chain")) return Promise.resolve(raw(NODES));
     if (url.endsWith("/review_day")) return Promise.resolve(raw({
       review_id: "review_day", review_status: "pending_review", object_type: "amusement_business_day_config",
@@ -343,6 +344,15 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     await waitFor(() => expect(reportViewedObjects).toHaveBeenCalledWith("supervisor_review", [{ id: "review_final" }]));
   });
 
+  // 第 1184 条（BSM:833「经再上一级批准、财务复核」；裁决 79）：商户卡更正的财务复核在本店，线名写明是商户的，不与平台财务审核线混。
+  it("商户卡更正的平行线显示「商户财务复核」，对象名写明撤销或更正", async () => {
+    renderPage(ADMIN_PERMS, "review_shop_fix", [{ decision: { review_id: "review_shop_fix", action_type: "customer.stored_value.counter_topup_correction",
+      object_type: "stored_value_counter_topup_reversal_request", object_id: "svctr_1", initiated_by: "usr_l1", approval_level: "one_level_up",
+      review_status: "pending_review" }, schedule: null }]);
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-node-merchant_finance_review-1")?.textContent ?? "").toContain("商户财务复核"));
+    expect(screen.getByTestId("approval-chain-pending-review_shop_fix").textContent).toContain("柜台充值撤销或更正申请 / svctr_1");
+  });
+
   // 第十八批 I 段第 87 条 87-R1～R3（PGM:287「状态、枚举取值……必须全部为中文」「不得以“这是标识”为由保留英文」）：待审表「动作类型」「对象」「档位」
   // 三列覆盖会建复核单的全部码，显示中文，与主管复核页同名（两页共用 reviewLabels.ts）。码闭集按三路建单调用处逐个核对：
   // ① evaluate：SupervisorReviewService.java:70-191 策略表（permission_grant_l1、l2 在 :830-832 被拒，不列）；
@@ -359,6 +369,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "governance.business_entity.suspend", "governance.business_entity.status_change",   // 第 775 条 775-R2：公司改状态。
       "amusement.project.merchant_change",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）：游乐项目改正所属商户。
       "customer.stored_value.counter_topup_reversal",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）：柜台充值撤销。
+      "customer.stored_value.counter_topup_correction",   // 第 1184 条：录错手机号更正。
       "customer.stored_value.freeze_change",   // 第十八批 EC 段第 638 条（看-26）：冻结、解冻客人通用卡。
       "parking.release.waive", "ticket.reward.rule", "ticket.reward.national", "ticket.reward.sales_contract", "staff.shift.publish", "staff.attendance.receipt.review",
       "staff.payroll.penalty_cap.adjust", "manual_release", "bill_waiver", "refund", "ar_ap_adjustment", "contract_violation", "base_definition_violation",

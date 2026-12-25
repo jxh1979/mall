@@ -5,6 +5,7 @@ import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.customer.dto.LoyaltyFreezeRequest;
 import com.complex.platform.customer.dto.StoredValueCounterRefundRequest;
 import com.complex.platform.customer.dto.StoredValueCounterTopupRequest;
+import com.complex.platform.customer.dto.StoredValueCounterTopupCorrectionRequest;
 import com.complex.platform.customer.dto.StoredValueCounterTopupReversalRequest;
 import com.complex.platform.customer.dto.StoredValueCounterTopupReversalWithdrawRequest;
 import com.complex.platform.customer.dto.StoredValueFreezeRequest;
@@ -17,8 +18,10 @@ import com.complex.platform.customer.dto.StoredValueRefundRequest;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.AuditedOperationExecutor;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,6 +48,7 @@ public class LoyaltyController {
     private final StoredValueLedgerService ledgerService;
     private final StoredValueCounterTopupService counterTopupService;
     private final StoredValueCounterTopupReversalService counterTopupReversalService;
+    private final StoredValueCounterTopupCorrectionService counterTopupCorrectionService;
     private final StoredValueFreezeService freezeService;
     private final StoredValueRefundConfirmService refundConfirmService;
 
@@ -57,6 +61,7 @@ public class LoyaltyController {
                              StoredValueRefundLookupService refundLookupService, StoredValueLedgerService ledgerService,
                              StoredValueCounterTopupService counterTopupService,
                              StoredValueCounterTopupReversalService counterTopupReversalService,
+                             StoredValueCounterTopupCorrectionService counterTopupCorrectionService,
                              StoredValueFreezeService freezeService, StoredValueRefundConfirmService refundConfirmService) {
         this.service = service;
         this.storedValueService = storedValueService;
@@ -68,6 +73,7 @@ public class LoyaltyController {
         this.ledgerService = ledgerService;
         this.counterTopupService = counterTopupService;
         this.counterTopupReversalService = counterTopupReversalService;
+        this.counterTopupCorrectionService = counterTopupCorrectionService;
         this.freezeService = freezeService;
         this.refundConfirmService = refundConfirmService;
     }
@@ -235,7 +241,30 @@ public class LoyaltyController {
                 "customer_stored_value", txnId, request.idempotencyKey(), () -> counterTopupReversalService.request(txnId, request)));
     }
 
-    /** 第十八批 CT 段第 424 条（规矩 48）：申请人撤回本人待审批的柜台充值撤销申请，复核单一并撤掉。失败落 stored_value.counter_topup_reversal_withdraw_failed。 */
+    /** 第 1184 条（BSM:833 录错手机号更正）：当前账号可以发起更正的柜台充值——原办理人已无法办理的那些，最近 50 笔。只读，不扣单次授权，不留痕。 */
+    @GetMapping("/stored-value/counter-topup-corrections/candidates")
+    @com.complex.platform.access.DoesNotConsumeSingleUseGrant
+    public ApiResponse<Map<String, List<StoredValueCounterTopupCorrectionService.CorrectionCandidate>>> listStoredValueCounterTopupCorrectionCandidates(
+            @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        return ApiResponse.ok(Map.of("items", counterTopupCorrectionService.candidates(from, to)));
+    }
+
+    /**
+     * 第 1184 条（BSM:833「由原办理人的直接上级凭原收款凭据发起，经再上一级批准、财务复核后，把该笔充值的本金与赠送金改到正确的充值人名下」）。任一步失败落
+     * stored_value.counter_topup_correction_request_failed（124-R5 同一写法），成功留痕由服务层写。
+     */
+    @PostMapping("/stored-value/counter-topups/{txn_id}/correction-requests")
+    public ApiResponse<StoredValueCounterTopupReversalService.ReversalRecord> requestStoredValueCounterTopupCorrection(
+            @PathVariable("txn_id") String txnId,
+            @RequestBody @jakarta.validation.Valid StoredValueCounterTopupCorrectionRequest request
+    ) {
+        return ApiResponse.ok(operations.recordingFailure("stored_value.counter_topup_correction_request_failed", "customer.stored_value.topup",
+                "customer_stored_value", txnId, request.idempotencyKey(), () -> counterTopupCorrectionService.request(txnId, request)));
+    }
+
+    /** 第十八批 CT 段第 424 条（规矩 48）：申请人撤回本人待审批的柜台充值撤销或更正申请，复核单一并撤掉。失败落 stored_value.counter_topup_reversal_withdraw_failed。 */
     @PostMapping("/stored-value/counter-topup-reversal-requests/{request_id}/withdraw")
     public ApiResponse<StoredValueCounterTopupReversalService.ReversalRecord> withdrawStoredValueCounterTopupReversal(
             @PathVariable("request_id") String requestId,

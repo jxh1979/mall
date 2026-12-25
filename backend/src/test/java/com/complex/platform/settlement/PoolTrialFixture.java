@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
@@ -17,8 +17,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  *
  * <p>本项目配置：通路费 wechat 30bps、alipay 60bps（最高 60）；销售渠道费第三方通用 1000bps、meituan 每张票固定 1000 分；
  * 折扣按份额由各域承担（第十八批 AW 段 293-R1，BSM:754）。单人单次通票 {@link #singlePass}：酒吧入场 6000、游乐入场 4000（票面原价），
- * 日历价工作日 10000、周末 12000，会员价 9000，已发布动态规则 −20%、最低 7500；综合服务费 10%（月封顶 1 分，试算不套）；
- * 赠送权益按票 300。最低实付价 7500 → 酒吧份额 4500（不加回折扣）；通路费按 60bps：45×4500÷7500＝27；
+ * 日历价工作日 10000、周末 12000，会员价 9000，已发布动态规则 −30%、最低 7500；综合服务费 10%（月封顶 1 分，试算不套）；
+ * 赠送权益按票 300。最低实付价 7500（10000 减 30% 后夹到最低价）→ 酒吧份额 4500（不加回折扣）；通路费按 60bps：45×4500÷7500＝27；
  * 销售渠道费取 meituan 固定额 1000×4500÷7500＝600（大于比例 450）；赠送 300；服务费 450 → 最低份池 3123。
  */
 final class PoolTrialFixture {
@@ -64,7 +64,7 @@ final class PoolTrialFixture {
         jdbc.update("""
                 INSERT INTO ticket_dynamic_pricing_rules (id, ticket_type_id, rule_name, priority, effective_from, effective_to,
                     adjustment_type, adjustment_rate, min_price_cent, status, created_at, updated_at)
-                VALUES (?, ?, '淡季下调', 0, ?, ?, 'percent_delta', -20, 7500, 'published', now(), now())""",
+                VALUES (?, ?, '淡季下调', 0, ?, ?, 'percent_delta', -30, 7500, 'published', now(), now())""",
                 "tdp_ptr_" + type, type, java.sql.Date.valueOf(LocalDate.now().minusDays(1)),
                 java.sql.Date.valueOf(LocalDate.now().plusDays(60)));
         serviceFeeAndGift(type, 300L);

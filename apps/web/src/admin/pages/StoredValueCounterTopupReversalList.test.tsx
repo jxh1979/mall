@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoredValueCounterTopupReversalList } from "./StoredValueCounterTopupReversalList";
@@ -56,7 +56,7 @@ describe("储值开卡与退卡页 · 我最近办理的柜台充值", () => {
     for (const text of ["商户卡", "POS 刷卡", "POS-9"]) expect(rowText("t2")).toContain(text);
     expect(rowText("t3")).toContain("待审批");
     expect(rowText("t4")).toContain("已驳回，驳回意见：金额无误");
-    expect(rowText("t5")).toContain("已撤销");
+    expect(rowText("t5")).toContain("已撤销或已更正");
     expect(mineCalls(calls)[0]?.method).toBe("GET");
   });
 

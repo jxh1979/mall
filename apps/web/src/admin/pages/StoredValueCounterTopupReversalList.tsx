@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { FormModal } from "../components/FormModal";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
@@ -31,7 +31,7 @@ type MineRow = {
 const BASE = "/api/v1/loyalty/stored-value";
 const TOPUP = ["customer.stored_value.topup"];
 const PAYMENT_LABELS: Record<string, string> = { cash: "现金", pos: "POS 刷卡" };
-const STATUS_LABELS: Record<string, string> = { pending_approval: "待审批", approved: "已撤销", rejected: "已驳回", withdrawn: "已撤回" };
+const STATUS_LABELS: Record<string, string> = { pending_approval: "待审批", approved: "已撤销或已更正", rejected: "已驳回", withdrawn: "已撤回" };
 const USED = "这笔钱已经用掉，只能走退卡";
 const yuan = (cent: number) => (cent / 100).toFixed(2);
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);

@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { hasPermissions } from "../security/PermissionGate";
@@ -158,7 +158,7 @@ export function TicketRefundCasesPanel({ api, effectivePermissions, selectedOrde
       ) : null}
 
       <h3>通票安全例外</h3>
-      <p className="admin-muted-action">客人出现重大情绪不稳定、安全问题或其他必要问题时登记，由夜班值班经理及以上批准：多次通票不退现金，只恢复本次入场已消耗的 1 次（作为一次完整补偿使用机会，费用由所填公司承担）；其他通票免除该客人那一人份的票款，即使已核销也退，同票其他人照常使用。</p>
+      <p className="admin-muted-action">客人出现重大情绪不稳定、安全问题或其他必要问题时登记，由夜班值班经理及以上批准：多次通票不退现金，只恢复本次入场已消耗的 1 次（作为一次完整补偿使用机会，费用由所填公司承担）；其他通票免除该客人那一人份的票款，即使已核销也退，同票其他人照常使用。多人通票退过部分客人后，整票从未核销又遇到五种退款情形的，其余客人的余额按普通退款一次退清；安全例外退的钱没到账的先处理完。</p>
       {canRequest ? (
         <div className="admin-form-row" data-testid="ticket-safety-request-form">
           <input data-testid="ticket-safety-instance" aria-label="票实例编号" placeholder="票实例编号" value={safety.instanceId} onChange={(event) => setSafety({ ...safety, instanceId: event.target.value })} />

@@ -1,6 +1,6 @@
 package com.complex.platform.governance.chain;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -36,6 +36,8 @@ import static com.complex.platform.common.Strings.requireText;
 public class ApprovalChainService {
 
     private static final int MAX_DEPTH = 20;
+    /** 第 1184 条：商户卡更正的财务复核在本店，直接到发起人指定的本店财务，不读平台配置的审批线（第十八批裁决 79）。 */
+    public static final String MERCHANT_FINANCE_LINE = "merchant_finance_review";
     /** CG-12（BSM:1478「直属领导、向上三级」）：HR 会签档位主线固定取该员工直属上级链前三级。 */
     static final int HR_CHAIN_LEVELS = 3;
 
@@ -176,7 +178,8 @@ public class ApprovalChainService {
 
     private List<ApprovalChainNode> parallelNodes(String reviewId, ParallelLine line, String initiatedBy, String beneficiaryId) {
         String code = requireParallelLineCode(line == null ? null : line.lineCode(), "line_code");
-        SupervisorReviewRepository.ApprovalLine settings = repository.findApprovalLine(code)
+        SupervisorReviewRepository.ApprovalLine settings = (MERCHANT_FINANCE_LINE.equals(code)
+                ? Optional.of(new SupervisorReviewRepository.ApprovalLine(code, "商户财务复核", 0, null, "active")) : repository.findApprovalLine(code))
                 .filter(l -> "active".equalsIgnoreCase(l.status()))
                 .orElseThrow(() -> ApiException.badRequest("APPROVAL_LINE_NOT_CONFIGURED", "平行审批线未配置或已停用：" + code));
         String finalId = requireText(line.finalApproverId(), "final_approver_id");

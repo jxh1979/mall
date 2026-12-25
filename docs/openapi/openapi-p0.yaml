@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V2.09
+  version: V2.10
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -5399,7 +5399,7 @@ paths:
       description: dealer_admission 准入资料须同时具备 dealer.manage 与
         evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。
         dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源保持原范围规则。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。
-        本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 第十八批 AL 段 253-R1：business_type=finance_locked_backfill（锁账补录原始凭证）只能上传真实文件，申请预签名 400 REAL_UPLOAD_REQUIRED。
+        本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 第十八批 AL 段 253-R1：business_type=finance_locked_backfill（锁账补录原始凭证）只能上传真实文件，申请预签名 400 REAL_UPLOAD_REQUIRED。 第十八批 GQ 段第 1184 条：business_type=stored_value_counter_topup_correction（柜台充值更正的原收款凭据）同样只能上传真实文件，申请预签名 400 REAL_UPLOAD_REQUIRED。
   /api/v1/evidence/attachments/{attachment_id}/bind:
     post:
       tags:
@@ -18044,7 +18044,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
-      description: "创建票务订单。已发布动态价按票种、到访日、销售渠道、下单时刻（所在地时间）所在每日时段与到访当天该票种已售张数（不含本单）命中，条件由服务端自算，不收客户端上下文（第十八批 BP 段第 359 条）；命中即调整订单金额并保存价格追溯字段，草稿规则只供试算。 当 sales_channel=kiosk 时，仅用于授权服务人员在售票一体机上辅助到店客人购票；服务端必须按设备绑定点位过滤可售票种，酒吧门口/前台只能售卖本酒吧单店门票，不得售卖综合体通票。 CG-08a（ENUM「全园故障与补偿通票」）：所属综合体全园故障状态生效中（含待第二岗位确认解除阶段）时，含任一游乐类权益（entitlement_type 以 amusement 开头）的票种——纯游乐门票与含游乐权益的通票——下单返回 409 PARK_WIDE_FAULT_SALES_SUSPENDED（置于库存扣减前，拒单零副作用）；酒吧票、演出票等不含游乐权益的票种不受影响；解除确认后恢复。 订单保存 project_id 项目快照，票种已定所属综合体的取该综合体、没定的按原票种商户和权益点位确定（第十八批 EN 段第 581 条 581-R1），冲突时不能用操作人项目覆盖；含游乐权益而项目不明时拒绝售票。普通订单更新不改变原项目。 ROOT-03-R29（BSM 第 986 行「客人用手机号短信验证绑定，在官方 App/小程序查看门票」）：sales_channel=kiosk 必填 buyer_phone 与 sms_code（先经 POST /api/v1/ticketing/kiosk-bind-codes 发码），缺失 400 VALIDATION_FAILED、验证码不对 401 CUSTOMER_OTP_INVALID，核验在扣库存之前；该手机号已注册会员的订单直接归本人，未注册的注册时按手机号归集。第三方渠道回流订单（sales_channel 为渠道码）的购票手机号已是会员的直接归本人。 第十八批 N 段 120-R2（BSM:980「……其中只有启用售票能力的一体机，才允许授权服务人员在到店服务场景下辅助客人购票。」；BSM:999；BSM:1947）：可信终端是一体机或 sales_channel=kiosk 时两者须同时成立，且本机是已启用售票的售票型一体机（设备台账 kiosk_mode=ticketing，后台为本机开了 terminal_type=kiosk、capability_code=ticketing、scope_id=设备号的开关行），否则 403 KIOSK_TICKETING_DISABLED；须填 operator_note（售票原因），缺失 400 VALIDATION_FAILED；本机所属商户是酒吧时只能售卖该酒吧单店门票，综合体通票或他店单店票 403 BAR_SCOPE_FORBIDDEN；以上判定在短信核验与扣库存之前。一体机售票的 ticket_order.created 留痕 metadata 记 sale_reason（售票原因）、terminal_type、device_id、point_id（设备绑定点位）。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只有售卖中的票种可下单，否则 409 TICKET_TYPE_NOT_SELLABLE，报文按情形为「该票种已下线（存档/待删除），不可下单」「该票种未发布，不可下单」「该票种暂停售卖，不可下单」「该票种尚未开售，不可下单」「该票种售卖已结束，不可下单」；已建的待付订单不受影响。 第十八批 GI 段第 1138 条 1138-R2（BSM:733；BSM:756「选择最终价格最低的一项」）：sales_channel=kiosk 时不看 price_rule_id，系统按短信验证过的客人符合的会员价、新人价、学生价与多人票价，和动态公开价一起取最低，并存下全部命中资格价；手机号没注册的只可能享受多人票价。1138-R3（BSM:2013；PGM:744「后端接口必须独立校验」）：官方渠道（admin、web、miniapp、app）带 price_rule_id 指定新人价、学生价、多人票价的，后端核条件，不够 409 TICKET_PRICE_RULE_NOT_ELIGIBLE「不符合这个价格的使用条件，不能按它下单」；第三方渠道、会员价、渠道价不核。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。"
+      description: "创建票务订单。已发布动态价按票种、到访日、销售渠道、下单时刻（所在地时间）所在每日时段与到访当天该票种已售张数（不含本单）命中，条件由服务端自算，不收客户端上下文（第十八批 BP 段第 359 条）；命中即调整订单金额并保存价格追溯字段，草稿规则只供试算。第十八批 GQ 段第 1195 条 1195-R1（BSM:756「多种资格价不叠加」；BSM:782「会员价、渠道价、动态价都在对应基础价上按打折/减免/加价/固定额派生」）：第三方渠道的订单选了价格规则的，按该规则价成交，不再叠动态价，动态价调整额记 0、不记命中的动态价规则；没选价格规则的照旧按命中动态价后的公开价。 当 sales_channel=kiosk 时，仅用于授权服务人员在售票一体机上辅助到店客人购票；服务端必须按设备绑定点位过滤可售票种，酒吧门口/前台只能售卖本酒吧单店门票，不得售卖综合体通票。 CG-08a（ENUM「全园故障与补偿通票」）：所属综合体全园故障状态生效中（含待第二岗位确认解除阶段）时，含任一游乐类权益（entitlement_type 以 amusement 开头）的票种——纯游乐门票与含游乐权益的通票——下单返回 409 PARK_WIDE_FAULT_SALES_SUSPENDED（置于库存扣减前，拒单零副作用）；酒吧票、演出票等不含游乐权益的票种不受影响；解除确认后恢复。 订单保存 project_id 项目快照，票种已定所属综合体的取该综合体、没定的按原票种商户和权益点位确定（第十八批 EN 段第 581 条 581-R1），冲突时不能用操作人项目覆盖；含游乐权益而项目不明时拒绝售票。普通订单更新不改变原项目。 ROOT-03-R29（BSM 第 986 行「客人用手机号短信验证绑定，在官方 App/小程序查看门票」）：sales_channel=kiosk 必填 buyer_phone 与 sms_code（先经 POST /api/v1/ticketing/kiosk-bind-codes 发码），缺失 400 VALIDATION_FAILED、验证码不对 401 CUSTOMER_OTP_INVALID，核验在扣库存之前；该手机号已注册会员的订单直接归本人，未注册的注册时按手机号归集。第三方渠道回流订单（sales_channel 为渠道码）的购票手机号已是会员的直接归本人。 第十八批 N 段 120-R2（BSM:980「……其中只有启用售票能力的一体机，才允许授权服务人员在到店服务场景下辅助客人购票。」；BSM:999；BSM:1947）：可信终端是一体机或 sales_channel=kiosk 时两者须同时成立，且本机是已启用售票的售票型一体机（设备台账 kiosk_mode=ticketing，后台为本机开了 terminal_type=kiosk、capability_code=ticketing、scope_id=设备号的开关行），否则 403 KIOSK_TICKETING_DISABLED；须填 operator_note（售票原因），缺失 400 VALIDATION_FAILED；本机所属商户是酒吧时只能售卖该酒吧单店门票，综合体通票或他店单店票 403 BAR_SCOPE_FORBIDDEN；以上判定在短信核验与扣库存之前。一体机售票的 ticket_order.created 留痕 metadata 记 sale_reason（售票原因）、terminal_type、device_id、point_id（设备绑定点位）。 第十八批 AW 段第 299 条 299-R1（ENUM:30）：只有售卖中的票种可下单，否则 409 TICKET_TYPE_NOT_SELLABLE，报文按情形为「该票种已下线（存档/待删除），不可下单」「该票种未发布，不可下单」「该票种暂停售卖，不可下单」「该票种尚未开售，不可下单」「该票种售卖已结束，不可下单」；已建的待付订单不受影响。 第十八批 GI 段第 1138 条 1138-R2（BSM:733；BSM:756「选择最终价格最低的一项」）：sales_channel=kiosk 时不看 price_rule_id，系统按短信验证过的客人符合的会员价、新人价、学生价与多人票价，和动态公开价一起取最低，并存下全部命中资格价；手机号没注册的只可能享受多人票价。1138-R3（BSM:2013；PGM:744「后端接口必须独立校验」）：官方渠道（admin、web、miniapp、app）带 price_rule_id 指定新人价、学生价、多人票价的，后端核条件，不够 409 TICKET_PRICE_RULE_NOT_ELIGIBLE「不符合这个价格的使用条件，不能按它下单」；第三方渠道、会员价、渠道价不核。 第十八批 GI 段第 1145 条 1145-R1（ENUM:40「已取消（客人或商户主动撤单）、已关闭（超过支付时限系统自动关闭，无人工干预）」）：响应订单带可空 close_reason，只有超过支付时限系统自动关闭的写 timeout，其余为空；status 仍只有 created、cancelled，cancelled 且 close_reason=timeout 的显示「已关闭」，其余 cancelled 显示「已取消」。"
   /api/v1/ticketing/orders/{order_id}/issue:
     post:
       tags:
@@ -18617,7 +18617,7 @@ paths:
         - ticketing
       operationId: requestTicketRefund
       summary: 退款或撤销申请
-      description: 第十八批 AV 段 316-R2（BSM:1673「所有数据默认按项目隔离」）：按原订单范围办理——最高权限不限；商户账号（含派驻）限原订单商户，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员与项目侧财务）须以 ticket.refund.request 可触及原订单所属项目，否则 403 CROSS_PROJECT_FORBIDDEN（平台管理员恒可触及；原订单没有项目按不可触及）。 第十八批 GI 段第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单凑够人数按多人票价买的同伴已入场、自己没来的那张，所在场次结束后不能退，指定它返回 409 TICKET_INSTANCE_VERIFIED_NO_REFUND「这张票所在场次已结束、权益已终结，不能退」；不指定票时自动跳过它。场次没结束的照旧。整张票各人份都办了故障当天到场登记延期的，不按场次已结束拦（第十八批 GJ 段第 1238 条）。
+      description: 第十八批 AV 段 316-R2（BSM:1673「所有数据默认按项目隔离」）：按原订单范围办理——最高权限不限；商户账号（含派驻）限原订单商户，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员与项目侧财务）须以 ticket.refund.request 可触及原订单所属项目，否则 403 CROSS_PROJECT_FORBIDDEN（平台管理员恒可触及；原订单没有项目按不可触及）。 第十八批 GI 段第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单凑够人数按多人票价买的同伴已入场、自己没来的那张，所在场次结束后不能退，指定它返回 409 TICKET_INSTANCE_VERIFIED_NO_REFUND「这张票所在场次已结束、权益已终结，不能退」；不指定票时自动跳过它。场次没结束的照旧。整张票各人份都办了故障当天到场登记延期的，不按场次已结束拦（第十八批 GJ 段第 1238 条）。第十八批 GQ 段第 1183 条 1183-R1（BSM:804「多人通票已按安全例外退过部分客人的人均分摊额后，整票从未核销，又遇到五种普通退款情形之一的，其余客人的余额按普通退款审批一次退清，金额为整票实付减去已成功退还的人均分摊额；之前的退款还没到账或者失败的，先处理完再办理。」）：这样的票照旧按整张票申请，退的是余额，refund_amount_cent 传了须等于余额，否则 400 REFUND_AMOUNT_MISMATCH；所选的票里有按安全例外退的钱还没到账的 409 TICKET_SAFETY_REFUND_UNSETTLED，点出票号。
       x-permission: ticket.refund.request
       x-data-scope: project-order
       x-terminal-allowed:
@@ -18813,7 +18813,7 @@ paths:
         - ticketing
       operationId: approveTicketSafetyEvent
       summary: 批准通票安全事件
-      description: TK-05：申请人不得自批（403 SELF_APPROVAL_FORBIDDEN）；批准人须为最高权限、本项目当前已发布排班的夜班值班经理，或组织层级中位于本项目夜班职责排班人（含顶班人、在职）之上的人员，否则 403 NIGHT_DUTY_MANAGER_REQUIRED；挂商户的账号只办本商户受理的订单（403 CROSS_MERCHANT_FORBIDDEN），不挂商户的项目员工按 ticket.refund.approve 可触及的项目办理（403 FORBIDDEN）；已处理 409 TICKET_SAFETY_EVENT_NOT_PENDING。批准即生效：refund＝生成已批准的退款单（reason_code=safety_exception，金额＝该票出票分摊额按人数均分后该人份份额；单人票整张冻结退，多人票只退该人份、已用权益与核销记录保留，同票他人照常使用），之后按原路退回与确认拨付办理，退款成功后冲回该人份奖励（积分冲回付款人，成长值冲回实际入场使用的会员）并对已形成分账的核销逐段追加反向结算记录；restore＝不退现金、不回改原核销与已用次数，在原票下补发完整票面一份（安全事件补偿批次 safety_restore，关联事件、次份与原入场），自发放日起按补偿有效期，使用不重复积分成长值，新增履约由所填公司承担。reason 必填。
+      description: TK-05：申请人不得自批（403 SELF_APPROVAL_FORBIDDEN）；批准人须为最高权限、本项目当前已发布排班的夜班值班经理，或组织层级中位于本项目夜班职责排班人（含顶班人、在职）之上的人员，否则 403 NIGHT_DUTY_MANAGER_REQUIRED；挂商户的账号只办本商户受理的订单（403 CROSS_MERCHANT_FORBIDDEN），不挂商户的项目员工按 ticket.refund.approve 可触及的项目办理（403 FORBIDDEN）；已处理 409 TICKET_SAFETY_EVENT_NOT_PENDING；处理结论为免除票款、整张票却已在退款中或已退的 409 TICKET_INSTANCE_REFUND_IN_PROGRESS，事件仍待批准（第十八批 GQ 段第 1183 条 1183-R2）。批准即生效：refund＝生成已批准的退款单（reason_code=safety_exception，金额＝该票出票分摊额按人数均分后该人份份额；单人票整张冻结退，多人票只退该人份、已用权益与核销记录保留，同票他人照常使用），之后按原路退回与确认拨付办理，退款成功后冲回该人份奖励（积分冲回付款人，成长值冲回实际入场使用的会员）并对已形成分账的核销逐段追加反向结算记录；restore＝不退现金、不回改原核销与已用次数，在原票下补发完整票面一份（安全事件补偿批次 safety_restore，关联事件、次份与原入场），自发放日起按补偿有效期，使用不重复积分成长值，新增履约由所填公司承担。reason 必填。
       x-permission: ticket.refund.approve
       x-data-scope: project-order
       x-terminal-allowed:
@@ -20435,7 +20435,7 @@ paths:
         - platform
       operationId: listPendingSupervisorReviews
       summary: 待复核清单（到期与升级、转交状态）
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：列出最近 200 张待复核单及其排期（直接受益人、到期时间（单据到期取各当前节点中最早的，第十八批 AO 段第 246 条 246-R1）、升级次数与时间、转交对象）。平台管理员看全部，并记 governance.supervisor_review.pending_listed_cross_scope（跨范围查看留痕）；其余查看人（持密钥最高权限也一样，不整表）的可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的单据不列出。无 governance.supervisor_review.view 403 PERMISSION_DENIED。其余查看不落审计事件。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不列。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发起时刻（复核单建立时刻，审批办结后不变） 在时段内的待复核单，时段外发起、至今未批的也不列。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 2 点）：items[] 每行为 decision（复核单，与 readSupervisorReviewOriginal 的 data 同形，同样带 effective_from、effective_timing，口径同该操作）、schedule（排期）与 master_node_current（boolean 或 null）——有生效时机的行，当前节点里有最高权限节点为 true，否则 false（按审批链判，范围同 getSupervisorReviewChain）；没有生效时机的行为 null。页面口径：已过（passed）的一律写明；今天、以后只在 master_node_current=true 时写；批量批准确认框对已过的单同写已过那句。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。第十八批 FG 段第 830、832 条。人事单有节点由该店所属经营域公司审批的，该公司的合资格审批人看得到。动态票价的复核人不含此刻派驻在该店的人员，批量存档不受此限。第十八批 GE 段第 1137 条 1137-R3：酒吧账单的退款、免单、服务费、挂账送审的，decision 的 reason 写明要办什么，如「退款 200.00 元，理由：酒水洒了」，没写理由的写「未填写」。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：列出最近 200 张待复核单及其排期（直接受益人、到期时间（单据到期取各当前节点中最早的，第十八批 AO 段第 246 条 246-R1）、升级次数与时间、转交对象）。平台管理员看全部，并记 governance.supervisor_review.pending_listed_cross_scope（跨范围查看留痕）；其余查看人（持密钥最高权限也一样，不整表）的可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的单据不列出。无 governance.supervisor_review.view 403 PERMISSION_DENIED。其余查看不落审计事件。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销、更正复核单（action_type=customer.stored_value.counter_topup_reversal 或 customer.stored_value.counter_topup_correction、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不列。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发起时刻（复核单建立时刻，审批办结后不变） 在时段内的待复核单，时段外发起、至今未批的也不列。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 2 点）：items[] 每行为 decision（复核单，与 readSupervisorReviewOriginal 的 data 同形，同样带 effective_from、effective_timing，口径同该操作）、schedule（排期）与 master_node_current（boolean 或 null）——有生效时机的行，当前节点里有最高权限节点为 true，否则 false（按审批链判，范围同 getSupervisorReviewChain）；没有生效时机的行为 null。页面口径：已过（passed）的一律写明；今天、以后只在 master_node_current=true 时写；批量批准确认框对已过的单同写已过那句。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。第十八批 FG 段第 830、832 条。人事单有节点由该店所属经营域公司审批的，该公司的合资格审批人看得到。动态票价的复核人不含此刻派驻在该店的人员，批量存档不受此限。第十八批 GE 段第 1137 条 1137-R3：酒吧账单的退款、免单、服务费、挂账送审的，decision 的 reason 写明要办什么，如「退款 200.00 元，理由：酒水洒了」，没写理由的写「未填写」。
       x-failure-codes:
         - PERMISSION_DENIED
       x-permission: governance.supervisor_review.view
@@ -20461,7 +20461,7 @@ paths:
         - platform
       operationId: approveSupervisorReview
       summary: 主管审批或驳回复核记录
-      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 11 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement、第十八批 FU 段第 926 条演出结算付清后改低另挂的追收 media_performance_settlement、第 889 条（规矩 102）原公司报酬往来 former_payer_transfer）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔，或客人账户已关闭、该卡本金已登记待退 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 EC 段第 638 条（2026-12-01 看-26 落实句「冻结、解冻客人通用卡必须填原因并经批准。」）：冻结、解冻综合体通用卡（action_type=customer.stored_value.freeze_change，object_type=stored_value_freeze_request）批准时同一事务按当时的卡状态冻结或解冻（见 freezeStoredValueAccount、unfreezeStoredValueAccount）；执行不了（卡已冻结 STORED_VALUE_ALREADY_FROZEN、不在冻结状态 STORED_VALUE_NOT_FROZEN、已销户 STORED_VALUE_ACCOUNT_CLOSED）409，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。 第十八批 DR 段第 622 条 622-R1、622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：高价值判定阈值调整（object_type=high_value_threshold）终审批准时生效起始日期等于平台默认当前营业日的当场生效，晚于的待生效、到日由系统转正，已过（早于当天）的照常批准不拒、草案下线（原因「审批通过时生效起始日期已过，未生效（审批单号）」）；分红方案调整（object_type=dividend_plan）终审批准时生效起始日不早于该商户当前营业日的按申请落 active 或 ended（等于当天的当场生效），已过的记 expired、不生效；两类已过的都须改期重报。待审单的生效时机见 readSupervisorReviewOriginal 的 effective_timing。第十八批 DW 段。酒吧最后一份经营租约退出或已有整店关停登记时，需办理的关停结算尚未结案则拒绝终审，返回 409 DIVIDEND_CLOSEOUT_REQUIRED。完成关停后可对原审批单重试。退租或到期终止驳回时，未送核的本次自动关停登记作废并恢复正常计期。手工登记及已送核的关停单保留，交财务复核。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。 第十八批 ET 段第 753 条 753-R1：封账四流核对配置（action_type=finance.four_flow_config.adjust，object_type=finance_four_flow_config，object_id 为版本 ID）由提交人的直接上级批准，批准即该版本转 approved、自生效起始日期起用（已到或已过该日的当场起用），驳回转 rejected（见 submitFourFlowConfig）。第十八批 FG 段第 830、832 条。商户老板发起的人事单，由该店所属经营域公司审批的节点只有该公司的合资格审批人能批，不符 403 SUPERVISOR_NOT_CURRENT_APPROVER，与人力会签不分先后。动态票价复核单不能由此刻派驻在该店的人员批，平台管理员照旧。第十八批 EV 段第 775 条 775-R2（ENUM:238；规矩 101）：公司改状态申请（object_type=business_entity_status_request）终审通过即改公司状态；改成终止的批准时再核一次名下有没有在营的店，有则 409 BUSINESS_ENTITY_IN_USE，整笔审批不生效、申请仍待审；驳回只结案、可重新申请。"
+      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 11 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement、第十八批 FU 段第 926 条演出结算付清后改低另挂的追收 media_performance_settlement、第 889 条（规矩 102）原公司报酬往来 former_payer_transfer）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔，或客人账户已关闭、该卡本金已登记待退 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 GQ 段第 1184 条 1184-R4（BSM:833「经再上一级批准、财务复核后」）：柜台充值录错手机号更正（action_type=customer.stored_value.counter_topup_correction，object_type 同撤销）两条线都批准才在同一事务内执行（见 requestStoredValueCounterTopupCorrection）；审批期间这笔钱被用过的 409 STORED_VALUE_COUNTER_TOPUP_USED，本次审批不生效、申请仍待审；任一条线驳回即整单结案。 第十八批 EC 段第 638 条（2026-12-01 看-26 落实句「冻结、解冻客人通用卡必须填原因并经批准。」）：冻结、解冻综合体通用卡（action_type=customer.stored_value.freeze_change，object_type=stored_value_freeze_request）批准时同一事务按当时的卡状态冻结或解冻（见 freezeStoredValueAccount、unfreezeStoredValueAccount）；执行不了（卡已冻结 STORED_VALUE_ALREADY_FROZEN、不在冻结状态 STORED_VALUE_NOT_FROZEN、已销户 STORED_VALUE_ACCOUNT_CLOSED）409，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。 第十八批 DR 段第 622 条 622-R1、622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：高价值判定阈值调整（object_type=high_value_threshold）终审批准时生效起始日期等于平台默认当前营业日的当场生效，晚于的待生效、到日由系统转正，已过（早于当天）的照常批准不拒、草案下线（原因「审批通过时生效起始日期已过，未生效（审批单号）」）；分红方案调整（object_type=dividend_plan）终审批准时生效起始日不早于该商户当前营业日的按申请落 active 或 ended（等于当天的当场生效），已过的记 expired、不生效；两类已过的都须改期重报。待审单的生效时机见 readSupervisorReviewOriginal 的 effective_timing。第十八批 DW 段。酒吧最后一份经营租约退出或已有整店关停登记时，需办理的关停结算尚未结案则拒绝终审，返回 409 DIVIDEND_CLOSEOUT_REQUIRED。完成关停后可对原审批单重试。退租或到期终止驳回时，未送核的本次自动关停登记作废并恢复正常计期。手工登记及已送核的关停单保留，交财务复核。第十八批 DX 段。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。 第十八批 ET 段第 753 条 753-R1：封账四流核对配置（action_type=finance.four_flow_config.adjust，object_type=finance_four_flow_config，object_id 为版本 ID）由提交人的直接上级批准，批准即该版本转 approved、自生效起始日期起用（已到或已过该日的当场起用），驳回转 rejected（见 submitFourFlowConfig）。第十八批 FG 段第 830、832 条。商户老板发起的人事单，由该店所属经营域公司审批的节点只有该公司的合资格审批人能批，不符 403 SUPERVISOR_NOT_CURRENT_APPROVER，与人力会签不分先后。动态票价复核单不能由此刻派驻在该店的人员批，平台管理员照旧。第十八批 EV 段第 775 条 775-R2（ENUM:238；规矩 101）：公司改状态申请（object_type=business_entity_status_request）终审通过即改公司状态；改成终止的批准时再核一次名下有没有在营的店，有则 409 BUSINESS_ENTITY_IN_USE，整笔审批不生效、申请仍待审；驳回只结案、可重新申请。"
       x-permission: governance.supervisor_review.approve
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -34482,7 +34482,7 @@ paths:
         - finance
       operationId: listRefundAuthorityLimits
       summary: 查询退款自助额度配置
-      description: 第十八批 GB 段第 1100 条 1100-R6：每行另带 min_limit_amount_cent、max_limit_amount_cent（分），没填过为空。 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。 第十八批 GI 段第 1146 条 1146-R1：每行另带 subject_name，按员工配的额度给该账号的员工档案姓名，查不到或按职级配的为空。
+      description: 第十八批 GB 段第 1100 条 1100-R6：每行另带 min_limit_amount_cent、max_limit_amount_cent（分），没填过为空。 第十八批 GD 段第 1135 条 1135-R8（PGM:659）：只给全国通用的和 refund.authority.view 够得着的综合体的；点名够不着的综合体 403 CROSS_PROJECT_FORBIDDEN。第 1136 条 1136-R3、1136-R8：列出全部版本（撤回的草案除外），每行带 effective_from（改版前的旧行可能为空）、status（active 在用或待复核、scheduled 已批准待生效、inactive 已被替换）、is_draft、updated_by（草案为提交人，批准后为批准人）与 updated_by_name（只有待复核草案给提交人姓名）。 第十八批 GI 段第 1146 条 1146-R1：每行另带 subject_name，给该账号的员工档案姓名，查不到为空。额度只按员工配（第十八批 GQ 段第 1197 条 1197-R1）。
       x-failure-codes:
         - CROSS_PROJECT_FORBIDDEN
       x-permission: refund.authority.view
@@ -34512,7 +34512,7 @@ paths:
         - finance
       operationId: upsertRefundAuthorityLimit
       summary: 提交退款自助额度（草案）
-      description: 第十八批 GB 段第 1100 条 1100-R6（BSM:521；规矩 112）：额度连同 min_limit_amount_cent、max_limit_amount_cent 一起填，须 0 ≤ 下限 ≤ 额度 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED。返回与成功留痕带这两项。 第十八批 GD 段第 1135 条 1135-R5（PGM:659）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。第 1136 条 1136-R3（BSM:521「各种费率（物业费、租金、分摊）、退款与授权的额度上限」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一授权主体、退款域、综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=refund_authority_limit）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。要收回额度就提交额度为 0 的一版。请求不再有 status。成功留痕另写 effective_from。
+      description: 第十八批 GB 段第 1100 条 1100-R6（BSM:521；规矩 112）：额度连同 min_limit_amount_cent、max_limit_amount_cent 一起填，须 0 ≤ 下限 ≤ 额度 ≤ 上限，缺一个或越界返回 400 VALIDATION_FAILED。返回与成功留痕带这两项。 第十八批 GQ 段第 1197 条 1197-R1（同 BSM:1035「额度由后台按店按人配置」的写法）：退款额度只按员工配，subject_type 只收 staff，传别的 400 VALIDATION_FAILED「退款额度按员工配」。 第十八批 GD 段第 1135 条 1135-R5（PGM:659）：带 project_id 的须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN；不带的全国通用，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。第 1136 条 1136-R3（BSM:521「各种费率（物业费、租金、分摊）、退款与授权的额度上限」）：每次保存都是新的一版草案，须填 effective_from（生效起始日期，不早于该范围当前营业日，不套结算规则的生效日期范围），否则 400 VALIDATION_FAILED；同一授权主体、退款域、综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=refund_authority_limit）转正后按生效起始日期起用，旧版留库；最高权限本人提交的在同一事务里即转正。没有停用。返回落库的那一行。要收回额度就提交额度为 0 的一版。请求不再有 status。成功留痕另写 effective_from。
       x-failure-codes:
         - PLATFORM_SCOPE_REQUIRED
         - CROSS_PROJECT_FORBIDDEN
@@ -48232,7 +48232,7 @@ paths:
         - customer
       operationId: counterTopupStoredValue
       summary: 柜台开卡充值（商户账号办本商户卡、不挂商户的账号办综合体通用卡；现金或 POS 收款，首次充值即开卡）
-      description: 第十八批 CT 段第 424 条 424-R3（BSM:833 第十八批裁决 79 新句「商户级卡的发行、充值、余额与退款完全由发卡商户自行办理，不经平台」「商户卡仍由发卡商户直接收款和退款」「商户的员工只能管理本商户发行的储值卡」「充值必须支付成功才入账、不凭空加余额」；BSM:1066、ENUM:107「现金（记收款人）、POS（记流水号+收款人）」；ENUM:86「每笔充值一样拆为本金与赠送金两段分别记账」；BSM:902「后台不得直接新增或批量导入会员」；PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成。」）与第十八批裁决 105 A3（操作员选「服务台可办」：「项目公司服务台员工按手机号给已注册客人开通用卡，收现金或POS（记收款人、POS流水号），即时入账、发到账短信，钱记长沙项目公司预收款，写法同商户柜台。」；ENUM:86「充值资金由长沙项目公司统一收取并作为预收款挂账」）：后台「储值开卡与退卡」页（ADM-CUS-006）柜台为客人开卡并充值，按当前账号分支。①挂商户的账号只办本账号所属商户的商户卡，卡范围为（客人、项目为空、本商户），与酒吧结账扣商户卡同一范围；请求带的 project_id 忽略。发卡闸：酒吧商户（merchants.merchant_type 为 bar）一律 409 MERCHANT_CARD_BAR_NOT_ISSUABLE「酒吧商户不发行商户级卡」（12-01 判-7「酒吧没有商户卡」）；该商户当日生效的已批准分红方案平台方比例大于 5000 返回 409 MERCHANT_CARD_PLATFORM_MAJORITY；未开通发卡 409 STORED_VALUE_CARD_ISSUANCE_DISABLED；三种都不建卡。不建财务支付意向（钱在发卡商户处，不进平台核算，AUD-059）；赠送金按发卡商户此刻已生效的商户卡赠送比例版本（merchant_card_bonus）另算。②不挂商户的账号（项目侧、平台管理员、最高权限）办综合体通用卡，卡范围为（客人、project_id、商户为空）：project_id 必填，缺 400 VALIDATION_FAILED；综合体不存在或未启用 400 VALIDATION_FAILED「综合体不存在或未生效」；项目侧账号按 customer.stored_value.topup 可触及的项目办（本人项目与可跨项目角色勾选的项目，PGM:659；同柜台退卡第十八批 BD 段第 376 条 376-R1 口径），不在其中 403 CROSS_PROJECT_FORBIDDEN；平台管理员与最高权限可办任一启用综合体（12-01「最高权限可以做所有操作」）；可选综合体见 listStoredValueCounterTopupProjects。不挂商户的账号碰商户级卡照旧不能办（本接口对它们只办通用卡）。通用卡无发卡闸；赠送金按该综合体此刻已生效的通用卡赠送比例版本（stored_value_bonus）另算；钱记该综合体项目公司预收款，与通用卡线上充值同一预收口径：写收款通路批次（通路为 cash 或 pos），并记内部核算预收（internal_accounting，收款主体 platform_self，来源类型 stored_value_topup，source_id 为本笔流水号，project_id 为该综合体），财务台账、对账与开票看得到；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔不入账。两路共同：不持 customer.stored_value.topup 403 PERMISSION_DENIED。客人手机号走请求体不进 URL（AUD-020），去空白后精确匹配；客人须已注册且状态为 active 或 suspended，查无此号、已拉黑或已注销一律 404 CUSTOMER_NOT_FOUND「该手机号未注册会员或账户不可用，请客人先在客人端注册」，后台不建会员。收款方式 payment_method 只收 cash（现金）与 pos（POS 刷卡），其余 400 VALIDATION_FAILED；pos 时 pos_transaction_no 去空白后为空 400 VALIDATION_FAILED，cash 时不记该字段；收款人一律取当前操作账号（请求不收商户与收款人字段）；收款方式、POS 流水号与收款人记入柜台充值登记，客人「我的余额」逐笔记录（listCustomerStoredValueTransactions）与储值台账（queryStoredValueLedger）该笔的 payment_channel 为收款方式，储值台账另给收款人 counter_cashier 与 POS 流水号。即时入账：本次金额全为本金，赠送金另算，两段分别记账并固化所用版本，流水原因「柜台充值」；商户卡每笔同时写充值批次，记下充值当时发卡商户的退款规则（版本、可否退、比例），退卡按它算（第十八批 EC 段第 467 条 467-R2）；同时发「储值充值到账」短信（BSM:1596、BSM:1598，不可关）。名下还没有该卡的首次充值即开卡；退卡并销卡（closed）的老客人再办，即同一张卡恢复正常（active）后入账（卡范围唯一；销卡时本金已退清、赠送金已作废）；冻结卡照旧入账、状态不变。本操作属敏感操作定位闸的现场动作闭集（BSM:1630、BSM:1876，第十八批裁决 31），按办理柜台所在综合体判（第十八批裁决 18「按业务发生地」）：商户卡按本商户主项目与各已批准经营项目，所列项目有任一没配授权范围即不查位置（裁决 32），都配了则设备定位落在任一项目授权范围内即放行；通用卡按所选综合体，没配授权范围不查。要查时须带请求头 X-Geo-Latitude、X-Geo-Longitude，没带或解析不了 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，超出授权半径 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝留痕 sensitive_operation.location_rejected；判定在幂等之前，重放不能绕过。同一幂等键同一正文重提返回第一次的流水并带 replayed=true、提示已完成；同键改正文 409 IDEMPOTENCY_CONFLICT。成功留痕 stored_value.counter_topup（business_type 为 customer_stored_value、business_id 为该卡账户；元数据记 payment_method、pos_transaction_no（POS 时）与 amount_cent，综合体通用卡另记所办综合体 project_id，不记手机号）；进入本接口后权限、范围、定位、收款方式与 POS 流水号、客人、发卡闸、日结锁、幂等冲突等任一步失败留痕 stored_value.counter_topup_failed。商户级卡与平台无关（第十八批裁决 79）：不挂商户的账号在操作日志里看不到商户级卡账户的 stored_value.counter_topup 与商户账号的 stored_value.counter_topup_failed；通用卡的照项目范围。办错的笔由办理人申请撤销，见 requestStoredValueCounterTopupReversal。充值前向客人说明的规则与发卡状态见 getStoredValueCounterTopupRules。第十八批 DX 段第 629 条。商户老板不办理一线柜台充值。新申请返回 403 COUNTER_TOPUP_OWNER_FORBIDDEN，错充退款走正常退卡流程。原单幂等重放、历史办理和既有审批状态保留。
+      description: 第十八批 CT 段第 424 条 424-R3（BSM:833 第十八批裁决 79 新句「商户级卡的发行、充值、余额与退款完全由发卡商户自行办理，不经平台」「商户卡仍由发卡商户直接收款和退款」「商户的员工只能管理本商户发行的储值卡」「充值必须支付成功才入账、不凭空加余额」；BSM:1066、ENUM:107「现金（记收款人）、POS（记流水号+收款人）」；ENUM:86「每笔充值一样拆为本金与赠送金两段分别记账」；BSM:902「后台不得直接新增或批量导入会员」；PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成。」）与第十八批裁决 105 A3（操作员选「服务台可办」：「项目公司服务台员工按手机号给已注册客人开通用卡，收现金或POS（记收款人、POS流水号），即时入账、发到账短信，钱记长沙项目公司预收款，写法同商户柜台。」；ENUM:86「充值资金由长沙项目公司统一收取并作为预收款挂账」）：后台「储值开卡与退卡」页（ADM-CUS-006）柜台为客人开卡并充值，按当前账号分支。①挂商户的账号只办本账号所属商户的商户卡，卡范围为（客人、项目为空、本商户），与酒吧结账扣商户卡同一范围；请求带的 project_id 忽略。发卡闸：酒吧商户（merchants.merchant_type 为 bar）一律 409 MERCHANT_CARD_BAR_NOT_ISSUABLE「酒吧商户不发行商户级卡」（12-01 判-7「酒吧没有商户卡」）；该商户当日生效的已批准分红方案平台方比例大于 5000 返回 409 MERCHANT_CARD_PLATFORM_MAJORITY；未开通发卡 409 STORED_VALUE_CARD_ISSUANCE_DISABLED；三种都不建卡。不建财务支付意向（钱在发卡商户处，不进平台核算，AUD-059）；赠送金按发卡商户此刻已生效的商户卡赠送比例版本（merchant_card_bonus）另算。②不挂商户的账号（项目侧、平台管理员、最高权限）办综合体通用卡，卡范围为（客人、project_id、商户为空）：project_id 必填，缺 400 VALIDATION_FAILED；综合体不存在或未启用 400 VALIDATION_FAILED「综合体不存在或未生效」；项目侧账号按 customer.stored_value.topup 可触及的项目办（本人项目与可跨项目角色勾选的项目，PGM:659；同柜台退卡第十八批 BD 段第 376 条 376-R1 口径），不在其中 403 CROSS_PROJECT_FORBIDDEN；平台管理员与最高权限可办任一启用综合体（12-01「最高权限可以做所有操作」）；可选综合体见 listStoredValueCounterTopupProjects。不挂商户的账号碰商户级卡照旧不能办（本接口对它们只办通用卡）。通用卡无发卡闸；赠送金按该综合体此刻已生效的通用卡赠送比例版本（stored_value_bonus）另算；钱记该综合体项目公司预收款，与通用卡线上充值同一预收口径：写收款通路批次（通路为 cash 或 pos），并记内部核算预收（internal_accounting，收款主体 platform_self，来源类型 stored_value_topup，source_id 为本笔流水号，project_id 为该综合体），财务台账、对账与开票看得到；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔不入账。两路共同：不持 customer.stored_value.topup 403 PERMISSION_DENIED。客人手机号走请求体不进 URL（AUD-020），去空白后精确匹配；客人须已注册且状态为 active 或 suspended，查无此号、已拉黑或已注销一律 404 CUSTOMER_NOT_FOUND「该手机号未注册会员或账户不可用，请客人先在客人端注册」，后台不建会员。收款方式 payment_method 只收 cash（现金）与 pos（POS 刷卡），其余 400 VALIDATION_FAILED；pos 时 pos_transaction_no 去空白后为空 400 VALIDATION_FAILED，cash 时不记该字段；收款人一律取当前操作账号（请求不收商户与收款人字段）；收款方式、POS 流水号与收款人记入柜台充值登记，客人「我的余额」逐笔记录（listCustomerStoredValueTransactions）与储值台账（queryStoredValueLedger）该笔的 payment_channel 为收款方式，储值台账另给收款人 counter_cashier 与 POS 流水号。即时入账：本次金额全为本金，赠送金另算，两段分别记账并固化所用版本，流水原因「柜台充值」；商户卡每笔同时写充值批次，记下充值当时发卡商户的退款规则（版本、可否退、比例），退卡按它算（第十八批 EC 段第 467 条 467-R2）；同时发「储值充值到账」短信（BSM:1596、BSM:1598，不可关）。名下还没有该卡的首次充值即开卡；退卡并销卡（closed）的老客人再办，即同一张卡恢复正常（active）后入账（卡范围唯一；销卡时本金已退清、赠送金已作废）；冻结卡照旧入账、状态不变。本操作属敏感操作定位闸的现场动作闭集（BSM:1630、BSM:1876，第十八批裁决 31），按办理柜台所在综合体判（第十八批裁决 18「按业务发生地」）：商户卡按本商户主项目与各已批准经营项目，所列项目有任一没配授权范围即不查位置（裁决 32），都配了则设备定位落在任一项目授权范围内即放行；通用卡按所选综合体，没配授权范围不查。要查时须带请求头 X-Geo-Latitude、X-Geo-Longitude，没带或解析不了 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，超出授权半径 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝留痕 sensitive_operation.location_rejected；判定在幂等之前，重放不能绕过。同一幂等键同一正文重提返回第一次的流水并带 replayed=true、提示已完成；同键改正文 409 IDEMPOTENCY_CONFLICT。成功留痕 stored_value.counter_topup（business_type 为 customer_stored_value、business_id 为该卡账户；元数据记 payment_method、pos_transaction_no（POS 时）与 amount_cent，综合体通用卡另记所办综合体 project_id，不记手机号）；进入本接口后权限、范围、定位、收款方式与 POS 流水号、客人、发卡闸、日结锁、幂等冲突等任一步失败留痕 stored_value.counter_topup_failed。商户级卡与平台无关（第十八批裁决 79）：不挂商户的账号在操作日志里看不到商户级卡账户的 stored_value.counter_topup 与商户账号的 stored_value.counter_topup_failed；通用卡的照项目范围。办错的笔由办理人申请撤销，见 requestStoredValueCounterTopupReversal；录错的是手机号而办理人已无法办理的，由其直接上级申请更正，见 requestStoredValueCounterTopupCorrection。充值前向客人说明的规则与发卡状态见 getStoredValueCounterTopupRules。第十八批 DX 段第 629 条。商户老板不办理一线柜台充值。新申请返回 403 COUNTER_TOPUP_OWNER_FORBIDDEN，错充退款走正常退卡流程。原单幂等重放、历史办理和既有审批状态保留。
       x-permission: customer.stored_value.topup
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -48457,7 +48457,7 @@ paths:
         - customer
       operationId: listMyStoredValueCounterTopups
       summary: 我办理的柜台开卡充值（最近 50 笔，供申请撤销）
-      description: "第十八批 CT 段第 424 条（第十八批裁决 105 A4，操作员选「主管批准撤销该笔」：「办理人填理由、本店主管（直接上级）批准后撤销该笔：本金与赠送金一并扣回，钱当面退还，留痕；这笔钱已经用掉的不能撤，只能走退卡。与你定的「登记错了主管可以修改」「重要动作填理由、直接上级批准」同类。办理时不要客人验证码。」）：列出当前账号作为收款人办理的柜台开卡充值（商户卡与通用卡两路），按办理时间倒序最近 50 笔，供「储值开卡与退卡」页对某笔申请撤销（requestStoredValueCounterTopupReversal）或撤回待审申请（withdrawStoredValueCounterTopupReversal）；只认本人办理的，不另按项目或商户筛。items 为 StoredValueCounterTopupMineRow：reversible 为该卡此刻本金余额不少于该笔本金且赠送金余额不少于该笔赠送金，且客人账户没有关闭（否则只能走退卡）；reversal_request_id、reversal_request_status 取该笔最新一条撤销申请（没有为空），reject_comment 为最新一条已驳回时的驳回意见。只读，不扣单次授权，不记审计事件。不持 customer.stored_value.topup 403 PERMISSION_DENIED。第十八批 DX 段第 629 条。响应对商户老板补充 counter_topup_blocked_reason（柜台充值受限原因），其余账号可不返回。老板本人原交易仍可查，reversible 为 false，原待审批申请仍可按原规则撤回。"
+      description: "第十八批 CT 段第 424 条（第十八批裁决 105 A4，操作员选「主管批准撤销该笔」：「办理人填理由、本店主管（直接上级）批准后撤销该笔：本金与赠送金一并扣回，钱当面退还，留痕；这笔钱已经用掉的不能撤，只能走退卡。与你定的「登记错了主管可以修改」「重要动作填理由、直接上级批准」同类。办理时不要客人验证码。」）：列出当前账号作为收款人办理的柜台开卡充值（商户卡与通用卡两路），按办理时间倒序最近 50 笔，供「储值开卡与退卡」页对某笔申请撤销（requestStoredValueCounterTopupReversal）或撤回待审申请（withdrawStoredValueCounterTopupReversal）；只认本人办理的，不另按项目或商户筛。items 为 StoredValueCounterTopupMineRow：reversible 为该卡此刻本金余额不少于该笔本金且赠送金余额不少于该笔赠送金，且客人账户没有关闭（否则只能走退卡）；reversal_request_id、reversal_request_status 取该笔最新一条撤销或更正申请（没有为空；更正由直接上级发起），reject_comment 为最新一条已驳回时的驳回意见。只读，不扣单次授权，不记审计事件。不持 customer.stored_value.topup 403 PERMISSION_DENIED。第十八批 DX 段第 629 条。响应对商户老板补充 counter_topup_blocked_reason（柜台充值受限原因），其余账号可不返回。老板本人原交易仍可查，reversible 为 false，原待审批申请仍可按原规则撤回。"
       x-permission: customer.stored_value.topup
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -48501,7 +48501,7 @@ paths:
         - customer
       operationId: requestStoredValueCounterTopupReversal
       summary: 申请撤销本人办理的一笔柜台开卡充值（直接上级批准后撤销）
-      description: "第十八批 CT 段第 424 条（第十八批裁决 105 A4，操作员选「主管批准撤销该笔」：「办理人填理由、本店主管（直接上级）批准后撤销该笔：本金与赠送金一并扣回，钱当面退还，留痕；这笔钱已经用掉的不能撤，只能走退卡。与你定的「登记错了主管可以修改」「重要动作填理由、直接上级批准」同类。办理时不要客人验证码。」）：柜台开卡充值录错时，该笔的办理人（收款人）本人填理由申请撤销该笔，商户卡与通用卡两路同一口径，不要客人验证码。只认柜台充值登记的收款人（cashier_staff_id）为当前账号的：流水不存在、不是柜台开卡充值或不是本人办理的一律 404 STORED_VALUE_COUNTER_TOPUP_NOT_FOUND「没有你办理的这笔柜台充值」。reason 必填、不超过 500 字，否则 400 VALIDATION_FAILED。该笔已有待审批的撤销申请 409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING；该笔已撤销 409 STORED_VALUE_COUNTER_TOPUP_REVERSED（同一笔只能撤一次）；该卡此刻本金余额少于该笔本金或赠送金余额少于该笔赠送金，或客人账户已关闭、该卡本金已登记待退 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」。普通账号提交即进主管复核（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request，策略 stored_value_counter_topup_reversal，链上只有申请人的直接上级一个节点，取法同第十八批 DA 段第 435 条 requestAmusementProjectMerchantChange），返回 status=pending_approval 与 review_id；申请人没有直接上级、审批链为空 409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NO_APPROVER「你没有直接上级，撤销申请无人审批」，不建申请与复核单。批准与驳回都经 approveSupervisorReview 的 decision，审批人须持 governance.supervisor_review.approve，申请人本人审批 403 SUPERVISOR_SELF_REVIEW_FORBIDDEN；批准即在同一事务内执行撤销，落地另记 stored_value.counter_topup_reversed，执行不了另记 stored_value.counter_topup_reversal_failed、本次审批不生效、申请仍待审；驳回（填驳回意见）只结案、另记 stored_value.counter_topup_reversal_rejected，可重新申请。批准前申请人可撤回（withdrawStoredValueCounterTopupReversal，规矩 48）。最高权限本人提交当场执行、不建复核单（第十八批裁决 71），返回 status=approved、review_id 为空，留痕 stored_value.counter_topup_reversed（元数据 master_self_initiated=true）。撤销执行：再核该卡本金与赠送金仍足额、没有账户关闭登记的待退（否则 409 STORED_VALUE_COUNTER_TOPUP_USED），记冲正流水（txn_type 为 adjust，本金、赠送金各扣回该笔数额，原因「柜台充值撤销」）；通用卡同时冲回该笔预收（内部核算预收行记一条 origin_item_id 指原预收行、金额为负的冲正行，与开卡充值入账对称），落账营业日已锁定 409 DAY_CLOSE_LOCKED；钱由柜台当面退还，系统只登记、不经平台付款；同时给客人发「柜台充值撤销扣回」短信（BSM:1598「涉及客人金额发生变化的通知」不可关）。可见性：商户级卡的撤销申请、复核单、流水与留痕对不挂商户的账号（平台管理员、最高权限、项目侧）一律不列、不给读（第十八批裁决 79，裁决 105 A2 原话「也看不到」）；通用卡的照项目范围。同一幂等键同一正文重提返回第一次结果；同键改正文 409 IDEMPOTENCY_CONFLICT。成功留痕 stored_value.counter_topup_reversal_requested（最高权限为 stored_value.counter_topup_reversed），失败留痕 stored_value.counter_topup_reversal_request_failed。第十八批 DX 段第 629 条。商户老板不办理一线柜台充值。新申请返回 403 COUNTER_TOPUP_OWNER_FORBIDDEN，错充退款走正常退卡流程。原单幂等重放、历史办理和既有审批状态保留。"
+      description: "第十八批 CT 段第 424 条（第十八批裁决 105 A4，操作员选「主管批准撤销该笔」：「办理人填理由、本店主管（直接上级）批准后撤销该笔：本金与赠送金一并扣回，钱当面退还，留痕；这笔钱已经用掉的不能撤，只能走退卡。与你定的「登记错了主管可以修改」「重要动作填理由、直接上级批准」同类。办理时不要客人验证码。」）：柜台开卡充值录错时，该笔的办理人（收款人）本人填理由申请撤销该笔，商户卡与通用卡两路同一口径，不要客人验证码。只认柜台充值登记的收款人（cashier_staff_id）为当前账号的：流水不存在、不是柜台开卡充值或不是本人办理的一律 404 STORED_VALUE_COUNTER_TOPUP_NOT_FOUND「没有你办理的这笔柜台充值」。reason 必填、不超过 500 字，否则 400 VALIDATION_FAILED。该笔已有待审批的撤销或更正申请 409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING；该笔已撤销或已更正 409 STORED_VALUE_COUNTER_TOPUP_REVERSED（同一笔只能撤销或更正一次）；该卡此刻本金余额少于该笔本金或赠送金余额少于该笔赠送金，或客人账户已关闭、该卡本金已登记待退 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」。普通账号提交即进主管复核（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request，策略 stored_value_counter_topup_reversal，链上只有申请人的直接上级一个节点，取法同第十八批 DA 段第 435 条 requestAmusementProjectMerchantChange），返回 status=pending_approval 与 review_id；申请人没有直接上级、审批链为空 409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NO_APPROVER「你没有直接上级，撤销申请无人审批」，不建申请与复核单。批准与驳回都经 approveSupervisorReview 的 decision，审批人须持 governance.supervisor_review.approve，申请人本人审批 403 SUPERVISOR_SELF_REVIEW_FORBIDDEN；批准即在同一事务内执行撤销，落地另记 stored_value.counter_topup_reversed，执行不了另记 stored_value.counter_topup_reversal_failed、本次审批不生效、申请仍待审；驳回（填驳回意见）只结案、另记 stored_value.counter_topup_reversal_rejected，可重新申请。批准前申请人可撤回（withdrawStoredValueCounterTopupReversal，规矩 48）。录错的是手机号、该笔从未使用，而办理人已离职、停岗等无法办理的，由其直接上级走 requestStoredValueCounterTopupCorrection（第十八批 GQ 段第 1184 条 1184-R1）。最高权限本人提交当场执行、不建复核单（第十八批裁决 71），返回 status=approved、review_id 为空，留痕 stored_value.counter_topup_reversed（元数据 master_self_initiated=true）。撤销执行：再核该卡本金与赠送金仍足额、没有账户关闭登记的待退（否则 409 STORED_VALUE_COUNTER_TOPUP_USED），记冲正流水（txn_type 为 adjust，本金、赠送金各扣回该笔数额，原因「柜台充值撤销」）；通用卡同时冲回该笔预收（内部核算预收行记一条 origin_item_id 指原预收行、金额为负的冲正行，与开卡充值入账对称），落账营业日已锁定 409 DAY_CLOSE_LOCKED；钱由柜台当面退还，系统只登记、不经平台付款；同时给客人发「柜台充值撤销扣回」短信（BSM:1598「涉及客人金额发生变化的通知」不可关）。可见性：商户级卡的撤销申请、复核单、流水与留痕对不挂商户的账号（平台管理员、最高权限、项目侧）一律不列、不给读（第十八批裁决 79，裁决 105 A2 原话「也看不到」）；通用卡的照项目范围。同一幂等键同一正文重提返回第一次结果；同键改正文 409 IDEMPOTENCY_CONFLICT。成功留痕 stored_value.counter_topup_reversal_requested（最高权限为 stored_value.counter_topup_reversed），失败留痕 stored_value.counter_topup_reversal_request_failed。第十八批 DX 段第 629 条。商户老板不办理一线柜台充值。新申请返回 403 COUNTER_TOPUP_OWNER_FORBIDDEN，错充退款走正常退卡流程。原单幂等重放、历史办理和既有审批状态保留。"
       x-permission: customer.stored_value.topup
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -48560,8 +48560,8 @@ paths:
       tags:
         - customer
       operationId: withdrawStoredValueCounterTopupReversal
-      summary: 撤回本人待审批的柜台充值撤销申请
-      description: "第十八批 CT 段第 424 条（第十八批裁决 105 A4；规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：申请人本人撤回自己待审批的柜台充值撤销申请。申请不存在或不是本人提交的 404 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND；状态不是 pending_approval（已撤销、已驳回、已撤回）409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_PENDING。撤回时主管复核里的待复核单一并撤掉（同 withdrawBatchArchive，复核单置已撤回（review_status、decision 为 withdrawn）），申请改 withdrawn，卡与流水都不动；之后可重新申请。不持 customer.stored_value.topup 403 PERMISSION_DENIED。同一幂等键重提返回第一次结果。成功留痕 stored_value.counter_topup_reversal_withdrawn，失败留痕 stored_value.counter_topup_reversal_withdraw_failed。"
+      summary: 撤回本人待审批的柜台充值撤销或更正申请
+      description: "第十八批 CT 段第 424 条（第十八批裁决 105 A4；规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：申请人本人撤回自己待审批的柜台充值撤销申请，或录错手机号的更正申请（见 requestStoredValueCounterTopupCorrection，第十八批 GQ 段第 1184 条 1184-R1）。申请不存在或不是本人提交的 404 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND；状态不是 pending_approval（已撤销或已更正、已驳回、已撤回）409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_PENDING。撤回时主管复核里的待复核单一并撤掉（同 withdrawBatchArchive，复核单置已撤回（review_status、decision 为 withdrawn）），申请改 withdrawn，卡与流水都不动；之后可重新申请。不持 customer.stored_value.topup 403 PERMISSION_DENIED。同一幂等键重提返回第一次结果。成功留痕 stored_value.counter_topup_reversal_withdrawn，失败留痕 stored_value.counter_topup_reversal_withdraw_failed。"
       x-permission: customer.stored_value.topup
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -48577,7 +48577,7 @@ paths:
         - name: request_id
           in: path
           required: true
-          description: 柜台充值撤销申请编号；须是当前登录人本人提交的申请。
+          description: 柜台充值撤销或更正申请编号；须是当前登录人本人提交的申请。
           schema:
             type: string
             maxLength: 64
@@ -48585,7 +48585,7 @@ paths:
         $ref: "#/components/requestBodies/StoredValueCounterTopupReversalWithdrawRequest"
       responses:
         "200":
-          description: 已撤回；data 为撤销申请（status=withdrawn）。
+          description: 已撤回；data 为撤销或更正申请（status=withdrawn）。
           content:
             application/json:
               schema:
@@ -48595,6 +48595,131 @@ paths:
                     properties:
                       data:
                         $ref: "#/components/schemas/StoredValueCounterTopupReversalRecord"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/loyalty/stored-value/counter-topup-corrections/candidates:
+    get:
+      tags:
+        - customer
+      operationId: listStoredValueCounterTopupCorrectionCandidates
+      summary: 可由当前账号更正的柜台开卡充值（原办理人已无法办理的，最近 50 笔）
+      description: "第十八批 GQ 段第 1184 条 1184-R1（BSM:833「录错手机号、该笔充值从未使用，而原办理人已离职、停岗等无法办理的，由原办理人的直接上级凭原收款凭据发起，经再上一级批准、财务复核后，把该笔充值的本金与赠送金改到正确的充值人名下，不退钱，并全程留痕；这是更正录错的号码，不算转赠或过户。」）：列出当前账号的直接下属里已无法办理的人（离职、停岗，或账号不在用）办过的柜台开卡充值，按办理时间倒序最近 50 笔，供「储值开卡与退卡」页发起更正（requestStoredValueCounterTopupCorrection）；原办理人仍可办理的不列，由其本人申请撤销（requestStoredValueCounterTopupReversal）。最高权限不限上下级，列全部已无法办理者办的通用卡充值。范围：挂商户的账号只列本商户的卡；不挂商户的账号（含平台管理员、最高权限）只列其 customer.stored_value.topup 可触及的综合体的通用卡，商户级卡一律不列（第十八批裁决 79）。from、to 按北京时间的日期筛办理时间，两端都含，不填为不限起始、截至今天。items 为 StoredValueCounterTopupCorrectionCandidate：correctable 为此刻能不能发起，不能的原因在 correct_blocked_reason（商户老板不办理柜台充值、已有待审批的撤销或更正申请、已撤销或已更正、这笔钱已经用掉）；reversal_request_id、reversal_request_status、reject_comment 取该笔最新一条撤销或更正申请；mine 为该申请是不是本人提交的更正（可用 withdrawStoredValueCounterTopupReversal 撤回）。手机号只给掩码。只读，不扣单次授权，不记审计事件。不持 customer.stored_value.topup 403 PERMISSION_DENIED。"
+      x-permission: customer.stored_value.topup
+      x-data-scope: project-merchant
+      x-terminal-allowed:
+        - web
+        - merchant_app
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      x-failure-codes:
+        - PERMISSION_DENIED
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: 办理日期起（北京时间，含当天）；不填不限。
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: 办理日期止（北京时间，含当天）；不填截至今天。
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: 成功；data.items 为可由当前账号更正的柜台开卡充值，按办理时间倒序最近 50 笔。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required:
+                          - items
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/StoredValueCounterTopupCorrectionCandidate"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/loyalty/stored-value/counter-topups/{txn_id}/correction-requests:
+    post:
+      tags:
+        - customer
+      operationId: requestStoredValueCounterTopupCorrection
+      summary: 申请把录错手机号的一笔柜台开卡充值更正到正确的充值人名下（再上一级批准、财务复核后生效）
+      description: "第十八批 GQ 段第 1184 条 1184-R1～R4（BSM:833「录错手机号、该笔充值从未使用，而原办理人已离职、停岗等无法办理的，由原办理人的直接上级凭原收款凭据发起，经再上一级批准、财务复核后，把该笔充值的本金与赠送金改到正确的充值人名下，不退钱，并全程留痕；这是更正录错的号码，不算转赠或过户。」）：商户卡与通用卡两路同一口径。谁能发起：原办理人的直接上级；商户老板 403 COUNTER_TOPUP_OWNER_FORBIDDEN；流水不存在、不是柜台开卡充值，或不在范围内（挂商户的账号只办本商户的卡，不挂商户的账号只办可触及综合体的通用卡）的 404 STORED_VALUE_COUNTER_TOPUP_NOT_FOUND「没有可更正的这笔柜台充值」；不是直接上级 403 STORED_VALUE_COUNTER_TOPUP_NOT_SUPERIOR；原办理人仍可办理（没有离职、停岗，账号在用）409 STORED_VALUE_COUNTER_TOPUP_CASHIER_AVAILABLE「原办理人仍可办理，请由其本人申请撤销」。同一笔只能撤销或更正一次：已撤销或已更正 409 STORED_VALUE_COUNTER_TOPUP_REVERSED，已有待审批的撤销或更正申请 409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING。从未使用：入账以后该卡没有消费（花了又退回的也算用过）、该笔批次的本金一分没动、该卡本金与赠送金都不少于该笔、没有账户关闭登记的待退，否则 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」；发起时与批准时各核一次。原收款凭据至少一张图片，先经 uploadEvidenceAttachment 以 business_type=stored_value_counter_topup_correction 上传，缺或不是为更正上传的 400 VALIDATION_FAILED，附件不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND。正确手机号须是已注册、账户可用的客人，否则 404 CUSTOMER_NOT_FOUND；与原充值手机号是同一位客人 400 VALIDATION_FAILED。提交后进主管复核（action_type=customer.stored_value.counter_topup_correction，object_type=stored_value_counter_topup_reversal_request，策略 stored_value_counter_topup_correction，金额类出厂时限 1 个工作日），两条线：主线为发起人的直接上级（即再上一级），没有的 409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NO_APPROVER；平行线为发起人用 finance_reviewer_id 指定的财务复核人（PGM:528「另行指定该条线的最终审批人」）——通用卡走财务线 finance_review、须为不挂商户的在用账号，商户卡走本店的商户财务复核线 merchant_finance_review、须为本店在用账号，都不能是发起人本人，否则 400 VALIDATION_FAILED。两条线都批准才生效，任一条线驳回整单结案、可重新申请；批准前发起人可撤回（withdrawStoredValueCounterTopupReversal）。最高权限更正通用卡不要求是直接上级、不填财务复核人、当场生效、不建复核单，返回 status=approved、review_id 为空（第十八批裁决 71），其余条件照样要满足。生效：两张卡各记一条调整流水（原因「录错手机号更正（转出）」「录错手机号更正（转入）」），本金与赠送金按原数转、赠送金不重算，该笔充值批次改挂正确充值人的卡，正确充值人没有这种卡的自动开、关过的卡照柜台充值恢复；不退钱，不产生退款单，预收台账、收款登记与日结不动；两边客人各发一条金额变动短信。可见性：商户级卡的更正申请、复核单、流水、凭据与留痕对不挂商户的账号（平台管理员、最高权限、项目侧）一律不列、不给读（第十八批裁决 79）。同一幂等键同一正文重提返回第一次结果；同键改正文 409 IDEMPOTENCY_CONFLICT。成功留痕 stored_value.counter_topup_correction_requested（最高权限为 stored_value.counter_topup_corrected，元数据 master_self_initiated=true），批准生效记 stored_value.counter_topup_corrected，驳回记 stored_value.counter_topup_correction_rejected，批准时执行不了记 stored_value.counter_topup_correction_failed，提交失败记 stored_value.counter_topup_correction_request_failed；留痕里手机号只写掩码。"
+      x-permission: customer.stored_value.topup
+      x-data-scope: project-merchant
+      x-terminal-allowed:
+        - web
+        - merchant_app
+      x-idempotency-required: true
+      x-audit-event-success: stored_value.counter_topup_correction_requested
+      x-audit-event-failure: stored_value.counter_topup_correction_request_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - COUNTER_TOPUP_OWNER_FORBIDDEN
+        - STORED_VALUE_COUNTER_TOPUP_NOT_FOUND
+        - STORED_VALUE_COUNTER_TOPUP_NOT_SUPERIOR
+        - STORED_VALUE_COUNTER_TOPUP_CASHIER_AVAILABLE
+        - STORED_VALUE_COUNTER_TOPUP_REVERSED
+        - STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING
+        - STORED_VALUE_COUNTER_TOPUP_USED
+        - VALIDATION_FAILED
+        - EVIDENCE_ATTACHMENT_NOT_FOUND
+        - CUSTOMER_NOT_FOUND
+        - STORED_VALUE_COUNTER_TOPUP_REVERSAL_NO_APPROVER
+        - IDEMPOTENCY_CONFLICT
+      parameters:
+        - name: txn_id
+          in: path
+          required: true
+          description: 柜台开卡充值的储值流水编号（listStoredValueCounterTopupCorrectionCandidates 的 txn_id）。
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        $ref: "#/components/requestBodies/StoredValueCounterTopupCorrectionRequest"
+      responses:
+        "200":
+          description: 成功；data 为更正申请（普通账号 pending_approval、带 review_id；最高权限本人提交为 approved、review_id 为空）。重复提交返回第一次结果。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/StoredValueCounterTopupReversalRecord"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "403":
@@ -59082,7 +59207,7 @@ paths:
         evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。
         dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。
         本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。
-        18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection、parking_refund、service_order）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「由负责人填写结果并附凭证」）：business_type=go_live_entry（上线流程凭证）须带 business_id 即综合体编号，缺 400 VALIDATION_FAILED；商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.manage 与 evidence.attachment.create 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN；不带商户归属的员工也可上传，附件 merchant_id 记空；只收照片与视频。
+        18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection、parking_refund、service_order）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。 第十八批 FX 段第 1058 条 1058-R1（BSM「上线前必须指定的工作」「由负责人填写结果并附凭证」）：business_type=go_live_entry（上线流程凭证）须带 business_id 即综合体编号，缺 400 VALIDATION_FAILED；商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.manage 与 evidence.attachment.create 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN；不带商户归属的员工也可上传，附件 merchant_id 记空；只收照片与视频。 第十八批 GQ 段第 1184 条 1184-R2（BSM:833「凭原收款凭据发起」）：business_type=stored_value_counter_topup_correction（柜台充值更正的原收款凭据，上传时不带业务编号）不挂商户的账号也可上传，merchant_id 记空，商户账号记本商户；更正申请只认图片（见 requestStoredValueCounterTopupCorrection）。
       x-permission: evidence.attachment.create
       x-data-scope: merchant
       x-terminal-allowed:
@@ -59138,7 +59263,7 @@ paths:
       operationId: readEvidenceAttachmentFile
       summary: 回读证据文件
       description: 主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
-        dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 FX 段第 1058 条 1058-R1：business_type=go_live_entry 的上线流程凭证按综合体判——商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.view 与 evidence.timeline.view 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN，不比附件商户。
+        dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 FX 段第 1058 条 1058-R1：business_type=go_live_entry 的上线流程凭证按综合体判——商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED；须同时以 ops.production_readiness.view 与 evidence.timeline.view 可触及该综合体，否则 403 PERMISSION_DENIED 或 403 CROSS_PROJECT_FORBIDDEN，不比附件商户。 第十八批 GQ 段第 1184 条 1184-R2：business_type=stored_value_counter_topup_correction 的原收款凭据，商户账号只看本商户的；不挂商户的账号（含最高权限）只看通用卡更正申请所附的，且须是最高权限、该申请的发起人、复核单链上任一节点的审批人或被转发人，或持 customer.stored_value.topup 且可触及该综合体，否则 403 CROSS_PROJECT_FORBIDDEN——商户卡更正的凭据对不挂商户的账号一律不给看（第十八批裁决 79）。
       x-permission: evidence.timeline.view
       x-data-scope: merchant
       x-terminal-allowed:
@@ -67400,7 +67525,7 @@ paths:
         - platform
       operationId: readSupervisorReviewOriginal
       summary: 按编号读取有权查看的主管复核原件
-      description: 审批依赖逐笔读取的真实原件及状态，不依赖待审列表前200条。复用原件项目和商户范围校验；最高权限按既有逐笔跨范围规则读取时额外留痕，不扩大待审清单。附件另走受控证据读取。 实际交付客户端为后台 Web；后端沿统一终端总开关，没有新增 web-only 白名单。 18E：可见范围按 governance.supervisor_review.view 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；当前审批人、被转发人、发起人本人照旧可见；看不到的 403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）。18E 复核后操作员裁决补充第 16 条：员工状态变更、奖惩、排班发布三类人事复核单改按所处理员工的登记项目（员工档案 project_id）判，排班批次须全部员工的登记项目都在可触及的项目内。该单审批链上的审批人、被转发人与裁决人（含已裁决的）照旧按发起人判。 18F 第 83 条（18F 核对后操作员裁决补充第 17 条）：其余复核单所处理对象有所属项目的（如采购、供货合同、招商签约生成的租赁合同、授权申请、设备报废、营业日配置、经销退款），不是商户账号的普通查看人按对象所属项目判（商户加经营项目申请取商户的主项目与各经营项目，任一可触及即可）；对象没有项目的（全平台或全国配置、手填对象、没带项目的合同）照旧按发起人；审批人、发起人本人、商户账号照旧。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不给读，403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看发起时刻（复核单建立时刻，审批办结后不变） 不在时段内的复核单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在可见范围判定之后判。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 1、5、7 点）：data 另带 effective_from（生效起始日期）与 effective_timing（生效时机），两键总会输出。review_status=pending_review、且对象仍在待审时，object_type=high_value_threshold（高价值判定阈值草案，全平台一行，按平台默认当前营业日判）与 object_type=dividend_plan（分红方案待审版本，按该商户当前营业日判）带值——passed 已过（批准照常成立，但高价值阈值草案下线、原因「审批通过时生效起始日期已过，未生效（审批单号）」，分红版本记已过期 expired，都不生效、须重报）、today 今天（批准即生效）、future 以后（批准后待生效、到日生效）；与批准时下线或记过期是同一判断。其余情况两键为 null。页面口径：已过的各审批节点都写明；今天、以后只在当前节点是最高权限节点时写；批准与驳回按钮不置灰。第十八批 FG 段第 830 条：人事单有节点由该店所属经营域公司审批的，该公司的合资格审批人可读。
+      description: 审批依赖逐笔读取的真实原件及状态，不依赖待审列表前200条。复用原件项目和商户范围校验；最高权限按既有逐笔跨范围规则读取时额外留痕，不扩大待审清单。附件另走受控证据读取。 实际交付客户端为后台 Web；后端沿统一终端总开关，没有新增 web-only 白名单。 18E：可见范围按 governance.supervisor_review.view 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；当前审批人、被转发人、发起人本人照旧可见；看不到的 403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）。18E 复核后操作员裁决补充第 16 条：员工状态变更、奖惩、排班发布三类人事复核单改按所处理员工的登记项目（员工档案 project_id）判，排班批次须全部员工的登记项目都在可触及的项目内。该单审批链上的审批人、被转发人与裁决人（含已裁决的）照旧按发起人判。 18F 第 83 条（18F 核对后操作员裁决补充第 17 条）：其余复核单所处理对象有所属项目的（如采购、供货合同、招商签约生成的租赁合同、授权申请、设备报废、营业日配置、经销退款），不是商户账号的普通查看人按对象所属项目判（商户加经营项目申请取商户的主项目与各经营项目，任一可触及即可）；对象没有项目的（全平台或全国配置、手填对象、没带项目的合同）照旧按发起人；审批人、发起人本人、商户账号照旧。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销、更正复核单（action_type=customer.stored_value.counter_topup_reversal 或 customer.stored_value.counter_topup_correction、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不给读，403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看发起时刻（复核单建立时刻，审批办结后不变） 不在时段内的复核单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在可见范围判定之后判。 第十八批 DR 段第 622 条 622-R6、622-R9（规矩 19、36；2026-12-15 18DR 控制席判定第 1、5、7 点）：data 另带 effective_from（生效起始日期）与 effective_timing（生效时机），两键总会输出。review_status=pending_review、且对象仍在待审时，object_type=high_value_threshold（高价值判定阈值草案，全平台一行，按平台默认当前营业日判）与 object_type=dividend_plan（分红方案待审版本，按该商户当前营业日判）带值——passed 已过（批准照常成立，但高价值阈值草案下线、原因「审批通过时生效起始日期已过，未生效（审批单号）」，分红版本记已过期 expired，都不生效、须重报）、today 今天（批准即生效）、future 以后（批准后待生效、到日生效）；与批准时下线或记过期是同一判断。其余情况两键为 null。页面口径：已过的各审批节点都写明；今天、以后只在当前节点是最高权限节点时写；批准与驳回按钮不置灰。第十八批 FG 段第 830 条：人事单有节点由该店所属经营域公司审批的，该公司的合资格审批人可读。
       x-failure-codes:
         - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: governance.supervisor_review.view
@@ -75794,6 +75919,19 @@ components:
           example:
             idempotency_key: svrc-req-0001
             merchant_id: merchant_001
+    StoredValueCounterTopupCorrectionRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/StoredValueCounterTopupCorrectionRequest"
+          example:
+            idempotency_key: svctc-req-0001
+            correct_phone: "13800000001"
+            reason: 手机号录错一位
+            evidence_attachment_ids:
+              - evi_001
+            finance_reviewer_id: user_001
     StoredValueCounterTopupReversalWithdrawRequest:
       required: true
       content:
@@ -78547,7 +78685,7 @@ components:
           description: 第十八批 GB 段第 1100 条 1100-R10（BSM:2013）：派生价的上限，与下限同时填写；单位随 price_mode——derive_from_calendar_price 为百分数（0～100），fixed_price 为分（不小于 0），amount_delta 为分（带符号，与 adjustment_amount_cent 同口径）。variant_type 为 new_customer、student、group 时必填，channel、member 可不填、填了照核。
     TicketOrderRequest:
       type: object
-      description: "票务下单请求。已发布动态价按票种、到访日、销售渠道、下单时刻（所在地时间）所在每日时段与到访当天该票种已售张数（不含本单）命中，条件由服务端自算，不收客户端上下文（第十八批 BP 段第 359 条）；命中即调整正式订单金额，草稿规则只供试算。 sales_channel=kiosk 仅表示授权服务人员在售票一体机上辅助到店购票。"
+      description: "票务下单请求。已发布动态价按票种、到访日、销售渠道、下单时刻（所在地时间）所在每日时段与到访当天该票种已售张数（不含本单）命中，条件由服务端自算，不收客户端上下文（第十八批 BP 段第 359 条）；命中即调整正式订单金额，草稿规则只供试算；第三方渠道选了价格规则的按该规则价，不再叠动态价（第十八批 GQ 段第 1195 条 1195-R1）。 sales_channel=kiosk 仅表示授权服务人员在售票一体机上辅助到店购票。"
       additionalProperties: false
       required:
         - ticket_type_id
@@ -78649,7 +78787,7 @@ components:
           maxLength: 64
         refund_amount_cent:
           type: integer
-          description: 方案2 整票退款：金额由服务端按整票额算定，本字段可选；传入必须等于服务端算出的整票可退额合计，否则 400 REFUND_AMOUNT_MISMATCH；不传=服务端定额。单位分，不得使用浮点数。
+          description: 方案2 整票退款：金额由服务端按整票额算定，本字段可选；传入必须等于服务端算出的整票可退额合计（按安全例外退过部分客人的票只算余额），否则 400 REFUND_AMOUNT_MISMATCH；不传=服务端定额。单位分，不得使用浮点数。
           minimum: 1
           maximum: 999999999999
         reason:
@@ -78678,7 +78816,7 @@ components:
           maxItems: 200
         reason_code:
           type: string
-          description: TK-05 退款理由闭集（BSM「退款」：只有票种规则明确允许、活动或场次取消、平台或履约方无法提供服务、重复扣款、法律法规要求这五种情形才允许退款；五种情形之外只能由持授权 U 盘密钥的最高权限逐笔放行）：ticket_type_rule（票种规则明确允许，仍须票种开关为允许，否则 409 TICKET_TYPE_NOT_REFUNDABLE）/ event_cancelled / service_unavailable / duplicate_charge / legal_requirement（不看票种开关）/ master_override（五种情形之外，审批人须为最高权限，否则 403 MASTER_AUTHORITY_REQUIRED；不享额度内自助）。缺失或闭集外（含 safety_exception，通票安全例外只走 /api/v1/ticketing/safety-events）400 REFUND_REASON_CODE_REQUIRED。所有理由仍只退完全未核销的整张票。
+          description: TK-05 退款理由闭集（BSM「退款」：只有票种规则明确允许、活动或场次取消、平台或履约方无法提供服务、重复扣款、法律法规要求这五种情形才允许退款；五种情形之外只能由持授权 U 盘密钥的最高权限逐笔放行）：ticket_type_rule（票种规则明确允许，仍须票种开关为允许，否则 409 TICKET_TYPE_NOT_REFUNDABLE）/ event_cancelled / service_unavailable / duplicate_charge / legal_requirement（不看票种开关）/ master_override（五种情形之外，审批人须为最高权限，否则 403 MASTER_AUTHORITY_REQUIRED；不享额度内自助）。缺失或闭集外（含 safety_exception，通票安全例外只走 /api/v1/ticketing/safety-events）400 REFUND_REASON_CODE_REQUIRED。所有理由仍只退完全未核销的整张票；多人通票按安全例外退过部分客人、其余客人都没用过的，退剩下的余额（见 requestTicketRefund）。
           enum:
             - ticket_type_rule
             - event_cancelled
@@ -88368,13 +88506,12 @@ components:
           maxLength: 128
         subject_type:
           type: string
-          description: 授权主体类型。
+          description: 授权主体类型；只收 staff（按员工配），传别的 400 VALIDATION_FAILED。
           enum:
             - staff
-            - staff_level
         subject_id:
           type: string
-          description: 员工 id 或职级 code。
+          description: 员工 id。
           maxLength: 64
         refund_domain:
           type: string
@@ -90821,7 +90958,7 @@ components:
             - string
             - "null"
           maxLength: 64
-          description: 该笔最新一条撤销申请编号；没有为空。
+          description: 该笔最新一条撤销或更正申请编号；没有为空。
         reversal_request_status:
           type:
             - string
@@ -90832,12 +90969,173 @@ components:
             - rejected
             - withdrawn
             - null
-          description: 该笔最新一条撤销申请状态：pending_approval 待审批；approved 已撤销；rejected 已驳回；withdrawn 已撤回；没有申请为空。
+          description: 该笔最新一条撤销或更正申请状态：pending_approval 待审批；approved 已撤销或已更正；rejected 已驳回；withdrawn 已撤回；没有申请为空。
         reject_comment:
           type:
             - string
             - "null"
-          description: 最新一条撤销申请已驳回时的驳回意见；其余为空。
+          description: 最新一条撤销或更正申请已驳回时的驳回意见；其余为空。
+    StoredValueCounterTopupCorrectionCandidate:
+      type: object
+      description: 可由当前账号更正的一笔柜台开卡充值（listStoredValueCounterTopupCorrectionCandidates，第十八批 GQ 段第 1184 条）。
+      additionalProperties: false
+      required:
+        - txn_id
+        - account_id
+        - customer_id
+        - card_scope
+        - project_id
+        - project_name
+        - merchant_id
+        - masked_phone
+        - principal_cent
+        - bonus_cent
+        - payment_method
+        - pos_transaction_no
+        - created_at
+        - cashier_name
+        - correctable
+        - correct_blocked_reason
+        - reversal_request_id
+        - reversal_request_status
+        - reject_comment
+        - mine
+      properties:
+        txn_id:
+          type: string
+          maxLength: 64
+          description: 柜台开卡充值的储值流水编号。
+        account_id:
+          type: string
+          maxLength: 64
+          description: 储值卡账户编号（录错手机号的那张卡）。
+        customer_id:
+          type: string
+          maxLength: 64
+          description: 录错手机号的客人账号编号。
+        card_scope:
+          type: string
+          enum:
+            - general
+            - merchant
+          description: general 综合体通用卡；merchant 商户卡。
+        project_id:
+          type:
+            - string
+            - "null"
+          maxLength: 64
+          description: 通用卡所办综合体；商户卡为空。
+        project_name:
+          type:
+            - string
+            - "null"
+          description: 综合体名称；商户卡为空。
+        merchant_id:
+          type:
+            - string
+            - "null"
+          maxLength: 64
+          description: 发卡商户；通用卡为空。
+        masked_phone:
+          type:
+            - string
+            - "null"
+          description: 录错的手机号（掩码）。
+        principal_cent:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 本笔本金（分）。
+        bonus_cent:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 本笔赠送金（分）。
+        payment_method:
+          type: string
+          enum:
+            - cash
+            - pos
+          description: 收款方式：cash 现金；pos POS 刷卡。
+        pos_transaction_no:
+          type:
+            - string
+            - "null"
+          maxLength: 128
+          description: POS 流水号；现金收款为空。
+        created_at:
+          type: string
+          format: date-time
+          description: 办理时间。
+        cashier_name:
+          type: string
+          description: 原办理人，显示为姓名（账号）；没有员工档案的只给账号。
+        correctable:
+          type: boolean
+          description: 此刻能不能发起更正。
+        correct_blocked_reason:
+          type:
+            - string
+            - "null"
+          description: 不能发起的原因；能发起的为空。
+        reversal_request_id:
+          type:
+            - string
+            - "null"
+          maxLength: 64
+          description: 该笔最新一条撤销或更正申请编号；没有为空。
+        reversal_request_status:
+          type:
+            - string
+            - "null"
+          enum:
+            - pending_approval
+            - approved
+            - rejected
+            - withdrawn
+            - null
+          description: 该笔最新一条撤销或更正申请状态：pending_approval 待审批；approved 已撤销或已更正；rejected 已驳回；withdrawn 已撤回；没有申请为空。
+        reject_comment:
+          type:
+            - string
+            - "null"
+          description: 最新一条撤销或更正申请已驳回时的驳回意见；其余为空。
+        mine:
+          type: boolean
+          description: 最新一条申请是不是当前账号提交的更正；是且待审批的可撤回。
+    StoredValueCounterTopupCorrectionRequest:
+      type: object
+      description: 请求载荷 `StoredValueCounterTopupCorrectionRequest`（requestStoredValueCounterTopupCorrection，第十八批 GQ 段第 1184 条）：原办理人的直接上级把录错手机号的一笔柜台开卡充值更正到正确的充值人名下。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - correct_phone
+        - reason
+        - evidence_attachment_ids
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 120
+          description: 幂等键；同键同正文重复提交返回首次结果，同键改正文 409 IDEMPOTENCY_CONFLICT。
+        correct_phone:
+          type: string
+          maxLength: 32
+          description: 正确充值人的手机号，须是已注册、账户可用的客人。
+        reason:
+          type: string
+          maxLength: 500
+          description: 更正理由（必填）。
+        evidence_attachment_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            maxLength: 64
+          description: 原收款凭据的附件编号，至少一张图片；先经 uploadEvidenceAttachment 以 business_type=stored_value_counter_topup_correction 上传。
+        finance_reviewer_id:
+          type: string
+          maxLength: 64
+          description: 财务复核人账号编号。通用卡须为不挂商户的在用账号，商户卡须为本店在用账号，不能是发起人本人；最高权限本人发起不填，其余必填。
     StoredValueCounterTopupReversalRequest:
       type: object
       description: 请求载荷 `StoredValueCounterTopupReversalRequest`（requestStoredValueCounterTopupReversal，第十八批 CT 段第 424 条，第十八批裁决 105 A4）：办理人申请撤销本人办理的一笔柜台开卡充值。
@@ -90856,7 +91154,7 @@ components:
           description: 撤销理由（必填）。
     StoredValueCounterTopupReversalWithdrawRequest:
       type: object
-      description: 请求载荷 `StoredValueCounterTopupReversalWithdrawRequest`（withdrawStoredValueCounterTopupReversal，第十八批 CT 段第 424 条）：申请人撤回本人待审批的柜台充值撤销申请。
+      description: 请求载荷 `StoredValueCounterTopupReversalWithdrawRequest`（withdrawStoredValueCounterTopupReversal，第十八批 CT 段第 424 条）：申请人撤回本人待审批的柜台充值撤销或更正申请。
       additionalProperties: false
       required:
         - idempotency_key
@@ -90867,7 +91165,7 @@ components:
           description: 幂等键；同键重复提交返回首次结果。
     StoredValueCounterTopupReversalRecord:
       type: object
-      description: 柜台充值撤销申请一行（requestStoredValueCounterTopupReversal、withdrawStoredValueCounterTopupReversal 响应 data，第十八批 CT 段第 424 条，第十八批裁决 105 A4）。
+      description: 柜台充值撤销或更正申请一行（requestStoredValueCounterTopupReversal、requestStoredValueCounterTopupCorrection、withdrawStoredValueCounterTopupReversal 响应 data，第十八批 CT 段第 424 条，第十八批裁决 105 A4；第十八批 GQ 段第 1184 条）。
       additionalProperties: false
       required:
         - id
@@ -90883,11 +91181,11 @@ components:
         id:
           type: string
           maxLength: 64
-          description: 撤销申请编号。
+          description: 撤销或更正申请编号。
         txn_id:
           type: string
           maxLength: 64
-          description: 被撤销的柜台开卡充值流水编号。
+          description: 被撤销或更正的柜台开卡充值流水编号。
         account_id:
           type: string
           maxLength: 64
@@ -90908,16 +91206,16 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: 该笔本金（分），撤销时扣回。
+          description: 该笔本金（分）；撤销时扣回，更正时按原数转到正确充值人的卡上。
         bonus_cent:
           type: integer
           format: int64
           minimum: 0
-          description: 该笔赠送金（分），撤销时扣回。
+          description: 该笔赠送金（分）；撤销时扣回，更正时按原数转到正确充值人的卡上，不重算。
         reason:
           type: string
           maxLength: 500
-          description: 撤销理由。
+          description: 撤销或更正理由。
         status:
           type: string
           enum:
@@ -90925,17 +91223,17 @@ components:
             - approved
             - rejected
             - withdrawn
-          description: pending_approval 待审批；approved 已撤销（批准执行或最高权限本人提交）；rejected 已驳回；withdrawn 已撤回。
+          description: pending_approval 待审批；approved 已撤销或已更正（批准执行或最高权限本人提交）；rejected 已驳回；withdrawn 已撤回。
         requested_by:
           type: string
           maxLength: 64
-          description: 申请人（该笔的收款人）。
+          description: 申请人；撤销为该笔的收款人，更正为收款人的直接上级或最高权限。
         review_id:
           type:
             - string
             - "null"
           maxLength: 64
-          description: 主管复核单号（动作类型 customer.stored_value.counter_topup_reversal）；最高权限本人提交即执行的为空。
+          description: 主管复核单号（动作类型：撤销 customer.stored_value.counter_topup_reversal，更正 customer.stored_value.counter_topup_correction）；最高权限本人提交即执行的为空。
         decided_by:
           type:
             - string
@@ -91305,7 +91603,7 @@ components:
             - refund
             - adjust
             - consume_reversal
-          description: topup 充值；consume 消费；refund 退卡（退余额）；adjust 调整（如销卡时赠送金作废、柜台充值撤销扣回）；consume_reversal 消费退款回冲。
+          description: topup 充值；consume 消费；refund 退卡（退余额）；adjust 调整（如销卡时赠送金作废、柜台充值撤销扣回、录错手机号更正的转出与转入）；consume_reversal 消费退款回冲。
         amount_cent:
           type: integer
           format: int64

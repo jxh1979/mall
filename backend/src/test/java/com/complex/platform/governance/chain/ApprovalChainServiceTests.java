@@ -22,7 +22,7 @@ import org.mockito.Mockito;
 
 // M087（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点」
 // 「需要平行线审批的另行指定该条线的最终审批人……每个部门或业务线须预先设定其平行审批的最低起点层级」）：链生成规则。
-// 文件版本：V0.03
+// 文件版本：V0.04
 class ApprovalChainServiceTests {
 
     @Test
@@ -133,6 +133,27 @@ class ApprovalChainServiceTests {
         assertThatThrownBy(() -> chain.generate("r11", "usr_a", null, ApprovalLevel.ONE_LEVEL_UP, null,
                 List.of(new ApprovalChainService.ParallelLine("legal", "usr_fin_lead"))))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_LINE_NOT_CONFIGURED"));
+    }
+
+    // 第 1184 条（PGM:528「另行指定该条线的最终审批人」；裁决 79 商户卡不经平台）：商户财务复核线不读平台的审批线配置，直接是发起人指定的那一位。
+    @Test
+    void merchantFinanceLineNeedsNoPlatformSettingAndGoesStraightToTheNamedPerson() {
+        repository.superiors.putAll(Map.of("usr_a", "usr_b"));
+        repository.lines.put("merchant_finance_review",
+                new SupervisorReviewRepository.ApprovalLine("merchant_finance_review", "平台误配", 1, "usr_platform", "active"));
+        assertThat(merchantFinance("usr_shop_fin")).extracting(ApprovalChainNode::lineCode, ApprovalChainNode::approverId)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("main", "usr_b"),
+                        org.assertj.core.groups.Tuple.tuple("merchant_finance_review", "usr_shop_fin"));
+        repository.lines.clear();
+        assertThat(merchantFinance("usr_shop_fin")).hasSize(2);
+        assertThatThrownBy(() -> merchantFinance(" ")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> merchantFinance("usr_a"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_LINE_EMPTY"));
+    }
+
+    private List<ApprovalChainNode> merchantFinance(String finalApproverId) {
+        return chain.generate("r13", "usr_a", null, ApprovalLevel.ONE_LEVEL_UP, null,
+                List.of(new ApprovalChainService.ParallelLine("merchant_finance_review", finalApproverId)));
     }
 
     @Test

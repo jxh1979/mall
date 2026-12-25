@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -223,6 +223,8 @@ public class TicketOrderService {
         long unitPrice = customerPrice != null ? customerPrice.baseUnitCent()
                 : pricingService.resolveUnitPrice(ticketType, priceRule, visitDate);
         DynamicPriceResult dynamicPrice = customerPrice != null ? customerPrice.publicPrice()
+                // 第 1195 条（BSM:756「多种资格价不叠加」；BSM:782 渠道价、动态价都从基础价派生）：第三方渠道选了价格规则的按规则价，不再叠动态价。
+                : priceRule != null && THIRD_PARTY_SALES_CHANNELS.contains(salesChannel) ? new DynamicPriceResult(unitPrice, 0L, null)
                 // 第十八批 BP 段 359-R1（PGM:744）：动态价条件由服务端按下单时刻与到访当天已售张数自算，不再读请求体 dynamic_pricing_context。
                 : pricingService.applyPublishedDynamicPricing(
                 ticketType.id(),

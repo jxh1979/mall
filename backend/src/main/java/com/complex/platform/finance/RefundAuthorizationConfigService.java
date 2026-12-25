@@ -83,6 +83,10 @@ public class RefundAuthorizationConfigService {
     public RefundAuthorityLimitRecord upsertLimit(RefundAuthorityLimitRequest request, String actorId) {
         RefundAuthorityLimitRequest actual = requireRequest(request);
         String subjectType = requireText(actual.subjectType(), "subject_type");
+        // 第 1197 条（BSM:1035 同类写法「额度由后台按店按人配置」）：判额度只查员工，别的主体存了也没人读。
+        if (!"staff".equals(subjectType)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "退款额度按员工配");
+        }
         String subjectId = requireText(actual.subjectId(), "subject_id");
         String refundDomain = requireText(actual.refundDomain(), "refund_domain");
         long limitAmountCent = requireNonNegative(actual.limitAmountCent(), "limit_amount_cent");

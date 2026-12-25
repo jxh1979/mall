@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -52,23 +52,23 @@ public class StoredValueCounterTopupReversalService {
     static final String NOTIFICATION_EVENT = "counter_topup_reversal";
     static final String TEMPLATE = "sms.stored_value.counter_topup_reversal";
     private static final String PERMISSION = StoredValueCounterTopupService.PERMISSION;
-    private static final String BUSINESS_TYPE = "customer_stored_value";
-    private static final String EVENT = "stored_value.counter_topup_";
+    static final String BUSINESS_TYPE = "customer_stored_value";
+    static final String EVENT = "stored_value.counter_topup_";
     private static final String SELECT = "SELECT * FROM stored_value_counter_topup_reversal_requests";
     private static final String TOPUP = """
             SELECT ct.txn_id, ct.merchant_id, ct.project_id, p.name AS project_name, ct.payment_method, ct.pos_transaction_no, ct.prepaid_item_id,
-                   ct.created_at, t.account_id, t.customer_id, t.principal_cent, t.bonus_cent
+                   ct.cashier_staff_id, ct.created_at, t.account_id, t.customer_id, t.principal_cent, t.bonus_cent
               FROM stored_value_counter_topups ct
               JOIN customer_stored_value_transactions t ON t.id = ct.txn_id
               LEFT JOIN projects p ON p.id = ct.project_id
              WHERE ct.txn_id = ?""";
-    // 驳回意见取该复核单最近一条定案留痕的意见（同 BatchArchiveService reject_comment）。
-    private static final String MINE = """
+    // 柜台充值清单（本人办理的、下属办错号码待更正的）共用。驳回意见取该复核单最近一条定案留痕的意见（同 BatchArchiveService reject_comment）。
+    static final String ROWS = """
             SELECT ct.txn_id, t.account_id, t.customer_id, CASE WHEN ct.merchant_id IS NULL THEN 'general' ELSE 'merchant' END AS card_scope,
                    ct.project_id, p.name AS project_name, ct.merchant_id, c.masked_phone, t.principal_cent, t.bonus_cent, ct.payment_method,
-                   ct.pos_transaction_no, ct.created_at, a.principal_cent >= t.principal_cent AND a.bonus_cent >= t.bonus_cent
+                   ct.pos_transaction_no, ct.cashier_staff_id, ct.created_at, a.principal_cent >= t.principal_cent AND a.bonus_cent >= t.bonus_cent
                        AND c.status NOT IN ('blacklisted', 'deregistered') AS reversible,
-                   r.id AS reversal_request_id, r.status AS reversal_request_status,
+                   r.id AS reversal_request_id, r.status AS reversal_request_status, r.requested_by, r.correct_customer_id,
                    CASE WHEN r.status = 'rejected' THEN (SELECT e.metadata->>'comment' FROM audit_events e
                         WHERE e.event_name = 'governance.supervisor_review.decided' AND e.business_id = r.review_id ORDER BY e.occurred_at DESC LIMIT 1)
                    END AS reject_comment
@@ -77,8 +77,10 @@ public class StoredValueCounterTopupReversalService {
               JOIN customer_stored_value_accounts a ON a.id = t.account_id
               JOIN customers c ON c.id = t.customer_id
               LEFT JOIN projects p ON p.id = ct.project_id
-              LEFT JOIN LATERAL (SELECT x.id, x.status, x.review_id FROM stored_value_counter_topup_reversal_requests x WHERE x.txn_id = ct.txn_id
+              LEFT JOIN LATERAL (SELECT x.id, x.status, x.review_id, x.requested_by, x.correct_customer_id FROM stored_value_counter_topup_reversal_requests x WHERE x.txn_id = ct.txn_id
                                   ORDER BY x.created_at DESC, x.id DESC LIMIT 1) r ON TRUE
+            """;
+    private static final String MINE = ROWS + """
              WHERE ct.cashier_staff_id = ?
              ORDER BY ct.created_at DESC, ct.txn_id DESC
              LIMIT 50""";
@@ -92,13 +94,13 @@ public class StoredValueCounterTopupReversalService {
             String counterTopupBlockedReason) {
     }
 
-    /** 柜台充值撤销申请一行。 */
+    /** 柜台充值撤销或更正申请一行。 */
     public record ReversalRecord(String id, String txnId, String accountId, String merchantId, String projectId, long principalCent, long bonusCent,
             String reason, String status, String requestedBy, String reviewId, String decidedBy, Instant decidedAt, Instant createdAt) {
     }
 
-    private record Topup(String txnId, String merchantId, String projectId, String projectName, String paymentMethod, String posTransactionNo,
-            String prepaidItemId, Instant createdAt, String accountId, String customerId, long principalCent, long bonusCent) {
+    record Topup(String txnId, String merchantId, String projectId, String projectName, String paymentMethod, String posTransactionNo,
+            String prepaidItemId, String cashierStaffId, Instant createdAt, String accountId, String customerId, long principalCent, long bonusCent) {
     }
 
     private final JdbcTemplate jdbc;
@@ -154,14 +156,7 @@ public class StoredValueCounterTopupReversalService {
         // 柜台充值行加锁：同一笔的申请串行（V855 部分唯一索引兜底）。
         Topup topup = jdbc.query(TOPUP + " AND ct.cashier_staff_id = ? FOR UPDATE OF ct", this::topup, txnId, actor).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("STORED_VALUE_COUNTER_TOPUP_NOT_FOUND", "没有你办理的这笔柜台充值"));
-        List<String> open = jdbc.queryForList("SELECT status FROM stored_value_counter_topup_reversal_requests WHERE txn_id = ?"
-                + " AND status IN ('pending_approval', 'approved')", String.class, txnId);
-        if (open.contains("approved")) {
-            throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSED", "这笔柜台充值已撤销");
-        }
-        if (open.contains("pending_approval")) {
-            throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING", "这笔柜台充值已有待审批的撤销申请");
-        }
+        requireNoOpenRequest(txnId);
         counter.requireCounterOperator();
         requireUnused(jdbc.queryForMap("SELECT principal_cent, bonus_cent FROM customer_stored_value_accounts WHERE id = ?", topup.accountId()),
                 topup);
@@ -169,7 +164,7 @@ public class StoredValueCounterTopupReversalService {
         Timestamp now = Timestamp.from(Instant.now());
         if (auth.isMasterAuthority(auth.currentActor())) {
             // 第十八批裁决 71：最高权限本人发起不需要任何审批。
-            insert(id, topup, reason, "approved", actor, null, actor, now);
+            insert(id, topup, reason, "approved", actor, null, actor, now, null, "[]");
             execute(topup, id);
             audit.recordSuccess(EVENT + "reversed", PERMISSION, BUSINESS_TYPE, topup.accountId(), null, key,
                     metadata(id, topup, reason, Map.of("master_self_initiated", true)));
@@ -181,26 +176,42 @@ public class StoredValueCounterTopupReversalService {
         }
         String reviewId = reviews.evaluate(new SupervisorReviewEvaluateRequest(key + ":review", reason, List.of(), ACTION, OBJECT, id, null,
                 summary(topup, reason), null, List.of())).reviewId();
-        insert(id, topup, reason, "pending_approval", actor, reviewId, null, now);
+        insert(id, topup, reason, "pending_approval", actor, reviewId, null, now, null, "[]");
         audit.recordSuccess(EVENT + "reversal_requested", PERMISSION, BUSINESS_TYPE, topup.accountId(), null, key,
                 metadata(id, topup, reason, Map.of("review_id", reviewId)));
         return find(id);
     }
 
-    /** 规矩 48：申请人本人撤回待审批的申请，复核单一并撤掉（锁序复核单→申请行，同 BatchArchiveService.withdraw）。 */
+    /** 撤销与更正共用一张申请表（第 1184 条）：同一笔同时只有一个待审批，且只能撤销或更正一次。 */
+    void requireNoOpenRequest(String txnId) {
+        List<String> open = jdbc.queryForList("SELECT status FROM stored_value_counter_topup_reversal_requests WHERE txn_id = ?"
+                + " AND status IN ('pending_approval', 'approved')", String.class, txnId);
+        if (open.contains("approved")) {
+            throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSED", "这笔柜台充值已撤销或已更正");
+        }
+        if (open.contains("pending_approval")) {
+            throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING", "这笔柜台充值已有待审批的撤销或更正申请");
+        }
+    }
+
+    java.util.Optional<Topup> findTopup(String txnId, boolean lock) {
+        return jdbc.query(TOPUP + (lock ? " FOR UPDATE OF ct" : ""), this::topup, txnId).stream().findFirst();
+    }
+
+    /** 规矩 48：申请人本人撤回待审批的申请（撤销、更正同一入口），复核单一并撤掉（锁序复核单→申请行，同 BatchArchiveService.withdraw）。 */
     @Transactional
     public ReversalRecord withdraw(String requestId, StoredValueCounterTopupReversalWithdrawRequest body) {
         auth.requirePermission(PERMISSION);
         return idempotency.execute("withdrawStoredValueCounterTopupReversal:" + requestId, body.idempotencyKey(), body, () -> {
             String actor = auth.currentActor().id();
             ReversalRecord request = jdbc.query(SELECT + " WHERE id = ? AND requested_by = ?", this::map, requestId, actor).stream().findFirst()
-                    .orElseThrow(() -> ApiException.notFound("STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND", "没有你提交的这笔撤销申请"));
+                    .orElseThrow(() -> ApiException.notFound("STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND", "没有你提交的这笔撤销或更正申请"));
             if ("pending_approval".equals(request.status())) {
                 reviews.cancelPendingReview(request.reviewId(), actor, "申请人撤回", true);
             }
             if (jdbc.update("UPDATE stored_value_counter_topup_reversal_requests SET status = 'withdrawn', decided_by = ?, decided_at = ?"
                     + " WHERE id = ? AND status = 'pending_approval'", actor, Timestamp.from(Instant.now()), requestId) == 0) {
-                throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_PENDING", "只有待审批的撤销申请可以撤回");
+                throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_PENDING", "只有待审批的撤销或更正申请可以撤回");
             }
             audit.recordSuccess(EVENT + "reversal_withdrawn", PERMISSION, BUSINESS_TYPE, request.accountId(), null, body.idempotencyKey(),
                     Map.of("request_id", requestId, "txn_id", request.txnId(), "review_id", request.reviewId()));
@@ -212,7 +223,16 @@ public class StoredValueCounterTopupReversalService {
     @EventListener
     @Transactional
     public void decided(SupervisorReviewDecisionRecord d) {
-        if (!ACTION.equals(d.actionType()) || !OBJECT.equals(d.objectType()) || !List.of("approved", "rejected").contains(d.reviewStatus())) {
+        settle(d, ACTION, "reversal", "reversed", (topup, request) -> {
+            execute(topup, request.id());
+            return Map.of();
+        });
+    }
+
+    /** 撤销、更正共用的定案回写：effect 在批准时执行，返回要一并写进留痕的内容。 */
+    void settle(SupervisorReviewDecisionRecord d, String action, String kind, String done,
+            java.util.function.BiFunction<Topup, ReversalRecord, Map<String, Object>> effect) {
+        if (!action.equals(d.actionType()) || !OBJECT.equals(d.objectType()) || !List.of("approved", "rejected").contains(d.reviewStatus())) {
             return;
         }
         ReversalRecord request = jdbc.query(SELECT + " WHERE review_id = ? AND status = 'pending_approval' FOR UPDATE", this::map, d.reviewId())
@@ -222,19 +242,20 @@ public class StoredValueCounterTopupReversalService {
         }
         String reviewer = auth.currentActor().id();
         boolean approved = "approved".equals(d.reviewStatus());
+        Map<String, Object> metadata = new LinkedHashMap<>(Map.of("request_id", request.id(), "txn_id", request.txnId(), "review_id", d.reviewId(),
+                "decided_by", reviewer));
         if (approved) {
             try {
-                execute(jdbc.query(TOPUP + " FOR UPDATE OF ct", this::topup, request.txnId()).getFirst(), request.id());
+                metadata.putAll(effect.apply(findTopup(request.txnId(), true).orElseThrow(), request));
             } catch (RuntimeException error) {
-                audit.recordFailure(EVENT + "reversal_failed", PERMISSION, BUSINESS_TYPE, request.accountId(), null, null,
+                audit.recordFailure(EVENT + kind + "_failed", PERMISSION, BUSINESS_TYPE, request.accountId(), null, null,
                         error instanceof ApiException api ? api.code() : error.getClass().getSimpleName());
                 throw error;
             }
         }
         jdbc.update("UPDATE stored_value_counter_topup_reversal_requests SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?",
                 d.reviewStatus(), reviewer, Timestamp.from(Instant.now()), request.id());
-        audit.recordSuccess(approved ? EVENT + "reversed" : EVENT + "reversal_rejected", PERMISSION, BUSINESS_TYPE, request.accountId(), null, null,
-                Map.of("request_id", request.id(), "txn_id", request.txnId(), "review_id", d.reviewId(), "decided_by", reviewer));
+        audit.recordSuccess(EVENT + (approved ? done : kind + "_rejected"), PERMISSION, BUSINESS_TYPE, request.accountId(), null, null, metadata);
     }
 
     /**
@@ -284,7 +305,7 @@ public class StoredValueCounterTopupReversalService {
         }
     }
 
-    private void requireUnused(Map<String, Object> card, Topup topup) {
+    void requireUnused(Map<String, Object> card, Topup topup) {
         // 账户关闭登记了待退事项的卡，柜台退卡按登记额一次付清，再撤其中一笔就会多付。
         if (((Number) card.get("principal_cent")).longValue() < topup.principalCent() || ((Number) card.get("bonus_cent")).longValue() < topup.bonusCent()
                 || finance.findStoredValuePayoutRefund(StoredValueService.ACCOUNT_CLOSE_KEY_PREFIX + topup.accountId()).isPresent()) {
@@ -292,24 +313,31 @@ public class StoredValueCounterTopupReversalService {
         }
     }
 
-    private static ApiException used() {
+    static ApiException used() {
         return ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_USED", "这笔钱已经用掉，只能走退卡");
     }
 
-    private void insert(String id, Topup topup, String reason, String status, String actor, String reviewId, String decidedBy, Timestamp now) {
+    /** correctCustomerId 有值＝更正到这位客人名下；为空＝撤销。 */
+    void insert(String id, Topup topup, String reason, String status, String actor, String reviewId, String decidedBy, Timestamp now,
+            String correctCustomerId, String evidenceJson) {
         jdbc.update("""
                 INSERT INTO stored_value_counter_topup_reversal_requests (id, txn_id, account_id, merchant_id, project_id, principal_cent, bonus_cent,
-                    reason, status, requested_by, review_id, decided_by, decided_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    reason, status, requested_by, review_id, decided_by, decided_at, created_at, correct_customer_id, evidence_attachment_ids)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb)
                 """, id, topup.txnId(), topup.accountId(), topup.merchantId(), topup.projectId(), topup.principalCent(), topup.bonusCent(), reason,
-                status, actor, reviewId, decidedBy, decidedBy == null ? null : now, now);
+                status, actor, reviewId, decidedBy, decidedBy == null ? null : now, now, correctCustomerId, evidenceJson);
     }
 
     /** 复核摘要：办理时间、卡种、本金、赠送金、收款方式（POS 带流水号）与理由；不写手机号与卡号。 */
     private static String summary(Topup topup, String reason) {
+        return "撤销 " + describe(topup) + "；理由：" + reason;
+    }
+
+    static String describe(Topup topup) {
         String card = topup.merchantId() != null ? "商户卡" : (topup.projectName() == null ? topup.projectId() : topup.projectName()) + "通用卡";
         String method = "pos".equals(topup.paymentMethod()) ? "POS 刷卡（流水号 " + topup.posTransactionNo() + "）" : "现金";
-        return "撤销 " + TIME.format(topup.createdAt()) + " 柜台开卡充值：" + card + "，本金 " + yuan(topup.principalCent()) + " 元、赠送金 "
-                + yuan(topup.bonusCent()) + " 元，" + method + "收款；理由：" + reason;
+        return TIME.format(topup.createdAt()) + " 柜台开卡充值：" + card + "，本金 " + yuan(topup.principalCent()) + " 元、赠送金 "
+                + yuan(topup.bonusCent()) + " 元，" + method + "收款";
     }
 
     private static String yuan(long cent) {
@@ -327,7 +355,7 @@ public class StoredValueCounterTopupReversalService {
         return metadata;
     }
 
-    private ReversalRecord find(String id) {
+    ReversalRecord find(String id) {
         return jdbc.query(SELECT + " WHERE id = ?", this::map, id).getFirst();
     }
 
@@ -340,7 +368,8 @@ public class StoredValueCounterTopupReversalService {
 
     private Topup topup(ResultSet rs, int n) throws SQLException {
         return new Topup(rs.getString("txn_id"), rs.getString("merchant_id"), rs.getString("project_id"), rs.getString("project_name"),
-                rs.getString("payment_method"), rs.getString("pos_transaction_no"), rs.getString("prepaid_item_id"), nullableInstant(rs, "created_at"),
+                rs.getString("payment_method"), rs.getString("pos_transaction_no"), rs.getString("prepaid_item_id"), rs.getString("cashier_staff_id"),
+                nullableInstant(rs, "created_at"),
                 rs.getString("account_id"), rs.getString("customer_id"), rs.getLong("principal_cent"), rs.getLong("bonus_cent"));
     }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -142,6 +142,7 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/loyalty/stored-value/counter-topup-projects", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/counter-topups", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/counter-topup-reversal-requests", "governance"),
+                    Map.entry("/api/v1/loyalty/stored-value/counter-topup-corrections", "governance"), // 第 1184 条：录错手机号更正的清单同页
                     // 365-R1：冻结、解冻入口也只在储值退卡页（ADM-CUS-006）。
                     Map.entry("/api/v1/loyalty/stored-value/{customer_id}/freeze", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/{customer_id}/unfreeze", "governance"),

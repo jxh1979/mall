@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 // 文件版本：V0.04
 
@@ -4953,6 +4953,23 @@ class TicketingServiceTests {
                 "holiday-lowest-rule", "student fixed", List.of(), ticketType.id(), "student", "fixed_price",
                 6900L, 7900L, 8900L, null, "miniapp", Map.of("student", "verified"), null, new BigDecimal("6000"), new BigDecimal("9000")));
         assertThat(pricingService.lowestUnitPriceCent(ticketType.id(), today)).isEqualTo(6900L);
+    }
+
+    @Test
+    void lowestUnitPriceDoesNotStackDynamicPriceOnRulePrice() {
+        // 第 1195 条（BSM:756「多种资格价不叠加」）：没有哪种下单按「资格价再叠动态价」成交，最低实付价取动态公开价与资格价中低的一项。
+        TicketTypeRecord ticketType = createTicketType("lowest-no-stack");   // 平日 99、周末 119 元
+        LocalDate today = LocalDate.parse("2026-09-29");
+        service.createTicketPriceRule(new TicketPriceRuleRequest(
+                "lowest-no-stack-rule", "student fixed", List.of(), ticketType.id(), "student", "fixed_price",
+                8000L, 8000L, 8000L, null, "miniapp", Map.of("student", "verified"), null, new BigDecimal("6000"), new BigDecimal("9000")));
+        TicketDynamicPricingRuleRecord draft = service.createDynamicPricingRule(new TicketDynamicPricingRuleRequest(
+                "lowest-no-stack-dynamic", "off season", List.of("att_lowest_no_stack"), ticketType.id(), "淡季下调", 0,
+                today, today.plusDays(30), null, "percent_delta", new BigDecimal("-20.00"), null, null, null, Map.of()));
+        service.publishDynamicPricingRule(draft.id(),
+                new StatusChangeRequest("lowest-no-stack-publish", "publish", "淡季下调", List.of()));
+
+        assertThat(pricingService.lowestUnitPriceCent(ticketType.id(), today)).isEqualTo(7920L);   // 99×0.8；不是 80×0.8＝64
     }
 
     @Test

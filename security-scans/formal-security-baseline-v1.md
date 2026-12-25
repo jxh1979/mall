@@ -3,8 +3,8 @@
 > 本报告由 `tools/generate-formal-security-baseline.mjs` 生成，覆盖当前 Java 21 + Spring Boot 4.x + PostgreSQL + Flyway 首批 P0 编码状态。
 
 - Generated from deterministic workspace inputs; execution time is captured by the verification logs.
-- OpenAPI operation count: 1568
-- OpenAPI SHA-256: `8faff35a5e006d0031c53d211d2ae7b972dfb59e4d86400dc7b2ed9f0b709406`
+- OpenAPI operation count: 1570
+- OpenAPI SHA-256: `bb8ab34befaebfcc2a7ed7dd9ba9400e635814e340ca6ca2fc3ec933cc404719`
 - Java version: `21`
 - Spring Boot version: `4.1.0`
 - springdoc-openapi version: `3.0.3`

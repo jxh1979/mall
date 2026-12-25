@@ -74,12 +74,6 @@ describe("RefundAuthorityPage 零英文枚举", () => {
     expect(screen.getByTestId("refund-authority-page").textContent).not.toMatch(/自动放行|规则/);
     expect(vi.mocked(api.get).mock.calls.filter(([path]) => String(path).includes("/rules"))).toHaveLength(0);
   });
-
-  // 第 1165 条（PGM:287 界面全中文）。
-  it("按职级配的额度，主体写「职级」", async () => {
-    renderPage(makeApi(vi.fn().mockImplementation((path: string) => Promise.resolve(path.includes("/limits") ? [{ ...LIMITS[0], subjectType: "staff_level", subjectId: "P5" }] : []))));
-    await waitFor(() => expect(screen.queryByTestId("refund-limit-lim-1")?.firstElementChild?.textContent).toBe("职级"));
-  });
 });
 
 // 第 1146 条 1146-R1（PGM:287 界面全中文；规矩 40「写到人，一律写『姓名（账号）』」）。
@@ -179,12 +173,12 @@ describe("RefundAuthorityPage 行明细抽屉（整行可点）", () => {
 
 // 第 1136 条 1136-R8（BSM:521「必须填写生效起始日期，并先存为草案」；规矩 48 起草人自己撤回；规矩 40「姓名（账号）」）：退款额度按版本填、按版本列。
 describe("RefundAuthorityPage 按版本（1136-R8）", () => {
-  const limit = (id: string, rest: Record<string, unknown>) => ({ id, subjectType: "staff_level", subjectId: "P5", refundDomain: "ticket", limitAmountCent: 50000,
+  const limit = (id: string, rest: Record<string, unknown>) => ({ id, subjectType: "staff", subjectId: "u-5", refundDomain: "ticket", limitAmountCent: 50000,
     minLimitAmountCent: 0, maxLimitAmountCent: 80000, projectId: "prj_1", effectiveFrom: null, status: "active", isDraft: false, updatedBy: "usr_boss", ...rest });
   const DRAFT = { isDraft: true, effectiveFrom: "2026-12-28", updatedByName: "李四" };
   function mount() {
     const get = vi.fn().mockImplementation((path: string) => Promise.resolve(
-      path.includes("/limits") ? [limit("l-draft", { ...DRAFT, updatedBy: "u1" }), limit("l-other", { ...DRAFT, subjectId: "P6", updatedBy: "usr_fin_2" }), limit("l-next", { status: "scheduled", effectiveFrom: "2027-01-01" }), limit("l-now", {}), limit("l-old", { status: "inactive" })]
+      path.includes("/limits") ? [limit("l-draft", { ...DRAFT, updatedBy: "u1" }), limit("l-other", { ...DRAFT, subjectId: "u-6", updatedBy: "usr_fin_2" }), limit("l-next", { status: "scheduled", effectiveFrom: "2027-01-01" }), limit("l-now", {}), limit("l-old", { status: "inactive" })]
         : path === "/api/v1/staff/profiles" ? []
           : { businessDate: path.includes("project_id=prj_1") ? "2026-12-23" : "2026-12-24" }));
     const api = makeApi(get);
@@ -227,7 +221,7 @@ describe("RefundAuthorityPage 按版本（1136-R8）", () => {
     await waitFor(() => expect(date.getAttribute("min")).toBe("2026-12-23"));
     fireEvent.change(date, { target: { value: "2026-12-23" } });
     fireEvent.click(screen.getByTestId("refund-limit-save"));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/finance/refund-authority/limits", { subjectType: "staff_level", subjectId: "P5", refundDomain: "ticket",
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/finance/refund-authority/limits", { subjectType: "staff", subjectId: "u-5", refundDomain: "ticket",
       projectId: "prj_1", limitAmountCent: 0, minLimitAmountCent: 0, maxLimitAmountCent: 80000, effectiveFrom: "2026-12-23" }));
     await waitFor(() => expect(text("config-saved-notice")).toBe("已提交，等另一位同事在结算配置中心复核转正"));
   });

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -53,6 +53,7 @@ describe("PaymentConfirmationPanel 通用付款确认面板", () => {
     expect(panel).toContain("已勾选 2 笔");
     expect(panel).toContain("财务审核线");
     expect(panel).toContain("法务审核线");
+    expect(panel).not.toContain("商户财务复核");   // 第 1184 条：该线只用于商户卡更正
 
     fireEvent.click(screen.getByTestId("payment-confirmation-submit"));
     await waitFor(() => expect(screen.queryByTestId("payment-confirmation-error")?.textContent ?? "").toContain("最终审批人"));
