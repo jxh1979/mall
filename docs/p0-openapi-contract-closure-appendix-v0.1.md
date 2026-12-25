@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.10
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.11
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1570 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1571 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3140 | 人工事件矩阵正文未覆盖 3091 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1570 | 人工任务映射正文未逐项覆盖 1564 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3142 | 人工事件矩阵正文未覆盖 3093 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1571 | 人工任务映射正文未逐项覆盖 1565 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 966 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -171,7 +171,7 @@
 | `compliance.reminder.scan` | staff-token | - | 1 | scanComplianceReminders | OpenAPI 补充，以本附录为准 |
 | `compliance.reminder.view` | staff-token | - | 1 | listComplianceReminders | OpenAPI 补充，以本附录为准 |
 | `contract.approval.flow.manage` | staff-token | platform | 2 | listContractApprovalFlow, saveContractApprovalFlow | OpenAPI 补充，以本附录为准 |
-| `contract.change.manage` | staff-token | platform | 3 | listContractChanges, raiseContractChange, listContractAmendments | OpenAPI 补充，以本附录为准 |
+| `contract.change.manage` | staff-token | platform, project | 4 | listContractChanges, raiseContractChange, listContractAmendments, listContractEvictionLine | OpenAPI 补充，以本附录为准 |
 | `contract.deposit_months.manage` | staff-token | platform | 2 | getContractDepositMonths, saveContractDepositMonths | OpenAPI 补充，以本附录为准 |
 | `contract.deposit_refund_wait.manage` | staff-token | project | 2 | getContractDepositRefundWait, saveContractDepositRefundWait | OpenAPI 补充，以本附录为准 |
 | `contract.draft.manage` | staff-token | platform, project-space | 7 | listSpaceFloorPlanBoards, listContracts, createContractDraft, submitContract, listSpaceRentalStatus, addContractAttachments, editContractDraftRentTerms | 已在权限矩阵正文出现 |
@@ -2582,6 +2582,8 @@
 | `not_applicable` | failure | `listContractApprovalFlow` | `GET` | `/api/v1/contracts/approval-flow` | P0-待归类 | `contract.approval.flow.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listContractChanges` | `GET` | `/api/v1/contracts/{contract_id}/changes` | P0-待归类 | `contract.change.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listContractChanges` | `GET` | `/api/v1/contracts/{contract_id}/changes` | P0-待归类 | `contract.change.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listContractEvictionLine` | `GET` | `/api/v1/contracts/eviction-line` | P0-待归类 | `contract.change.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listContractEvictionLine` | `GET` | `/api/v1/contracts/eviction-line` | P0-待归类 | `contract.change.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listContractKeyDates` | `GET` | `/api/v1/compliance/contract-key-dates` | P0-待归类 | `compliance.contract_key_date.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listContracts` | `GET` | `/api/v1/contracts` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listContracts` | `GET` | `/api/v1/contracts` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
@@ -4690,7 +4692,7 @@
 | P0-待归类 | `getAuditLabels` | `GET` | `/api/v1/audit/labels` | 读取操作留痕标签中文名 | `audit.operation_log.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getComplaintFollowup` | `GET` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | 读取客诉跟进 | `facility.work_order.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getContractDepositMonths` | `GET` | `/api/v1/contracts/deposit-months` | 查押金收取月数(全平台统一) | `contract.deposit_months.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| P0-待归类 | `getContractDepositRefundWait` | `GET` | `/api/v1/contracts/deposit-refund-wait` | 查押金退还等待期(按项目) | `contract.deposit_refund_wait.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `getContractDepositRefundWait` | `GET` | `/api/v1/contracts/deposit-refund-wait` | 查押金退还等待期与欠费清退月数(按项目) | `contract.deposit_refund_wait.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getDealerAdmission` | `GET` | `/api/v1/dealers/{id}/admission` | 查看经销商本次准入材料 | `dealer.view` | `dealer.admission_viewed` / `dealer.admission_view_failed` | web | operation 级补充 |
 | P0-待归类 | `getDealerDelivery` | `GET` | `/api/v1/dealers/orders/{id}/delivery` | 查看发运、签收及差异处理 | `dealer.order.view` | `dealer.delivery.viewed` / `dealer.delivery.view_failed` | web | operation 级补充 |
 | P0-待归类 | `getDealerOrder` | `GET` | `/api/v1/dealers/orders/{id}` | 经销订单详情 | `dealer.order.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4731,6 +4733,7 @@
 | P0-待归类 | `listContractAmendments` | `GET` | `/api/v1/contracts/{contract_id}/amendments` | 变更子合同追溯清单 | `contract.change.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listContractApprovalFlow` | `GET` | `/api/v1/contracts/approval-flow` | 查审批流程模板(新建/到期终止/变更三类；项目覆盖优先，缺 contract_type 返回三类) | `contract.approval.flow.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listContractChanges` | `GET` | `/api/v1/contracts/{contract_id}/changes` | 合同变更清单 | `contract.change.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `listContractEvictionLine` | `GET` | `/api/v1/contracts/eviction-line` | 到清退线的商户名单 | `contract.change.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listContractKeyDates` | `GET` | `/api/v1/compliance/contract-key-dates` | 查询合同关键日期列表 | `compliance.contract_key_date.view` | `compliance.contract_key_date.list` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listContracts` | `GET` | `/api/v1/contracts` | 合同清单 | `contract.draft.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listContractSettlements` | `GET` | `/api/v1/contracts/{contract_id}/settlements` | 退租结算清单 | `contract.settlement.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4899,7 +4902,7 @@
 | P0-待归类 | `saveComplianceItemTypeConfig` | `PUT` | `/api/v1/compliance/item-type-configs/{item_type}` | 配置某证照类型的宽限期与预警提前量 | `compliance.expiry_item.manage` | `compliance.item_type_config.saved` / `compliance.item_type_config.save_failed` | web | operation 级补充 |
 | P0-待归类 | `saveContractApprovalFlow` | `POST` | `/api/v1/contracts/approval-flow` | 配置审批流程模板(按合同类型,按综合体覆盖) | `contract.approval.flow.manage` | `contract.approval_flow_saved` / `contract.approval_flow_save_failed` | web | operation 级补充 |
 | P0-待归类 | `saveContractDepositMonths` | `POST` | `/api/v1/contracts/deposit-months` | 配置押金收取月数及上下限(全平台统一) | `contract.deposit_months.manage` | `contract.deposit_months_configured` / `contract.deposit_months_config_failed` | web | operation 级补充 |
-| P0-待归类 | `saveContractDepositRefundWait` | `POST` | `/api/v1/contracts/deposit-refund-wait` | 配置押金退还等待期及上下限(按项目) | `contract.deposit_refund_wait.manage` | `contract.deposit_refund_wait_configured` / `contract.deposit_refund_wait_config_failed` | web | operation 级补充 |
+| P0-待归类 | `saveContractDepositRefundWait` | `POST` | `/api/v1/contracts/deposit-refund-wait` | 配置押金退还等待期、欠费清退月数及上下限(按项目) | `contract.deposit_refund_wait.manage` | `contract.deposit_refund_wait_configured` / `contract.deposit_refund_wait_config_failed` | web | operation 级补充 |
 | P0-待归类 | `saveFacilityAlarmResponsePolicy` | `POST` | `/api/v1/facility/alarms/policies` | 保存设备告警响应时限（告警类型×优先级一格） | `facility.alarm.manage` | `facility.alarm_policy_saved` / `facility.alarm_policy_save_failed` | web | operation 级补充 |
 | P0-待归类 | `saveFacilityWorkOrderPolicy` | `POST` | `/api/v1/facility/work-orders/policies` | 保存工单 SLA/验收策略 | `facility.work_order.manage` | `facility.work_order_policy_saved` / `facility.work_order_policy_save_failed` | web | operation 级补充 |
 | P0-待归类 | `saveFloorPlanShape` | `POST` | `/api/v1/floor-plans/{id}/shapes` | 保存平面图图形 | `floor_plan.manage` | `floor_plan.shape.save` / `floor_plan.shape.save_failed` | web | operation 级补充 |

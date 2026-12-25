@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.10
+# P0 OpenAPI Operation 验收矩阵 V2.11
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1570 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1571 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -856,8 +856,9 @@
 | contract | `POST` | `/api/v1/contracts/approval-flow` | `saveContractApprovalFlow` | 配置审批流程模板(按合同类型,按综合体覆盖) | `ContractApprovalFlowRequest` | `contract.approval.flow.manage` | `staff-token` | `platform` | web | 是 | `contract.approval_flow_saved` | `contract.approval_flow_save_failed` |
 | contract | `GET` | `/api/v1/contracts/deposit-months` | `getContractDepositMonths` | 查押金收取月数(全平台统一) | `-` | `contract.deposit_months.manage` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | contract | `POST` | `/api/v1/contracts/deposit-months` | `saveContractDepositMonths` | 配置押金收取月数及上下限(全平台统一) | `DepositMonthsSettingRequest` | `contract.deposit_months.manage` | `staff-token` | `platform` | web | 是 | `contract.deposit_months_configured` | `contract.deposit_months_config_failed` |
-| contract | `GET` | `/api/v1/contracts/deposit-refund-wait` | `getContractDepositRefundWait` | 查押金退还等待期(按项目) | `-` | `contract.deposit_refund_wait.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
-| contract | `POST` | `/api/v1/contracts/deposit-refund-wait` | `saveContractDepositRefundWait` | 配置押金退还等待期及上下限(按项目) | `DepositRefundWaitSettingRequest` | `contract.deposit_refund_wait.manage` | `staff-token` | `project` | web | 是 | `contract.deposit_refund_wait_configured` | `contract.deposit_refund_wait_config_failed` |
+| contract | `GET` | `/api/v1/contracts/deposit-refund-wait` | `getContractDepositRefundWait` | 查押金退还等待期与欠费清退月数(按项目) | `-` | `contract.deposit_refund_wait.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| contract | `POST` | `/api/v1/contracts/deposit-refund-wait` | `saveContractDepositRefundWait` | 配置押金退还等待期、欠费清退月数及上下限(按项目) | `DepositRefundWaitSettingRequest` | `contract.deposit_refund_wait.manage` | `staff-token` | `project` | web | 是 | `contract.deposit_refund_wait_configured` | `contract.deposit_refund_wait_config_failed` |
+| contract | `GET` | `/api/v1/contracts/eviction-line` | `listContractEvictionLine` | 到清退线的商户名单 | `-` | `contract.change.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | contract | `GET` | `/api/v1/contracts/expiry-color-rules` | `listSpaceExpiryColorRules` | 查到期着色分类(按综合体) | `-` | `contract.space.color.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | contract | `POST` | `/api/v1/contracts/expiry-color-rules` | `saveSpaceExpiryColorRule` | 配置到期着色分类(按综合体，颜色+提前天数，可改可移除) | `SpaceExpiryColorRuleRequest` | `contract.space.color.manage` | `staff-token` | `project` | web | 是 | `contract.color_rule_saved` | `contract.color_rule_save_failed` |
 | contract | `GET` | `/api/v1/contracts/space-rental-status` | `listSpaceRentalStatus` | 铺位平面图与租赁状态看板数据源(六态＋已签待交) | `-` | `contract.draft.manage` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |

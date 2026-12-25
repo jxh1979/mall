@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -405,12 +405,15 @@ class JdbcContractRepository implements ContractRepository {
     @Override
     public DepositRefundWaitSettingRecord depositRefundWaitSetting(String projectId) {
         return jdbcTemplate.query("""
-                SELECT project_id, wait_days, min_days, max_days FROM contract_deposit_refund_wait_policy
+                SELECT project_id, wait_days, min_days, max_days, arrears_months, min_arrears_months, max_arrears_months
+                  FROM contract_deposit_refund_wait_policy
                  WHERE project_id = :pid OR project_id = '__global__'
                  ORDER BY (project_id = '__global__') LIMIT 1
                 """, new MapSqlParameterSource().addValue("pid", projectId, java.sql.Types.VARCHAR),
                 (rs, n) -> new DepositRefundWaitSettingRecord(rs.getString("project_id"), rs.getInt("wait_days"),
-                        rs.getObject("min_days", Integer.class), rs.getObject("max_days", Integer.class)))
+                        rs.getObject("min_days", Integer.class), rs.getObject("max_days", Integer.class),
+                        rs.getInt("arrears_months"), rs.getObject("min_arrears_months", Integer.class),
+                        rs.getObject("max_arrears_months", Integer.class)))
                 .stream().findFirst()
                 .orElseThrow(() -> com.complex.platform.common.api.ApiException.conflict("POLICY_NOT_CONFIGURED",
                         "押金退还等待期未配置出厂行，不得上线使用"));
@@ -419,12 +422,15 @@ class JdbcContractRepository implements ContractRepository {
     @Override
     public void saveDepositRefundWaitSetting(DepositRefundWaitSettingRecord s, String actorId) {
         jdbcTemplate.update("""
-                INSERT INTO contract_deposit_refund_wait_policy (project_id, wait_days, min_days, max_days, updated_by, updated_at)
-                VALUES (:pid, :value, :min, :max, :actor, now())
+                INSERT INTO contract_deposit_refund_wait_policy (project_id, wait_days, min_days, max_days,
+                    arrears_months, min_arrears_months, max_arrears_months, updated_by, updated_at)
+                VALUES (:pid, :value, :min, :max, :months, :minMonths, :maxMonths, :actor, now())
                 ON CONFLICT (project_id) DO UPDATE SET wait_days = EXCLUDED.wait_days, min_days = EXCLUDED.min_days,
-                    max_days = EXCLUDED.max_days, updated_by = EXCLUDED.updated_by, updated_at = now()
+                    max_days = EXCLUDED.max_days, arrears_months = EXCLUDED.arrears_months, min_arrears_months = EXCLUDED.min_arrears_months,
+                    max_arrears_months = EXCLUDED.max_arrears_months, updated_by = EXCLUDED.updated_by, updated_at = now()
                 """, new MapSqlParameterSource().addValue("pid", s.projectId()).addValue("value", s.value())
-                .addValue("min", s.minValue()).addValue("max", s.maxValue()).addValue("actor", actorId));
+                .addValue("min", s.minValue()).addValue("max", s.maxValue()).addValue("months", s.arrearsMonths())
+                .addValue("minMonths", s.minArrearsMonths()).addValue("maxMonths", s.maxArrearsMonths()).addValue("actor", actorId));
     }
 
     // ---------- expiry color rules ----------

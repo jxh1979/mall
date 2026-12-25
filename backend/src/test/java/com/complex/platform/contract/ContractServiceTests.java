@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -2518,27 +2518,41 @@ class ContractServiceTests {
     @Test
     void depositRefundWaitDefaultsTo30PerProjectAndRejectsMissingOrOutOfBounds() {
         assertThat(service.getDepositRefundWaitSetting("proj_1"))
-                .isEqualTo(new DepositRefundWaitSettingRecord("__global__", 30, null, null));
+                .isEqualTo(new DepositRefundWaitSettingRecord("__global__", 30, null, null, 2, null, null));
         Integer[][] invalid = {{45, null, 60}, {45, 30, null}, {null, 30, 60}, {45, -1, 60}, {20, 30, 60}, {61, 30, 60}, {45, 50, 40}};
         for (Integer[] v : invalid) {
             assertThatThrownBy(() -> service.saveDepositRefundWaitSetting(
-                    new DepositRefundWaitSettingRequest("k_rw_bad", "proj_1", v[0], v[1], v[2], "调整")))
+                    new DepositRefundWaitSettingRequest("k_rw_bad", "proj_1", v[0], v[1], v[2], 3, 1, 6, "调整")))
                     .as("value=%s min=%s max=%s", v[0], v[1], v[2])
                     .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
         }
+        // 1119-R1（BSM L1348「欠缴超过约定月数的一律清退……业务参数，按项目可配，出厂默认两个月，须同时配置上下限」）
+        Integer[][] invalidMonths = {{null, 1, 6}, {3, null, 6}, {3, 1, null}, {3, 0, 6}, {7, 1, 6}, {1, 2, 6}};
+        for (Integer[] m : invalidMonths) {
+            assertThatThrownBy(() -> service.saveDepositRefundWaitSetting(
+                    new DepositRefundWaitSettingRequest("k_rw_month", "proj_1", 45, 30, 60, m[0], m[1], m[2], "调整")))
+                    .as("months=%s min=%s max=%s", m[0], m[1], m[2])
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"))
+                    .hasMessage("欠费清退月数须同时填写月数及上下限，下限不小于 1，月数须在上下限内");
+        }
+        verify(audit, org.mockito.Mockito.times(6)).recordFailure("contract.deposit_refund_wait_config_failed",
+                "contract.deposit_refund_wait.manage", "contract_deposit_refund_wait_policy", "proj_1", null, "k_rw_month", "VALIDATION_FAILED");
         assertThatThrownBy(() -> service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_nop", null, 45, 30, 60, "调整")))
+                new DepositRefundWaitSettingRequest("k_rw_nop", null, 45, 30, 60, 3, 1, 6, "调整")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
         assertThat(repo.refundWait).isEmpty();
         DepositRefundWaitSettingRecord saved = service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_ok", "proj_1", 45, 30, 60, "调整"));
-        assertThat(saved).isEqualTo(new DepositRefundWaitSettingRecord("proj_1", 45, 30, 60));
+                new DepositRefundWaitSettingRequest("k_rw_ok", "proj_1", 45, 30, 60, 3, 1, 6, "调整"));
+        assertThat(saved).isEqualTo(new DepositRefundWaitSettingRecord("proj_1", 45, 30, 60, 3, 1, 6));
         assertThat(service.getDepositRefundWaitSetting("proj_1")).isEqualTo(saved);
+        verify(audit).recordSuccess("contract.deposit_refund_wait_configured", "contract.deposit_refund_wait.manage",
+                "contract_deposit_refund_wait_policy", "proj_1", null, "k_rw_ok", Map.of("value", 45, "min", 30, "max", 60,
+                        "arrears_months", 3, "min_arrears_months", 1, "max_arrears_months", 6, "reason", "调整"));
         assertThat(service.getDepositRefundWaitSetting("proj_2").value()).isEqualTo(30);
         when(authz.requireReachableProject(eq("proj_1"), eq("contract.deposit_refund_wait.manage"), any()))
                 .thenThrow(ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "所选项目不在本权限可触及的项目范围内"));
         assertThatThrownBy(() -> service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_x", "proj_1", 50, 30, 60, "调整")))
+                new DepositRefundWaitSettingRequest("k_rw_x", "proj_1", 50, 30, 60, 3, 1, 6, "调整")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CROSS_PROJECT_FORBIDDEN"));
         assertThat(repo.refundWait.get("proj_1").value()).isEqualTo(45);
         verify(authz, org.mockito.Mockito.atLeast(3)).requirePermission("contract.deposit_refund_wait.manage");
@@ -2558,7 +2572,7 @@ class ContractServiceTests {
         when(authz.requireReachableProject(eq("proj_1"), eq("contract.deposit_refund_wait.manage"), any()))
                 .thenThrow(ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "所选项目不在本权限可触及的项目范围内"));
         assertThatThrownBy(() -> service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_f", "proj_1", 45, 30, 60, "调整")))
+                new DepositRefundWaitSettingRequest("k_rw_f", "proj_1", 45, 30, 60, 3, 1, 6, "调整")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CROSS_PROJECT_FORBIDDEN"));
         verify(audit).recordFailure("contract.deposit_refund_wait_config_failed", "contract.deposit_refund_wait.manage",
                 "contract_deposit_refund_wait_policy", "proj_1", null, "k_rw_f", "CROSS_PROJECT_FORBIDDEN");
@@ -2582,11 +2596,11 @@ class ContractServiceTests {
         verify(audit).recordSuccess(eq("contract.deposit_months_configured"), any(), any(), any(), any(), any(), any());
 
         DepositRefundWaitSettingRecord wait = service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_i", "proj_1", 45, 30, 60, "调整"));
+                new DepositRefundWaitSettingRequest("k_rw_i", "proj_1", 45, 30, 60, 3, 1, 6, "调整"));
         assertThat(service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_i", "proj_1", 45, 30, 60, "调整"))).isEqualTo(wait);
+                new DepositRefundWaitSettingRequest("k_rw_i", "proj_1", 45, 30, 60, 3, 1, 6, "调整"))).isEqualTo(wait);
         assertThatThrownBy(() -> service.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRequest("k_rw_i", "proj_1", 50, 30, 60, "调整")))
+                new DepositRefundWaitSettingRequest("k_rw_i", "proj_1", 50, 30, 60, 3, 1, 6, "调整")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("IDEMPOTENCY_CONFLICT"));
         assertThat(repo.refundWait.get("proj_1").value()).isEqualTo(45);
         verify(audit).recordSuccess(eq("contract.deposit_refund_wait_configured"), any(), any(), any(), any(), any(), any());
@@ -2604,7 +2618,7 @@ class ContractServiceTests {
         assertThat(depositDisposalOf("mch_1", c.id())).containsEntry("expectedRefundDate", today.plusDays(30).toString())
                 .doesNotContainKey("refundDeferralReason");
 
-        repo.refundWait.put("proj_1", new DepositRefundWaitSettingRecord("proj_1", 45, 30, 60));
+        repo.refundWait.put("proj_1", new DepositRefundWaitSettingRecord("proj_1", 45, 30, 60, 3, 1, 6));
         ContractRecord c2 = effectiveContractRecord("ctr_c6b", 500000L, Map.of());
         ContractChangeRecord ch2 = service.raiseChange(c2.id(), change("k_c6b", "early_termination", Map.of()));
         checkDocuments(c2.id(), "k_c6b_dc");
@@ -3180,7 +3194,7 @@ class ContractServiceTests {
 
         @Override
         public DepositRefundWaitSettingRecord depositRefundWaitSetting(String projectId) {
-            return refundWait.getOrDefault(projectId, new DepositRefundWaitSettingRecord("__global__", 30, null, null));
+            return refundWait.getOrDefault(projectId, new DepositRefundWaitSettingRecord("__global__", 30, null, null, 2, null, null));
         }
 
         @Override

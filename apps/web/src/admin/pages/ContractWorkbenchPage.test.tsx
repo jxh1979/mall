@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -918,8 +918,10 @@ describe("ContractWorkbenchPage HP-C06 押金退还等待期", () => {
       const url = String(input);
       if (url.includes("/contracts/deposit-refund-wait")) {
         return Promise.resolve(envelope(init?.method === "POST"
-          ? { project_id: "proj_1", value: 45, min_value: 30, max_value: 60 }
-          : { project_id: "__global__", value: 30, min_value: null, max_value: null }));
+          ? { project_id: "proj_1", value: 45, min_value: 30, max_value: 60, arrears_months: 3, min_arrears_months: 1, max_arrears_months: 6 }
+          : url.includes("project_id=proj_2")
+            ? { project_id: "proj_2", value: 45, min_value: 30, max_value: 60, arrears_months: 3, min_arrears_months: 1, max_arrears_months: 6 }
+            : { project_id: "__global__", value: 30, min_value: null, max_value: null, arrears_months: 2, min_arrears_months: null, max_arrears_months: null }));
       }
       if (url.endsWith("/api/v1/contracts")) return Promise.resolve(envelope(CONTRACTS));
       return Promise.resolve(envelope([]));
@@ -935,10 +937,18 @@ describe("ContractWorkbenchPage HP-C06 押金退还等待期", () => {
     await waitFor(() => expect(screen.getByTestId("contract-refund-wait-current").textContent ?? "").toContain("30 日"));
     expect(screen.getByTestId("contract-refund-wait-current").textContent).toContain("出厂");
     expect(screen.getByTestId("contract-refund-wait-current").textContent).toContain("上下限未配置");
+    // 1119-R1（BSM:1348「欠缴超过约定月数的一律清退……按项目可配，出厂默认两个月，须同时配置上下限」）
+    expect(screen.getByTestId("contract-refund-wait-current").textContent).toContain("欠费超过 2 个月启动清退；上下限未配置（首次配置须同时填写）");
+    expect((screen.getByTestId("contract-refund-wait-value") as HTMLInputElement).value).toBe("30");
+    expect((screen.getByTestId("contract-arrears-months-value") as HTMLInputElement).value).toBe("2");
+    expect((screen.getByTestId("contract-arrears-months-min") as HTMLInputElement).value).toBe("");
     expect(fetchCalls().some((c) => String(c[0]).includes("/contracts/deposit-refund-wait?project_id=proj_1"))).toBe(true);
     fireEvent.change(screen.getByTestId("contract-refund-wait-value"), { target: { value: "45" } });
     fireEvent.change(screen.getByTestId("contract-refund-wait-min"), { target: { value: "30" } });
     fireEvent.change(screen.getByTestId("contract-refund-wait-max"), { target: { value: "60" } });
+    fireEvent.change(screen.getByTestId("contract-arrears-months-value"), { target: { value: "3" } });
+    fireEvent.change(screen.getByTestId("contract-arrears-months-min"), { target: { value: "1" } });
+    fireEvent.change(screen.getByTestId("contract-arrears-months-max"), { target: { value: "6" } });
     fireEvent.click(screen.getByTestId("contract-refund-wait-save"));
     await waitFor(() => {
       const body = postBody("/contracts/deposit-refund-wait");
@@ -947,7 +957,24 @@ describe("ContractWorkbenchPage HP-C06 押金退还等待期", () => {
       expect(body!.value).toBe(45);
       expect(body!.min_value).toBe(30);
       expect(body!.max_value).toBe(60);
+      expect(body).toMatchObject({ arrears_months: 3, min_arrears_months: 1, max_arrears_months: 6 });
     });
+  });
+
+  it("已配置的综合体查询后六格回填，只改清退月数也把等待期原样带上", async () => {
+    render(<ContractWorkbenchPage {...waitProps()} />);
+    await waitFor(() => expect(screen.queryByTestId("contract-refund-wait-project")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("contract-refund-wait-project"), { target: { value: "proj_2" } });
+    fireEvent.click(screen.getByTestId("contract-refund-wait-query"));
+    await waitFor(() => expect(screen.getByTestId("contract-refund-wait-current").textContent ?? "").toContain("欠费超过 3 个月启动清退；上下限 1～6 个月"));
+    const shown = ["contract-refund-wait-value", "contract-refund-wait-min", "contract-refund-wait-max",
+      "contract-arrears-months-value", "contract-arrears-months-min", "contract-arrears-months-max"].map((id) => (screen.getByTestId(id) as HTMLInputElement).value);
+    expect(shown).toEqual(["45", "30", "60", "3", "1", "6"]);
+    fireEvent.change(screen.getByTestId("contract-arrears-months-value"), { target: { value: "4" } });
+    fireEvent.click(screen.getByTestId("contract-refund-wait-save"));
+    await waitFor(() => expect(postBody("/contracts/deposit-refund-wait")).toMatchObject({
+      project_id: "proj_2", value: 45, min_value: 30, max_value: 60, arrears_months: 4, min_arrears_months: 1, max_arrears_months: 6,
+    }));
   });
 });
 
@@ -1070,6 +1097,56 @@ describe("ContractWorkbenchPage 草稿编辑补录租金条款（第四轮裁决
     await waitFor(() => expect(screen.queryByTestId("contract-submit-contract-bbbb2222")).not.toBeNull());
     fireEvent.click(screen.getByTestId("contract-submit-contract-bbbb2222"));
     await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith(expect.stringContaining("请先在草稿上补录月租")));
+  });
+});
+
+// 1119-R4（BSM:1348「清退按提前终止办理」；BSM:1353 退租日由人填）：到线名单带入合同、变更类型与原因，走原表单、原审批。
+describe("ContractWorkbenchPage 到清退线的商户（第 1119 条）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const REASON = "逾期欠费折合 2.25 个月应缴，超过约定的 2 个月";
+  function evictionProps(effectivePermissions: EffectivePermissionsState): { props: AdminPageProps; calls: (method: string, path: string) => unknown[][] } {
+    const props = baseProps({ effectivePermissions });   // 它自己会桩一次 fetch，下面的桩要放在它后面
+    const fetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/contracts/eviction-line")) return Promise.resolve(envelope([{ project_id: "proj-1", project_name: "滨湖综合体", merchant_id: "m-1",
+        merchant_name: "丙店", contract_ids: ["contract-aaaa1111"], arrears_cent: 2700000, deposit_cent: 6000000, monthly_cent: 1200000, reason: REASON,
+        oldest_due_date: "2026-10-26" }]));
+      if (url.includes("/contracts/approval-flow")) return Promise.resolve(envelope(FLOW));
+      if (url.endsWith("/api/v1/contracts")) return Promise.resolve(envelope(CONTRACTS));
+      return Promise.resolve(envelope([]));
+    });
+    vi.stubGlobal("fetch", fetch);
+    return { props,
+      calls: (method, path) => fetch.mock.calls.filter((c) => String(c[0]).includes(path) && ((c[1] as { method?: string })?.method ?? "GET") === method) };
+  }
+
+  it("点「办提前终止」→ 变更类型、说明已带好，退租日留空；提交发到那份合同，成功后重新读名单", async () => {
+    const { props, calls } = evictionProps(ADMIN_PERMS);
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.queryByTestId("contract-eviction-terminate-contract-aaaa1111")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("contract-eviction-terminate-contract-aaaa1111"));
+    await waitFor(() => expect((screen.getByLabelText("变更类型") as HTMLSelectElement).value).toBe("early_termination"));
+    expect((screen.getByLabelText("变更说明") as HTMLInputElement).value).toBe(REASON);
+    expect((screen.getByTestId("contract-change-move-out-date") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByTestId("contract-change-move-out-date"), { target: { value: "2026-12-31" } });
+    for (const [line, user] of [["business_review", "usr_biz"], ["finance_review", "usr_fin"], ["legal_review", "usr_legal"]]) {
+      fireEvent.change(screen.getByTestId(`contract-change-line-${line}`), { target: { value: user } });
+    }
+    const before = calls("GET", "/contracts/eviction-line").length;
+    fireEvent.click(screen.getByTestId("contract-change-raise"));
+    await waitFor(() => expect(calls("POST", "/contracts/contract-aaaa1111/changes")).toHaveLength(1));
+    const body = JSON.parse(String((calls("POST", "/contracts/contract-aaaa1111/changes")[0]![1] as { body: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ change_type: "early_termination", payload: { note: REASON, move_out_date: "2026-12-31" } });
+    await waitFor(() => expect(calls("GET", "/contracts/eviction-line")).toHaveLength(before + 1));
+  });
+
+  it("没有发起合同变更权限的，不读也不显示名单", async () => {
+    const { props, calls } = evictionProps({ status: "ready", value: { grants: ["contract.draft.manage"], denies: [], wildcard: false } });
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.getByTestId("contract-contract-aaaa1111")).toBeTruthy());
+    expect(calls("GET", "/contracts/eviction-line")).toHaveLength(0);
+    expect(screen.queryByTestId("contract-eviction-section")).toBeNull();
   });
 });
 

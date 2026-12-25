@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,6 +50,7 @@ class ContractJdbcIntegrationTests {
     private JdbcTemplate jdbcTemplate;
     @Autowired private ContractFeePlans feePlans;
     @Autowired private com.complex.platform.finance.MerchantFeePostings feePostings;
+    @Autowired private MerchantEvictionLine evictionLine;
 
     @Autowired
     private ContractExpiryJob expiryJob;
@@ -585,6 +586,7 @@ class ContractJdbcIntegrationTests {
                 Clock.fixed(Instant.parse("2026-08-02T18:00:00Z"), ZoneOffset.UTC), true);
         org.springframework.test.util.ReflectionTestUtils.setField(job, "feePlans", feePlans);
         org.springframework.test.util.ReflectionTestUtils.setField(job, "feePostings", feePostings);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "evictionLine", evictionLine);
         job.scheduledExpireContracts();
         assertThat(jdbcTemplate.queryForObject("SELECT ar_ap_item_id IS NOT NULL FROM contract_rent_bills WHERE id='crb_tz_0803'", Boolean.class))
                 .as("到出账日的计划已出账").isTrue();
@@ -624,13 +626,24 @@ class ContractJdbcIntegrationTests {
         assertThat(jdbcTemplate.queryForList("SELECT permission_code FROM role_permissions WHERE role_id='role_platform_admin' "
                 + "AND permission_code='contract.deposit_refund_wait.manage'", String.class)).hasSize(1);
         assertThat(repository.depositRefundWaitSetting("proj_c6"))
-                .isEqualTo(new DepositRefundWaitSettingRecord("__global__", 30, null, null));
-        repository.saveDepositRefundWaitSetting(new DepositRefundWaitSettingRecord("proj_c6", 45, 30, 60), "usr_admin");
+                .isEqualTo(new DepositRefundWaitSettingRecord("__global__", 30, null, null, 2, null, null));
+        repository.saveDepositRefundWaitSetting(new DepositRefundWaitSettingRecord("proj_c6", 45, 30, 60, 3, 1, 6), "usr_admin");
         assertThat(repository.depositRefundWaitSetting("proj_c6"))
-                .isEqualTo(new DepositRefundWaitSettingRecord("proj_c6", 45, 30, 60));
+                .isEqualTo(new DepositRefundWaitSettingRecord("proj_c6", 45, 30, 60, 3, 1, 6));
         assertThat(repository.depositRefundWaitSetting("proj_other").value()).isEqualTo(30);
+        assertThat(repository.depositRefundWaitSetting("proj_other").arrearsMonths()).isEqualTo(2);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.saveDepositRefundWaitSetting(
-                new DepositRefundWaitSettingRecord("proj_c6b", 45, 30, null), "usr_admin"))
+                new DepositRefundWaitSettingRecord("proj_c6b", 45, 30, null, 3, 1, 6), "usr_admin"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    /** 1119-R1：欠费清退月数并进同一行，权限中文名跟着改；只填一侧上下限存不进库。 */
+    @Test
+    void v1041AddsEvictionMonthsToRefundWaitPolicy() {
+        assertThat(jdbcTemplate.queryForObject("SELECT permission_name FROM permissions WHERE permission_code = 'contract.deposit_refund_wait.manage'",
+                String.class)).isEqualTo("配置押金退还等待期和欠费清退月数（按项目）");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.saveDepositRefundWaitSetting(
+                new DepositRefundWaitSettingRecord("proj_c6c", 45, 30, 60, 3, 1, null), "usr_admin"))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 

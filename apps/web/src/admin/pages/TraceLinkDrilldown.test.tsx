@@ -47,6 +47,7 @@ describe("全链下钻 P1-A：源页引用字段成可点链接", () => {
     const api = makeApi({
       "/api/v1/contracts/approval-flow": [],
       "/api/v1/contracts/expiry-color-rules": [],
+      "/api/v1/contracts/eviction-line": [],
       "/api/v1/contracts/space-rental-status": [],
       "/api/v1/platform/merchants": [{ id: "m-9", displayName: "海底捞" }],
       "/api/v1/contracts": [{ id: "c-1", merchantId: "m-9", lifecycleStatus: "effective" }],
@@ -73,6 +74,7 @@ describe("全链下钻 P1-A：目标页按 ?focus= 定位", () => {
     const api = makeApi({
       "/api/v1/contracts/approval-flow": [],
       "/api/v1/contracts/expiry-color-rules": [],
+      "/api/v1/contracts/eviction-line": [],
       "/api/v1/contracts/space-rental-status": [],
       "/api/v1/platform/merchants": [],
       "/api/v1/contracts": [

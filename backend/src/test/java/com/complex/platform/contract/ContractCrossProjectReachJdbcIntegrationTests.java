@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -120,7 +120,9 @@ class ContractCrossProjectReachJdbcIntegrationTests {
         RequestPostProcessor ticked = staffOfA("wt", role("wt", List.of(projectB), "contract.deposit_refund_wait.manage"));
         send(ticked, url, waitBody("w1")).andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
         mockMvc.perform(get(url + "?project_id=" + projectB).with(ticked))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(30));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(30))
+                .andExpect(jsonPath("$.data.arrears_months").value(3)).andExpect(jsonPath("$.data.min_arrears_months").value(1))
+                .andExpect(jsonPath("$.data.max_arrears_months").value(6));
 
         RequestPostProcessor plain = staffOfA("wp", role("wp", List.of(), "contract.deposit_refund_wait.manage"));
         send(plain, url, waitBody("w2"))
@@ -165,8 +167,8 @@ class ContractCrossProjectReachJdbcIntegrationTests {
     }
 
     private String waitBody(String key) {
-        return "{\"project_id\":\"" + projectB + "\",\"value\":30,\"min_value\":0,\"max_value\":60,\"idempotency_key\":\"" + key + "-"
-                + suffix + "\"}";
+        return "{\"project_id\":\"" + projectB + "\",\"value\":30,\"min_value\":0,\"max_value\":60,"
+                + "\"arrears_months\":3,\"min_arrears_months\":1,\"max_arrears_months\":6,\"idempotency_key\":\"" + key + "-" + suffix + "\"}";
     }
 
     private String contract(String tag, String projectId, String status) {
