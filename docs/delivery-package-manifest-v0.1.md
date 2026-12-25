@@ -366,7 +366,7 @@ sha256sum complex-management-system-docs-v0.1-20260607.zip > complex-management-
 | 2026-06-13 Android 环境前置校验补强 | 增/改 | 根 `package.json`、`tools/*.mjs`、`apps/android-terminal/README.md`、`android-device-terminal-development-design.md`、`p0-coding-entry-pack-v0.1.md`、`ops/160/*.sh` | 文件计数不变；新增 `tools/run-android-gradle.mjs` 和 `verify:android-env`，Android 构建、smoke、APK 和 160 P0 验收优先检查 Java 21+、Gradle/Wrapper 与 Android SDK | 防止 P0 验收在 Android 构建环境缺失时静默跳过，避免终端交付风险被文档收口掩盖 |
 | 2026-06-13 P0 验证链分层 | 增/改 | 根 `package.json`、`p0-coding-entry-pack-v0.1.md`、`server-160-runbook-v0.2.md`、`project-progress-dashboard.md`、`ops/160/complex-verify-p0.sh` | 文件计数不变；新增 `verify:p0-contract`、`verify:p0-web`、`verify:p0-env`，160 P0 验收复用 `verify:p0-contract` | 防止缺 Java/Android 环境时掩盖文档契约已可先验，也防止把契约通过误判为完整 P0 上线通过 |
 | 2026-06-13 生产前置薄 Runbook 收口 | 增/改 | §1、§2、§3.0、§3.10、当前入口 | 交付包计数更新为 81（77 Markdown + 2 HTML + 1 YAML + 1 JSON）；新增 MDM、生产凭证轮换和 NAS 备份恢复三份薄 Runbook | 防止入口文档引用生产前置项但没有独立执行入口，降低 IT/采购/运维交接成本 |
-| 2026-12-22 | 改 | 统一口径基准行 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
+| 2026-12-22 | 改 | 统一口径基准行 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十类终端」；待开发清单第 787 条 |
 - `docs/full-admin-mvp-code-implementation-audit-v0.1.md`：完整后台 MVP 需求到代码审计。
 - `docs/full-admin-mvp-requirements-code-matrix-v0.1.csv`：完整后台 MVP 需求-页面-接口-代码-测试矩阵。
 

@@ -1492,6 +1492,6 @@ COMPLEX_DATABASE_PASSWORD=<fill-from-credential-ledger>
 | 2026-06-18 D11 补登 | 增 | §4.8.1 / §6.6 | 补员工设备凭证 `staff_device_credentials` 后端承接设计（现状→目标P0→候选验收）：新增 `StaffDeviceCredential` 实体、注册审批/换机/失效状态机、Service/Controller 与事件落点；明确与 kiosk `terminal_device_credentials`(V011) 互不串用 | DB 有字段、Java 设计无承接；R5 审计与 android §3.1/§13.1 |
 | 2026-07-19 项26 限速 | 增 | 敏感端点应用层限速落地：登录/刷新/手机验证码登录、支付、退款超阈值返 429 `RATE_LIMITED` + `Retry-After`；维度=按来源 IP（`RateLimitInterceptor`，经 nginx `X-Real-IP` 取真实客户端）+ 按手机号（`CustomerService` OTP 撞码，OTP 无账号锁定故此维度补位）；进程内固定窗口，阈值可配（`complex.rate-limit.*`，默认开启，测试关闭）；与既有账号锁定（连续失败封号，401 `ACCOUNT_LOCKED`）错误码/机制均不同，互补不冲突；`RATE_LIMITED`(429) 早已在契约失败码枚举内，无需新增 | 36 项审计项 26：敏感端点仅靠账号锁定，缺通用请求频率限速 |
 | 2026-12-22 | 改 | 文首、§1、§2、§5、§8.6、§8.7、§11、§13.2、§13.3、§18～§21 | 开放平台「先换令牌」改为现行逐次签名，删去已不存在的 `/api/open/auth/*`；Spring Data JPA 改为现行的 Spring JDBC 手写 SQL | 端点已于 2026-06-22 从代码删除；`backend/pom.xml` 只有 `spring-boot-starter-jdbc`，没有 data-jpa；待开发清单第 796 条 |
-| 2026-12-22 | 改 | 终端能力开关：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
+| 2026-12-22 | 改 | 终端能力开关：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十类终端」；待开发清单第 787 条 |
 | 2026-12-22 | 改 | 配置示例删去后端不读的 Redis、NATS、MinIO 与 `JWT_SECRET` 六行 | 待开发清单第 877 条 |
 | 2026-12-22 | 改 | §4.3、§8.3：续登录移出限速；登录类入口同一外网地址默认每分钟 30000 次；密码连续输错真正锁定，只挡新登录，锁满时长后失败次数从头数；员工用档案手机号登录，手机号只以不可逆摘要存在账号上，登录名仍是账号编号；新增本人改密与重置密码 | 待开发清单第 851、852、864 条；操作员 2026-12-22 裁决（规矩 81、86） |
