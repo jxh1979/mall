@@ -1,4 +1,4 @@
-// 文件版本：V1.25
+// 文件版本：V1.26
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3926,7 +3926,7 @@ export const VALUE_LABELS: Record<string, string> = {
   stored_wine_transferred: "存酒已转赠",
   stored_wine_renewed: "存酒已续存",
   stored_wine_renewal_reviewed: "存酒续存已审批",
-  stored_wine_cancelled: "存酒已作废",
+  stored_wine_cancelled: "存酒作废已提交，待主管复核",
   stored_wine_disputed: "存酒争议已登记",
   stored_wine_dispute_dismissed: "存酒争议不成立，已恢复存酒",
   stored_wine_remedy_registered: "存酒补存或赔付已登记",

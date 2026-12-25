@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -686,17 +686,22 @@ class JdbcInventoryRepository implements InventoryRepository {
                 .addValue("to", java.time.OffsetDateTime.ofInstant(to, java.time.ZoneOffset.UTC));
         // 第十八批第 18 条复核：借出（lend_out）不是领用或消耗，借出方仍是所有权人（BSM:1201），不计入出库成本。
         // 第 572 条：报损更正的冲回（只有目标库位）在更正当月冲减合计，不算一笔出库。
+        // 第 1236 条（BSM:1162、BSM:1775）：退供应商的货款已冲应付或挂应收，只有交接时算好的差额进成本（可为负）；
+        // 差额登记在退供单的首笔流水上，同一退供其余库位的流水按 0。
         return jdbcTemplate.query("""
-                SELECT COUNT(source_location_id) AS movement_count,
-                       COALESCE(SUM(CASE WHEN source_location_id IS NULL THEN -total_cost_cent ELSE total_cost_cent END), 0) AS total_cost,
-                       COUNT(*) FILTER (WHERE source_location_id IS NOT NULL AND total_cost_cent IS NULL) AS no_basis_count
-                  FROM inventory_stock_movements
-                 WHERE ((source_location_id IS NOT NULL AND target_location_id IS NULL AND movement_type <> 'lend_out')
-                        OR business_type = 'inventory_stock_adjustment_correction')
-                   AND (CAST(:merchant_id AS VARCHAR) IS NULL OR merchant_id = :merchant_id)
-                   AND (:project_id IS NULL OR project_id = :project_id)
-                   AND created_at >= :from
-                   AND created_at < :to
+                SELECT COUNT(m.source_location_id) AS movement_count,
+                       COALESCE(SUM(CASE WHEN m.source_location_id IS NULL THEN -m.total_cost_cent
+                                         WHEN m.movement_type = 'return_to_supplier' THEN -COALESCE(r.cost_difference_cent, 0)
+                                         ELSE m.total_cost_cent END), 0) AS total_cost,
+                       COUNT(*) FILTER (WHERE m.source_location_id IS NOT NULL AND m.total_cost_cent IS NULL) AS no_basis_count
+                  FROM inventory_stock_movements m
+                  LEFT JOIN purchase_returns r ON r.movement_id = m.id
+                 WHERE ((m.source_location_id IS NOT NULL AND m.target_location_id IS NULL AND m.movement_type <> 'lend_out')
+                        OR m.business_type = 'inventory_stock_adjustment_correction')
+                   AND (CAST(:merchant_id AS VARCHAR) IS NULL OR m.merchant_id = :merchant_id)
+                   AND (:project_id IS NULL OR m.project_id = :project_id)
+                   AND m.created_at >= :from
+                   AND m.created_at < :to
                 """, params, (rs, i) -> new InventoryCostSummaryRecord(
                         merchantId, periodStart, periodEnd,
                         rs.getLong("total_cost"),

@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.07
+# 地基系统数据库设计第一版 V0.08
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -1905,7 +1905,7 @@ V105 给 V008 建表的 `finance_reconciliation_differences` 增列并纯化 CHE
 
 **新表 `stocktake`（盘点单头）**：`id` PK、`stocktake_no` VARCHAR(64) NOT NULL UNIQUE、`warehouse_id` NOT NULL、`merchant_id`（隔离，平台库存为空）、`business_date` DATE NOT NULL、`status` VARCHAR(32) NOT NULL DEFAULT `counting`、`remark`、`created_at`/`updated_at`。CHECK `chk_stocktake_status` IN (counting/reviewing/closed)。
 
-**新表 `inventory_variance`（差异明细）**：`id` PK、`stocktake_id` NOT NULL FK → `stocktake(id)` ON DELETE CASCADE、`item_id` NOT NULL、`book_qty`/`counted_qty` NUMERIC(18,3)、`variance_qty` NUMERIC(18,3) NOT NULL（带符号）、`variance_amount_cent` BIGINT NOT NULL（带符号，分）、`reason` VARCHAR(32) NOT NULL、`supplier_id`、`review_status` VARCHAR(32) NOT NULL DEFAULT `pending`、`reviewed_by`/`reviewed_at`、`posted_ar_ap_item_id` FK → `ar_ap_items(id)`、`created_at`/`updated_at`、`counted_at` TIMESTAMPTZ（V953，清点时刻，登记时不填取服务器当前时间；账面数按这一刻算）。同一盘点单同一物料未驳回的差异只许一条（V954 唯一约束，同时删去批次号列；账面数与实盘数都按整个库房合计，第 859 条）。
+**新表 `inventory_variance`（差异明细）**：`id` PK、`stocktake_id` NOT NULL FK → `stocktake(id)` ON DELETE CASCADE、`item_id` NOT NULL、`book_qty`/`counted_qty` NUMERIC(18,3)、`variance_qty` NUMERIC(18,3) NOT NULL（带符号）、`variance_amount_cent` BIGINT NOT NULL（带符号，分）、`reason` VARCHAR(32) NOT NULL、`supplier_id`、`review_status` VARCHAR(32) NOT NULL DEFAULT `pending`、`reviewed_by`/`reviewed_at`、`posted_ar_ap_item_id` FK → `ar_ap_items(id)`、`created_at`/`updated_at`、`counted_at` TIMESTAMPTZ（V953，清点时刻，登记时必填，第十八批 GL 段第 1219 条；账面数按这一刻算）。同一盘点单同一物料未驳回的差异只许一条（V954 唯一约束，同时删去批次号列；账面数与实盘数都按整个库房合计，第 859 条）。
 - CHECK：`reason` IN (damage/shortage/overage/supplier_fault)；`review_status` IN (pending/approved/rejected)。幂等唯一索引 `uq_inventory_variance_posted`（已入账行唯一）。复核通过由 finance 生成 `ar_ap_items(source_type='inventory_difference')`。
 - 隔离键：`stocktake.merchant_id`。seed 权限：`finance.inventory_variance.post`。
 
@@ -2308,6 +2308,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | 2026-12-22 | 改 | §6.9 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-12-22 | 实现现状 | §11.6 | V0.03：第十八批 EF 段第 475 条——游乐事件表与处置记录表补退场留存三列（V951） | BSM:1264；待开发清单第 475 条 |
 | 2026-12-22 | 改 | §11.1 | V099 准入策略一节补注游乐人工改判那一行已由 V969 停用 | 待开发清单第 679 条 |
+| 2026-12-25 | 改 | 差异明细表 | 第十八批 GL 段：清点时刻登记时必填，不再拿提交时间代替 | BSM:1165；规矩 75；待开发清单第 1219 条 |
 
 > 修订说明（2026-06-07 收口）：补 `approval_level` 字段。依据 finding annotation-5——§3.2.1.1 审批层级模型已声明「admission_audits 建议补 approval_level 字段记录本次实际上提到的相对档位」，但本表此前无该列，导致声称的落点未在表结构落地；现正式建列承载相对审批层级。
 

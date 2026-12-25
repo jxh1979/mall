@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1586,9 +1586,9 @@ class InventoryServiceTests {
                         e -> assertThat(e.code()).isEqualTo("EVIDENCE_ATTACHMENT_KIND_MISMATCH"));
     }
 
-    // R5 T6: 非高价值无证据可直接作废（向后兼容回归保护）
+    // 第 1217 条（BSM:1197「全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核」）：低价值存酒缺证据被拒，带齐了也先冻结待复核。
     @Test
-    void nonHighValueVoidIgnoresEvidenceRuleAndCancelsDirectly() {
+    void lowValueVoidNeedsBothEvidencesAndWaitsForReview() {
         InventoryItemRecord item = createItem("non-hv");
         SavedBottleRecord bottle = service.createSavedBottle(new SavedBottleRequest(
                 "saved-non-hv", null, List.of(), "customer_1", "bar_1",
@@ -1596,10 +1596,17 @@ class InventoryServiceTests {
                 "LBL-NHV", "客", "13800138000",
                 List.of("reg_photo"), "吧台登记", "000000"));
 
-        SavedBottleRecord cancelled = service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
-                "cancel-non-hv", null, List.of(), "broken", List.of(), List.of()));
-        assertThat(cancelled.status()).isEqualTo("cancelled");
+        assertThatThrownBy(() -> service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
+                "cancel-non-hv", null, List.of(), "broken", List.of("att_photo"), List.of())))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("HIGH_VALUE_EVIDENCE_REQUIRED"));
+        assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().status()).isEqualTo("stored");
         assertThat(inventoryRepository.listHighValueReviews()).isEmpty();
+
+        SavedBottleRecord frozen = service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
+                "cancel-non-hv-2", null, List.of(), "broken", List.of("att_photo"), List.of("att_video")));
+        assertThat(frozen.status()).isEqualTo("disputed_frozen");
+        assertThat(inventoryRepository.listHighValueReviews()).singleElement()
+                .satisfies(review -> assertThat(review.subjectId()).isEqualTo(bottle.id()));
     }
 
     // ── R5 T6-4：报损(damage_report)/盘点差异(stock_variance)高价值入口接入域内复核 ──────────────
@@ -2801,13 +2808,24 @@ class InventoryServiceTests {
         return withExpireAt(bottle, expireAt);
     }
 
-    /** 非高价值瓶直接作废 → cancelled（补存/赔付登记前置状态）。 */
+    /** 照片视频齐全的作废经发起人以外的人复核通过 → cancelled（补存/赔付登记前置状态）。 */
     private SavedBottleRecord cancelledBottle(String key, InventoryItemRecord item, int qty) {
         SavedBottleRecord bottle = storedBottle(key, item, qty, Instant.now().plusSeconds(7 * 86400));
-        SavedBottleRecord cancelled = service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
-                "cancel-" + key, null, List.of(), "broken", List.of(), List.of()));
+        assertThat(service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
+                "cancel-" + key, null, List.of(), "broken", List.of("att_photo"), List.of("att_video"))).status()).isEqualTo("disputed_frozen");
+        SavedBottleRecord cancelled = decideVoid(bottle.id(), "approved");
         assertThat(cancelled.status()).isEqualTo("cancelled");
         return cancelled;
+    }
+
+    /** 由发起人以外的人办结这瓶酒待复核的作废，返回办结后的存酒。 */
+    private SavedBottleRecord decideVoid(String bottleId, String decision) {
+        String reviewId = inventoryRepository.listHighValueReviews().stream()
+                .filter(review -> bottleId.equals(review.subjectId()) && "pending".equals(review.reviewStatus()))
+                .findFirst().orElseThrow().id();
+        reviewHighValueAsOther(reviewId, new com.complex.platform.inventory.dto.HighValueReviewDecisionRequest(
+                "decide-" + reviewId, decision, "核对照片视频"));
+        return inventoryRepository.savedBottleById(bottleId).orElseThrow();
     }
 
     private static SavedBottleRemedyActionRequest action(String key, String role, List<String> evidence) {
@@ -3119,7 +3137,7 @@ class InventoryServiceTests {
         assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().remainingQuantity()).isEqualTo(299);
     }
 
-    // 「按差额」：实收为 0 的照旧整瓶作废，补存数量＝全量。
+    // 「按差额」：实收为 0 的照旧整瓶作废，补存数量＝全量；第 1217 条：复核通过前不能登记补存。
     @Test
     void handoverShortWithNothingReceivedCancelsWholeBottle() {
         wireFinanceStub();
@@ -3137,11 +3155,79 @@ class InventoryServiceTests {
                         List.of(Map.of("saved_bottle_id", bottle.id(), "received_quantity", 0, "condition", "short"))));
 
         assertThat(handover.items().getFirst().shortfallQuantity()).isEqualTo(500);
-        assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().status()).isEqualTo("cancelled");
+        assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().status()).isEqualTo("disputed_frozen");
+        assertRemedyRefused(bottle.id(), "remedy-ho-short0-early");
+        assertThat(inventoryRepository.findStockBalance(item.id(), "store_1").orElseThrow().availableQuantity()).isEqualTo(500);
+        assertThat(decideVoid(bottle.id(), "approved").status()).isEqualTo("cancelled");
         SavedBottleRemedyRecord remedy = service.registerSavedBottleRemedy(bottle.id(), replacement("remedy-ho-short0", "store_1"));
         assertThat(inventoryRepository.savedBottleById(remedy.replacementSavedBottleId()).orElseThrow().remainingQuantity()).isEqualTo(500);
         assertThat(remedy.lossCostCent()).isEqualTo(50_000L);
         assertThat(inventoryRepository.findStockBalance(item.id(), "store_1").orElseThrow().availableQuantity()).isZero();
+    }
+
+    private void assertRemedyRefused(String bottleId, String key) {
+        assertThatThrownBy(() -> service.registerSavedBottleRemedy(bottleId, replacement(key, "store_1")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("SAVED_BOTTLE_NOT_CANCELLED"));
+    }
+
+    // 第 1217 条：全数短少的作废被驳回 → 回到存酒中，仍不能登记补存。
+    @Test
+    void rejectedVoidOfAWhollyMissingBottleStillCannotBeRemedied() {
+        wireFinanceStub();
+        asMerchantA();
+        InventoryItemRecord item = createItem("ho-short-rej");
+        seedStock(item.id(), "store_1", 5);
+        SavedBottleRecord bottle = storedBottle("ho-short-rej", item, 2, Instant.now().plusSeconds(7 * 86400));
+        asPlatform();
+        wirePlatformEntity();
+        service.handoverSavedBottlesToPlatform(new com.complex.platform.inventory.dto.SavedBottleHandoverRequest(
+                "ho-short-rej", null, "m_a", "平台仓 A 区", List.of("att_photo"), List.of("att_video"),
+                List.of(Map.of("saved_bottle_id", bottle.id(), "received_quantity", 0, "condition", "short"))));
+
+        assertThat(decideVoid(bottle.id(), "rejected").status()).isEqualTo("stored");
+        assertRemedyRefused(bottle.id(), "remedy-ho-short-rej");
+        assertThat(inventoryRepository.findStockBalance(item.id(), "store_1").orElseThrow().availableQuantity()).isEqualTo(5);
+    }
+
+    // 第 1217 条：交接时低价值瓶毁损同样要照片视频——缺视频整笔交接不生效，齐了先冻结待复核、交接照常完成。
+    @Test
+    void handoverOfADamagedLowValueBottleNeedsBothEvidences() {
+        asMerchantA();
+        InventoryItemRecord item = createItem("ho-low-dmg");
+        SavedBottleRecord broken = storedBottle("ho-low-dmg-1", item, 1, Instant.now().plusSeconds(86400));
+        SavedBottleRecord whole = storedBottle("ho-low-dmg-2", item, 1, Instant.now().plusSeconds(86400));
+        asPlatform();
+        wirePlatformEntity();
+        List<Map<String, Object>> items = List.of(
+                Map.of("saved_bottle_id", broken.id(), "received_quantity", 0, "condition", "damaged"),
+                Map.of("saved_bottle_id", whole.id(), "received_quantity", 1, "condition", "intact"));
+
+        assertThatThrownBy(() -> service.handoverSavedBottlesToPlatform(new com.complex.platform.inventory.dto.SavedBottleHandoverRequest(
+                "ho-low-dmg-novideo", null, "m_a", "平台仓 A 区", List.of("att_photo"), List.of(), items)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("HIGH_VALUE_EVIDENCE_REQUIRED"));
+        assertThat(inventoryRepository.listSavedBottleHandovers()).isEmpty();
+        assertThat(inventoryRepository.savedBottleById(whole.id()).orElseThrow().custodianEntityId()).isNull();
+    }
+
+    @Test
+    void handoverFreezesADamagedLowValueBottleAndTakesTheRest() {
+        asMerchantA();
+        InventoryItemRecord item = createItem("ho-low-ok");
+        SavedBottleRecord broken = storedBottle("ho-low-ok-1", item, 1, Instant.now().plusSeconds(86400));
+        SavedBottleRecord whole = storedBottle("ho-low-ok-2", item, 1, Instant.now().plusSeconds(86400));
+        asPlatform();
+        wirePlatformEntity();
+
+        SavedBottleHandoverRecord handover = service.handoverSavedBottlesToPlatform(
+                new com.complex.platform.inventory.dto.SavedBottleHandoverRequest("ho-low-ok", null, "m_a", "平台仓 A 区",
+                        List.of("att_photo"), List.of("att_video"), List.of(
+                        Map.of("saved_bottle_id", broken.id(), "received_quantity", 0, "condition", "damaged"),
+                        Map.of("saved_bottle_id", whole.id(), "received_quantity", 1, "condition", "intact"))));
+
+        assertThat(inventoryRepository.savedBottleById(broken.id()).orElseThrow().status()).isEqualTo("disputed_frozen");
+        assertThat(handover.damagedOrShort()).isEqualTo(1);
+        assertThat(handover.receivedIntact()).isEqualTo(1);
+        assertThat(inventoryRepository.savedBottleById(whole.id()).orElseThrow().custodianEntityId()).isEqualTo("ent_platform");
     }
 
     // R2/R3：接收时已毁损（高价值）→ 走双证据复核；approve 后登记补存/赔付，承担方＝原门店。
@@ -3320,9 +3406,10 @@ class InventoryServiceTests {
         asPlatform();
         wirePlatformEntity();
         service.handoverSavedBottlesToPlatform(new com.complex.platform.inventory.dto.SavedBottleHandoverRequest(
-                "ho-adv", null, "m_a", "平台仓 A 区", List.of(), List.of(),
+                "ho-adv", null, "m_a", "平台仓 A 区", List.of("att_photo"), List.of("att_video"),
                 List.of(Map.of("saved_bottle_id", bottle.id(), "received_quantity", 0, "condition", "short"))));
-        assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().status()).isEqualTo("cancelled");
+        assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().status()).isEqualTo("disputed_frozen");
+        assertThat(decideVoid(bottle.id(), "approved").status()).isEqualTo("cancelled");
 
         SavedBottleRemedyRecord remedy = service.registerSavedBottleRemedy(bottle.id(), compensation("remedy-adv", 20_000L));
         assertThat(remedy.bearerType()).isEqualTo("original_merchant");
@@ -3363,9 +3450,9 @@ class InventoryServiceTests {
         asPlatform();
         wirePlatformEntity();
         handoverIntact("ho-plat-dmg", bottle);
-        SavedBottleRecord cancelled = service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
-                "cancel-plat-dmg", null, List.of(), "平台保管期间破损", List.of(), List.of()));
-        assertThat(cancelled.status()).isEqualTo("cancelled");
+        service.cancelSavedBottle(bottle.id(), new SavedBottleCancelRequest(
+                "cancel-plat-dmg", null, List.of(), "平台保管期间破损", List.of("att_photo"), List.of("att_video")));
+        assertThat(decideVoid(bottle.id(), "approved").status()).isEqualTo("cancelled");
 
         SavedBottleRemedyRecord remedy = service.registerSavedBottleRemedy(bottle.id(), compensation("remedy-plat-dmg", 5_000L));
         assertThat(remedy.bearerType()).isEqualTo("platform_company");

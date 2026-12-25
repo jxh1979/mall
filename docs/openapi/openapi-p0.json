@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V2.04",
+    "version": "V2.05",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -13330,8 +13330,8 @@
           "bar"
         ],
         "operationId": "cancelSavedBottle",
-        "summary": "存酒作废(高价值→照片+视频双证据建复核;非高价值直接作废)",
-        "description": "BSM L1940「……存酒作废、异常调拨都可能产生责任争议，必须记录原因、员工、时间、点位、照片、视频和主管复核结果。」：作废原因 reason 必填（缺失 400 VALIDATION_FAILED），高价值与非高价值两路都落存酒行 cancel_reason 并进成功审计 bar.saved_bottle.cancelled 元数据 reason，高价值复核单的复核对象摘要显示该原因。可作废源态 stored | pending_identity_review | disputed，其余 409 SAVED_BOTTLE_NOT_CANCELLABLE；源态为 disputed（争议成立转作废，第十八批裁决 58）时须另持门店主管码 inventory.high_value.review，否则 403。别家商户 403 CROSS_MERCHANT_FORBIDDEN；存酒不存在 404 SAVED_BOTTLE_NOT_FOUND。第十八批 BD 段第 361 条 361-R1（BSM:1072「存酒作废需照片+视频双证据+主管复核」；第十八批裁决 14、58）：高价值作废先冻结为 disputed_frozen 待主管复核（reviewHighValue），驳回即恢复作废前状态（存酒中或争议中）。",
+        "summary": "存酒作废（照片加视频，主管复核通过后生效）",
+        "description": "BSM L1940「……存酒作废、异常调拨都可能产生责任争议，必须记录原因、员工、时间、点位、照片、视频和主管复核结果。」：作废原因 reason 必填（缺失 400 VALIDATION_FAILED），落存酒行 cancel_reason 并进成功审计 bar.saved_bottle.cancelled 元数据 reason，复核单的复核对象摘要显示该原因。可作废源态 stored | pending_identity_review | disputed，其余 409 SAVED_BOTTLE_NOT_CANCELLABLE；源态为 disputed（争议成立转作废，第十八批裁决 58）时须另持门店主管码 inventory.high_value.review，否则 403。别家商户 403 CROSS_MERCHANT_FORBIDDEN；存酒不存在 404 SAVED_BOTTLE_NOT_FOUND。第十八批 GL 段第 1217 条（BSM:1197「高价值报损、盘点差异，以及全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核为库存扣减生效前提」；规矩 119）：不分价值高低，photo_attachment_ids 与 video_attachment_ids 都必填且须为真实上传的照片、视频，缺一 400 HIGH_VALUE_EVIDENCE_REQUIRED；成功时状态一律为 disputed_frozen（待主管复核冻结），主管批准（reviewHighValue）后才变 cancelled。第十八批 BD 段第 361 条 361-R1：驳回即作废不生效，恢复作废前状态（存酒中、待核身复核或争议中），可换新的 idempotency_key 再次提交。",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -13361,7 +13361,9 @@
                 "additionalProperties": false,
                 "required": [
                   "idempotency_key",
-                  "reason"
+                  "reason",
+                  "photo_attachment_ids",
+                  "video_attachment_ids"
                 ],
                 "properties": {
                   "idempotency_key": {
@@ -13376,7 +13378,7 @@
                   },
                   "photo_attachment_ids": {
                     "type": "array",
-                    "description": "照片证据 id 列表(高价值作废必填且非空)",
+                    "description": "照片证据 id 列表，必填且非空。",
                     "items": {
                       "type": "string",
                       "maxLength": 64
@@ -13384,7 +13386,7 @@
                   },
                   "video_attachment_ids": {
                     "type": "array",
-                    "description": "视频证据 id 列表(高价值作废必填且非空)",
+                    "description": "视频证据 id 列表，必填且非空。",
                     "items": {
                       "type": "string",
                       "maxLength": 64
@@ -13551,7 +13553,7 @@
         ],
         "operationId": "getHighValueDecision",
         "summary": "登记前查询物品按高价值还是低价值处理",
-        "description": "第十八批 FA 段第 571 条（BSM:1197「阈值未配置时一律按高价值处理、拦下走审批，不得静默放行」）：报损、存酒作废、门店退出交接清点、盘点差异登记前，按物料告知这件按高价值还是低价值处理与原因。只是提前告知，提交时服务端重新判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。不返回到货价、阈值或任何金额（PGM:660）。返回 item_id、high_value、basis（threshold_unset 阈值未配置、manual_mark 手工标记、cost_unknown 没有到货价、above_threshold 最近一次到货价大于或等于阈值、below_threshold 低于阈值）、reason（中文原因）、saved_bottle_stock（所填库位是否属存酒库房，存酒库房的报损不论高低价值都走门店主管与财务两道审批；不填库位为 false）。四个权限码任持其一即可。挂商户的账号查别家物料 403 CROSS_MERCHANT_FORBIDDEN，物料不存在 404 INVENTORY_ITEM_NOT_FOUND，缺 item_id 400。",
+        "description": "第十八批 FA 段第 571 条（BSM:1197「阈值未配置时一律按高价值处理、拦下走审批，不得静默放行」）：报损、盘点差异登记前，按物料告知这件按高价值还是低价值处理与原因。只是提前告知，提交时服务端重新判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。不返回到货价、阈值或任何金额（PGM:660）。返回 item_id、high_value、basis（threshold_unset 阈值未配置、manual_mark 手工标记、cost_unknown 没有到货价、above_threshold 最近一次到货价大于或等于阈值、below_threshold 低于阈值）、reason（中文原因）、saved_bottle_stock（所填库位是否属存酒库房，存酒库房的报损不论高低价值都走门店主管与财务两道审批；不填库位为 false）。四个权限码任持其一即可。挂商户的账号查别家物料 403 CROSS_MERCHANT_FORBIDDEN，物料不存在 404 INVENTORY_ITEM_NOT_FOUND，缺 item_id 400。",
         "x-permission": "inventory.stock.move",
         "x-permissions-any-of": [
           "inventory.stock.move",
@@ -41429,7 +41431,7 @@
         ],
         "operationId": "disputeSavedBottle",
         "summary": "受理存酒争议",
-        "description": "BSM L1171「管理存酒取酒、转让、作废、争议和异常处理。」：把存酒中（stored）或待身份复核（pending_identity_review）的存酒置争议中（disputed），其余 409 SAVED_BOTTLE_NOT_DISPUTABLE；争议原因 reason 必填（缺失 400 VALIDATION_FAILED）并进成功审计 bar.saved_bottle.dispute 元数据 reason。按第十八批裁决 58 由门店主管（inventory.high_value.review）核实后了结：争议不成立走 POST /api/v1/inventory/saved-bottles/{id}/dispute-dismissal 恢复为存酒中，争议成立走 POST /api/v1/inventory/saved-bottles/{id}/cancel 转作废（高价值须照片＋视频＋主管复核）。",
+        "description": "BSM L1171「管理存酒取酒、转让、作废、争议和异常处理。」：把存酒中（stored）或待身份复核（pending_identity_review）的存酒置争议中（disputed），其余 409 SAVED_BOTTLE_NOT_DISPUTABLE；争议原因 reason 必填（缺失 400 VALIDATION_FAILED）并进成功审计 bar.saved_bottle.dispute 元数据 reason。按第十八批裁决 58 由门店主管（inventory.high_value.review）核实后了结：争议不成立走 POST /api/v1/inventory/saved-bottles/{id}/dispute-dismissal 恢复为存酒中，争议成立走 POST /api/v1/inventory/saved-bottles/{id}/cancel 转作废（须照片＋视频＋主管复核）。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-table",
@@ -41578,6 +41580,7 @@
         ],
         "operationId": "registerSavedBottleRemedy",
         "summary": "存酒作废后对客补存/赔付登记（replacement=同品同量补存、到期日不变、库存同量出库、补酒成本按内部结算价计经营损失、登记即结案；compensation=赔付待门店主管+财务审批）",
+        "description": "第十八批 GL 段第 1217 条（BSM:1197「全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核为库存扣减生效前提」）：存酒须已作废（主管复核通过，状态 cancelled），或门店退出交平台时登记了部分短少（实收大于 0，按差额办），否则 409 SAVED_BOTTLE_NOT_CANCELLED；交接时一瓶没收到的走作废，复核通过前（含被驳回后）不能登记。",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -42074,7 +42077,7 @@
           "bar"
         ],
         "operationId": "handoverSavedBottlesToPlatform",
-        "summary": "门店退出存酒交所属娱乐平台公司（平台操作者办理；该门店有效期内未结存酒须全部清点；指定领取地点、原有效期与原取酒规则不变；毁损与实收为 0 的短少走作废路径，部分短少按差额）",
+        "summary": "门店退出存酒交所属娱乐平台公司（平台操作者办理；该门店有效期内未结存酒须全部清点；指定领取地点、原有效期与原取酒规则不变；毁损与实收为 0 的短少走作废路径、须主管复核，部分短少按差额）",
         "x-permission": "bar.saved_bottle.manage",
         "x-data-scope": "project-bar-customer",
         "x-terminal-allowed": [
@@ -44658,7 +44661,7 @@
         ],
         "operationId": "recordInventoryStocktakeVariance",
         "summary": "录入库存盘点差异行",
-        "description": "第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求可带 counted_at 清点时刻，不传取服务器当前时间（晚于当前或早于盘点单建单时刻 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出；清点时刻或之前登记的报损已经不在架上，它的扣减和更正冲回都不算清点之后的进出，还在等主管复核、没扣库存的另从账面数里减掉，更正重登的看最初那张的登记时刻，第十八批 FZ 段第 1048 条），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，清点时刻前已登记报损的实物不要数进去（账面数已经扣掉），清点时刻后才登记的照数，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。第十八批 FZ 段第 674 条（PGM:948「库存报损和盘点差异，都要看商户归属、合同范围和复核权限」）：item_id 查不到物料 404 INVENTORY_ITEM_NOT_FOUND；物料与盘点单不是同一商户、盘点库房里也没有它的余额记录的 403 CROSS_MERCHANT_FORBIDDEN，已收进这间库房的平台物料照收。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。",
+        "description": "第十八批第 24 条 24-R4（ENUM:164「高价值报损、盘点差异，以及全部存酒作废（不分价值高低），须照片+视频双证据+主管复核后生效」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求须带 counted_at 清点时刻（第十八批 GL 段第 1219 条；BSM:1165「登记盘点差异须填写清点时刻」；不传 400 VALIDATION_FAILED「请填写清点时刻」，晚于当前或早于盘点单建单时刻同样 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出；清点时刻或之前登记的报损已经不在架上，它的扣减和更正冲回都不算清点之后的进出，还在等主管复核、没扣库存的另从账面数里减掉，更正重登的看最初那张的登记时刻，第十八批 FZ 段第 1048 条），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，清点时刻前已登记报损的实物不要数进去（账面数已经扣掉），清点时刻后才登记的照数，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。第十八批 FZ 段第 674 条（PGM:948「库存报损和盘点差异，都要看商户归属、合同范围和复核权限」）：item_id 查不到物料 404 INVENTORY_ITEM_NOT_FOUND；物料与盘点单不是同一商户、盘点库房里也没有它的余额记录的 403 CROSS_MERCHANT_FORBIDDEN，已收进这间库房的平台物料照收。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。",
         "x-permission": "inventory.stocktake.variance_record",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -71846,7 +71849,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "V296 成本台账：按商户+期间返回出库成本合计（持股分红净利润制的成本侧取数点）。成本=内部口径：要求独立高危权限 inventory.cost.view（仅授权后台可见）。查询参数 period_start/period_end 必填（yyyy-MM-dd，窗口=[period_start 经营日起, period_end+1 经营日起)，与财务日结同切分基准）；merchant_id 可选，仅对平台/项目管理员生效，商户员工强制按自身商户。返回 outbound_total_cost_cent 出库成本合计、outbound_movement_count 出库笔数、no_cost_basis_count 无成本基准笔数（提示合计存在低估）。第十八批 FA 段第 572 条：报损单更正的冲回按更正时刻计入所在期间，冲减 outbound_total_cost_cent，不计入 outbound_movement_count，原报损所在期间不回改。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。入口码 inventory.cost.view；按可触及项目逐个按各自营业日窗口相加；带 merchant_id 只计该商户在可触及项目内的出库，越界为 0（不报 CROSS_PROJECT_FORBIDDEN）；外审按所选期间与时段的交集统计，无交集 200 且三项计数为 0；period_start、period_end 回显所请求期间。"
+        "description": "V296 成本台账：按商户+期间返回出库成本合计（持股分红净利润制的成本侧取数点）。成本=内部口径：要求独立高危权限 inventory.cost.view（仅授权后台可见）。查询参数 period_start/period_end 必填（yyyy-MM-dd，窗口=[period_start 经营日起, period_end+1 经营日起)，与财务日结同切分基准）；merchant_id 可选，仅对平台/项目管理员生效，商户员工强制按自身商户。返回 outbound_total_cost_cent 出库成本合计、outbound_movement_count 出库笔数、no_cost_basis_count 无成本基准笔数（提示合计存在低估）。第十八批 FA 段第 572 条：报损单更正的冲回按更正时刻计入所在期间，冲减 outbound_total_cost_cent，不计入 outbound_movement_count，原报损所在期间不回改。第十八批 GL 段第 1236 条（BSM:1162「财务按确认的退货价冲减未付货款或登记应收退款，成本差额单列复核」）：退供应商只计实际出库成本与确认退货金额的差额（cost_difference_cent 的相反数），按实际交接时刻归期，仍计入 outbound_movement_count，所以 outbound_total_cost_cent 可以为负。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。入口码 inventory.cost.view；按可触及项目逐个按各自营业日窗口相加；带 merchant_id 只计该商户在可触及项目内的出库，越界为 0（不报 CROSS_PROJECT_FORBIDDEN）；外审按所选期间与时段的交集统计，无交集 200 且三项计数为 0；period_start、period_end 回显所请求期间。"
       }
     },
     "/api/v1/inventory/bar-consumption-stats": {
@@ -79311,7 +79314,7 @@
         ],
         "operationId": "settlementConfigUpsertHighValueThreshold",
         "summary": "提交高价值判定阈值调整(最高权限审批)",
-        "description": "第十八批第 24 条（ENUM:164「与后台配置的固定金额阈值比较（安全阈值，全平台统一可配，调整须最高权限审批并留痕，出厂默认 5000 元，须同时配置上下限），大于或等于阈值即高价值」）：全平台统一一个「高价值判定阈值(分)」——物品最近一次实际到货价大于或等于本值即为高价值，退酒/报损/盘点差异/存酒作废共用同一判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。请求不带项目、商户；阈值、下限、上限与理由同时必填，满足 0 ≤ 下限 ≤ 阈值 ≤ 上限（否则 400 VALIDATION_FAILED）。提交只落全平台一行草案并进统一审批的最高权限策略（settlement.high_value_threshold.configure，top_authority），草案回写审批单号 review_id；已有一条在审草案时再提交 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。最高权限批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行（含出厂 hvt_default）软替换下线留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，判定仍读原阈值），到生效起始日期（按平台默认营业日）由系统转正、原生效行（含出厂 hvt_default）软替换下线留库（留痕 settlement.config.version.effective），这两种都记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from）；批准时生效起始日期已过（早于平台默认当前营业日）则草案下线（archive_reason「审批通过时生效起始日期已过，未生效（审批单号）」），审批单仍记批准，须改期重报；驳回则草案下线、判定仍读原值。不经「复核转正」生效。阈值未配置时判定侧一律按高价值拦下走审批。 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。审批原件 proposed_config 与成功留痕元数据另带 effective_from。 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准——不进最高权限复核单、不回写 review_id，同一事务批准（生效起始日期等于当天的当场生效，晚于当天的置待生效（status=scheduled）、到生效起始日期由系统转正）；提交留痕 settlement.config.high_value_thresholds.updated 元数据不带 review_id，另记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from、master_self_initiated=true）。已有一条在审草案时仍 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。 第十八批 DR 段第 622 条 622-R1、622-R6（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；填当天的自最高权限批准（或最高权限本人提交）那一刻起生效，之前已做的判定不回算。在审草案在审批处（readSupervisorReviewOriginal、listPendingSupervisorReviews）带 effective_from、effective_timing；已过的批准照常成立，但草案下线、不生效。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全平台一份，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在各综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」；超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
+        "description": "第十八批第 24 条（ENUM:164「与后台配置的固定金额阈值比较（安全阈值，全平台统一可配，调整须最高权限审批并留痕，出厂默认 5000 元，须同时配置上下限），大于或等于阈值即高价值」）：全平台统一一个「高价值判定阈值(分)」——物品最近一次实际到货价大于或等于本值即为高价值，退酒/报损/盘点差异共用同一判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。请求不带项目、商户；阈值、下限、上限与理由同时必填，满足 0 ≤ 下限 ≤ 阈值 ≤ 上限（否则 400 VALIDATION_FAILED）。提交只落全平台一行草案并进统一审批的最高权限策略（settlement.high_value_threshold.configure，top_authority），草案回写审批单号 review_id；已有一条在审草案时再提交 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。最高权限批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行（含出厂 hvt_default）软替换下线留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，判定仍读原阈值），到生效起始日期（按平台默认营业日）由系统转正、原生效行（含出厂 hvt_default）软替换下线留库（留痕 settlement.config.version.effective），这两种都记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from）；批准时生效起始日期已过（早于平台默认当前营业日）则草案下线（archive_reason「审批通过时生效起始日期已过，未生效（审批单号）」），审批单仍记批准，须改期重报；驳回则草案下线、判定仍读原值。不经「复核转正」生效。阈值未配置时判定侧一律按高价值拦下走审批。 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。审批原件 proposed_config 与成功留痕元数据另带 effective_from。 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准——不进最高权限复核单、不回写 review_id，同一事务批准（生效起始日期等于当天的当场生效，晚于当天的置待生效（status=scheduled）、到生效起始日期由系统转正）；提交留痕 settlement.config.high_value_thresholds.updated 元数据不带 review_id，另记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from、master_self_initiated=true）。已有一条在审草案时仍 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。 第十八批 DR 段第 622 条 622-R1、622-R6（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；填当天的自最高权限批准（或最高权限本人提交）那一刻起生效，之前已做的判定不回算。在审草案在审批处（readSupervisorReviewOriginal、listPendingSupervisorReviews）带 effective_from、effective_timing；已过的批准照常成立，但草案下线、不生效。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：全平台一份，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。核对在幂等之前，重放同样核。第 1139 条 1139-R2（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」）：生效起始日期还须落在各综合体在用的生效日期范围内（见 settlementConfigSaveEffectiveDateRange），取各综合体范围的共同部分，没有共同部分 400 VALIDATION_FAILED「各综合体的生效日期范围没有共同部分，全国通用的规则没有能填的生效起始日期，请先调整各综合体的范围」；超出 400 VALIDATION_FAILED「生效起始日期只能填 某日 至 某日」。没配范围的只要求不早于今天；最高权限同样核；批准时不再核。",
         "x-failure-codes": [
           "PLATFORM_SCOPE_REQUIRED"
         ],
@@ -113406,7 +113409,7 @@
       },
       "SavedBottleHandoverRequest": {
         "type": "object",
-        "description": "门店退出存酒交平台：items 须覆盖该门店全部有效期内未结存酒；毁损与实收为 0 的短少走作废路径（高价值须 photo/video 双证据）；short 且实收量>0 按差额：剩余量改为实收量、原瓶继续由平台保管、客人照常取，补存/损失/员工赔偿数量＝登记剩余量−实收量（items[].shortfall_quantity），实收量不小于登记剩余量 400 VALIDATION_FAILED。",
+        "description": "门店退出存酒交平台：items 须覆盖该门店全部有效期内未结存酒；毁损与实收为 0 的短少走作废路径（不分价值高低，须 photo/video 双证据并经主管复核，第十八批 GL 段第 1217 条）；short 且实收量>0 按差额：剩余量改为实收量、原瓶继续由平台保管、客人照常取，补存/损失/员工赔偿数量＝登记剩余量−实收量（items[].shortfall_quantity），实收量不小于登记剩余量 400 VALIDATION_FAILED。",
         "additionalProperties": false,
         "required": [
           "merchant_id",
@@ -113431,7 +113434,7 @@
           },
           "photo_attachment_ids": {
             "type": "array",
-            "description": "交接现场照片证据 id 列表（毁损/短少的高价值存酒作废必填）。",
+            "description": "交接现场照片证据 id 列表；清单里有毁损，或短少且一瓶没收到的，必须填。",
             "items": {
               "type": "string",
               "maxLength": 64
@@ -113440,7 +113443,7 @@
           },
           "video_attachment_ids": {
             "type": "array",
-            "description": "交接现场视频证据 id 列表（毁损/短少的高价值存酒作废必填）。",
+            "description": "交接现场视频证据 id 列表；清单里有毁损，或短少且一瓶没收到的，必须填。",
             "items": {
               "type": "string",
               "maxLength": 64
@@ -120975,6 +120978,7 @@
         "additionalProperties": false,
         "required": [
           "item_id",
+          "counted_at",
           "reason"
         ],
         "properties": {
@@ -120995,7 +120999,7 @@
           "counted_at": {
             "type": "string",
             "format": "date-time",
-            "description": "清点时刻（带时区的时间）；不传取服务器当前时间；不能晚于当前，不能早于盘点单建单时刻。账面数按这一刻算，之后的进出自动扣除。"
+            "description": "清点时刻（带时区的时间），必填；不能晚于当前，不能早于盘点单建单时刻。账面数按这一刻算，之后的进出自动扣除。"
           },
           "reason": {
             "type": "string",
@@ -137345,7 +137349,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "实际成本尚未确定或当前无本综合体库存价格查看权限时为null；幂等重放按当前权限投影。"
+            "description": "成本差额，等于确认退货金额减实际出库成本；寄售没卖出就退回的，按原入库实际到货单价乘退回数量代替确认退货金额。退供应商只有它进销货成本，按实际交接时刻归期（第十八批 GL 段第 1236 条）。实际成本尚未确定或当前无本综合体库存价格查看权限时为null；幂等重放按当前权限投影。"
           }
         },
         "description": "退供真实处理结果；缺成本查看权限不隐藏财务已确认退货金额及应付冲减额。"

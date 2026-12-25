@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -79,6 +79,17 @@ describe("InventoryHighValueReviewPage 高价值复核（第十八批第 24 条�
     vi.mocked(api.get).mockResolvedValue([{ ...ROWS[0], subjectSummary: { itemName: "进口威士忌", quantity: 0, volumeMl: 200, unit: "瓶", reason: "碰落破损" } }]);
     renderPage(api);
     await waitFor(() => expect(screen.queryByTestId("hvr-row-hvr-dmg")?.textContent ?? "").toContain("进口威士忌 已开瓶余量 200 毫升（碰落破损）"));
+  });
+
+  // 第 1217 条（BSM:1197「全部存酒作废（不分价值高低）……」）：低价值存酒的作废也在这里复核，标签不能写成高价值。
+  it("低价值存酒的作废复核单标签为「存酒作废」，页面说明写明全部存酒作废都要复核", async () => {
+    const api = makeApi();
+    vi.mocked(api.get).mockResolvedValue([{ ...ROWS[0], id: "hvr-void", subjectType: "saved_bottle_void", subjectId: "sb-1",
+      subjectSummary: { itemName: "青岛纯生", quantity: 2, unit: "瓶", reason: "酒瓶破损", savedBottleId: "sb-1" } }]);
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("hvr-row-hvr-void")?.querySelector("td")?.textContent ?? "").toBe("存酒作废"));
+    expect(screen.getByTestId("inventory-high-value-review-page").textContent)
+      .toContain("高价值报损、盘点差异，以及全部存酒作废，须照片＋视频并经主管复核才生效；");
   });
 
   // 第 794 条（PGM:664 报损物品的财务确认由该酒吧对应的财务 BP 负责）：不挂商户的财务看不到复核列表，报损废弃确认照样能办。

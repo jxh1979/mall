@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FIELD_LABELS } from "../i18n/fieldLabels";
@@ -34,7 +34,7 @@ describe("后台结果区中文展示", () => {
   it("复数 *_cents 金额键也按分转元带单位（撤销存酒结果里的高价值门槛）", async () => {
     render(<ActionResultView value={{ action: "stored_wine_cancelled", result: { highValueThresholdCents: 50000, unit_cost_cents: 1250 } }} />);
     await waitFor(() => expect(screen.getByTestId("admin-action-result").textContent).toBe(
-      ["操作：存酒已作废", "结果：", "  高价值门槛：500.00 元", "  单位成本：12.50 元"].join("\n"),
+      ["操作：存酒作废已提交，待主管复核", "结果：", "  高价值门槛：500.00 元", "  单位成本：12.50 元"].join("\n"),
     ));
   });
 

@@ -3,13 +3,12 @@ package com.complex.platform.inventory.dto;
 import java.util.List;
 
 /**
- * 存酒作废请求（A1/REQ-32 + R5 T6 高价值复核）。
+ * 存酒作废请求（A1/REQ-32 + R5 T6 库存域内复核；受理争议也用它，只读原因）。
  *
- * <p>高价值存酒作废须提供<b>照片 + 视频双证据</b>（{@code photoAttachmentIds} 与
+ * <p>全部存酒作废（第 1217 条，不分价值高低）须提供<b>照片 + 视频双证据</b>（{@code photoAttachmentIds} 与
  * {@code videoAttachmentIds} 各非空，真正区分类型，替换旧"附件数≥2 不分类型"弱校验），
- * 命中后不直接作废，改为建库存域内高价值复核（pending），主管 approve 后才真正作废。
- * 非高价值作废维持直接 cancel（向后兼容）。{@code evidenceAttachmentIds} 保留为兼容字段
- * （落入复核单的综合证据，不再单独作为放行判据）。
+ * 提交后不直接作废，建库存域内复核（pending），主管 approve 后才真正作废。{@code evidenceAttachmentIds} 保留为兼容字段
+ * （不单独作为放行判据）。
  */
 public record SavedBottleCancelRequest(
         String idempotencyKey,

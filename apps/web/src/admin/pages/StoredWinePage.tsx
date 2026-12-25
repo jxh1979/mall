@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -12,9 +12,8 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
 import type { AdminPageProps, InventoryItemRow, StoredWineRemedyRow, StoredWineRow } from "../types";
 import { PaymentConfirmationPanel } from "./PaymentConfirmationPanel";
-import { HighValueHint, missingEvidence, type HighValueDecision } from "./HighValueHint";
+import { evidenceGap } from "./HighValueHint";
 import { StoredWineEvidenceUpload, type StoredWineEvidenceFile } from "./StoredWineEvidenceUpload";
-import { hasPermissions } from "../security/PermissionGate";
 
 // 后端 /saved-bottles 还返回到期/更新/剩余数量等（StoredWineRow 未全量声明），
 // 行明细抽屉就近读取这些字段，不改共享 types.ts。
@@ -88,8 +87,6 @@ const HANDOVER_CONDITIONS: Array<{ value: string; label: string }> = [
 ];
 
 const CANCELLABLE = ["stored", "pending_identity_review", "disputed"];
-// 第 571 条：存酒是客人资产，作废不扣库存；作废与退出交接里毁损、全数短少的瓶子走同一条路，文案同一份。
-const VOID_HINT = { highText: "须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废", lowText: "提交即作废" };
 
 // 第十八批 AP 段 254-R4：存酒登记表单初值（数量默认 1）。
 const EMPTY_REGISTER = { itemId: "", quantity: "1", label: "", phone: "", name: "", note: "", code: "" };
@@ -156,8 +153,8 @@ const TEXT = {
   cancelPhotos: "作废照片（拍照上传）",
   cancelVideos: "作废视频（录像上传）",
   cancelNotCancellable: "仅存酒中、待核身复核或争议中的存酒可作废。",
-  // 第十八批 AY 段 269-R2（第十八批裁决 14）：高低价值以服务端作废当刻的判定为准；第 571 条起先告知，判为高价值而缺照片或视频的当场拦下。
-  cancelBoundary: "高价值存酒作废须上传照片和视频，先冻结、待主管复核通过后才作废；其余存酒提交即作废。作废后在下方登记补存或赔付。",
+  // 第 1217 条（BSM:1197「全部存酒作废（不分价值高低）……」；规矩 119）：不分高低，照片视频缺一当场拦。
+  cancelBoundary: "存酒作废须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废。作废后在下方登记补存或赔付。",
   cancelFailed: "存酒作废失败",
   // 第十八批 AP 段 252-R1（BSM:1940）、254-R6（第十八批裁决 58）
   cancelReasonRequired: "作废须填写作废原因",
@@ -295,7 +292,6 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
   // 收尾复核（BSM:1940、第十八批裁决 14）：提交成功后清空本次所用证据；换选存酒清空作废、补存与结案追收证据（交接证据随退出门店，不随选中存酒）。
   const [cancelPhotos, setCancelPhotos] = React.useState<StoredWineEvidenceFile[]>([]);
   const [cancelVideos, setCancelVideos] = React.useState<StoredWineEvidenceFile[]>([]);
-  const [cancelDecision, setCancelDecision] = React.useState<HighValueDecision | null>(null);
   const [cancelError, setCancelError] = React.useState("");
   // 第十八批 AP 段 254-R6：登记争议（原因必填、进审计）。
   const [disputeReason, setDisputeReason] = React.useState("");
@@ -722,7 +718,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
       setCancelError(TEXT.cancelReasonRequired);
       return false;
     }
-    const missing = missingEvidence(selected.itemId ? cancelDecision : null, cancelPhotos, cancelVideos);
+    const missing = evidenceGap("存酒作废", cancelPhotos, cancelVideos);
     setCancelError(missing ?? "");
     return missing === null;
   }
@@ -735,7 +731,8 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
     setGlobalError(null);
     try {
       const body = {
-        idempotency_key: `admin-saved-bottle-cancel-${selected.id}`,
+        // 带时刻（同登记争议）：驳回后同一瓶再作废，若沿用同号会被当成重交。
+        idempotency_key: `admin-saved-bottle-cancel-${selected.id}-${Date.now()}`,
         reason: cancelReason.trim(),
         photo_attachment_ids: cancelPhotos.map((f) => f.id),
         video_attachment_ids: cancelVideos.map((f) => f.id),
@@ -932,14 +929,18 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
   const handoverRows = rows.filter((row) => (row.status ?? "") === "stored" && !row.pickupLocation
     && row.barProjectId === exitMerchant
     && !(row.expireAt && new Date(row.expireAt).getTime() < Date.now()));
+  // 毁损、或短少且一瓶没收到的，服务端按作废处理。
+  const handoverVoids = handoverRows.filter(({ id }) => handoverItems[id]?.condition === "damaged"
+    || (handoverItems[id]?.condition === "short" && numberValue(handoverItems[id]?.quantity) === 0));
 
   function validateHandover() {
     if (!exitMerchantId.trim() || !handoverLocation.trim()) {
       setExitError(TEXT.handoverRequired);
       return false;
     }
-    setExitError("");
-    return true;
+    const missing = handoverVoids.length > 0 ? evidenceGap("有毁损或全数短少的存酒，", handoverPhotos, handoverVideos) : null;
+    setExitError(missing ?? "");
+    return missing === null;
   }
 
   async function handoverToPlatform() {
@@ -1380,8 +1381,6 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
 
         <div className="admin-form-grid" data-testid="stored-wine-cancel-form">
           <label>{TEXT.cancelReason}<input data-testid="stored-wine-cancel-reason" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} /></label>
-          {selected?.itemId && CANCELLABLE.includes(selected.status ?? "") && hasPermissions(effectivePermissions, [STORED_WINE_CLAIM_PERMISSION])
-            ? <HighValueHint api={api} itemId={selected.itemId} {...VOID_HINT} onResolved={setCancelDecision} /> : null}
           <StoredWineEvidenceUpload api={api} label={TEXT.cancelPhotos} businessType="saved_bottle_cancel" attachmentRole="photo" accept="image/*"
             files={cancelPhotos} onChange={setCancelPhotos} testId="stored-wine-cancel-photos" />
           <StoredWineEvidenceUpload api={api} label={TEXT.cancelVideos} businessType="saved_bottle_cancel" attachmentRole="video" accept="video/*"
@@ -1553,8 +1552,8 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                   <select aria-label={`接收状态 ${row.id}`} data-testid={`stored-wine-handover-condition-${row.id}`} value={handoverItems[row.id]?.condition ?? "intact"} onChange={(event) => setHandoverItem(row.id, { condition: event.target.value })}>
                     {HANDOVER_CONDITIONS.map((condition) => <option key={condition.value} value={condition.value}>{condition.label}</option>)}
                   </select>
-                  {row.itemId && (handoverItems[row.id]?.condition === "damaged" || (handoverItems[row.id]?.condition === "short" && numberValue(handoverItems[row.id]?.quantity) === 0))
-                    ? <HighValueHint api={api} itemId={row.itemId} {...VOID_HINT} /> : null}
+                  {handoverVoids.includes(row)
+                    ? <p role="status" className="admin-muted-action" data-testid="stored-wine-handover-void-hint">这瓶按作废处理：须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废。</p> : null}
                 </li>
               ))}
             </ul>

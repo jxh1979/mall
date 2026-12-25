@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -25,8 +25,8 @@ import static com.complex.platform.common.Strings.requireText;
  * R5 T6（库存域内自建）高价值复核服务（inventory_high_value_reviews）。
  *
  * <p>裁决②：高价值复核 = 库存域内自建，不复用 governance/SupervisorReview。替换旧"仅校验附件数≥2、
- * 复核未接入"现状——高价值动作（存酒作废 {@code saved_bottle_void}、报损 {@code damage_report}、
- * 盘点差异 {@code stock_variance}）命中 {@code is_high_value} 时<b>不直接生效</b>，改为：
+ * 复核未接入"现状——高价值的报损 {@code damage_report}、盘点差异 {@code stock_variance}，以及全部存酒作废
+ * {@code saved_bottle_void}（第 1217 条，不分价值高低）<b>不直接生效</b>，改为：
  *
  * <ol>
  *   <li><b>建复核单（pending）</b>：要求<b>照片 + 视频双证据</b>（{@code photoAttachmentIds} 与
@@ -542,7 +542,7 @@ public class InventoryHighValueReviewService {
         if (cleaned.isEmpty()) {
             // 第十八批 AY 段 269-R2（PGM:287）：字段键打头，写响应体时经 FieldLabels.translate 译成「照片附件／视频附件不能为空：……」，日志仍留英文键。
             throw ApiException.badRequest("HIGH_VALUE_EVIDENCE_REQUIRED",
-                    fieldName + " 不能为空：高价值动作需照片+视频双证据");
+                    fieldName + " 不能为空：须照片+视频双证据");
         }
         return cleaned;
     }

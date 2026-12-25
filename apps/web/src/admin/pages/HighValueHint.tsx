@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第 571 条（BSM:1197；裁决 14）：登记前先告知这件按高价值还是低价值处理——碰碎的一清理就拍不了。
 // 只是提前告知，以服务端提交时的判定为准，读不出来不拦提交。
 import React from "react";
@@ -41,8 +41,13 @@ export function HighValueHint({ api, itemId, locationId, highText, lowText, save
   );
 }
 
-/** 判为高价值而照片、视频缺一样的，写明缺哪一样；没判出来或低价值的不拦。 */
+/** 照片、视频缺一样的，写明缺哪一样；齐了返回空。 */
+export function evidenceGap(subject: string, photos: unknown[], videos: unknown[]): string | null {
+  if (photos.length > 0 && videos.length > 0) return null;
+  return `${subject}须同时上传照片和视频，还缺${photos.length > 0 ? "视频" : videos.length > 0 ? "照片" : "照片和视频"}。`;
+}
+
+/** 判为高价值才拦；没判出来或低价值的不拦。 */
 export function missingEvidence(decision: HighValueDecision | null, photos: unknown[], videos: unknown[]): string | null {
-  if (!decision?.highValue || (photos.length > 0 && videos.length > 0)) return null;
-  return `高价值物品须同时上传照片和视频，还缺${photos.length > 0 ? "视频" : videos.length > 0 ? "照片" : "照片和视频"}。`;
+  return decision?.highValue ? evidenceGap("高价值物品", photos, videos) : null;
 }

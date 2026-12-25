@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -42,10 +42,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 AP 段第 252 条 252-R1 与第 254 条 254-R6（真库、真实 HTTP、蛇形键、真实授权链；存酒行 JDBC 直接插入，不依赖登记形状）。
  * 252-R1：BSM:1940「……存酒作废、异常调拨都可能产生责任争议，必须记录原因、员工、时间、点位、照片、视频和主管复核结果。」——
- * 作废原因必填、落 saved_bottles.cancel_reason、进成功审计元数据，高价值作废的主管复核页摘要显示该原因。
- * 254-R6：第十八批裁决 58「门店主管核实后二选一：争议不成立，恢复为存酒中、照常可取；争议成立，走现有存酒作废（高价值的要照片＋视频＋主管复核，
- * 裁决 14），作废后按现有补存或赔付处理。」——争议原因进审计；门店主管（inventory.high_value.review）经 dispute-dismissal 恢复存酒中、
- * 或把争议中的存酒作废；店员与别家商户主管都不能办。
+ * 作废原因必填、落 saved_bottles.cancel_reason、进成功审计元数据，主管复核页摘要显示该原因。
+ * 254-R6：第十八批裁决 58「门店主管核实后二选一：争议不成立，恢复为存酒中、照常可取；争议成立，走现有存酒作废……」——争议原因进审计；
+ * 门店主管（inventory.high_value.review）经 dispute-dismissal 恢复存酒中、或把争议中的存酒作废；店员与别家商户主管都不能办。
+ * 第 1217 条（BSM:1197）：存酒作废不分价值高低，都要照片＋视频并经主管复核才生效。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -110,7 +110,7 @@ class SavedBottleCancelDisputeJdbcIntegrationTests {
         SecurityContextHolder.clearContext();
     }
 
-    // 252-R1：低价值作废不带原因 → 400、状态不变、无复核单；带原因 → cancelled，原因落存酒行并进成功审计元数据。
+    // 252-R1：低价值作废不带原因 → 400、状态不变、无复核单；带原因与照片视频 → 冻结待复核，原因落存酒行并进成功审计元数据。
     @Test
     void lowValueCancelRequiresReasonPersistsItAndAuditsIt() throws Exception {
         String bottle = insertBottle(lowItem, "stored");
@@ -121,9 +121,9 @@ class SavedBottleCancelDisputeJdbcIntegrationTests {
         assertThat(statusOf(bottle)).isEqualTo("stored");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_high_value_reviews WHERE subject_id=?", Long.class, bottle)).isZero();
 
-        call(clerk, bottle + "/cancel", body("b62sd-cancel-" + s, "酒瓶破损"))
+        call(clerk, bottle + "/cancel", withEvidence(body("b62sd-cancel-" + s, "酒瓶破损")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("cancelled"));
+                .andExpect(jsonPath("$.data.status").value("disputed_frozen"));
         assertThat(jdbc.queryForObject("SELECT cancel_reason FROM saved_bottles WHERE id=?", String.class, bottle)).isEqualTo("酒瓶破损");
         assertThat(auditReason("bar.saved_bottle.cancelled", bottle)).isEqualTo("酒瓶破损");
     }
@@ -157,7 +157,7 @@ class SavedBottleCancelDisputeJdbcIntegrationTests {
         call(clerk, bottle + "/cancel", body("b71-269-cancel-noevidence-" + s, "交还时瓶身碎裂"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("HIGH_VALUE_EVIDENCE_REQUIRED"))
-                .andExpect(jsonPath("$.message").value("照片附件不能为空：高价值动作需照片+视频双证据"));
+                .andExpect(jsonPath("$.message").value("照片附件不能为空：须照片+视频双证据"));
         assertThat(statusOf(bottle)).isEqualTo("stored");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_high_value_reviews WHERE subject_id=?", Long.class, bottle)).isZero();
     }
@@ -227,7 +227,7 @@ class SavedBottleCancelDisputeJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT remaining_quantity FROM saved_bottles WHERE id=?", Integer.class, bottle)).isEqualTo(1);
     }
 
-    // 254-R6：争议成立转作废须门店主管码——店员 403、状态不变；门店主管低价值作废 → cancelled，原因落库。
+    // 254-R6：争议成立转作废须门店主管码——店员 403、状态不变；门店主管带照片视频提交低价值作废，由另一名主管批准 → cancelled，原因落库。
     @Test
     void disputedBottleCancelNeedsStoreSupervisor() throws Exception {
         String bottle = insertBottle(lowItem, "stored");
@@ -238,9 +238,11 @@ class SavedBottleCancelDisputeJdbcIntegrationTests {
                 .andExpect(status().isForbidden());
         assertThat(statusOf(bottle)).isEqualTo("disputed");
 
-        call(supervisor, bottle + "/cancel", body("b62sd-cancel-sup-" + s, "核实标签确被改动，争议成立"))
+        call(supervisor, bottle + "/cancel", withEvidence(body("b62sd-cancel-sup-" + s, "核实标签确被改动，争议成立")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("cancelled"));
+                .andExpect(jsonPath("$.data.status").value("disputed_frozen"));
+        decide(supervisor2, bottle, "b62sd-cancel-sup2-" + s, "approved").andExpect(status().isOk());
+        assertThat(statusOf(bottle)).isEqualTo("cancelled");
         assertThat(jdbc.queryForObject("SELECT cancel_reason FROM saved_bottles WHERE id=?", String.class, bottle))
                 .isEqualTo("核实标签确被改动，争议成立");
     }
@@ -302,18 +304,43 @@ class SavedBottleCancelDisputeJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.status").value("stored"));
     }
 
+    // 第 1217 条、361-R1「驳回即作废不生效，之后可以重新办理」：驳回后换新编号重提，同一瓶建出第二张待复核单。
+    @Test
+    void rejectedVoidCanBeSubmittedAgain() throws Exception {
+        String bottle = insertBottle(lowItem, "stored");
+        call(clerk, bottle + "/cancel", withEvidence(body("b214-void-first-" + s, "酒瓶破损")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("disputed_frozen"));
+        reject(supervisor, bottle, "b214-void-reject-" + s).andExpect(status().isOk());
+        assertThat(statusOf(bottle)).isEqualTo("stored");
+
+        call(clerk, bottle + "/cancel", withEvidence(body("b214-void-again-" + s, "酒瓶破损，补拍了瓶底")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("disputed_frozen"));
+        assertThat(jdbc.queryForList("SELECT review_status FROM inventory_high_value_reviews WHERE subject_id=? ORDER BY review_status",
+                String.class, bottle)).containsExactly("pending", "rejected");
+    }
+
     private ResultActions reject(RequestPostProcessor who, String bottle, String key) throws Exception {
-        String review = jdbc.queryForObject("SELECT id FROM inventory_high_value_reviews WHERE subject_id=?", String.class, bottle);
+        return decide(who, bottle, key, "rejected");
+    }
+
+    private ResultActions decide(RequestPostProcessor who, String bottle, String key, String outcome) throws Exception {
+        String review = jdbc.queryForObject("SELECT id FROM inventory_high_value_reviews WHERE subject_id=? AND review_status='pending'", String.class, bottle);
         Map<String, Object> decision = new LinkedHashMap<>();
         decision.put("idempotency_key", key);
-        decision.put("decision", "rejected");
-        decision.put("reason", "视频看不清破损");
+        decision.put("decision", outcome);
+        decision.put("reason", "approved".equals(outcome) ? "照片视频核对无误" : "视频看不清破损");
         return mockMvc.perform(post("/api/v1/inventory/high-value-reviews/" + review + "/review").with(who)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(decision)));
     }
 
     private String voidPriorStatusOf(String bottle) {
         return jdbc.queryForObject("SELECT void_prior_status FROM saved_bottles WHERE id=?", String.class, bottle);
+    }
+
+    private Map<String, Object> withEvidence(Map<String, Object> cancel) throws Exception {
+        cancel.put("photo_attachment_ids", List.of(uploadViaHttp("broken.jpg", "image/jpeg", "photo")));
+        cancel.put("video_attachment_ids", List.of(uploadViaHttp("broken.mp4", "video/mp4", "video")));
+        return cancel;
     }
 
     private Map<String, Object> body(String key, String reason) {

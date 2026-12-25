@@ -13,12 +13,12 @@ import org.springframework.stereotype.Service;
  * （限库房主管及以上岗位）。退酒、报损、盘点差异、存酒作废等需主管复核或先审后行的场景一律以此判定；
  * <b>阈值未配置时一律按高价值处理、拦下走审批，不得静默放行。</b></blockquote>
  *
- * <p>四个调用点全部收口到 {@link #decide}：
+ * <p>调用点全部收口到 {@link #decide}：
  * <ul>
  *   <li>退酒（已出品）—— {@code BarOrderService.voidOrderItem}，高价值 ⇒ 先审后行 + 双证据；</li>
- *   <li>报损 / 盘点差异 —— {@code InventoryStockMovementService.createStockAdjustment}，高价值 ⇒ 建复核单不扣减；</li>
- *   <li>存酒作废 —— {@code InventoryService.cancelSavedBottle}，高价值 ⇒ 建复核单 + 置 disputed_frozen。</li>
+ *   <li>报损 / 盘点差异 —— {@code InventoryStockMovementService.createStockAdjustment}，高价值 ⇒ 建复核单不扣减。</li>
  * </ul>
+ * 存酒作废不看这里：全部要照片视频并经主管复核（第 1217 条，BSM:1197「全部存酒作废（不分价值高低）」）。
  *
  * <p><b>三条 fail-closed 分支（都不静默放行）</b>：
  * <ol>

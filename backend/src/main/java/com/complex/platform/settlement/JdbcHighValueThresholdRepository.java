@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
  * <p><b>与其它配置 finder 的唯一不同：缺配置返回 null 而不是抛错。</b>
  * 业务口径（业务HTML 2026-07-28）是「阈值未配置一律按高价值处理、拦下走审批，不得静默放行」——
  * 判定侧收到 null 就把这单当高价值拦下，主管仍可逐单放行，运营补配置后自动恢复分流；
- * 若在这里 fail-loud 抛错，退酒/报损/存酒作废入口会整个不可用，反而比「拦下」更糟。
+ * 若在这里 fail-loud 抛错，退酒/报损入口会整个不可用，反而比「拦下」更糟。
  * 注意这**不是**静默回落硬编码——回落 5000 元才是要根除的东西，返回 null 走的是从严那一侧。
  */
 // ponytail: 单读取面仓储，无额外抽象；与 JdbcCommissionPointsConfigRepository 分开是因为 payload/生命周期各自独立。

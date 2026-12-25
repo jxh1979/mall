@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -14,9 +14,12 @@ import com.complex.platform.dealer.dto.*;
 import com.complex.platform.evidence.EvidenceEventService;
 import com.complex.platform.inventory.PurchaseContractTerms;
 import com.complex.platform.support.WebLoginFixture;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +27,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -42,6 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第 793 条（BSM:1242「确认有质量问题的隔离禁售，后续一律退回供应商处理（不得转为普通报损，也不得回流可售库存）」）：
  * 采购入库 → 经销出库 → 客户退货验收为质量问题 → 隔离 → 按原采购退回供应商并调应付。
+ * 第 1236 条（BSM:1162、BSM:1775）：不论从哪里退，退供应商都只有「实际出库成本与确认退货金额的差额」进销货成本。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -335,8 +341,119 @@ class DealerQualityReturnToSupplierProdHttpTests {
         assertThat(jdbc.queryForObject("SELECT confirmed_amount_cent FROM purchase_returns WHERE id=?", Integer.class, ret)).isEqualTo(600);
     }
 
+    // ── 第 1236 条：退供应商只有差额进销货成本 ──
+
+    /** 库存页成本小卡：退供在当下交接，期间取前两天到后一天。 */
+    private JsonNode costCard(RequestPostProcessor who) throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        return json.readTree(mvc.perform(get(INVENTORY + "cost-summary").param("period_start", today.minusDays(2).toString())
+                .param("period_end", today.plusDays(1).toString()).with(who)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).path("data");
+    }
+
+    private long cost() throws Exception {
+        return costCard(buyer).path("outbound_total_cost_cent").asLong();
+    }
+
+    /** 按 unitPrice 退回 quantity 件，两道都批、实际交接完，返回退供号。 */
+    private String returned(String receipt, int quantity, long unitPrice, String lot) throws Exception {
+        String ret = approvedReturn(receipt, quantity, lot, unitPrice);
+        handOver(ret).andExpect(status().isOk());
+        return ret;
+    }
+
+    /** 酒吧自采按原价退回：货款全额退回，成本小卡与公司利润里都不留这笔货款。 */
+    @Test
+    void barPurchaseReturnedAtItsPriceLeavesNoCostInTheCardOrTheCompanyProfit() throws Exception {
+        String bar = "bar_" + suffix, company = "be_bar_" + suffix;
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'酒吧经营公司','management_company','active',now(),now())", company);
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,business_entity_id,project_id,status,created_at,updated_at)"
+                + " VALUES(?,'自采酒吧','bar',?,?,'active',now(),now())", bar, company, project);
+        jdbc.update("UPDATE merchants SET cooperation_form='lease' WHERE id=?", bar);
+        jdbc.update("UPDATE warehouses SET merchant_id=? WHERE id=?", bar, warehouse);
+        ordered("credit_term", bar, 100);
+        returned(receive(100, 200), 10, 200, null);
+        assertThat(cost()).isZero();
+        YearMonth now = YearMonth.now(ZoneId.of("Asia/Shanghai"));
+        for (YearMonth month : List.of(now.minusMonths(1), now)) {
+            jdbc.update("INSERT INTO settlement_bills(id,project_id,period_start,period_end,status) VALUES(?,?,?,?,'confirmed')",
+                    "sb_" + month + "_" + suffix, project, month.atDay(1), month.atEndOfMonth());
+        }
+        var accountant = login.staff("accountant_" + suffix, "staff", project, null, "finance.entity_tax.view");
+        var profit = json.readTree(mvc.perform(get("/api/v1/finance/entity-taxes/profits").param("business_entity_id", company)
+                .param("start_month", now.minusMonths(1).toString()).param("end_month", now.toString()).with(accountant)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).path("data");
+        assertThat(profit.path("basis").asText()).isEqualTo("dividend");
+        for (var line : profit.path("cost_items")) {
+            assertThat(line.path("cost_type").asText()).as("销货成本为 0 不列").isNotEqualTo("cost_inventory");
+        }
+    }
+
+    @Test
+    void returnBelowTheBookCostChargesOnlyTheShortfall() throws Exception {
+        returned(purchased("credit_term"), 10, 150, null);
+        var card = costCard(buyer);
+        assertThat(card.path("outbound_total_cost_cent").asLong()).isEqualTo(500);
+        assertThat(card.path("outbound_movement_count").asInt()).isOne();
+        assertThat(card.path("no_cost_basis_count").asInt()).isZero();
+    }
+
+    /** 10 瓶进价 90 元、10 瓶进价 110 元，按 90 元退 10 瓶：手上 10 瓶账面 1000 元，差的 100 元当天计成本。 */
+    @Test
+    void returnAtTheOriginalPriceChargesTheGapToTheAverageCost() throws Exception {
+        ordered("credit_term", null, 20);
+        String cheaper = receive(10, 9_000);
+        receive(10, 11_000);
+        returned(cheaper, 10, 9_000, null);
+        assertThat(cost()).isEqualTo(10_000);
+    }
+
+    @Test
+    void returnTakenFromTwoShelvesChargesTheDifferenceOnce() throws Exception {
+        String receipt = purchased("credit_term"), other = "loc_b_" + suffix;
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", other, warehouse);
+        send(login.staff("mover_" + suffix, "platform_admin", null, null, "inventory.stock.move"), "stock-movements/transfer",
+                Map.of("from_location_id", shelf, "to_location_id", other, "items", List.of(Map.of("item_id", item, "quantity", 96)))).andExpect(status().isOk());
+        returned(receipt, 10, 150, null);
+        var card = costCard(buyer);
+        assertThat(card.path("outbound_movement_count").asInt()).isEqualTo(2);
+        assertThat(card.path("outbound_total_cost_cent").asLong()).isEqualTo(500);
+    }
+
+    /** 寄售没卖出就退回：没付过货款，也不退款，不能当成亏了整笔货款。 */
+    @Test
+    void unsoldConsignmentReturnedForNothingCostsNothing() throws Exception {
+        String ret = returned(purchased("consignment"), 10, 0, null);
+        assertThat(cost()).isZero();
+        assertThat(jdbc.queryForObject("SELECT cost_difference_cent FROM purchase_returns WHERE id=?", Long.class, ret)).isZero();
+    }
+
+    /** 卖出 10 箱成本 2000 分，客户退回的 3 箱再按原价退供应商，不再多计一份。 */
+    @Test
+    void qualityReturnSentBackAtItsPriceKeepsOnlyTheSalesCost() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5);
+        returned(receipt, 3, 200, lot);
+        assertThat(cost()).isEqualTo(2_000);
+    }
+
+    /** 财务复核把应付冲到 0 或只冲一部分，成本都停在交接那天算好的数。 */
+    @ParameterizedTest
+    @CsvSource({"100,250,-5000", "10,150,500"})
+    void financeReviewDoesNotMoveTheCost(int quantity, long unitPrice, long expected) throws Exception {
+        String ret = returned(purchased("credit_term"), quantity, unitPrice, null);
+        assertThat(cost()).isEqualTo(expected);
+        send(finance, "purchase-returns/" + ret + "/finance-review", Map.of("reason", "核对退货单价", "supplier_refund_due_date", "2099-01-01",
+                "evidence_attachment_ids", proof("purchase_return", ret))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT payable_id FROM purchase_receipts WHERE purchase_id=?", String.class, purchase) == null).isEqualTo(quantity == 100);
+        assertThat(cost()).isEqualTo(expected);
+    }
+
     private String approvedReturn(String receipt, int quantity, String lot) throws Exception {
-        var asked = propose(receipt, quantity, lot, null).andExpect(status().isOk()).andReturn();
+        return approvedReturn(receipt, quantity, lot, 200);
+    }
+
+    private String approvedReturn(String receipt, int quantity, String lot, long unitPrice) throws Exception {
+        var asked = propose(receipt, quantity, lot, null, unitPrice).andExpect(status().isOk()).andReturn();
         decide(finance, at(asked, "review_id"), "approved");
         decide(manager, at(asked, "review_id"), "approved");
         return at(asked, "id");
@@ -372,19 +489,29 @@ class DealerQualityReturnToSupplierProdHttpTests {
 
     /** 已批准并下单的平台采购 100 箱、单价 2 元，经接口全数合格收货，返回入库单号。 */
     private String purchased(String method) throws Exception {
+        ordered(method, null, 100);
+        return receive(100, 200);
+    }
+
+    /** 已批准并下单的采购；merchant 为空是平台采购，否则是该商户自采。 */
+    private void ordered(String method, String merchant, int quantity) throws Exception {
         boolean consignment = "consignment".equals(method);
         String terms = json.writeValueAsString(new PurchaseContractTerms(entity, method, "accepted_actual_unit_price", Map.of(),
                 consignment ? "confirmed_sale" : "each_receipt", 30, null, LocalDate.parse("2026-09-01"), null, consignment ? "已核验的经销出清单" : null, null));
-        jdbc.update("INSERT INTO supply_contracts(id,contract_no,supplier_id,project_id,contract_mode,valid_from,valid_to,purchasable_scope,approval_status,settlement_terms)"
-                + " VALUES(?,?,?,?,'platform_purchase_distribution',current_date-1,current_date+365,jsonb_build_array(?::text),'approved',?::jsonb)",
-                "sc_" + suffix, "SC-" + suffix, supplier, project, item, terms);
-        jdbc.update("INSERT INTO inventory_purchase_requests(id,request_no,supplier_id,item_id,quantity,status,project_id,supply_contract_id,contract_snapshot,ordered_at,requested_by,created_at,updated_at)"
-                + " VALUES(?,?,?,?,100,'ordered',?,?,jsonb_build_object('terms',?::jsonb),'2026-09-30T02:00:00Z',?,now(),now())",
-                purchase, "PR-" + suffix, supplier, item, project, "sc_" + suffix, terms, buyerId);
+        jdbc.update("INSERT INTO supply_contracts(id,contract_no,supplier_id,project_id,merchant_id,contract_mode,valid_from,valid_to,purchasable_scope,approval_status,settlement_terms)"
+                + " VALUES(?,?,?,?,?,?,current_date-1,current_date+365,jsonb_build_array(?::text),'approved',?::jsonb)",
+                "sc_" + suffix, "SC-" + suffix, supplier, project, merchant, merchant == null ? "platform_purchase_distribution" : "merchant_self_purchase", item, terms);
+        jdbc.update("INSERT INTO inventory_purchase_requests(id,request_no,supplier_id,item_id,quantity,status,project_id,merchant_id,supply_contract_id,contract_snapshot,ordered_at,requested_by,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,'ordered',?,?,?,jsonb_build_object('terms',?::jsonb),'2026-09-30T02:00:00Z',?,now(),now())",
+                purchase, "PR-" + suffix, supplier, item, quantity, project, merchant, "sc_" + suffix, terms, buyerId);
+    }
+
+    /** 全数合格收货一批，返回入库单号。 */
+    private String receive(int quantity, long unitCost) throws Exception {
         send(buyer, "purchase-requests/" + purchase + "/receive", Map.of("location_id", shelf, "warehouse_id", warehouse, "note", "全数合格",
-                "unit_cost_cent", 200, "arrived_quantity", 100, "accepted_quantity", 100, "rejected_quantity", 0, "received_at", "2026-10-01T02:00:00Z",
+                "unit_cost_cent", unitCost, "arrived_quantity", quantity, "accepted_quantity", quantity, "rejected_quantity", 0, "received_at", "2026-10-01T02:00:00Z",
                 "evidence_attachment_ids", proof("inventory_purchase_request", purchase))).andExpect(status().isOk());
-        return jdbc.queryForObject("SELECT id FROM purchase_receipts WHERE purchase_id=?", String.class, purchase);
+        return jdbc.queryForObject("SELECT id FROM purchase_receipts WHERE purchase_id=? AND unit_cost_cent=?", String.class, purchase, unitCost);
     }
 
     /** 经销售出 sold 箱并签收，客户退回 bad 箱，验收全部为质量问题；返回隔离批次。 */
@@ -428,9 +555,14 @@ class DealerQualityReturnToSupplierProdHttpTests {
     }
 
     private ResultActions propose(String receipt, int quantity, String lot, String sale) throws Exception {
-        var body = new LinkedHashMap<String, Object>(Map.of("receipt_id", receipt, "quantity", quantity, "return_unit_price_cent", 200,
+        return propose(receipt, quantity, lot, sale, 200);
+    }
+
+    private ResultActions propose(String receipt, int quantity, String lot, String sale, long unitPrice) throws Exception {
+        var body = new LinkedHashMap<String, Object>(Map.of("receipt_id", receipt, "quantity", quantity, "return_unit_price_cent", unitPrice,
                 "responsibility_terms", "质量问题由供应商承担", "reason", "客户退回漏液", "final_approver_id", managerId, "parallel_lines", financeLine(),
-                "evidence_attachment_ids", proof("inventory_purchase_request", purchase), "quarantine_lot_id", lot));
+                "evidence_attachment_ids", proof("inventory_purchase_request", purchase)));
+        body.put("quarantine_lot_id", lot);
         body.put("consignment_sale_id", sale);
         return send(buyer, "purchase-requests/" + purchase + "/returns", body);
     }
