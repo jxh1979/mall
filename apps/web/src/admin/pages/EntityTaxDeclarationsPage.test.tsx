@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -321,8 +321,8 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
 
   // 第十八批 BU 段 374-R4（ENUM:201「每个主体 × 每类收入 × 每种税（增值税/文化事业建设费/附加税）后台各自配」；BSM:1760「税率、税目、发票对象和红冲流程
   // 由系统按有效规则配置」）：派驻提成与酒吧报酬拨付进开票清单后，税率版本的收入类型可选「人员报酬拨付」。
-  // 第 1110、1118 条（BSM:1246、863）：经销货款、放弃的储值卡余额也各配各的税率。
-  it("税率版本的收入类型可选人员报酬拨付、经销货款、放弃的储值卡余额", async () => {
+  // 第 1110、1118、1199 条（BSM:1246、863；ENUM:199）：经销货款、放弃的储值卡余额、物业费也各配各的税率。
+  it("税率版本的收入类型可选人员报酬拨付、物业费、经销货款、放弃的储值卡余额", async () => {
     renderPage();
     await waitFor(() => expect(screen.queryByTestId("entity-tax-tab-rates")).not.toBeNull());
     await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
@@ -331,6 +331,7 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     fireEvent.click(screen.getByTestId("entity-tax-rate-open"));
     await waitFor(() => expect(screen.getByTestId("entity-tax-rate-income").textContent).toContain("人员报酬拨付"));
     expect(screen.getByTestId("entity-tax-rate-income").textContent).toContain("经销货款放弃的储值卡余额");
+    expect(screen.getByTestId("entity-tax-rate-income").textContent).toContain("停车费物业费");
   });
 
   // 第十八批 AR 段第 233 条 233-R5（BSM:1760「税费金额分三个阶段分别保存、互不覆盖」「申报金额高于系统计算金额的生成补提调整单、低于的生成冲回调整单。
@@ -513,6 +514,26 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
       + "门票追溯调整（支付通路费，通票分账，所属 2026 年 10 月））");
     expect(table).toContain("成本：工资单税前应发1,000.00");
     expect(table).not.toContain("null");
+  });
+
+  // 1199-R1、1200-R1（ENUM:199、86）：物业费收入与用掉的通用卡赠送金成本显示中文名。
+  it("主体收入成本利润显示物业费与通用卡赠送金成本", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/finance/entity-taxes/profits")
+      ? Promise.resolve(text({ revenue_cent: 300000, revenue_items: [{ income_type: "property_fee", amount_cent: 300000 }],
+        cost_cent: 10000, cost_items: [{ cost_type: "card_bonus", amount_cent: 10000 }], profit_cent: 290000, basis: "platform" }))
+      : base(input, init));
+    fireEvent.click(screen.getByTestId("entity-tax-tab-profits"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-entity").textContent).toContain("甲酒吧公司"));
+    fireEvent.change(screen.getByTestId("entity-tax-profit-entity"), { target: { value: "be_1" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-start"), { target: { value: "2026-12" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-end"), { target: { value: "2026-12" } });
+
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-table").textContent).toContain("收入：物业费3,000.00"));
+    expect(screen.getByTestId("entity-tax-profit-table").textContent).toContain("成本：通用卡赠送金成本100.00");
   });
 
   // 第十八批 DU 段第 517 条（JDU-06：附一类比追-61「单列一行写来自哪几个月」；规矩 19）：酒吧经营主体跨月退票的门票综合服务费调整在利润页单列一项，

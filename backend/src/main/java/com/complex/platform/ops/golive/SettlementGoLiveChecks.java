@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.dividend.DividendRepository;
@@ -54,7 +54,7 @@ class SettlementGoLiveChecks implements GoLiveChecks {
     /**
      * 本综合体各在用公司会有的收入类型 × 税种，没有已生效税率版本的（absent），和会用到的那一版有这笔费用、却没填上下限的
      * （取版本同 JdbcSettlementInvoiceRepository.findTaxRateVersion：主体特例先于平台默认，再取生效日最近的）。
-     * 收入类型照 EntityIncomeService 归集：收入归属配置、城市项目公司的停车费、放弃的储值卡余额与餐饮零售通票份额、有在册经销合同的销售公司、酒吧与游乐
+     * 收入类型照 EntityIncomeService 归集：收入归属配置、城市项目公司的停车费、物业费、放弃的储值卡余额与餐饮零售通票份额、有在册经销合同的销售公司、酒吧与游乐
      * 商户的经营主体；企业所得税每家公司都要。
      * 另加只开票、不进收入汇总的两类：有酒吧时娱乐平台公司（通票收入归属主体）的人员报酬拨付，全国积分参数里收款公司的积分发行费。
      */
@@ -70,7 +70,7 @@ class SettlementGoLiveChecks implements GoLiveChecks {
             incomes AS (SELECT s.management_entity_id AS company, i.income FROM streams s JOIN (VALUES ('all_pass_ticket', 'ticket'), ('ticket_service_fee', 'ticket'),
                           ('pass_gift_cost', 'ticket'), ('amusement_ticket', 'game'), ('performance_ticket', 'show'), ('venue_rent', 'rent'),
                           ('supply_goods', 'goods')) i(stream, income) ON i.stream = s.revenue_stream WHERE s.beneficiary_kind = 'entity'
-                  UNION SELECT id, i.income FROM companies, (VALUES ('parking'), ('card_waiver')) i(income) WHERE entity_role = 'project_company'
+                  UNION SELECT id, i.income FROM companies, (VALUES ('parking'), ('property_fee'), ('card_waiver')) i(income) WHERE entity_role = 'project_company'
                   UNION SELECT sales_entity_id, 'dealer_goods' FROM dealer_contracts WHERE status = 'active'
                   UNION SELECT c.id, s.merchant_type FROM companies c CROSS JOIN shops s WHERE c.entity_role = 'project_company' AND s.merchant_type IN ('catering', 'retail')
                   UNION SELECT s.owner, i.income FROM shops s JOIN (VALUES ('bar', 'ticket'), ('bar', 'spv_service'), ('bar', 'nonstd_service'), ('bar', 'catering'),
@@ -90,7 +90,7 @@ class SettlementGoLiveChecks implements GoLiveChecks {
                    ORDER BY (c.business_entity_id IS NOT NULL) DESC, c.effective_from DESC NULLS LAST LIMIT 1) r ON TRUE
              WHERE r.id IS NULL OR r.applicable AND r.min_rate_bps IS NULL
              ORDER BY n.entity_name, n.id, r.id IS NOT NULL,
-                   array_position(ARRAY['ticket', 'spv_service', 'nonstd_service', 'catering', 'retail', 'game', 'show', 'rent', 'parking', 'card_waiver', 'goods',
+                   array_position(ARRAY['ticket', 'spv_service', 'nonstd_service', 'catering', 'retail', 'game', 'show', 'rent', 'parking', 'property_fee', 'card_waiver', 'goods',
                           'dealer_goods', 'staff_remuneration', 'points_issuance', 'all'], n.income),
                    array_position(ARRAY['vat', 'cultural_fee', 'surcharge', 'corporate_income'], n.tax)
             """;

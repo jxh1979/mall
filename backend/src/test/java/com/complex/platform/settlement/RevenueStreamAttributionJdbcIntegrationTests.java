@@ -1,5 +1,5 @@
 package com.complex.platform.settlement;
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -102,6 +102,36 @@ class RevenueStreamAttributionJdbcIntegrationTests {
 
         List<RevenueStreamAttributionRecord> all = attributionRepository.list();
         assertThat(all).extracting(RevenueStreamAttributionRecord::revenueStream).contains("all_pass_ticket");
+    }
+
+    /** 1202-R1（PGM:498「不追溯改变历史」）：换过公司的取那一刻在用的；那时只有平台默认的取默认；那时还没有任何归属的取现行；草案不算。 */
+    @Test
+    void resolvesTheCompanyInForceAtThatMoment() {
+        row("rent1", PROJECT, "venue_rent", ENT_DEFAULT, "2025-01-01T00:00:00Z", false);
+        jdbcTemplate.update("UPDATE revenue_stream_attribution SET status = 'inactive', updated_at = TIMESTAMPTZ '2025-12-05 12:00:00Z' WHERE id = 'rsa_it_rent1'");
+        row("rent2", PROJECT, "venue_rent", ENT_PROJECT, "2025-12-05T12:00:00Z", false);
+        assertThat(companyAt(PROJECT, "venue_rent", "2025-11-30T23:59:59Z")).as("换公司前").isEqualTo(ENT_DEFAULT);
+        assertThat(companyAt(PROJECT, "venue_rent", "2025-12-05T11:59:00Z")).isEqualTo(ENT_DEFAULT);
+        assertThat(companyAt(PROJECT, "venue_rent", "2025-12-05T12:00:00Z")).as("换的那一刻起").isEqualTo(ENT_PROJECT);
+        assertThat(companyAt(PROJECT, "venue_rent", "2024-12-31T00:00:00Z")).as("那时还没有任何归属，取现行").isEqualTo(ENT_PROJECT);
+
+        row("goods1", null, "supply_goods", ENT_DEFAULT, "2025-01-01T00:00:00Z", false);
+        row("goods2", PROJECT, "supply_goods", ENT_PROJECT, "2025-12-05T12:00:00Z", false);
+        assertThat(companyAt(PROJECT, "supply_goods", "2025-11-30T00:00:00Z")).as("那时只有平台默认").isEqualTo(ENT_DEFAULT);
+        assertThat(companyAt(PROJECT, "supply_goods", "2025-12-31T00:00:00Z")).as("本综合体的先于平台默认").isEqualTo(ENT_PROJECT);
+
+        row("draft", "proj_rsa_it_draft", "venue_rent", ENT_PROJECT, "2025-01-01T00:00:00Z", true);
+        assertThat(companyAt("proj_rsa_it_draft", "venue_rent", "2025-12-31T00:00:00Z")).as("只有草案").isNull();
+    }
+
+    private void row(String key, String project, String stream, String entity, String since, boolean draft) {
+        jdbcTemplate.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, is_draft,"
+                + " updated_by, updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', ?, 'tester', ?)", "rsa_it_" + key, project, stream, entity, draft,
+                java.sql.Timestamp.from(Instant.parse(since)));
+    }
+
+    private String companyAt(String project, String stream, String at) {
+        return attributionRepository.resolveManagementEntity(project, stream, Instant.parse(at));
     }
 
     @Test

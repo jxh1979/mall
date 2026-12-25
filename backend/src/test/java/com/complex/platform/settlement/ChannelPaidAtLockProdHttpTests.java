@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,7 +138,7 @@ class ChannelPaidAtLockProdHttpTests {
                 + " VALUES (?, ?, 'management_company', 'active', now(), now()), (?, ?, 'management_company', 'active', now(), now())",
                 platformCo, "娱乐平台公司" + s, barCo, "渠道晚到酒吧经营公司" + s);
         jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
-                + " updated_at) VALUES (?, ?, 'ticket_service_fee', ?, 'entity', 'active', 'tester', now())", "rsa_cpl_" + s, project, platformCo);
+                + " updated_at) VALUES (?, ?, 'ticket_service_fee', ?, 'entity', 'active', 'tester', DATE '2013-01-01')", "rsa_cpl_" + s, project, platformCo);
         // 单店门票：每张 500.00 元、一次入场，已发布、有已批准的销售合同。
         jdbc.update("""
                 INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, weekday_price_cent, weekend_price_cent, holiday_price_cent,

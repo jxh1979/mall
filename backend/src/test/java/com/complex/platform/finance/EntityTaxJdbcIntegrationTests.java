@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -326,6 +326,27 @@ class EntityTaxJdbcIntegrationTests {
         rate("etd-sr-" + s, entity, "staff_remuneration", "vat", true, 600, "2026-03-01").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.income_type").value("staff_remuneration"))
                 .andExpect(jsonPath("$.data.status").value("pending_review"));
+    }
+
+    /** 1199-R1（ENUM:201「每个主体 × 每类收入 × 每种税」）：物业费单独一类，没配税率时申报被拦、写明缺哪一项，配好 6% 后按收到的 1060 元计税。 */
+    @Test
+    void propertyFeeNeedsItsOwnRateBeforeDeclaring() throws Exception {
+        jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive' WHERE income_type = 'property_fee'");
+        rate("etd-pf-" + s, entity, "property_fee", "vat", true, 600, "2026-03-01").andExpect(status().isOk());
+        String city = newEntity("pfc", "project_company", "城市项目公司");
+        jdbc.update("INSERT INTO business_entity_projects (business_entity_id, project_id) VALUES (?, ?)", city, project);
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, DATE '2031-05-01', DATE '2031-05-31',"
+                + " 'confirmed')", "sb_etd_pf_" + s, "etd_prjpf_" + s);
+        paid(arAp("receivable", "etd_mpf_" + s, "property_fee", 106_000, "2031-05-05"), 106_000, "2031-05-10 14:00:00+08");
+
+        assertThat(declareFor(city, "etd-pf1-" + s, "vat", "2031-05", "2031-05", 0).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("ENTITY_TAX_RATE_NOT_CONFIGURED")).andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("2031-05 物业费 增值税");
+        taxRate(city, "property_fee", "vat", 600);
+        declareFor(city, "etd-pf2-" + s, "vat", "2031-05", "2031-05", 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.calculation_basis[0].income_type").value("property_fee"))
+                .andExpect(jsonPath("$.data.calculation_basis[0].income_cent").value(106_000))
+                .andExpect(jsonPath("$.data.system_calculated_amount_cent").value(6_000));
     }
 
     /** 第 1110 条（ENUM:201「每个主体 × 每类收入 × 每种税」）：经销货款单独一类，没配税率时申报被拦、写明缺哪一项，配好 13% 后按到账 10000 元计税。 */

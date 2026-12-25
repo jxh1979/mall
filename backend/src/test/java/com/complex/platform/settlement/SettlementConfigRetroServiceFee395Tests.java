@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -82,6 +82,7 @@ class SettlementConfigRetroServiceFee395Tests {
     @Autowired private MerchantSettlementStatementNoticeJob notice;
     @Autowired private EntityIncomeService incomes;
     @Autowired private EntityProfitService profits;
+    @Autowired private LedgerInvoiceService ledgerInvoices;
     @Autowired private com.complex.platform.dividend.DividendRepository dividends;
 
     private RouteFeeRetroFixture f;
@@ -800,7 +801,7 @@ class SettlementConfigRetroServiceFee395Tests {
         String platformCo = entity("pf", "娱乐平台公司");
         String barCo = entity("bc", "蓝调酒吧经营公司");
         jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
-                + " updated_at) VALUES (?, ?, 'ticket_service_fee', ?, 'entity', 'active', 'tester', now())", "rsa_sv395_" + f.s, f.project, platformCo);
+                + " updated_at) VALUES (?, ?, 'ticket_service_fee', ?, 'entity', 'active', 'tester', DATE '2013-01-01')", "rsa_sv395_" + f.s, f.project, platformCo);
         jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", barCo, bar);
         List<String> t = sell(2, 100_000L, sold(10, 12));
         postMonth();
@@ -844,6 +845,31 @@ class SettlementConfigRetroServiceFee395Tests {
         assertThat(groupDue("sbf:")).isEqualTo(2_500L);
         assertThat(groupDue("sbfr:")).isEqualTo(1_500L);
         assertThat(overIssued()).containsExactlyInAnyOrder("sbf:|2500|2500", "sbfr:|1500|1500");
+    }
+
+    /** 1202-R2（PGM:498）：服务费 2014 年换了公司，补开的 2013-09 原单与 2014-02 才入账的追溯补收都由计费月那家公司开。 */
+    @Test
+    void lateInvoicesAreIssuedByTheCompanyOfTheBillingMonth() throws Exception {
+        String former = entity("pf", "原服务费公司");
+        String current = entity("pn", "新服务费公司");
+        jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
+                + " activated_at, updated_at) VALUES (?, ?, 'ticket_service_fee', ?, 'entity', 'inactive', 'tester', DATE '2013-01-01', DATE '2014-01-01'),"
+                + " (?, ?, 'ticket_service_fee', ?, 'entity', 'active', 'tester', DATE '2014-01-01', DATE '2014-01-01')", "rsa_sv395_o_" + f.s, f.project,
+                former, "rsa_sv395_n_" + f.s, f.project, current);
+        sell(2, 100_000L, sold(10, 12));
+        postMonth();
+        String original = only(items("receivable")).get("id").toString();
+        pay(original, 5_000L);
+        approved(switchTo(800, null, null, EFFECTIVE), FROM, null);
+        pay(items("receivable").stream().filter(r -> !original.equals(r.get("id"))).findFirst().orElseThrow().get("id").toString(), 3_000L);
+        jdbc.update("UPDATE single_bar_service_fee_adjustments SET accounting_period = '2014-02' WHERE month_id = ?", monthId());
+        for (var g : ledgerInvoices.groupsToInvoice()) {
+            if (f.project.equals(g.projectId())) {
+                ledgerInvoices.generate(g, "tester");
+            }
+        }
+        assertThat(jdbc.queryForList("SELECT ledger_source || ':' || amount_cent || ':' || subject_entity_id FROM settlement_invoice_items WHERE project_id = ?",
+                String.class, f.project)).containsExactlyInAnyOrder("single_bar_service_fee:5000:" + former, "single_bar_service_fee_retro:3000:" + former);
     }
 
     /** 往下追（14000 已开票，追到 7000）：sbf 组应开 7000、进已超开（超 7000，待红冲）；没有 sbfr 组。 */

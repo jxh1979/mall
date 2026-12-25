@@ -2,6 +2,7 @@ package com.complex.platform.merchantexpense;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.complex.platform.common.api.PageResponse;
 import java.time.Instant;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import java.sql.Connection;
 import java.sql.Savepoint;
+import java.sql.Timestamp;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -279,13 +281,120 @@ class MerchantExpenseJdbcIntegrationTests {
                  'merchant_open')
                 ON CONFLICT (id) DO NOTHING
                 """);
+        refund("lock", pay("arap_lock_energy"), 1_000L, "2026-07-20T04:00:00Z");
+        refund("open", pay("arap_open_energy"), 1_000L, "2026-07-20T04:00:00Z");
         repository.attachEnergyFees("2026-07", "usr_test", now);
         assertThat(repository.findById("mex_ae_arap_lock_energy")).isEmpty();   // 关账商户被 NOT EXISTS 跳过
         assertThat(repository.findById("mex_ae_arap_open_energy")).isPresent(); // 未关账商户正常挂接
+        assertThat(repository.findById("mex_rfd_lock")).as("关账月份退款也不挂").isEmpty();
+        assertThat(repository.findById("mex_rfd_open")).isPresent();
 
         // V302 部分索引存在。
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT to_regclass('ix_dividend_statements_lock')::text", String.class))
                 .isEqualTo("ix_dividend_statements_lock");
+    }
+
+    /** 第 1201 条（BSM:1761「跨月退款和调整在当期生成冲正」；BSM:1775）：11 月的六种费用在 12 月退成，各在 12 月冲各自的类别；11 月那行不动。 */
+    @Test
+    void refundsOfEachAttachedFeeReduceItsOwnTypeInTheMonthTheySucceed() {
+        String[][] fees = {{"energy_fee", "10000"}, {"property_fee", "20000"}, {"contract_property_fee", "5000"}, {"contract_rent", "200000"},
+                {"turnover_rent", "7000"}, {"parking_credit_cost", "3000"}, {"contract_parking_monthly", "9000"}};
+        for (String[] fee : fees) {
+            refund(fee[0], pay(receivable(fee[0])), Long.parseLong(fee[1]), "2025-12-20T04:00:00Z");
+        }
+
+        attachAll("2025-11");
+        attachAll("2025-12");
+        int again = attachAll("2025-12");
+
+        assertThat(rows("2025-12")).as("车位月租没挂过台账，不冲")
+                .extracting(MerchantExpenseEntryRecord::id, MerchantExpenseEntryRecord::expenseType, MerchantExpenseEntryRecord::source,
+                        MerchantExpenseEntryRecord::amountCent, MerchantExpenseEntryRecord::sourceRef)
+                .containsExactlyInAnyOrder(
+                        tuple("mex_rfd_energy_fee", "energy", "auto_energy", -10_000L, "energy_fee"),
+                        tuple("mex_rfd_property_fee", "property_fee", "auto_property", -20_000L, "property_fee"),
+                        tuple("mex_rfd_contract_property_fee", "property_fee", "auto_property", -5_000L, "contract_property_fee"),
+                        tuple("mex_rfd_contract_rent", "rent_allocation", "auto_rent", -200_000L, "contract_rent"),
+                        tuple("mex_rfd_turnover_rent", "rent_allocation", "auto_rent", -7_000L, "turnover_rent"),
+                        tuple("mex_rfd_parking_credit_cost", "other", "auto_parking", -3_000L, "parking_credit_cost"));
+        assertThat(repository.findById("mex_rfd_contract_rent").orElseThrow().note()).isEqualTo("应收单 MEXRF-contract_rent 退款冲减（所属 2025-11）");
+        assertThat(rows("2025-11")).allSatisfy(row -> assertThat(row.amountCent()).isEqualTo(1_000_000L));
+        assertThat(again).as("再挂一次不多行").isZero();
+    }
+
+    /** 办理中、失败的不冲，办成后再挂才冲；分两次退是两行；北京时间次月 1 日 05:00 还在上月最后一个营业日里（10:00 换日）。 */
+    @Test
+    void onlySucceededRefundsAreDeductedOneRowEachByBusinessMonth() {
+        String payment = pay(receivable("contract_rent"));
+        refund("first", payment, 50_000L, "2025-12-31T21:00:00Z");
+        refund("second", payment, 30_000L, null);
+        refund("before", payment, 1_000L, "2025-11-30T21:00:00Z");
+        refund("after", payment, 2_000L, "2026-01-01T02:00:00Z");
+
+        attachAll("2025-12");
+        assertThat(rows("2025-12")).extracting(MerchantExpenseEntryRecord::amountCent).containsExactly(-50_000L);
+
+        jdbcTemplate.update("UPDATE finance_refunds SET status = 'failed' WHERE id = 'second'");
+        attachAll("2025-12");
+        assertThat(rows("2025-12")).hasSize(1);
+
+        jdbcTemplate.update("UPDATE finance_refunds SET status = 'success', succeeded_at = TIMESTAMPTZ '2025-12-21 12:00:00+08' WHERE id = 'second'");
+        attachAll("2025-12");
+        assertThat(rows("2025-12")).extracting(MerchantExpenseEntryRecord::amountCent).containsExactlyInAnyOrder(-50_000L, -30_000L);
+    }
+
+    /** 退款冲减行没有应收全额可比，不进漂移清单；财务手工红冲过的，再自动挂接不重插。 */
+    @Test
+    void refundRowsAreNotDriftAndAreNotAttachedAgainAfterManualReversal() {
+        refund("drift", pay(receivable("contract_rent")), 200_000L, "2025-12-20T04:00:00Z");
+        attachAll("2025-12");
+        assertThat(rows("2025-12")).hasSize(1);
+        assertThat(repository.listAutoDrift("2025-12")).noneMatch(drift -> MERCHANT.equals(drift.merchantId()));
+
+        repository.insertEntry(new MerchantExpenseEntryRecord("mex_r_mex_rfd_drift", MERCHANT, "2025-12", "rent_allocation", 200_000L,
+                "manual", "mex_rfd_drift", "手工红冲退款冲减", "usr_test", Instant.parse("2025-12-31T00:00:00Z")));
+        attachAll("2025-12");
+        assertThat(rows("2025-12")).extracting(MerchantExpenseEntryRecord::amountCent).containsExactlyInAnyOrder(-200_000L, 200_000L);
+        assertThat(repository.listAutoDrift("2025-12")).noneMatch(drift -> MERCHANT.equals(drift.merchantId()));
+    }
+
+    private static final String MERCHANT = "merchant_refund_jdbc";
+
+    private int attachAll(String period) {
+        Instant now = Instant.parse("2026-01-05T00:00:00Z");
+        return repository.attachEnergyFees(period, "usr_test", now) + repository.attachPropertyFees(period, "usr_test", now)
+                + repository.attachContractPropertyFees(period, "usr_test", now) + repository.attachContractRent(period, "usr_test", now)
+                + repository.attachParkingCredit(period, "usr_test", now);
+    }
+
+    private List<MerchantExpenseEntryRecord> rows(String period) {
+        return repository.listEntries(MERCHANT, period, null, null, 1, 50, null).items();
+    }
+
+    /** 11 月一笔 10,000 元的费用应收，返回编号。 */
+    private String receivable(String sourceType) {
+        String id = "arap_mexrf_" + sourceType;
+        jdbcTemplate.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id) VALUES (?, ?, 'receivable', ?, ?, ?,"
+                + " 1000000, 0, 1000000, 'CNY', DATE '2025-12-05', '2025-11', 'pending_collection', now(), now(), ?)", id, "MEXRF-" + sourceType, MERCHANT,
+                sourceType, id, MERCHANT);
+        return id;
+    }
+
+    /** 整笔收清，返回收款编号。 */
+    private String pay(String item) {
+        jdbcTemplate.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'paid' WHERE id = ?", item);
+        jdbcTemplate.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at)"
+                + " SELECT 'pay_' || id, id, amount_cent, 'bank_transfer', TIMESTAMPTZ '2025-12-10 12:00:00+08', now() FROM ar_ap_items WHERE id = ?", item);
+        return "pay_" + item;
+    }
+
+    /** 原路退款；没有办成时刻的是办理中。 */
+    private void refund(String id, String payment, long cent, String succeededAt) {
+        jdbcTemplate.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, refund_channel, refund_direction, reason, status, source_type,"
+                + " requested_by, created_at, updated_at, succeeded_at) VALUES (?, ?, ?, 'bank_transfer', 'original', '多收退回', ?, 'ar_ap_payment', 'usr_req',"
+                + " now(), now(), ?)", id, payment, cent, succeededAt == null ? "processing" : "success",
+                succeededAt == null ? null : Timestamp.from(Instant.parse(succeededAt)));
     }
 }

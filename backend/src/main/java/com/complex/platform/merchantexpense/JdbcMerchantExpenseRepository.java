@@ -1,12 +1,13 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.staff.JdbcStaffRepository;
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.PageResponse;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -60,10 +61,12 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final JdbcStaffRepository staffRepository;
+    private final BusinessDayResolver businessDays;
 
-    JdbcMerchantExpenseRepository(NamedParameterJdbcTemplate jdbcTemplate, JdbcStaffRepository staffRepository) {
+    JdbcMerchantExpenseRepository(NamedParameterJdbcTemplate jdbcTemplate, JdbcStaffRepository staffRepository, BusinessDayResolver businessDays) {
         this.jdbcTemplate = jdbcTemplate;
         this.staffRepository = staffRepository;
+        this.businessDays = businessDays;
     }
 
     private static MapSqlParameterSource filterParams(
@@ -194,6 +197,28 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
     }
 
     /**
+     * 第 1201 条（BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」）：该月退成的费用退款每笔挂一行负数，冲原费用的类别；关账月份照样不挂。
+     * 月窗同公司收入那边的退款（EntityIncomeService.platform），按综合体营业日、不用酒吧自己的，两边才在同一个月对上。
+     */
+    private int attachRefunds(MapSqlParameterSource params, String expenseType, String source, String... feeSources) {
+        YearMonth month = YearMonth.parse((String) params.getValue("period"));
+        String project = businessDays.soleProject();
+        params.addValue("from", timestampWithTimeZone(businessDays.start(project, null, month.atDay(1))))
+                .addValue("to", timestampWithTimeZone(businessDays.end(project, null, month.atEndOfMonth())))
+                .addValue("expense_type", expenseType).addValue("source", source).addValue("fee_sources", List.of(feeSources));
+        return jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_rfd_' || r.id, i.merchant_id, :period, :expense_type, -r.refund_amount_cent, :source, r.id,
+                       '应收单 ' || i.item_no || ' 退款冲减（所属 ' || i.accounting_period || '）', :operator, :created_at
+                """ + FEE_REFUNDS + " AND i.source_type IN (:fee_sources)"
+                + lockNotExists("i.merchant_id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+    }
+
+    /**
      * 能耗费自动挂接：金额口径 = ar_ap_items.amount_cent（应收全额，非已收），
      * 行 id 由上游单据 id 派生（'mex_ae_' || id）+ (source, source_ref) 部分唯一索引，双重幂等。
      */
@@ -218,7 +243,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND i.merchant_id IS NOT NULL
                    AND i.amount_cent <> 0"""
                 + lockNotExists("i.merchant_id")
-                + "\n                ON CONFLICT (id) DO NOTHING", params);
+                + "\n                ON CONFLICT (id) DO NOTHING", params)
+                + attachRefunds(params, "energy", "auto_energy", "energy_fee");
     }
 
     /**
@@ -243,7 +269,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                  WHERE b.period = :period
                    AND b.amount_cent <> 0"""
                 + lockNotExists("b.merchant_id")
-                + "\n                ON CONFLICT (id) DO NOTHING", params);
+                + "\n                ON CONFLICT (id) DO NOTHING", params)
+                + attachRefunds(params, "property_fee", "auto_property", "property_fee");
     }
 
     /**
@@ -272,7 +299,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND i.merchant_id IS NOT NULL
                    AND i.amount_cent <> 0"""
                 + lockNotExists("i.merchant_id")
-                + "\n                ON CONFLICT (id) DO NOTHING", params);
+                + "\n                ON CONFLICT (id) DO NOTHING", params)
+                + attachRefunds(params, "property_fee", "auto_property", "contract_property_fee");
     }
 
     /**
@@ -308,7 +336,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND i.merchant_id IS NOT NULL
                    AND i.amount_cent <> 0"""
                 + lockNotExists("i.merchant_id")
-                + "\n                ON CONFLICT (id) DO NOTHING", params);
+                + "\n                ON CONFLICT (id) DO NOTHING", params)
+                + attachRefunds(params, "rent_allocation", "auto_rent", "contract_rent", "turnover_rent");
     }
 
     /**
@@ -336,7 +365,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND i.merchant_id IS NOT NULL
                    AND i.amount_cent <> 0"""
                 + lockNotExists("i.merchant_id")
-                + "\n                ON CONFLICT (id) DO NOTHING", params);
+                + "\n                ON CONFLICT (id) DO NOTHING", params)
+                + attachRefunds(params, "other", "auto_parking", "parking_credit_cost");
     }
 
     /**
@@ -567,7 +597,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
      * 不等则列入清单（处置 SOP：红字冲销旧行 + 手工录入修正额）。上游表按行 id 前缀区分
      * （mex_ap_=property_fee_bills，其余=ar_ap_items；ar_ap_items 应付按负额比，同 attachContractRent 的红字分录，155-R2）。
      * auto_payroll（210-R1）不比：工资单定格后不改，提成拨付与作废冲回各为独立单据。
-     * auto_route_fee（511-R1）不比：没有单张上游单据，重跑即按现状补差。
+     * auto_route_fee（511-R1）不比：没有单张上游单据，重跑即按现状补差。退款冲减行（第 1201 条）不比：来源单号是退款，不是应收。
      */
     @Override
     public List<MerchantExpenseDriftRecord> listAutoDrift(String period) {
@@ -585,6 +615,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                                       WHERE source = 'manual' AND source_ref IS NOT NULL
                                       GROUP BY source_ref) rv ON rv.source_ref = e.id
                          WHERE e.period = :period AND e.source NOT IN ('manual', 'auto_payroll', 'auto_route_fee')
+                           AND NOT starts_with(e.id, 'mex_rfd_')
                        ) base
                   LEFT JOIN ar_ap_items ar ON ar.id = base.source_ref
                   LEFT JOIN property_fee_bills pb ON pb.id = base.source_ref

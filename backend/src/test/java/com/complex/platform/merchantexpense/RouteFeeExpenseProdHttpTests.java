@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -838,7 +838,7 @@ class RouteFeeExpenseProdHttpTests {
                 id, "通路费公司" + s + tag, role);
         for (String stream : streams) {
             jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
-                    + " updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', now())", "rfe_rsa_" + tag + stream.length() + "_" + s, project, stream, id);
+                    + " updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', DATE '2020-01-01')", "rfe_rsa_" + tag + stream.length() + "_" + s, project, stream, id);
         }
         return id;
     }

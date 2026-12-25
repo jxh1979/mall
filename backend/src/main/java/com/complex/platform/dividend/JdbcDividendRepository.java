@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -9,11 +9,14 @@ import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
 import com.complex.platform.dividend.DividendRecords.DividendStatementLineRecord;
 import com.complex.platform.dividend.DividendRecords.DividendStatementRecord;
+import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.merchantexpense.MerchantExpenseRepository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -702,6 +705,8 @@ class JdbcDividendRepository implements DividendRepository {
     private com.complex.platform.bar.BarRevenueSourceService barRevenueSources;
     @org.springframework.beans.factory.annotation.Autowired
     private com.complex.platform.common.BusinessDayResolver businessDays;
+    @org.springframework.beans.factory.annotation.Autowired
+    private FinanceRepository finance;
 
     @Override
     public long sumBarRevenueCent(String merchantId, Instant from, Instant to) {
@@ -1025,7 +1030,7 @@ class JdbcDividendRepository implements DividendRepository {
 
     @Override
     public List<String> listMonthsWithUnattachedContractFees(String merchantId, List<String> months) {
-        return jdbcTemplate.queryForList("""
+        java.util.Set<String> waiting = new java.util.TreeSet<>(jdbcTemplate.queryForList("""
                 SELECT DISTINCT p.period FROM contract_fee_plans p
                   LEFT JOIN merchant_expense_entries e ON e.merchant_id = p.merchant_id AND e.period = p.period AND e.source_ref = p.ar_ap_item_id
                  WHERE p.merchant_id = :merchant_id AND p.period IN (:months) AND p.fee_type IN ('rent', 'property_fee')
@@ -1042,8 +1047,42 @@ class JdbcDividendRepository implements DividendRepository {
                  WHERE v.project_id IN (SELECT project_id FROM merchants WHERE id = :merchant_id) AND v.bar_id = :merchant_id
                    AND to_char(v.cost_month, 'YYYY-MM') IN (:months)
                    AND v.used_session_id IS NOT NULL AND v.settled_at IS NULL
-                 ORDER BY 1
-                """, new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("months", months), String.class);
+                UNION
+                SELECT b.period FROM property_fee_bills b
+                 WHERE b.merchant_id = :merchant_id AND b.period IN (:months) AND b.amount_cent <> 0
+                   AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries e WHERE e.merchant_id = b.merchant_id AND e.source_ref = b.id)
+                """, new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("months", months), String.class));
+        for (String month : months) {
+            if (!waiting.contains(month) && (refundNotDeducted(merchantId, YearMonth.parse(month)) || propertyFeeNotBilled(merchantId, YearMonth.parse(month)))) {
+                waiting.add(month);
+            }
+        }
+        return List.copyOf(waiting);
+    }
+
+    /** 第 1201 条：这个营业月退成的费用退款还有没冲进费用台账的；月窗同自动挂接（按综合体营业日），不一致会挂不上又一直拦。 */
+    private boolean refundNotDeducted(String merchantId, YearMonth month) {
+        String project = businessDays.soleProject();
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1" + MerchantExpenseRepository.FEE_REFUNDS
+                        + " AND i.merchant_id = :merchant_id AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries e"
+                        + " WHERE e.merchant_id = i.merchant_id AND e.source_ref = r.id))",
+                new MapSqlParameterSource("merchant_id", merchantId)
+                        .addValue("from", timestampWithTimeZone(businessDays.start(project, null, month.atDay(1))))
+                        .addValue("to", timestampWithTimeZone(businessDays.end(project, null, month.atEndOfMonth()))), Boolean.class));
+    }
+
+    /**
+     * 第 1207 条（BSM:1775、1759）：按单价收的物业费这个月能出还没出账。能不能出照出账名单的判法，出不了的（没单价、不在租、面积为 0 或没登记）不拦，
+     * 拦了没有出路；合同写死物业费的只看合同计划。
+     */
+    private boolean propertyFeeNotBilled(String merchantId, YearMonth month) {
+        return jdbcTemplate.queryForList("SELECT DISTINCT c.project_id FROM contracts c WHERE c.merchant_id = :merchant_id AND c.project_id IS NOT NULL"
+                                + " AND NOT EXISTS (SELECT 1 FROM contract_fee_plans p WHERE p.merchant_id = c.merchant_id AND p.period = :period"
+                                + " AND p.fee_type = 'property_fee' AND p.voided_at IS NULL)",
+                        new MapSqlParameterSource("merchant_id", merchantId).addValue("period", month.toString()), String.class).stream()
+                .filter(project -> finance.findEffectivePropertyFeeRate(project, month.toString()).filter(rate -> rate.ratePerSquareMeterCent() > 0).isPresent())
+                .flatMap(project -> finance.propertyFeeLeases(project, month).stream())
+                .anyMatch(shop -> shop.merchantId().equals(merchantId) && shop.billedSegments() == null && shop.problem() == null);
     }
 
     // ── V616 211-R1 整期暂不分红／暂缓分红登记 ──────────────────────

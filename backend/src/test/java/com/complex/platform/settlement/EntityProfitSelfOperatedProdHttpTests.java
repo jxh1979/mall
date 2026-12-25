@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -897,6 +897,148 @@ class EntityProfitSelfOperatedProdHttpTests {
         assertThat(amount(barOwner.path("revenue_items"), "income_type", "dealer_goods")).as("名下有酒吧的公司照样计").isEqualTo(1_000_000L);
     }
 
+    /**
+     * 1202-R2（PGM:498「所有调整一律只对生效时间之后的业务有效，不追溯改变历史」；BSM:749、1761）：场地租金 2025-12-05 12:00 由甲换乙，刷卡 0.60%。10 月租金 10000 元
+     * 11-03 挂、11 月租金 3000 元换公司后 12-07 才挂，都归甲；12-20 退 1000 元冲甲 12 月，甲 11 月不动；12 月租金 5000 元归乙。改前全部跟着现行归属到乙。
+     * 供货货款同刻由丙换丁，按签收时刻：12-02 签收 800 元归丙、12-08 签收 500 元归丁。
+     */
+    @Test
+    void rentAndGoodsOfOldPeriodsStayWithTheFormerCompany() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String former = entity(f, "a", "原收租公司");
+        String current = entity(f, "b", "新收租公司");
+        String formerGoods = entity(f, "c", "原供货公司");
+        String currentGoods = entity(f, "d", "新供货公司");
+        Instant switched = at(LocalDate.of(2025, 12, 5), 12);
+        reassigned(f, "venue_rent", former, current, switched);
+        reassigned(f, "supply_goods", formerGoods, currentGoods, switched);
+        routeFeeSince(f, "pos", 60, at(LocalDate.of(2025, 1, 1), 12));
+        String shop = f.merchant("shop", "retail");
+        YearMonth october = YearMonth.of(2025, 10);
+        String first = rentPosted(f, shop, october, 1_000_000L, LocalDate.of(2025, 11, 3), LocalDate.of(2025, 11, 10));
+        rentPosted(f, shop, october.plusMonths(1), 300_000L, LocalDate.of(2025, 12, 7), LocalDate.of(2025, 12, 10));
+        refunded(f, "ar_ap_payment", first, 100_000L, at(LocalDate.of(2025, 12, 20), 15));
+        rentPosted(f, shop, october.plusMonths(2), 500_000L, LocalDate.of(2026, 1, 3), LocalDate.of(2026, 1, 10));
+        supplied(f, shop, 80_000L, LocalDate.of(2025, 12, 2), LocalDate.of(2025, 12, 15));
+        supplied(f, shop, 50_000L, LocalDate.of(2025, 12, 8), LocalDate.of(2025, 12, 15));
+        for (int i = 1; i <= 3; i++) {
+            confirmed(f, october.plusMonths(i));
+        }
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        SoftAssertions soft = new SoftAssertions();
+        long[][] expected = {{1_000_000L, 6_000L, 0L, 0L}, {200_000L, 1_200L, 0L, 0L}, {0L, 0L, 500_000L, 3_000L}};
+        for (int i = 0; i < expected.length; i++) {
+            YearMonth month = october.plusMonths(i + 1);
+            JsonNode a = profit(viewer, former, month);
+            JsonNode b = profit(viewer, current, month);
+            soft.assertThat(new long[] {amount(a.path("revenue_items"), "income_type", "rent"), amount(a, "channel_fee"),
+                    amount(b.path("revenue_items"), "income_type", "rent"), amount(b, "channel_fee")}).as(month + " 甲租金、甲手续费、乙租金、乙手续费")
+                    .containsExactly(expected[i]);
+        }
+        YearMonth december = october.plusMonths(2);
+        soft.assertThat(amount(profit(viewer, formerGoods, december).path("revenue_items"), "income_type", "goods")).as("换公司前签收的").isEqualTo(80_000L);
+        soft.assertThat(amount(profit(viewer, currentGoods, december).path("revenue_items"), "income_type", "goods")).as("换公司后签收的").isEqualTo(50_000L);
+        soft.assertAll();
+    }
+
+    /**
+     * 1202-R2 单店门票服务费按计费月认公司：11 月 800 元 12-08 过账（应收的账期写付账日所在的 12 月）、12-15 刷卡收，收入与手续费 4.80 元都归换公司前的甲；12 月 600 元归乙；
+     * 2026-01 退一张 11 月的票冲回 50 元，记甲 1 月。
+     */
+    @Test
+    void ticketServiceFeeStaysWithTheCompanyOfItsBillingMonth() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String former = entity(f, "a", "原服务费公司");
+        String current = entity(f, "b", "新服务费公司");
+        reassigned(f, "ticket_service_fee", former, current, at(LocalDate.of(2025, 12, 5), 12));
+        routeFeeSince(f, "pos", 60, at(LocalDate.of(2025, 1, 1), 12));
+        String bar = f.merchant("lease", "bar");
+        YearMonth november = YearMonth.of(2025, 11);
+        YearMonth december = november.plusMonths(1);
+        YearMonth january = november.plusMonths(2);
+        String month = serviceFeeMonth(f, bar, november, 75_000L);
+        serviceFeeMonth(f, bar, december, 60_000L);
+        String refund = "rf_eps_sbf_" + f.s;
+        serviceFeeTicket(f, month, 5_000L, refund);
+        jdbc.update("INSERT INTO single_bar_service_fee_adjustments (refund_id, month_id, accounting_period, before_cent, after_cent, refund_due_cent,"
+                + " refund_carried_cent) VALUES (?, ?, ?, 80000, 75000, 5000, -5000)", refund, month, january.toString());
+        String pay = collected(f, "single_bar_service_fee", bar, december, 80_000L, "pos", at(december.atDay(15), 15));
+        String item = pay.substring("pay_".length());
+        jdbc.update("UPDATE ar_ap_items SET created_at = ? WHERE id = ?", Timestamp.from(at(december.atDay(8), 15)), item);
+        jdbc.update("INSERT INTO internal_payable_schedules (ar_ap_item_id, route, project_id, counterparty_id, billing_period_start, visible_at,"
+                + " objection_deadline, designated_pay_day, scheduled_due_date, pay_days_rule_id, route_rule_id, objection_working_days)"
+                + " SELECT ?, 'single_bar_service_fee', ?, ?, ?, ?, ?, ?, ?, r.id, r.id, 5 FROM internal_pay_day_rules r ORDER BY r.id LIMIT 1", item, f.project,
+                bar, november.atDay(1), Timestamp.from(at(december.atDay(8), 15)), december.atDay(15), december.atDay(15), december.atDay(15));
+        for (YearMonth m : List.of(november, december, january)) {
+            confirmed(f, m);
+        }
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        SoftAssertions soft = new SoftAssertions();
+        long[][] expected = {{80_000L, 0L, 0L, 0L}, {0L, 480L, 60_000L, 0L}, {-5_000L, 0L, 0L, 0L}};
+        for (int i = 0; i < expected.length; i++) {
+            JsonNode a = profit(viewer, former, november.plusMonths(i));
+            JsonNode b = profit(viewer, current, november.plusMonths(i));
+            soft.assertThat(new long[] {amount(a.path("revenue_items"), "income_type", "ticket"), amount(a, "channel_fee"),
+                    amount(b.path("revenue_items"), "income_type", "ticket"), amount(b, "channel_fee")})
+                    .as(november.plusMonths(i) + " 甲服务费、甲手续费、乙服务费、乙手续费").containsExactly(expected[i]);
+        }
+        soft.assertAll();
+    }
+
+    /**
+     * 1199-R1（ENUM:199；BSM:1761）：上月刷卡（0.60%）收按单价出的物业费 2000 元、合同写死的 1000 元，算城市项目公司的收入；能源费 800 元是代收代缴，不算收入、手续费照记。
+     * 本月退成 500 元冲本月。改前上月收入 0、利润 −22.80 元。
+     */
+    @Test
+    void propertyFeeIsIncomeOfTheProjectCompanyAndEnergyFeeIsNot() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String city = cityCompany(f);
+        String shop = f.merchant("shop", "retail");
+        YearMonth m0 = JUNE;
+        YearMonth m1 = JULY;
+        routeFeeSince(f, "pos", 60, at(m0.minusMonths(1).atDay(1), 12));
+        Instant paid = at(m0.atDay(10), 15);
+        String priced = collected(f, "property_fee", shop, m0, 200_000L, "pos", paid);
+        collected(f, "contract_property_fee", shop, m0, 100_000L, "pos", paid);
+        collected(f, "energy_fee", shop, m0, 80_000L, "pos", paid);
+        refunded(f, "ar_ap_payment", priced, 50_000L, at(m1.atDay(1), 15));
+        confirmed(f, m0);
+        confirmed(f, m1);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode before = profit(viewer, city, m0);
+        JsonNode after = profit(viewer, city, m1);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(amount(before.path("revenue_items"), "income_type", "property_fee")).as("上月物业费 2000＋1000 元").isEqualTo(300_000L);
+            soft.assertThat(before.path("revenue_cent").asLong()).as("能源费不算收入").isEqualTo(300_000L);
+            soft.assertThat(amount(before, "channel_fee")).as("18.00＋能源费 4.80").isEqualTo(2_280L);
+            soft.assertThat(before.path("profit_cent").asLong()).isEqualTo(297_720L);
+            soft.assertThat(amount(after.path("revenue_items"), "income_type", "property_fee")).as("本月退成 500 元").isEqualTo(-50_000L);
+            soft.assertThat(amount(after, "channel_fee")).as("手续费冲回").isEqualTo(-300L);
+        });
+    }
+
+    /** 1199-R1、规矩 38：自营酒吧付给本公司的物业费 1000 元，公司记收入、店记费用，合起来为 0。 */
+    @Test
+    void propertyFeeOfTheSelfOperatedBarNetsToZero() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String city = cityCompany(f);
+        String self = f.merchant("self", "bar");
+        selfOperated(self, city);
+        YearMonth m0 = JUNE;
+        String pay = collected(f, "property_fee", self, m0, 100_000L, "cash", at(m0.atDay(10), 15));
+        expense("mex_eps_pf_" + f.s, self, m0, "property_fee", 100_000L, "auto_property", pay.substring("pay_".length()));
+        confirmed(f, m0);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode profit = profit(viewer, city, m0);
+        assertThat(amount(profit.path("revenue_items"), "income_type", "property_fee")).isEqualTo(100_000L);
+        assertThat(amount(profit, "expense_property_fee")).isEqualTo(100_000L);
+        assertThat(profit.path("profit_cent").asLong()).isZero();
+    }
+
     /** 511-R3 名下有酒吧的公司自己收别家租金：渠道费照记 50 元，不含那家酒吧账单的手续费（那笔在它的费用台账）。 */
     @Test
     void companyWithBarsStillBearsTheFeeOfItsOwnRent() throws Exception {
@@ -943,6 +1085,41 @@ class EntityProfitSelfOperatedProdHttpTests {
         jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at) VALUES (?, ?, ?, ?, ?, now())",
                 "pay_" + id, id, cent, method, Timestamp.from(at));
         return "pay_" + id;
+    }
+
+    /** 某月的合同租金 postedOn 挂账、paidOn 刷卡收清，返回收款编号。 */
+    private String rentPosted(RouteFeeRetroFixture f, String merchant, YearMonth month, long cent, LocalDate postedOn, LocalDate paidOn) {
+        String pay = collectedRent(f, merchant, month, cent, "pos", at(paidOn, 15));
+        jdbc.update("UPDATE ar_ap_items SET created_at = ? WHERE id = ?", Timestamp.from(at(postedOn, 15)), pay.substring("pay_".length()));
+        return pay;
+    }
+
+    /** 门店 signedOn 签收、paidOn 付清的一笔要货货款（应付没有账期）。 */
+    private void supplied(RouteFeeRetroFixture f, String store, long cent, LocalDate signedOn, LocalDate paidOn) {
+        String order = "itf_eps_" + (++seq) + "_" + f.s;
+        jdbc.update("INSERT INTO inventory_transfer_orders (id, transfer_type, from_owner_type, from_owner_id, to_owner_type, to_owner_id, status)"
+                + " VALUES (?, 'supply', 'supply_entity', ?, 'merchant', ?, 'completed')", order, "se_eps_" + f.s, store);
+        String id = ledger("inventory_transfer", order, "payable", "se_eps_" + f.s, cent, YearMonth.from(signedOn));
+        jdbc.update("UPDATE ar_ap_items SET project_id = ?, accounting_period = NULL, created_at = ?, paid_amount_cent = amount_cent, unpaid_amount_cent = 0,"
+                + " status = 'paid' WHERE id = ?", f.project, Timestamp.from(at(signedOn, 15)), id);
+        jdbc.update("INSERT INTO ar_ap_item_sources (id, ar_ap_item_id, source_type, source_id, amount_cent, created_at)"
+                + " VALUES (?, ?, 'inventory_transfer', ?, ?, now())", "src_" + id, id, order, cent);
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at)"
+                + " VALUES (?, ?, ?, 'bank_transfer', ?, now())", "pay_" + id, id, cent, Timestamp.from(at(paidOn, 15)));
+    }
+
+    /** 本店某计费月的门票服务费：一张未退的票，应计 cent。返回月编号。 */
+    private String serviceFeeMonth(RouteFeeRetroFixture f, String bar, YearMonth month, long cent) {
+        String id = "sbfm_eps_" + month + "_" + f.s;
+        jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month) VALUES (?, ?, ?, ?)", id, f.project, bar,
+                month.atDay(1));
+        serviceFeeTicket(f, id, cent, null);
+        return id;
+    }
+
+    private void serviceFeeTicket(RouteFeeRetroFixture f, String month, long cent, String refund) {
+        jdbc.update("INSERT INTO single_bar_service_fee_tickets (parent_ticket_id, order_id, month_id, base_cent, config_id, fee_bps, fee_cent, refund_id)"
+                + " VALUES (?, ?, ?, ?, 'csfc_eps', 1000, ?, ?)", "tkt_eps_sbf" + (++seq) + "_" + f.s, "ord_eps_" + f.s, month, cent * 10, cent, refund);
     }
 
     private String refunded(RouteFeeRetroFixture f, String sourceType, String target, long cent, Instant at) {
@@ -1046,11 +1223,21 @@ class EntityProfitSelfOperatedProdHttpTests {
         return id;
     }
 
-    /** 项目级收入归属直插（不走收入归属写入口）。 */
+    /** 本综合体这类收入先归 former，at 那一刻换成 current（旧行停用、新行启用，同复核转正的写法）。 */
+    private void reassigned(RouteFeeRetroFixture f, String stream, String former, String current, Instant at) {
+        attribute(f, former, stream);
+        jdbc.update("UPDATE revenue_stream_attribution SET id = id || '_old', status = 'inactive', updated_at = ? WHERE id = ?", Timestamp.from(at),
+                "rsa_eps_" + stream + "_" + f.s);
+        attribute(f, current, stream);
+        jdbc.update("UPDATE revenue_stream_attribution SET activated_at = ?, updated_at = ? WHERE id = ?", Timestamp.from(at), Timestamp.from(at),
+                "rsa_eps_" + stream + "_" + f.s);
+    }
+
+    /** 项目级收入归属直插（不走收入归属写入口），2020 年起在用：出厂默认行没有启用时刻、一直在用，插成此刻启用的话过去月份会取到出厂那家。 */
     private void attribute(RouteFeeRetroFixture f, String entity, String... streams) {
         for (String stream : streams) {
             jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status,"
-                    + " updated_by, updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', now())", "rsa_eps_" + stream + "_" + f.s,
+                    + " updated_by, updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', DATE '2020-01-01')", "rsa_eps_" + stream + "_" + f.s,
                     f.project, stream, entity);
         }
     }
