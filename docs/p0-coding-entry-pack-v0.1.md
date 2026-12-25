@@ -167,5 +167,5 @@
 | 2026-06-13 | V0.1 Android smoke 账号闸口 | `complex-verify-p0.sh` 读取 160 环境文件并要求 `P0_ADMIN_USERNAME`、`P0_ADMIN_PASSWORD`；缺专用种子测试账号时完整 P0 正确阻断，不得用生产管理员密码或跳过 smoke 标记通过 |
 | 2026-06-13 | V0.1 完整 P0 smoke 通过 | 160 完整 `complex-verify-p0.sh` 已通过；新增 smoke 切片边界，明确其只保活自动化验收，不替代生产级业务实现 |
 | 2026-06-15 | V0.1 160 编码保护基线 | 新增 `coding-host-protection-baseline-v0.1.md`、`verify:coding-host-protection` 和实施证据，完整 `verify:p0` 默认必须在 160 仓库执行；本机只负责进度检查、任务拆解和质量检查 |
-| 2026-12-22 | 同版 | 终端声明：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`）（PGM「受控的十一类终端」；待开发清单第 787 条） |
+| 2026-12-22 | 同版 | 终端声明：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`）（PGM「受控的十类终端」；待开发清单第 787 条） |
 | 2026-12-22 | 同版 | 第十八批 FI 段第 855、877 条：`complex-backup.sh` 一行改为备份 PostgreSQL、附件与商品图片、配置和文档，不再写 MinIO、NATS、Redis |

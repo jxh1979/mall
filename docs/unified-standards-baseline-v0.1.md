@@ -38,7 +38,7 @@
 - 依据：tracewire-1、trace-2、devtech-6。
 
 ## D5. 终端类型枚举（✅ 11 端权威表）
-以 `terminal_capability_switches.terminal_type` 为唯一权威，**11 端**（PGM「受控的十一类终端」、ENUM「终端十一端」）：
+以 `terminal_capability_switches.terminal_type` 为唯一权威，**11 端**（PGM「受控的十类终端」、ENUM「终端十端」）：
 
 | code | 含义 |
 |---|---|
@@ -199,5 +199,5 @@
 | 2026-11-24 | 改 | 版本 V0.02 → V0.03；D14.2「over_capacity（超容）」条按现码改：软上限处置方式为「仅提示」（`warn_only`）时不生成异常事件，硬上限一律落事件；实证补 `AmusementSoftCapacityDisposalJdbcTests` | 第十八批 CF 段第 409 条 409-R1；BSM:1267 |
 | 2026-12-06 | 改 | 版本 V0.03 → V0.04；D14.5「单综合体（单 project）退化口径」条按现码改为「project 维按真实项目编号写，来源不带项目归属的指标只出平台口径」；实证由 `AnalyticsServiceTests`/`DashboardAggregationJobNetRevenueTests`（单综合体单 project rollup 不伪造）换为 `DashboardAggregationJobNetRevenueTests.etlWritesProjectSegmentsByRealProjectAndNeverProject1` | 第十八批 DB 段第 439 条 439-R2 |
 | 2026-12-22 | 改 | 版本 V0.04 → V0.05；D3「对外路径前缀」条删去 `/api/open/auth/token`，改为现行逐次签名 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；待开发清单第 796 条 |
-| 2026-12-22 | 改 | 版本 V0.05 → V0.06；D5：终端由 10 端改为 11 端，补 `dealer_portal` | PGM「受控的十一类终端」；ENUM「终端十一端」；迁移 V454；待开发清单第 787 条 |
+| 2026-12-22 | 改 | 版本 V0.05 → V0.06；D5：终端由 10 端改为 11 端，补 `dealer_portal` | PGM「受控的十类终端」；ENUM「终端十端」；迁移 V454；待开发清单第 787 条 |
 | 2026-12-25 | 改 | 版本 V0.06 → V0.07；D14.1「turnover rent」条：营业额抽成只从合同页出账，台账来源改为 `contract_rent` | ENUM:257；待开发清单第 1243 条 |
