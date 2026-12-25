@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,14 +55,14 @@ class ParkingPaymentJdbcIntegrationTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private CustomerRepository customers;
-    @Autowired private com.complex.platform.common.BusinessDayResolver businessDays;
     @MockitoBean private PaymentGatewayRouter gateway;
 
     private ParkingFixture f;
     private String token;
     private String company;
     private String session;
-    private long due;
+    /** 50 分钟前入场：超过免费的 30 分，从入场起按 1 小时 5 元。 */
+    private final long due = 500;
 
     @BeforeEach
     void seed() {
@@ -79,10 +79,7 @@ class ParkingPaymentJdbcIntegrationTests {
         customers.saveCustomer(new CustomerRecord(customerId, phone, "139****" + phone.substring(7), "active", null, null, now, now));
         token = "pk_tok_" + f.suffix;
         customers.saveSession(new CustomerSessionRecord("pk_sess_" + f.suffix, customerId, token, "miniapp", now, now.plusSeconds(3600), "active"));
-        // 50 分钟前入场：免费 30 分后计费 20 分→1 小时×5 元；计费段跨营业日切点时两段各按 1 小时计。
-        Instant entered = now.minus(Duration.ofMinutes(50));
-        session = f.session("P1", "粤A12345", entered.toString());
-        due = businessDays.businessDate(null, null, entered.plus(Duration.ofMinutes(30))).equals(businessDays.businessDate(null, null, now)) ? 500 : 1000;
+        session = f.session("P1", "粤A12345", now.minus(Duration.ofMinutes(50)).toString());
         when(gateway.initiatePayment(any())).thenAnswer(inv -> new PaymentGatewayResult(PaymentGatewayResult.Status.PENDING, GATEWAY,
                 "ref_" + UUID.randomUUID(), "pending", null, null,
                 new com.complex.platform.finance.gateway.PaymentClientLaunch("miniapp_wechat", Map.of("timeStamp", "1700000000"))));

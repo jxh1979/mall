@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -187,13 +187,13 @@ final class ParkingFixture {
         return id;
     }
 
-    /** 开台赠券：bar 是 {@link #merchant} 的返回，只抵 from～until 入场的车，until 到期。 */
+    /** 开台赠券：bar 是 {@link #merchant} 的返回，按次抵、没有分钟；只抵 from～until 入场的车，until＝赠送后满 24 小时，也是最晚免费到的时刻。 */
     String gift(String customer, String[] bar, java.time.Instant from, java.time.Instant until) {
         String id = voucher(customer, "parking_open_gift");
         java.sql.Timestamp end = java.sql.Timestamp.from(until);
         jdbc.update("UPDATE voucher_instances SET expires_at=? WHERE id=?", end, id);
         jdbc.update("""
-                UPDATE parking_vouchers SET bar_id=?, bearer_entity_id=?, reservation_id=?, business_date=?, entered_from=?, entered_until=?
+                UPDATE parking_vouchers SET credit_minutes=NULL, bar_id=?, bearer_entity_id=?, reservation_id=?, business_date=?, entered_from=?, entered_until=?
                  WHERE voucher_instance_id=?""", bar[0], bar[1], "rsv_" + id, java.time.LocalDate.ofInstant(from, com.complex.platform.common.LocalZone.ID),
                 java.sql.Timestamp.from(from), end, id);
         return id;

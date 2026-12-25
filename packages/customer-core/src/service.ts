@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 // 客人端业务服务层（三端共用）：封装客人用到的真实端点（客人接口 customer 前缀等），接口以 docs/openapi/openapi-p0.yaml 为准。
 // 请求经注入的 CustomerApi 发出（各端自带 transport），本文件不依赖浏览器。
 
@@ -67,7 +67,9 @@ export type TicketRewardRule = { id: string; ticketTypeId: string; ticketName: s
 // HP-P01（BSM L1435／L1433）：在场车辆停车费查询与缴费；付款确认后返回离场宽限截止。
 export type ParkingSessionQuote = { parkingSessionId: string; projectId: string; plateNo: string | null; tempCode: string | null;
   enteredAt: string; grossFeeCent?: number; feeCent: number; paidCent: number; dueCent: number; graceUntil: string | null;
-  voucherCount: number; voucherAvailableCount: number; creditMinutes?: number; creditOffsetHours?: number };
+  voucherCount: number; voucherAvailableCount: number; creditMinutes?: number; creditOffsetHours?: number;
+  // 第 1186 条：freeUntil＝开台获赠券免费到的时刻，没用获赠券为空；creditMinutes 只含按时长抵的券。第 703 条：所选张数里有没有还没用在本次停车上的。
+  freeUntil: string | null; newVoucherIncluded: boolean };
 // 第 886 条（BSM:1437「停车费只能用停车抵免券抵扣」；规矩 100）：本项目停车抵免券的三项参数、本人可用张数，及自己买的、没用过或退过款的券。
 export type ParkingVoucherPurchase = { orderId: string; amountCent: number; creditMinutes: number; paidAt: string;
   status: "refundable" | "refunding" | "refunded" };

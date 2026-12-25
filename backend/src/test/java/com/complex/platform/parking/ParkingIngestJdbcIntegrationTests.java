@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -144,7 +144,7 @@ class ParkingIngestJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("OPEN_ENDPOINT_FORBIDDEN"));
     }
 
-    /** 886-R11：缴费记录带的抵免分钟是这次停车几张券的合计，没用券为 0；钱没用于本次停车、退款中的缴费单不下发。 */
+    /** 886-R11、1186-R3：缴费记录带的抵免分钟是这次停车几张时长券的合计，没用券为 0；没用赠券的免费截止为空；钱没用于本次停车、退款中的缴费单不下发。 */
     @Test
     void paymentPullCarriesTheTotalVoucherMinutesAndSkipsRefunding() throws Exception {
         f.customer(customers, "c");
@@ -156,7 +156,9 @@ class ParkingIngestJdbcIntegrationTests {
         mockMvc.perform(f.openGet("/parking/payments")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.data[0].payment_id").value("ppay_none_" + f.suffix)).andExpect(jsonPath("$.data[0].credit_minutes").value(0))
-                .andExpect(jsonPath("$.data[1].payment_id").value("ppay_two_" + f.suffix)).andExpect(jsonPath("$.data[1].credit_minutes").value(240));
+                .andExpect(jsonPath("$.data[1].payment_id").value("ppay_two_" + f.suffix)).andExpect(jsonPath("$.data[1].credit_minutes").value(240))
+                .andExpect(jsonPath("$.data[0].free_until").hasJsonPath()).andExpect(jsonPath("$.data[0].free_until").isEmpty())
+                .andExpect(jsonPath("$.data[1].free_until").hasJsonPath()).andExpect(jsonPath("$.data[1].free_until").isEmpty());
     }
 
     private void payment(String session, String tag, String status, long amount, int vouchers, int minutes, Integer hours) {

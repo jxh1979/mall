@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -25,6 +25,7 @@ import com.complex.platform.voucher.VoucherSettlementPrice;
 import com.complex.platform.voucher.VoucherStateMachine;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -46,8 +48,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class ParkingVoucherService implements ParkingVoucherPort {
 
-    /** 这次停车能用的一张券；usedHere＝已用在这次停车上，续缴时接着算。 */
-    record Usable(String id, int creditMinutes, boolean usedHere) {}
+    /** 这次停车能用的一张券：赠券按次，freeUntil＝免费截止、分钟为 0；兑换、购买的券按分钟，freeUntil 为空。usedHere＝已用在这次停车上，续缴时接着算。 */
+    record Usable(String id, int creditMinutes, Instant freeUntil, boolean usedHere) {}
 
     private static final String FROM = " FROM parking_vouchers v JOIN voucher_instances i ON i.id=v.voucher_instance_id";
     /** 先后由系统定，客人不挑：已用在本次停车上的在前，其余到期早的先用，再按发出先后。 */
@@ -96,9 +98,9 @@ public class ParkingVoucherService implements ParkingVoucherPort {
     // ============ 发券 ============
 
     /**
-     * 开台赠券（BSM:1437「当天的卡座预订人开台后在当场次获赠一张。被邀请人不获赠……过了当场次作废。获赠券的成本由该卡座所属酒吧承担」）：开台写下会话后、
-     * 客人点「我是订台人」归名后各调一次，都在原事务里。收券人只看订台，没挂客人账号的按留存手机号找会员，还找不到就不赠。每张订台、每位客人
-     * 每家酒吧每个场次至多一张。停车参数没配齐不赠也不挡开台，留痕写明原因。
+     * 开台赠券（BSM:1437「当天的卡座预订人达到最低消费、开台成功后在当场次获赠一张。被邀请人不获赠」「获赠券按次数抵扣……赠送时间后满 24 小时车辆仍未入场的，这张券作废。
+     * 获赠券的成本由该卡座所属酒吧承担」）：开台写下会话后、客人点「我是订台人」归名后各调一次，都在原事务里；24 小时从真正赠出的那一刻数，当场次过完了不再补赠。
+     * 收券人只看订台，没挂客人账号的按留存手机号找会员，还找不到就不赠。每张订台、每位客人每家酒吧每个场次至多一张。停车参数没配齐不赠也不挡开台，留痕写明原因。
      */
     public void giftReservationHolder(String reservationId) {
         // 先锁订台行再读会话：开台与归名同时到时，后一方看得到前一方写下的客人或会话，不会两边都漏。
@@ -112,11 +114,10 @@ public class ParkingVoucherService implements ParkingVoucherPort {
         String bar = (String) opened.getFirst().get("bar_id");
         LocalDate day = ((java.sql.Date) opened.getFirst().get("business_date")).toLocalDate();
         Instant now = Instant.now();
-        Instant until = businessDays.end(null, bar, day);
         String booked = trimToNull(seats.getFirst());
         String holder = booked != null ? booked
                 : bars.findReservationCustomerPhone(reservationId).flatMap(customers::findCustomerByPhone).map(CustomerRecord::id).orElse(null);
-        if (holder == null || !until.isAfter(now)) {
+        if (holder == null || !businessDays.end(null, bar, day).isAfter(now)) {
             return;
         }
         // 同一位客人同场次两张卡座同时开台也只赠一张。
@@ -126,19 +127,19 @@ public class ParkingVoucherService implements ParkingVoucherPort {
             return;
         }
         String project = businessDays.projectOfMerchant(bar);
-        long minutes;
         try {
-            minutes = parking.requirePolicy(project).creditMinutes();
+            parking.requirePolicy(project);
         } catch (ApiException notConfigured) {
             audit.recordSuccess("parking.voucher.gift_skipped", "not_applicable", "bar_reservation", reservationId, null, reservationId,
                     Map.of("bar_id", bar, "customer_id", holder, "reason", notConfigured.getMessage()));
             return;
         }
+        Instant until = now.plus(Duration.ofDays(1));
         String id = "vi_pg_" + UUID.nameUUIDFromBytes(reservationId.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
         issuer.issueParkingVoucher(ParkingVoucherDefinitions.id(project), holder, "parking_open_gift", reservationId, id, until, now);
-        jdbc.update("INSERT INTO parking_vouchers (voucher_instance_id, project_id, customer_id, credit_minutes, bar_id, reservation_id, business_date,"
-                + " entered_from, entered_until, bearer_entity_id) SELECT ?,?,?,?,m.id,?,?,?,?," + BEARER + " FROM merchants m WHERE m.id=?",
-                id, project, holder, minutes, reservationId, day, Timestamp.from(businessDays.start(null, bar, day)), Timestamp.from(until), day, day, bar);
+        jdbc.update("INSERT INTO parking_vouchers (voucher_instance_id, project_id, customer_id, bar_id, reservation_id, business_date,"
+                + " entered_from, entered_until, bearer_entity_id) SELECT ?,?,?,m.id,?,?,?,?," + BEARER + " FROM merchants m WHERE m.id=?",
+                id, project, holder, reservationId, day, Timestamp.from(businessDays.start(null, bar, day)), Timestamp.from(until), day, day, bar);
         audit.recordSuccess("parking.voucher.gifted", "not_applicable", "parking_voucher", id, null, reservationId,
                 Map.of("reservation_id", reservationId, "bar_id", bar, "customer_id", holder));
     }
@@ -175,13 +176,18 @@ public class ParkingVoucherService implements ParkingVoucherPort {
 
     // ============ 缴费用券 ============
 
-    /** 已用在本次停车上的，加上本人在本项目没用、没过期的（赠券另须入场时刻落在当场次内）；被本人另一笔没付的缴费占着的也算。 */
-    List<Usable> usable(String customerId, String projectId, String sessionId, Instant enteredAt, Instant now) {
+    /**
+     * 已用在本次停车上的，加上本人在本项目没用的；赠券只看入场时刻，须在开台营业日起、赠送后满 24 小时前——车已在场的，赠送满 24 小时后查费照样能用
+     * （BSM:1437「到时间还没离场的，从那一刻起正常收费」）。被本人另一笔没付的缴费占着的也算。
+     */
+    List<Usable> usable(String customerId, String projectId, String sessionId, Instant enteredAt) {
         Timestamp entered = Timestamp.from(enteredAt);
-        return jdbc.query("SELECT i.id, v.credit_minutes, v.used_session_id IS NOT NULL AS used_here" + FROM + """
+        return jdbc.query("SELECT i.id, v.credit_minutes, CASE WHEN v.bar_id IS NOT NULL THEN LEAST(v.entered_until, ?) END,"
+                + " v.used_session_id IS NOT NULL" + FROM + """
                 \s WHERE v.used_session_id=? OR (v.used_session_id IS NULL AND v.customer_id=? AND v.project_id=? AND i.status='issued'
-                   AND (i.expires_at IS NULL OR i.expires_at>?) AND (v.bar_id IS NULL OR (v.entered_from<=? AND v.entered_until>?)))""" + ORDER,
-                (rs, n) -> new Usable(rs.getString(1), rs.getInt(2), rs.getBoolean(3)), sessionId, customerId, projectId, Timestamp.from(now), entered, entered);
+                   AND (v.bar_id IS NULL OR (v.entered_from<=? AND v.entered_until>?)))""" + ORDER,
+                (rs, n) -> new Usable(rs.getString(1), rs.getInt(2), rs.getTimestamp(3) == null ? null : rs.getTimestamp(3).toInstant(), rs.getBoolean(4)),
+                Timestamp.from(enteredAt.plus(Duration.ofDays(1))), sessionId, customerId, projectId, entered, entered);
     }
 
     /** 把选中的券都指向这张缴费单；有一张用不了就整笔不成，不悄悄改价。 */
@@ -225,14 +231,20 @@ public class ParkingVoucherService implements ParkingVoucherPort {
     }
 
     /**
-     * 付款成功或抵到 0 元：本次停车占着的券取前 count 张算用掉（指向本单的先取，旧单或别的客人没付的单占着的在后），合计抵掉小时 hours 逐张记满
-     * 自己的小时数、最后一张记剩下的（封顶时后面的可能记 0，少了它客人要多付，仍算用掉）；其余退回未用。中途作废的照占它那一份、不记在券上；已结算的不再改。
+     * 付款成功或抵到 0 元：本次停车占着的券取前 count 张算用掉（指向本单的先取，旧单或别的客人没付的单占着的在后）；其余退回未用。合计抵掉小时 hours
+     * 里 giftHours 归赠券、全记在第一张上，其余由时长券逐张记满自己的小时数、最后一张记剩下的（封顶时后面的可能记 0，少了它客人要多付，仍算用掉）。
+     * 中途作废的照占它那一份、不记在券上；已结算的不再改。
      */
-    void use(String projectId, String sessionId, String paymentId, int count, long hours, String receiverEntityId, Instant at) {
+    void use(String projectId, String sessionId, String paymentId, int count, long hours, long giftHours, String receiverEntityId, Instant at) {
         List<Map<String, Object>> held = jdbc.queryForList("SELECT i.id, v.credit_minutes, v.used_session_id, v.bar_id, v.settled_at, v.offset_hours" + FROM
                 + HELD + " ORDER BY (v.used_session_id IS NULL), (v.pending_payment_id IS DISTINCT FROM ?), i.expires_at NULLS LAST, i.issued_at, i.id",
                 sessionId, sessionId, paymentId);
-        long left = hours;
+        int lastTimed = -1;
+        for (int n = 0; n < Math.min(count, held.size()); n++) {
+            lastTimed = held.get(n).get("bar_id") == null ? n : lastTimed;
+        }
+        long giftLeft = giftHours;
+        long timedLeft = hours - giftHours;
         for (int n = 0; n < held.size(); n++) {
             Map<String, Object> v = held.get(n);
             String id = (String) v.get("id");
@@ -247,14 +259,18 @@ public class ParkingVoucherService implements ParkingVoucherPort {
                 }
                 continue;
             }
-            long own = settled ? ((Number) v.get("offset_hours")).longValue()
-                    : n == count - 1 ? left : Math.min(left, (((Number) v.get("credit_minutes")).longValue() + 59) / 60);
-            left = Math.max(0, left - own);
+            boolean gift = v.get("bar_id") != null;
+            long own = settled ? ((Number) v.get("offset_hours")).longValue() : gift ? giftLeft
+                    : n == lastTimed ? timedLeft : Math.min(timedLeft, (((Number) v.get("credit_minutes")).longValue() + 59) / 60);
+            if (gift) {
+                giftLeft = Math.max(0, giftLeft - own);
+            } else {
+                timedLeft = Math.max(0, timedLeft - own);
+            }
             if (settled || !used && vouchers.updateInstanceStatus(id, VoucherStateMachine.ISSUED, VoucherStateMachine.REDEEMED, at, null) == 0) {
                 continue;
             }
             // 只有赠券按实际抵掉的小时与每小时内部价结；缺价留空，不挡客人缴费。
-            boolean gift = v.get("bar_id") != null;
             ParkingVoucherSettlement.HourPrice price = gift ? settlement.findHourPrice(receiverEntityId).orElse(null) : null;
             Long priceCent = price == null ? null : price.priceCent();
             jdbc.update("""
@@ -266,6 +282,21 @@ public class ParkingVoucherService implements ParkingVoucherPort {
             record("parking.voucher.used", id, paymentId, sessionId, own);
         }
         jdbc.update("UPDATE parking_vouchers v SET pending_payment_id=NULL, updated_at=now()" + HELD, sessionId, sessionId);
+    }
+
+    /** 这次停车用掉的赠券；有几张时小时都记在先用的那张上，只看它。 */
+    Optional<String> usedGift(String sessionId) {
+        return jdbc.queryForList("SELECT i.id" + FROM + " WHERE v.used_session_id=? AND v.bar_id IS NOT NULL" + ORDER + " LIMIT 1", String.class, sessionId)
+                .stream().findFirst();
+    }
+
+    /** 出场时改记赠券抵掉的小时，结算额照用掉时记下的每小时价（没记价的留空等月结补取）；留痕记在这次停车最后一笔已缴的缴费单上。 */
+    void recountGift(String voucherId, String sessionId, long hours) {
+        if (jdbc.update("UPDATE parking_vouchers SET offset_hours=?, settlement_cent=?*hour_price_cent, updated_at=now() WHERE voucher_instance_id=?"
+                + " AND settled_at IS NULL AND offset_hours<>?", hours, hours, voucherId, hours) == 1) {
+            record("parking.voucher.used", voucherId, jdbc.queryForObject("SELECT id FROM parking_payments WHERE session_id=? AND status='paid'"
+                    + " ORDER BY paid_at DESC, id LIMIT 1", String.class, sessionId), sessionId, hours);
+        }
     }
 
     private void record(String event, String voucherId, String paymentId, String sessionId, long hours) {
@@ -296,7 +327,7 @@ public class ParkingVoucherService implements ParkingVoucherPort {
         return out;
     }
 
-    /** 后台停车抵免券台账：一行一张券；到期没用的显示已过期。承担方：赠券是酒吧，兑换券是出钱公司（结算时记在附表上，没结算的取发券时锁定的），购买券没有。 */
+    /** 后台停车抵免券台账：一行一张券；到期没用的显示已过期；用掉的赠券写免费到几点。承担方：赠券是酒吧，兑换券是出钱公司（结算时记在附表上，没结算的取发券时锁定的），购买券没有。 */
     public PageResponse<Map<String, Object>> list(String projectId, LocalDate issuedDate) {
         String project = parking.reachableProject(projectId, ParkingService.VIEW);
         List<Map<String, Object>> items = jdbc.queryForList("""
@@ -304,7 +335,9 @@ public class ParkingVoucherService implements ParkingVoucherPort {
                        CASE WHEN i.status='issued' AND i.expires_at<=now() THEN 'expired' ELSE i.status END AS status, i.revoke_reason, i.expires_at,
                        s.plate_no, s.temp_code, v.used_at, v.offset_hours, COALESCE(m.merchant_name, e.entity_name) AS bearer_name,
                        COALESCE(v.settlement_cent, i.settlement_price_cent) AS settlement_cent, v.cost_month::text AS cost_month,
-                       v.settled_at IS NOT NULL AS settled
+                       v.settled_at IS NOT NULL AS settled,
+                       CASE WHEN v.bar_id IS NOT NULL AND v.used_session_id IS NOT NULL
+                            THEN LEAST(v.entered_until, s.entered_at + interval '24 hours') END AS free_until
                   FROM parking_vouchers v JOIN voucher_instances i ON i.id=v.voucher_instance_id
                   LEFT JOIN parking_sessions s ON s.id=v.used_session_id
                   LEFT JOIN merchants m ON m.id=v.bar_id

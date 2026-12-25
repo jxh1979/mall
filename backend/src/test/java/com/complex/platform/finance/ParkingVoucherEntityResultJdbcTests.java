@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -190,7 +190,7 @@ class ParkingVoucherEntityResultJdbcTests {
         jdbc.update("UPDATE parking_vouchers SET used_session_id=?, used_at=?, offset_hours=2, receiver_entity_id=? WHERE voucher_instance_id=?", session(),
                 at(JUNE, 20), city, id);
         if (gift) {
-            jdbc.update("UPDATE parking_vouchers SET bar_id=?, reservation_id=?, business_date=DATE '2026-06-20', entered_from=?, entered_until=?, bearer_entity_id=?,"
+            jdbc.update("UPDATE parking_vouchers SET credit_minutes=NULL, bar_id=?, reservation_id=?, business_date=DATE '2026-06-20', entered_from=?, entered_until=?, bearer_entity_id=?,"
                     + " hour_price_cent=1000, price_entry_id='ipc_pver', settlement_cent=?, cost_month=DATE '2026-06-01' WHERE voucher_instance_id=?", bar, id,
                     at(JUNE, 20), at(JUNE, 21), barCo, cent, id);
         }

@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -51,7 +51,8 @@ import org.springframework.transaction.annotation.Transactional;
         "bar.invitation.signing.secret=prod-test-bar-invitation-signing-secret-32-bytes-minimum",
         "compliance.wecom.webhook.signing.secret=prod-test-wecom-webhook-signing-secret-32-bytes-minimum",
         "keyvault.keys.pii=prod-test-pii-keyvault-secret-32-bytes-minimum",
-        "keyvault.keys.pii-index=prod-test-pii-index-blind-secret-32-bytes-minimum"
+        "keyvault.keys.pii-index=prod-test-pii-index-blind-secret-32-bytes-minimum",
+        ParkingFixture.SECRET_PROPERTY
 })
 @Transactional
 abstract class ParkingVoucherProdHttpSupport {
@@ -124,7 +125,7 @@ abstract class ParkingVoucherProdHttpSupport {
 
     /** 一张券：统一台账的状态、来源与锁价，加停车附表。 */
     Map<String, Object> voucher(String id) {
-        return jdbc.queryForMap("SELECT i.status, i.source_type, i.source_ref, i.expires_at, i.revoke_reason, i.settlement_price_cent,"
+        return jdbc.queryForMap("SELECT i.status, i.source_type, i.source_ref, i.issued_at, i.expires_at, i.revoke_reason, i.settlement_price_cent,"
                 + " i.settlement_catalog_entry_id, i.settlement_issue_date, i.settlement_payer_entity_id, i.settlement_payer_config_id, v.*"
                 + " FROM voucher_instances i JOIN parking_vouchers v ON v.voucher_instance_id=i.id WHERE i.id=?", id);
     }

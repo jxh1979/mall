@@ -1,9 +1,10 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.times;
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第 886 条 R7（BSM:1437「停车费只能用停车抵免券抵扣……同一张券只能用一次」；规矩 100「一次停车按张数累加抵扣时长，每张券各自记抵了几小时、各自结算」；
  * BSM:1099 付款成功与券核销同时完成；第 868 条先付成的算数、之后又付成的原路退回）：正式环境档位、客人会话真接口、真库。
- * 本项目：免费 30 分、5 元/时、每日封顶 30 元；一张券抵 120 分；城市项目公司每小时内部价 10 元。
+ * 本项目：免费 30 分、5 元/时、每日封顶 30 元；购买、兑换的券一张抵 120 分，赠券按次抵；城市项目公司每小时内部价 10 元。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -115,42 +117,43 @@ class ParkingVoucherPaymentJdbcTests {
 
     // ── 用几张 ─────────────────────────────────────────────
 
-    /** ①⑦：停 3 小时，赠券、购买券各 120 分→两张都用，先用会到期的赠券：赠券记 2 小时、购买券记 1 小时，直接已缴。 */
+    /** ①⑦：停 3 小时 20 分按 4 小时收，两张购买券各 120 分→两张都用、各记 2 小时，直接已缴；购买券没有内部价与成本月份。 */
     @Test
-    void twoVouchersCoverThreeHoursAndEachRecordsItsOwn() throws Exception {
-        String bought = f.voucher(customer, "purchase");
-        String gift = tonightGift();
+    void twoVouchersCoverFourHoursAndEachRecordsItsOwn() throws Exception {
+        String first = f.voucher(customer, "purchase");
+        String second = f.voucher(customer, "purchase");
         String session = park("粤V10001", 200);
         lookup("粤V10001", null).andExpect(status().isOk()).andExpect(jsonPath("$.data.due_cent").value(0))
-                .andExpect(jsonPath("$.data.gross_fee_cent").value(1_500))
+                .andExpect(jsonPath("$.data.gross_fee_cent").value(2_000))
                 .andExpect(jsonPath("$.data.voucher_count").value(2)).andExpect(jsonPath("$.data.voucher_available_count").value(2))
-                .andExpect(jsonPath("$.data.credit_minutes").value(240)).andExpect(jsonPath("$.data.credit_offset_hours").value(3))
+                .andExpect(jsonPath("$.data.credit_minutes").value(240)).andExpect(jsonPath("$.data.credit_offset_hours").value(4))
                 .andExpect(jsonPath("$.data.credit_id").doesNotExist()).andExpect(jsonPath("$.data.credit_status").doesNotExist());
         pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"))
                 .andExpect(jsonPath("$.data.amount_cent").value(0)).andExpect(jsonPath("$.data.voucher_count").value(2))
                 .andExpect(jsonPath("$.data.grace_until").exists());
-        used(gift, session, 2);
-        used(bought, session, 1);
-        Map<String, Object> g = voucher(gift);
-        assertThat(g.get("hour_price_cent")).isEqualTo(1_000L);
-        assertThat(g.get("price_entry_id")).isEqualTo("ipc_pk_" + f.suffix);
-        assertThat(g.get("settlement_cent")).isEqualTo(2_000L);
-        assertThat(g.get("cost_month").toString())
-                .isEqualTo(businessDays.businessDate(f.project, null, Instant.now()).withDayOfMonth(1).toString());
-        assertThat(voucher(bought)).containsEntry("hour_price_cent", null).containsEntry("settlement_cent", null).containsEntry("cost_month", null);
+        used(first, session, 2);
+        used(second, session, 2);
+        assertThat(voucher(first)).containsEntry("hour_price_cent", null).containsEntry("settlement_cent", null).containsEntry("cost_month", null);
         assertThat(audits("parking.voucher.used")).isEqualTo(2);
     }
 
-    /** ②：停 2 小时，一张赠券就够，购买券不动。 */
+    /** ②：停 2 小时 20 分，会作废的赠券先用、一张就够：记 3 小时，按每小时内部价记给酒吧；购买券不动。 */
     @Test
     void theFewestVouchersThatReachTheLowestPriceAreTaken() throws Exception {
         String bought = f.voucher(customer, "purchase");
         String gift = tonightGift();
         String session = park("粤V10002", 140);
-        lookup("粤V10002", null).andExpect(jsonPath("$.data.voucher_count").value(1)).andExpect(jsonPath("$.data.voucher_available_count").value(2));
+        lookup("粤V10002", null).andExpect(jsonPath("$.data.voucher_count").value(1)).andExpect(jsonPath("$.data.voucher_available_count").value(2))
+                .andExpect(jsonPath("$.data.gross_fee_cent").value(1_500)).andExpect(jsonPath("$.data.credit_minutes").value(0));
         pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_count").value(1));
-        used(gift, session, 2);
+        used(gift, session, 3);
         unused(bought);
+        Map<String, Object> g = voucher(gift);
+        assertThat(g.get("hour_price_cent")).isEqualTo(1_000L);
+        assertThat(g.get("price_entry_id")).isEqualTo("ipc_pk_" + f.suffix);
+        assertThat(g.get("settlement_cent")).isEqualTo(3_000L);
+        assertThat(g.get("cost_month").toString())
+                .isEqualTo(businessDays.businessDate(f.project, null, Instant.now()).withDayOfMonth(1).toString());
     }
 
     /** ③：客人自己选几张；多于能用的 409，负数 400。 */
@@ -159,26 +162,26 @@ class ParkingVoucherPaymentJdbcTests {
         f.voucher(customer, "purchase");
         f.voucher(customer, "points_redemption");
         String session = park("粤V10003", 200);
-        lookup("粤V10003", 1).andExpect(jsonPath("$.data.due_cent").value(500)).andExpect(jsonPath("$.data.voucher_count").value(1))
+        lookup("粤V10003", 1).andExpect(jsonPath("$.data.due_cent").value(1_000)).andExpect(jsonPath("$.data.voucher_count").value(1))
                 .andExpect(jsonPath("$.data.voucher_available_count").value(2));
-        lookup("粤V10003", 0).andExpect(jsonPath("$.data.due_cent").value(1_500)).andExpect(jsonPath("$.data.voucher_count").value(0))
+        lookup("粤V10003", 0).andExpect(jsonPath("$.data.due_cent").value(2_000)).andExpect(jsonPath("$.data.voucher_count").value(0))
                 .andExpect(jsonPath("$.data.credit_minutes").value(0));
         lookup("粤V10003", 3).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PARKING_VOUCHER_UNAVAILABLE"));
         lookup("粤V10003", -1).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
         pay(session, 3).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PARKING_VOUCHER_UNAVAILABLE"));
         pay(session, -1).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        pay(session, 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(500))
+        pay(session, 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_000))
                 .andExpect(jsonPath("$.data.status").value("pending")).andExpect(jsonPath("$.data.voucher_count").value(1));
     }
 
-    /** ④：每小时 10 元、封顶 40 元、停 8 小时：3 张都算用掉、应缴 20 元，抵掉小时记 2、0、0；只选 2 张一分不少收，一张都不用。 */
+    /** ④：每小时 10 元、封顶 40 元、停 7 小时 20 分按 8 小时：3 张都算用掉、应缴 20 元，抵掉小时记 2、0、0；只选 2 张一分不少收，一张都不用。 */
     @Test
     void belowTheDailyCapLaterVouchersMayRecordZeroHours() throws Exception {
         jdbc.update("UPDATE parking_policies SET hourly_rate_cent=1000, daily_cap_cent=4000 WHERE project_id=?", f.project);
         String first = f.voucher(customer, "purchase");
         String second = f.voucher(customer, "purchase");
         String third = f.voucher(customer, "purchase");
-        String session = park("粤V10004", 500);
+        String session = park("粤V10004", 440);
         lookup("粤V10004", 2).andExpect(jsonPath("$.data.due_cent").value(4_000)).andExpect(jsonPath("$.data.voucher_count").value(0));
         String payment = id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(2_000))
                 .andExpect(jsonPath("$.data.voucher_count").value(3)));
@@ -196,25 +199,25 @@ class ParkingVoucherPaymentJdbcTests {
         park("粤V10005", 140);
         lookup("粤V10005", null).andExpect(jsonPath("$.data.due_cent").value(0)).andExpect(jsonPath("$.data.voucher_count").value(1));
         String paid = park("粤V10015", 200);
-        paidBefore(paid, 1_500);
+        paidBefore(paid, 2_000);
         lookup("粤V10015", null).andExpect(jsonPath("$.data.due_cent").value(0)).andExpect(jsonPath("$.data.voucher_count").value(0));
         pay(paid, null).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PARKING_NO_FEE_DUE"));
         unused(one);
     }
 
-    /** ⑬：赠券只抵当场次入场的车；前一场次入场的、过了这个营业日的都不能用。 */
+    /** ⑬：赠券只抵当次到店的车；开台营业日之前就入场的、赠送满 24 小时之后才入场的都不能用。 */
     @Test
     void giftOnlyCoversTheStayOfItsOwnSession() throws Exception {
         f.gift(customer, bar, now.minus(Duration.ofMinutes(300)), now.plus(Duration.ofHours(5)));
         park("粤V10006", 200);
-        lookup("粤V10006", null).andExpect(jsonPath("$.data.voucher_available_count").value(1)).andExpect(jsonPath("$.data.due_cent").value(500));
+        lookup("粤V10006", null).andExpect(jsonPath("$.data.voucher_available_count").value(1)).andExpect(jsonPath("$.data.due_cent").value(0));
         park("粤V10007", 400);
         lookup("粤V10007", null).andExpect(jsonPath("$.data.voucher_available_count").value(0));
         String[] other = f.merchant("bar2", "bar");
         String[] guest = f.customer(customers, "late");
-        f.gift(guest[0], other, now.minus(Duration.ofMinutes(300)), now.minus(Duration.ofMinutes(1)));
+        f.gift(guest[0], other, now.minus(Duration.ofMinutes(300)), now.minus(Duration.ofMinutes(201)));
         token = guest[1];
-        lookup("粤V10006", null).andExpect(jsonPath("$.data.voucher_available_count").value(0)).andExpect(jsonPath("$.data.due_cent").value(1_500));
+        lookup("粤V10006", null).andExpect(jsonPath("$.data.voucher_available_count").value(0)).andExpect(jsonPath("$.data.due_cent").value(2_000));
     }
 
     /** ⑯：没有每小时内部价照样收费；赠券的每小时价与结算额留空、等月结补，成本月份照记。 */
@@ -225,8 +228,8 @@ class ParkingVoucherPaymentJdbcTests {
         String gift = tonightGift();
         String session = park("粤V10008", 200);
         pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
-        used(gift, session, 2);
-        used(bought, session, 1);
+        used(gift, session, 4);
+        unused(bought);
         assertThat(voucher(gift)).containsEntry("hour_price_cent", null).containsEntry("price_entry_id", null).containsEntry("settlement_cent", null)
                 .doesNotContainEntry("cost_month", null);
     }
@@ -239,8 +242,8 @@ class ParkingVoucherPaymentJdbcTests {
         String first = f.voucher(customer, "purchase");
         String second = f.voucher(customer, "purchase");
         String session = park("粤V20001", 320);
-        String old = id(pay(session, 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_500)));
-        String fresh = id(pay(session, 2).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(500)));
+        String old = id(pay(session, 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(2_000)));
+        String fresh = id(pay(session, 2).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_000)));
         assertThat(paymentStatus(old)).isEqualTo("pending");
         assertThat(List.of(voucher(first).get("pending_payment_id"), voucher(second).get("pending_payment_id"))).containsOnly(fresh);
         succeedAtGateway(old);
@@ -266,8 +269,8 @@ class ParkingVoucherPaymentJdbcTests {
         }
         used(first, session, 2);
         used(second, session, 2);
-        refunded(old, 1_500);
-        lookup("粤V20002", null).andExpect(jsonPath("$.data.paid_cent").value(500)).andExpect(jsonPath("$.data.due_cent").value(0));
+        refunded(old, 2_000);
+        lookup("粤V20002", null).andExpect(jsonPath("$.data.paid_cent").value(1_000)).andExpect(jsonPath("$.data.due_cent").value(0));
         f.vendor(true);
         assertThat(vendor.payments(f.endpoint, null)).extracting(p -> p.get("payment_id") + "|" + p.get("credit_minutes")).containsExactly(fresh + "|240");
     }
@@ -282,10 +285,10 @@ class ParkingVoucherPaymentJdbcTests {
         String left = id(pay(first, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_count").value(2)));
         pay(second, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid")).andExpect(jsonPath("$.data.amount_cent").value(0));
         used(one, second, 2);
-        used(two, second, 1);
+        used(two, second, 2);
         confirm(left).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("refunding"));
-        refunded(left, 500);
-        lookup("粤V20003", null).andExpect(jsonPath("$.data.paid_cent").value(0)).andExpect(jsonPath("$.data.due_cent").value(2_500))
+        refunded(left, 1_000);
+        lookup("粤V20003", null).andExpect(jsonPath("$.data.paid_cent").value(0)).andExpect(jsonPath("$.data.due_cent").value(3_000))
                 .andExpect(jsonPath("$.data.voucher_available_count").value(0));
     }
 
@@ -307,16 +310,16 @@ class ParkingVoucherPaymentJdbcTests {
         assertThat(paymentStatus(paid)).isEqualTo("paid");
         used(one, first, 2);
         used(two, first, 2);
-        lookup("粤V20006", null).andExpect(jsonPath("$.data.voucher_available_count").value(0)).andExpect(jsonPath("$.data.due_cent").value(1_500));
+        lookup("粤V20006", null).andExpect(jsonPath("$.data.voucher_available_count").value(0)).andExpect(jsonPath("$.data.due_cent").value(2_000));
     }
 
-    /** ⑭：下单时有效、确认时刚过到期时刻的赠券照样算用掉（BSM:1099 开始付款时预留）。 */
+    /** ⑭：赠送已满 24 小时、车早就在场的赠券照样能用，付成算用掉，只收免费截止之后的（BSM:1437「到时间还没离场的，从那一刻起正常收费」）。 */
     @Test
-    void aVoucherReservedBeforeItExpiredStillCounts() throws Exception {
-        String gift = tonightGift();
+    void aGiftPastItsEntryDeadlineStillCountsForACarAlreadyInside() throws Exception {
+        String gift = f.gift(customer, bar, now.minus(Duration.ofMinutes(300)), now.minus(Duration.ofMinutes(80)));
         String session = park("粤V20007", 200);
-        String payment = id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_count").value(1)));
-        jdbc.update("UPDATE voucher_instances SET expires_at=now() - interval '1 minute' WHERE id=?", gift);
+        String payment = id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_count").value(1))
+                .andExpect(jsonPath("$.data.status").value("pending")).andExpect(jsonPath("$.data.amount_cent").value(1_000)));
         confirm(payment).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
         used(gift, session, 2);
     }
@@ -335,31 +338,16 @@ class ParkingVoucherPaymentJdbcTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM finance_refunds WHERE target_id=?", Integer.class, payment)).isZero();
     }
 
-    /** 同一辆车两位客人先后下单：后一位付成只扣他自己选中的券，前一位没付单占着的赠券不动、不记酒吧成本。停 320 分＝5 小时，一张抵后 3 小时 15 元。 */
+    /** 同一辆车两位客人先后下单：后一位付成只扣他自己选中的券，前一位没付单占着的赠券不动、不记酒吧成本。停 320 分，两张都免前 2 小时，剩 200 分按 4 小时 20 元。 */
     @Test
     void payingNeverTakesTheVoucherOfAnotherCustomersUnpaidOrder() throws Exception {
-        String gift = tonightGift();
+        String gift = f.gift(customer, bar, now.minus(Duration.ofMinutes(400)), now.minus(Duration.ofMinutes(200)));
         String session = park("粤V20009", 320);
-        pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("pending")).andExpect(jsonPath("$.data.amount_cent").value(1_500));
+        pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("pending")).andExpect(jsonPath("$.data.amount_cent").value(2_000));
         String[] other = f.customer(customers, "d");
         String bought = f.voucher(other[0], "purchase");
         token = other[1];
-        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_500))
-                .andExpect(jsonPath("$.data.voucher_count").value(1)))).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
-        used(bought, session, 2);
-        unused(gift);
-        assertThat(voucher(gift)).containsEntry("settlement_cent", null).containsEntry("cost_month", null);
-    }
-
-    /** 旧单占着的赠券过了当场次，重新下单选的是买的券：付成扣买的券，过期的赠券不记使用、不记酒吧成本。 */
-    @Test
-    void anExpiredGiftOnAnOldOrderIsNotTakenInsteadOfTheChosenVoucher() throws Exception {
-        String gift = tonightGift();
-        String bought = f.voucher(customer, "purchase");
-        String session = park("粤V20010", 320);
-        pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_count").value(2)).andExpect(jsonPath("$.data.amount_cent").value(500));
-        jdbc.update("UPDATE voucher_instances SET expires_at=now() - interval '1 minute' WHERE id=?", gift);
-        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_500))
+        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(2_000))
                 .andExpect(jsonPath("$.data.voucher_count").value(1)))).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
         used(bought, session, 2);
         unused(gift);
@@ -371,9 +359,9 @@ class ParkingVoucherPaymentJdbcTests {
     /** ⑫：先用 1 张、停久了再加 1 张→两张都记在这次停车上；正常续缴的下一笔不会误判成没用上；停到封顶一分没少收→两张都退回可用。 */
     @Test
     void renewingAddsVouchersAndReturnsThemWhenNothingWasSaved() throws Exception {
-        String gift = f.gift(customer, bar, now.minus(Duration.ofHours(12)), now.plus(Duration.ofHours(5)));
+        String gift = f.gift(customer, bar, now.minus(Duration.ofHours(12)), now.minus(Duration.ofMinutes(80)));
         String session = park("粤V30001", 200);
-        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(500))
+        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_000))
                 .andExpect(jsonPath("$.data.voucher_count").value(1)))).andExpect(status().isOk());
         used(gift, session, 2);
 
@@ -390,32 +378,13 @@ class ParkingVoucherPaymentJdbcTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
 
         stayUntil(session, 600);
-        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(2_000))
+        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1_500))
                 .andExpect(jsonPath("$.data.voucher_count").value(0)))).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
         unused(gift);
         unused(bought);
         assertThat(voucher(gift)).containsEntry("hour_price_cent", null).containsEntry("settlement_cent", null).containsEntry("cost_month", null)
                 .containsEntry("receiver_entity_id", null);
         assertThat(audits("parking.voucher.restored")).isEqualTo(2);
-    }
-
-    /** ⑫：跨营业日停到只需前 2 张→第 3 张退回。 */
-    @Test
-    void renewingAcrossBusinessDaysReturnsOnlyTheVoucherNoLongerNeeded() throws Exception {
-        String first = f.voucher(customer, "purchase");
-        String second = f.voucher(customer, "purchase");
-        String third = f.voucher(customer, "purchase");
-        String session = park("粤V30002", 380);
-        pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.voucher_count").value(3))
-                .andExpect(jsonPath("$.data.amount_cent").value(0));
-        Instant dayStart = businessDays.start(f.project, null, businessDays.businessDate(f.project, null, Instant.now()));
-        jdbc.update("UPDATE parking_sessions SET entered_at=? WHERE id=?", Timestamp.from(dayStart.minus(Duration.ofMinutes(270))), session);
-        jdbc.update("UPDATE parking_payments SET grace_until=now() - interval '1 minute' WHERE session_id=?", session);
-        confirm(id(pay(session, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(3_000))
-                .andExpect(jsonPath("$.data.voucher_count").value(2)))).andExpect(status().isOk());
-        used(first, session, 2);
-        used(second, session, 2);
-        unused(third);
     }
 
     // ── 查看与别的入口 ─────────────────────────────────────────
@@ -452,15 +421,14 @@ class ParkingVoucherPaymentJdbcTests {
                 .containsExactlyInAnyOrder(keep + "|refundable|500|120", refunding + "|refunding|500|120", refunded + "|refunded|500|120");
     }
 
-    /** 后台台账：来源、状态、作废原因、用在哪辆车、抵掉几小时、承担方与内部结算额；只有停车查看权能看。 */
+    /** 后台台账：来源、状态、作废原因、用在哪辆车、抵掉几小时、承担方与内部结算额；赠券没有分钟，用掉的写免费到几点；只有停车查看权能看。 */
     @Test
     void staffLedgerListsWhereEachVoucherWent() throws Exception {
         String gift = tonightGift();
         String bought = f.voucher(customer, "purchase");
         String expired = f.gift(customer, f.merchant("bar2", "bar"), now.minus(Duration.ofHours(30)), now.minus(Duration.ofHours(6)));
         String session = park("粤V40002", 200);
-        pay(session, 1).andExpect(status().isOk());
-        confirm(jdbc.queryForObject("SELECT id FROM parking_payments WHERE session_id=?", String.class, session)).andExpect(status().isOk());
+        pay(session, 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
         // 发券时没锁到出钱公司、结算时才定下的兑换券：公司只在附表上。
         String redeemed = f.voucher(customer, "points_redemption");
         jdbc.update("UPDATE parking_vouchers SET bearer_entity_id=?, settled_at=now() WHERE voucher_instance_id=?", company, redeemed);
@@ -472,8 +440,12 @@ class ParkingVoucherPaymentJdbcTests {
         assertThat(rows).extracting(r -> r.get("id") + "|" + r.get("source_type") + "|" + r.get("status")).containsExactlyInAnyOrder(
                 gift + "|parking_open_gift|redeemed", bought + "|purchase|issued", expired + "|parking_open_gift|expired",
                 redeemed + "|points_redemption|issued");
-        assertThat(rows.stream().filter(r -> gift.equals(r.get("id"))).findFirst().orElseThrow()).containsEntry("plate_no", "粤V40002")
-                .containsEntry("offset_hours", 2).containsEntry("settlement_cent", 2_000).containsEntry("bearer_name",
+        assertThat(rows).extracting(r -> r.get("id") + "|" + r.get("credit_minutes") + "|" + (r.containsKey("free_until") && r.get("free_until") == null))
+                .containsExactlyInAnyOrder(gift + "|null|false", bought + "|120|true", expired + "|null|true", redeemed + "|120|true");
+        Map<String, Object> usedGift = rows.stream().filter(r -> gift.equals(r.get("id"))).findFirst().orElseThrow();
+        assertThat(Instant.parse((String) usedGift.get("free_until"))).as("赠送满 24 小时比入场满 24 小时早").isCloseTo(now.plus(Duration.ofHours(5)), within(1, ChronoUnit.MILLIS));
+        assertThat(usedGift).containsEntry("plate_no", "粤V40002")
+                .containsEntry("offset_hours", 4).containsEntry("settlement_cent", 4_000).containsEntry("bearer_name",
                         jdbc.queryForObject("SELECT merchant_name FROM merchants WHERE id=?", String.class, bar[0]))
                 .containsEntry("settled", false);
         assertThat(rows.stream().filter(r -> redeemed.equals(r.get("id"))).findFirst().orElseThrow()).containsEntry("bearer_name", "城市项目公司")
@@ -516,7 +488,7 @@ class ParkingVoucherPaymentJdbcTests {
 
     // ── 工具 ─────────────────────────────────────────────
 
-    /** 当场次的赠券：本营业日起入场的车都能抵。 */
+    /** 今晚开台的赠券：本营业日起入场的车都能抵，免费到 5 小时后。 */
     private String tonightGift() {
         return f.gift(customer, bar, businessDays.start(f.project, null, businessDays.businessDate(f.project, null, now)), now.plus(Duration.ofHours(5)));
     }
@@ -525,9 +497,11 @@ class ParkingVoucherPaymentJdbcTests {
         return f.session("pvp_" + plate.substring(1) + "_" + f.suffix, plate, now.minus(Duration.ofMinutes(minutesAgo)).toString());
     }
 
-    /** 车一直停到入场后 minutes 分钟，上一笔的离场宽限也过了。 */
+    /** 车一直停到入场后 minutes 分钟，上一笔的离场宽限也过了；赠券免费截止始终在入场后 2 小时。 */
     private void stayUntil(String session, int minutes) {
         jdbc.update("UPDATE parking_sessions SET entered_at=? WHERE id=?", Timestamp.from(now.minus(Duration.ofMinutes(minutes))), session);
+        jdbc.update("UPDATE parking_vouchers SET entered_until=? WHERE used_session_id=? AND bar_id IS NOT NULL",
+                Timestamp.from(now.minus(Duration.ofMinutes(minutes - 120))), session);
         jdbc.update("UPDATE parking_payments SET grace_until=now() - interval '1 minute' WHERE session_id=? AND status='paid'", session);
     }
 

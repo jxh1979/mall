@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 券包、券动态核销码与券转赠（BSM「我的券包：客人可查看自己名下全部虚拟券，按「可用 / 已核销（已使用） / 已过期 / 已失效」分组；已失效详情显示原因
 // 以及是否退回积分……可用券只有在券种允许时才显示转赠入口」；BSM「凡是出示出来给人验证的二维码……都不是一张固定的图」；第十三批裁决第 9 条
 // 「和门票一致不冻结（推荐）」：发起转赠后原持有人仍可自用或改转他人）：分享卡片只带领取码、不带登录凭证；领取入口只预览，点「确认领取」才领。
@@ -35,7 +35,7 @@ test("vouchersGroupedWithInvalidReasonAndTransferOnlyWhenAllowed", async () => {
   expect(available).toContain("可用（2）");
   expect(available).toContain("50元代金券");
   expect(available).toContain("抵扣 ¥50.00");
-  // 开台获赠的停车抵免券到期在换营业日的钟点，只写日期会让人以为当天全天能用。
+  // 到期写到时分，只写日期会让人以为当天全天能用。
   expect(available).toMatch(/有效期至 2026年12月31日 \d{2}:00/);
   expect(available).toContain("核销方式：出示动态券码到核销点核销");
   expect(q(page, "#transfer-v1")).not.toBeNull();
@@ -58,6 +58,21 @@ test("parkingVoucherHasNoUseOrTransfer", async () => {
   expect(text(q(page, "#voucher-v6"))).toContain("停车抵免券 · 停车缴费时抵扣");
   expect(q(page, "#use-v6")).toBeNull();
   expect(q(page, "#transfer-v6")).toBeNull();
+});
+
+// 第 1186 条（BSM:1437「赠送时间后满 24 小时车辆仍未入场的，这张券作废」）：停车抵免券里只有开台获赠的带时刻，管的是入场，不是离场。
+test("giftedParkingVoucherShowsEntryDeadlineNotExpiry", async () => {
+  const gift = (over) => voucher({ name: "停车抵免券（长沙综合体）", voucher_kind: "parking", face_value_cent: null, redeem_method: "parking_payment",
+    transferable: false, ...over });
+  installWx({ ...ROUTES, "GET /api/v1/customer/vouchers": ok([gift({ id: "v7" }), gift({ id: "v8", status: "expired" })]) }, TOKEN);
+  const page = mount("pages/vouchers/index");
+  await flush();
+  expect(text(q(page, "#voucher-v7"))).toMatch(/抵一次停车，须在 2026年12月31日 \d{2}:00 前入场/);
+  expect(text(q(page, "#voucher-v7"))).not.toContain("有效期至");
+  const closed = text(q(page, "#group-expired"));
+  expect(closed).toContain("已过入场时限");
+  expect(closed).toContain("此前已入场的车仍可在停车页抵");
+  expect(text(q(page, "#voucher-v8"))).not.toContain("已过期");
 });
 
 test("voucherUseShowsDynamicRedeemCodeNotText", async () => {

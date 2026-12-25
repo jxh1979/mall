@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -28,7 +28,7 @@ function props(): AdminPageProps {
     if (url.includes("/platform/projects")) return Promise.resolve(envelope([{ id: "proj-1", name: "一号综合体" }]));
     if (url.includes("/parking/policies/") && (init?.method ?? "GET") === "GET") return Promise.resolve(envelope(null, 409));
     if (url.includes("/parking/overview")) return Promise.resolve(envelope({ project_id: "proj-1", occupancy: null, sessions: [] }));
-    if (url.includes("/parking/vouchers")) return Promise.resolve(envelope({ items: url.includes("issued_date=") ? VOUCHERS.slice(0, 1) : VOUCHERS, page: 1, page_size: 3, total: 3 }));
+    if (url.includes("/parking/vouchers")) return Promise.resolve(envelope({ items: url.includes("issued_date=") ? VOUCHERS.slice(0, 1) : VOUCHERS, page: 1, page_size: 5, total: 5 }));
     // 第 9 条：三个登记列表按后端 PageResponse 原样回（蛇形键分页信封），不再回空 items。
     if (url.includes("/parking/monthly-vehicles")) return Promise.resolve(envelope({ items: MONTHLY, page: 1, page_size: 1, total: 1 }));
     if (url.includes("/parking/staff-vehicles") && (init?.method ?? "GET") === "GET") return Promise.resolve(envelope({ items: STAFF, page: 1, page_size: 1, total: 1 }));
@@ -41,10 +41,11 @@ function props(): AdminPageProps {
     setGlobalError: vi.fn(), effectivePermissions: perms, navigateTo: vi.fn() };
 }
 
-// 后端停车抵免券台账形状（蛇形键，第 886 条）：开台获赠一张已用、积分兑换一张已发放、花钱购买的一张退了款。
+// 后端停车抵免券台账形状（蛇形键，第 886、1186 条）：开台获赠的按次、没有分钟——已用、没用过、过了入场时限各一张；
+// 积分兑换一张已发放、花钱购买的一张退了款。
 const VOUCHERS = [
-  { id: "vi-1", issued_at: "2026-10-20T14:00:00Z", customer_id: "cus-1", source_type: "parking_open_gift", credit_minutes: 120, status: "redeemed",
-    revoke_reason: null, expires_at: "2026-10-21T02:00:00Z", plate_no: "粤A12345", temp_code: null, used_at: "2026-10-20T18:00:00Z", offset_hours: 2,
+  { id: "vi-1", issued_at: "2026-10-20T14:00:00Z", customer_id: "cus-1", source_type: "parking_open_gift", credit_minutes: null, status: "redeemed",
+    revoke_reason: null, expires_at: "2026-10-21T14:00:00Z", free_until: "2026-10-21T13:00:00Z", plate_no: "粤A12345", temp_code: null, used_at: "2026-10-20T18:00:00Z", offset_hours: 2,
     bearer_name: "一号酒吧", settlement_cent: 1600, cost_month: "2026-10-01", settled: false },
   { id: "vi-2", issued_at: "2026-10-20T10:00:00Z", customer_id: "cus-2", source_type: "points_redemption", credit_minutes: 120, status: "issued",
     revoke_reason: null, expires_at: null, plate_no: null, temp_code: null, used_at: null, offset_hours: null, bearer_name: "全国积分结算中心",
@@ -52,6 +53,12 @@ const VOUCHERS = [
   { id: "vi-3", issued_at: "2026-10-20T09:00:00Z", customer_id: "cus-3", source_type: "purchase", credit_minutes: 120, status: "revoked",
     revoke_reason: "客人申请退款", expires_at: null, plate_no: null, temp_code: null, used_at: null, offset_hours: null, bearer_name: null,
     settlement_cent: null, cost_month: null, settled: false },
+  { id: "vi-4", issued_at: "2026-10-20T14:00:00Z", customer_id: "cus-4", source_type: "parking_open_gift", credit_minutes: null, status: "issued",
+    revoke_reason: null, expires_at: "2026-10-21T14:00:00Z", free_until: null, plate_no: null, temp_code: null, used_at: null, offset_hours: null,
+    bearer_name: "一号酒吧", settlement_cent: null, cost_month: null, settled: false },
+  { id: "vi-5", issued_at: "2026-10-18T14:00:00Z", customer_id: "cus-5", source_type: "parking_open_gift", credit_minutes: null, status: "expired",
+    revoke_reason: null, expires_at: "2026-10-19T14:00:00Z", free_until: null, plate_no: null, temp_code: null, used_at: null, offset_hours: null,
+    bearer_name: "一号酒吧", settlement_cent: null, cost_month: null, settled: false },
 ];
 
 // 后端 ParkingService.Vehicle／ParkingReleaseService.Release 的蛇形键形状。
@@ -155,7 +162,10 @@ describe("ParkingWorkbenchPage", () => {
     await waitFor(() => expect(screen.queryByTestId("parking-voucher-vi-1")).not.toBeNull());
     const cells = (id: string) => [...screen.getByTestId(`parking-voucher-${id}`).querySelectorAll("td")].map((td) => td.textContent);
     const time = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false });
-    expect(cells("vi-1")).toEqual([time("2026-10-20T14:00:00Z"), "cus-1", "开台获赠", "120", "已核销", time("2026-10-21T02:00:00Z"), "粤A12345",
+    // BSM:1437「获赠券按次数抵扣，一张抵一次停车」「最晚免费到赠送时间后满 24 小时」：用掉的写免费到几点，没用的写须在几点前入场。
+    expect(cells("vi-4").slice(2, 6)).toEqual(["开台获赠", "抵一次停车", "已发放", `须在 ${time("2026-10-21T14:00:00Z")} 前入场`]);
+    expect(cells("vi-5").slice(2, 6)).toEqual(["开台获赠", "抵一次停车", "已过入场时限", `须在 ${time("2026-10-19T14:00:00Z")} 前入场`]);
+    expect(cells("vi-1")).toEqual([time("2026-10-20T14:00:00Z"), "cus-1", "开台获赠", "抵一次停车", "已核销", `免费到 ${time("2026-10-21T13:00:00Z")}`, "粤A12345",
       time("2026-10-20T18:00:00Z"), "2", "一号酒吧", "¥16.00", "2026年10月", "否"]);
     expect(cells("vi-2")).toEqual([time("2026-10-20T10:00:00Z"), "cus-2", "积分兑换", "120", "已发放", "不过期", "-", "-", "-", "全国积分结算中心", "¥16.00", "-", "否"]);
     expect(cells("vi-3").slice(2)).toEqual(["购买", "120", "已作废（客人申请退款）", "不过期", "-", "-", "-", "—", "-", "-", "—"]);
