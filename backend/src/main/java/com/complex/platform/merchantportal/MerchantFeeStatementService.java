@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -131,6 +131,7 @@ public class MerchantFeeStatementService {
                         WHEN sbm.id IS NOT NULL THEN '门票综合服务费退票应退' END AS retro_label,
                    COALESCE(array_to_string(rl.original_months, ','), to_char(sbm.billing_month, 'YYYY-MM')) AS retro_months,
                    a.created_at, a.due_date, ips.visible_at, ips.objection_deadline,
+                   crb.reflow_missing_reason, crb.reference_months, crb.reference_period, crb.turnover_share_cent,
                    CASE WHEN ips.ar_ap_item_id IS NOT NULL THEN ips.visible_at <= statement_timestamp()
                         ELSE o.due_date IS NOT NULL OR o.source_type NOT IN %s END AS issued
               FROM ar_ap_items a
@@ -222,7 +223,11 @@ public class MerchantFeeStatementService {
                         sum[2] += rs.getLong("unpaid");
                     }
                     var visible = rs.getTimestamp("visible_at");
-                    return new MerchantFeeEntry(rs.getString("id"), name, rs.getLong("amount"), issued,
+                    // 1120-R4（BSM:1324）：没按约定回传的月份在明细里写明怎么收的，汇总仍并在营业额抽成租金一行。
+                    String missing = rs.getString("reflow_missing_reason") == null ? "" : "（本月收银没按约定回传，按"
+                            + (rs.getString("reference_period") == null ? "保底额的两倍" : "保底额加近 " + rs.getInt("reference_months") + " 个月里 "
+                                    + rs.getString("reference_period") + " 的抽成额 " + RetroText.money(rs.getLong("turnover_share_cent"))) + "计收）";
+                    return new MerchantFeeEntry(rs.getString("id"), name + missing, rs.getLong("amount"), issued,
                             visible == null ? null : visible.toInstant().atZone(LocalZone.ID).toLocalDate(),
                             issued ? rs.getObject("objection_deadline", LocalDate.class) : null,
                             issued ? rs.getObject("due_date", LocalDate.class) : null);

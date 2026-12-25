@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.01
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.02
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1567 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1568 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3134 | 人工事件矩阵正文未覆盖 3085 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1567 | 人工任务映射正文未逐项覆盖 1561 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3136 | 人工事件矩阵正文未覆盖 3087 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1568 | 人工任务映射正文未逐项覆盖 1562 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 965 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -275,7 +275,7 @@
 | `finance.period_close.execute` | staff-token | project | 4 | listFinancePeriodCloses, closeFinancePeriod, getFourFlowChecks, saveFourFlowChecks | OpenAPI 补充，以本附录为准 |
 | `finance.points_recovery.view` | staff-token | project-merchant | 1 | getPointsRecoveryDetail | OpenAPI 补充，以本附录为准 |
 | `finance.points_recovery.waive` | staff-token | project-merchant | 1 | waivePointsRecovery | OpenAPI 补充，以本附录为准 |
-| `finance.property_fee.manage` | staff-token | project, project-merchant | 3 | listPropertyFeeRates, createPropertyFeeRate, billPropertyFee | OpenAPI 补充，以本附录为准 |
+| `finance.property_fee.manage` | staff-token | project, project-merchant | 4 | listPropertyFeeRates, createPropertyFeeRate, listPropertyFeeAreas, billPropertyFee | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.difference.create` | staff-token | project-entity | 1 | createFinanceReconciliationDifference | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.policy.manage` | staff-token | project | 2 | listFinanceReconciliationStageLimits, saveFinanceReconciliationStageLimit | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.resolve` | staff-token | project-entity | 2 | closeFinanceReconciliationDifference, identifyFinanceReconciliationDifference | OpenAPI 补充，以本附录为准 |
@@ -2775,6 +2775,8 @@
 | `not_applicable` | failure | `listPermissionTemplates` | `GET` | `/api/v1/access/permission-templates` | AUTH-账号权限 | `access.permission_template.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listPositionRoleTemplates` | `GET` | `/api/v1/access/position-role-templates` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listProjects` | `GET` | `/api/v1/platform/projects` | GOV-平台治理 | `governance.project.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listPropertyFeeAreas` | `GET` | `/api/v1/finance/property-fee/areas` | FIN-财务台账 | `finance.property_fee.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listPropertyFeeAreas` | `GET` | `/api/v1/finance/property-fee/areas` | FIN-财务台账 | `finance.property_fee.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listPropertyFeeRates` | `GET` | `/api/v1/finance/property-fee/rates` | FIN-财务台账 | `finance.property_fee.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listPropertyFeeRates` | `GET` | `/api/v1/finance/property-fee/rates` | FIN-财务台账 | `finance.property_fee.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listRefundAuthorityLimits` | `GET` | `/api/v1/finance/refund-authority/limits` | FIN-财务台账 | `refund.authority.view` | 接口级事件，以本附录为准 |
@@ -4164,7 +4166,7 @@
 | FIN-财务台账 | `approveDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/approve` | 审批通过：pending_review → approved；净发放额>0 时给主理人挂应付（source_type=dividend_payout，一单一挂）；提交人不得审批自己提交的单 | `finance.dividend.manage` | `dividend.approved` / `dividend.approve_failed` | web | operation 级补充 |
 | FIN-财务台账 | `approveInternalPayableCompanyAccountChange` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change` | 收款公司财务负责人审批更换收款账户 | `finance.daily_close.lock` | `merchant_portal.payee_account.approved` / `merchant_portal.payee_account.approve_failed` | web | operation 级补充 |
 | FIN-财务台账 | `archiveDailyClose` | `POST` | `/api/v1/finance/daily-closes/{id}/archive` | 归档日结 | `finance.daily_close.lock` | `finance_daily_close.archived` / `finance_daily_close.archive_failed` | web | operation 级补充 |
-| FIN-财务台账 | `billPropertyFee` | `POST` | `/api/v1/finance/property-fee/bills` | 物业费按期计费（每平米固定单价 × 面积，不退不补） | `finance.property_fee.manage` | `finance_property_fee.billed` / `finance_property_fee.bill_failed` | web | operation 级补充 |
+| FIN-财务台账 | `billPropertyFee` | `POST` | `/api/v1/finance/property-fee/bills` | 物业费按期计费（每平米固定单价 × 合同计租面积，按天按段，不退不补） | `finance.property_fee.manage` | `finance_property_fee.billed` / `finance_property_fee.bill_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | 营业额抽成计费生成应收 | `finance.turnover_rent.bill` | `finance.turnover_rent.billed` / `finance.turnover_rent.bill_failed` | web | operation 级补充 |
 | FIN-财务台账 | `changeInternalPayablePayDay` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day` | 调整单笔尚未付清的普通内部应付的指定付账日 | `finance.payment.register` | `finance.internal_payment.pay_day_changed` / `finance.internal_payment.pay_day_change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | 关停结算结案（逐项登记、应付已清、留存已释放并付清） | `finance.dividend.manage` | `dividend.closeout_closed` / `dividend.closeout_close_failed` | web | operation 级补充 |
@@ -4227,6 +4229,7 @@
 | FIN-财务台账 | `listMerchantExpensePeriodLocks` | `GET` | `/api/v1/finance/merchant-expenses/period-locks` | 查询某月已关账（分红核算完成、费用台账冻结）的商户清单（前端据此禁用费用录入/冲销） | `finance.merchant_expense.view` | `merchant_expense.period_locks_viewed` / `merchant_expense.period_locks_view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listMerchantExpenses` | `GET` | `/api/v1/finance/merchant-expenses` | 商户费用归集台账分页查询（分红净利润费用侧） | `finance.merchant_expense.view` | `merchant_expense.listed` / `merchant_expense.list_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listPaymentConfirmations` | `GET` | `/api/v1/finance/payment-confirmations` | 查询付款对象的付款确认与必带平行线 | `finance.ar_ap.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| FIN-财务台账 | `listPropertyFeeAreas` | `GET` | `/api/v1/finance/property-fee/areas` | 物业费出账名单（某综合体某月各店的在租分段、能不能出、为什么） | `finance.property_fee.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `listPropertyFeeRates` | `GET` | `/api/v1/finance/property-fee/rates` | 列出某综合体的物业费单价各版 | `finance.property_fee.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `listReconciliationBatches` | `GET` | `/api/v1/finance/reconciliation/batches` | 查询对账批次 | `finance.reconciliation.view` | `finance.reconciliation_batch.viewed` / `finance.reconciliation_batch.viewed_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listReconciliationDifferences` | `GET` | `/api/v1/finance/reconciliation/differences` | 对账差异 | `finance.reconciliation.view` | `finance_reconciliation.difference_found` / `finance_reconciliation.view_failed` | web | operation 级补充 |

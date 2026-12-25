@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -480,11 +480,12 @@ class SiteGoLiveChecksTests {
         assertThat(missing("parameter_bounds")).doesNotContain(NO_REVIEW_SETTINGS, NO_THRESHOLDS);
     }
 
-    /** 1091-R3、R14（BSM:1689「每平米固定单价 × 商户计租面积」）：单价按月取，只有下个月起用的那版时本月出不了账；面积空着的商户出账时会被跳过。 */
+    /** 1091-R3（BSM:1689）：单价按月取，只有下个月起用的那版时本月出不了账。1116-R1：面积看本综合体生效合同登记的，不看商户档案，别的综合体登记了也不算。 */
     @Test
-    void propertyFeeNeedsThisMonthsRateAndEveryShopsArea() {
+    void propertyFeeNeedsThisMonthsRateAndTheAreaOfEveryLease() {
         String noRate = "本月起的物业费单价还没定";
-        String noArea = "「夜色酒吧」的计租面积还没填，物业费出不了账";
+        String noArea = "「夜色酒吧」的合同没登记计租面积，物业费出不了账";
+        String contract = lease(bar, project, "shop", null);
         LocalDate month = YearMonth.now(LocalZone.ID).atDay(1);
         propertyFeeRate(month.plusMonths(1), 1500);
         assertThat(missing("parameter_bounds")).contains(noRate).doesNotContain(noArea);
@@ -494,13 +495,17 @@ class SiteGoLiveChecksTests {
         propertyFeeRate(null, 1500);
 
         shop("b200_far_" + s, "别处酒吧", "bar", elsewhere());
-        shop("b200_off_" + s, "停业酒吧", "bar", project);
-        jdbc.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", "b200_off_" + s);
-        assertThat(missing("parameter_bounds")).as("没写起用日的（自始有效）也算定了").doesNotContain(noRate).contains(noArea)
-                .noneMatch(line -> line.contains("别处酒吧") || line.contains("停业酒吧"));
-        jdbc.update("UPDATE merchants SET area_square_meter = 0 WHERE id = ?", bar);
-        assertThat(missing("parameter_bounds")).as("没有铺位的填 0").doesNotContain(noArea);
+        lease("b200_far_" + s, elsewhere(), "shop", null);
+        shop("b200_off_" + s, "退租酒吧", "bar", project);
+        jdbc.update("UPDATE contracts SET lifecycle_status = 'terminated' WHERE id = ?", lease("b200_off_" + s, project, "shop", null));
         jdbc.update("UPDATE merchants SET area_square_meter = 86.5 WHERE id = ?", bar);
+        lease(bar, elsewhere(), "shop", 100);
+        assertThat(missing("parameter_bounds")).as("没写起用日的（自始有效）也算定了").doesNotContain(noRate).contains(noArea)
+                .doesNotContain(noArea.replace("夜色", "别处"), noArea.replace("夜色", "退租"));
+        jdbc.update("UPDATE contracts SET rent_terms = '{\"resolvedAreaSqm\":0}' WHERE id = ?", contract);
+        assertThat(missing("parameter_bounds")).as("没有铺位的登记 0").doesNotContain(noArea);
+        jdbc.update("UPDATE merchants SET area_square_meter = NULL WHERE id = ?", bar);
+        jdbc.update("UPDATE contracts SET rent_terms = '{\"resolvedAreaSqm\":86.5}' WHERE id = ?", contract);
         assertThat(missing("parameter_bounds")).doesNotContain(noArea);
     }
 
@@ -631,7 +636,7 @@ class SiteGoLiveChecksTests {
                        table_transfer_limit = 2, table_transfer_limit_min = 1, table_transfer_limit_max = 5,
                        arrived_hold_extension_minutes = 60, arrived_hold_extension_min_minutes = 30, arrived_hold_extension_max_minutes = 90,
                        staff_booking_no_show_limit_pct = 20, staff_booking_no_show_limit_min_pct = 10, staff_booking_no_show_limit_max_pct = 30,
-                       adjustment_review_level = 2, adjustment_review_min_level = 1, adjustment_review_max_level = 3, area_square_meter = 86.5
+                       adjustment_review_level = 2, adjustment_review_min_level = 1, adjustment_review_max_level = 3
                  WHERE id = ?""", bar);
         jdbc.update("INSERT INTO ticket_type_gift_floors(ticket_type_id,min_cups,min_cups_lower,min_cups_upper) VALUES(?,1,1,3)", ticket);
         jdbc.update("INSERT INTO bar_payroll_rules(id,rule_kind,project_id,effective_from,version,rule_json,reason,status,platform_company_id,created_by)"
@@ -773,6 +778,18 @@ class SiteGoLiveChecksTests {
     private void shop(String id, String name, String type, String projectId) {
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,?,?,'active',?,now(),now())",
                 id, name, type, projectId);
+    }
+
+    /** 绑了一个空间的生效合同；计租面积空＝没登记。 */
+    private String lease(String merchant, String projectId, String spaceType, Integer area) {
+        String id = "b200_ctr_" + System.nanoTime();
+        jdbc.update("INSERT INTO spaces(id,project_id,space_name,space_type,status,created_at,updated_at) VALUES(?,?,'铺位',?,'active',now(),now())",
+                id, projectId, spaceType);
+        jdbc.update("INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,effective_date,expiry_date,rent_terms,lifecycle_status,"
+                + "project_id,created_at,updated_at) VALUES(?,?,'cs','ss','2026-01-01','2030-12-31',jsonb_strip_nulls(jsonb_build_object('resolvedAreaSqm',?::int)),"
+                + "'effective',?,now(),now())", id, merchant, area, projectId);
+        jdbc.update("INSERT INTO contract_spaces(contract_id,space_id,project_id,created_at) VALUES(?,?,?,now())", id, id, projectId);
+        return id;
     }
 
     /** 另一个综合体，同一用例里多次要用同一个。 */

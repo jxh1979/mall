@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -125,6 +125,7 @@ describe("LeasingWorkbenchPage 新建线索与品牌选所属项目", () => {
     await waitFor(() => expect(screen.queryByTestId("leasing-lead-project")).not.toBeNull());
     fireEvent.change(screen.getByTestId("leasing-lead-contact-name"), { target: { value: "王经理" } });
     fireEvent.change(screen.getByTestId("leasing-lead-project"), { target: { value: "p-2" } });
+    fireEvent.change(screen.getByTestId("leasing-lead-business-type"), { target: { value: "retail" } });
     fireEvent.click(screen.getByTestId("leasing-lead-flow-next"));
     fireEvent.click(screen.getByTestId("leasing-lead-create"));
     await waitFor(() => expect(postBody("/api/v1/leasing/leads").project_id).toBe("p-2"));
@@ -149,9 +150,29 @@ describe("LeasingWorkbenchPage 新建线索与品牌选所属项目", () => {
     await waitFor(() => expect(screen.queryByTestId("leasing-lead-project")).not.toBeNull());
     fireEvent.change(screen.getByTestId("leasing-lead-contact-name"), { target: { value: "王经理" } });
     fireEvent.change(screen.getByTestId("leasing-lead-project"), { target: { value: "p-2" } });
+    fireEvent.change(screen.getByTestId("leasing-lead-business-type"), { target: { value: "retail" } });
     fireEvent.click(screen.getByTestId("leasing-lead-flow-next"));
     fireEvent.click(screen.getByTestId("leasing-lead-create"));
     await waitFor(() => expect(postBody("/api/v1/leasing/leads").project_id).toBe("p-2"));
+  });
+
+  // 第 1117 条 1117-R3（ENUM:195「每个商户必须归入一种业态」；PGM:502 签约转商户自动带入意向业态）：页面不替人默认业态。
+  it("新建线索：意向业态不预选，没选不能往下走、不发请求；选酒吧按 bar 提交", async () => {
+    renderWithProjects([]);
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-create-open")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("leasing-lead-create-open"));
+    await waitFor(() => expect((screen.queryByTestId("leasing-lead-business-type") as HTMLSelectElement | null)?.value).toBe(""));
+    fireEvent.change(screen.getByTestId("leasing-lead-contact-name"), { target: { value: "王经理" } });
+    fireEvent.click(screen.getByTestId("leasing-lead-flow-next"));
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-flow-error")?.textContent ?? "").toContain("意向业态"));
+    expect(screen.queryByTestId("leasing-lead-create")).toBeNull();
+    fireEvent.change(screen.getByTestId("leasing-lead-business-type"), { target: { value: "bar" } });
+    fireEvent.click(screen.getByTestId("leasing-lead-flow-next"));
+    fireEvent.click(screen.getByTestId("leasing-lead-create"));
+    await waitFor(() => expect(postBody("/api/v1/leasing/leads").intended_business_type).toBe("bar"));
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-flow")).toBeNull());
+    fireEvent.click(screen.getByTestId("leasing-lead-create-open"));
+    await waitFor(() => expect((screen.queryByTestId("leasing-lead-business-type") as HTMLSelectElement | null)?.value).toBe(""));
   });
 
   it("只看得到本人项目：两个弹窗都不显示「所属项目」", async () => {

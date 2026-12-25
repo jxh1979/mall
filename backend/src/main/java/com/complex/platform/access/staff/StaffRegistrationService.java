@@ -1,12 +1,13 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffSelfRegistrationRequest;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyRepository;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
@@ -54,7 +55,7 @@ public class StaffRegistrationService {
      * 登记为 management_company 的对方公司不列；商户代交注册的所属公司另按 {@link #companyChain} 取运营主体，照旧放行对方公司（规矩 65）。
      */
     public List<CompanyOption> companies() {
-        List<CompanyOption> options = platform.listBusinessEntities().stream().filter(e -> "active".equals(e.status())
+        List<CompanyOption> options = PageResponse.all(page -> platform.listBusinessEntitiesPaged(page, 500)).stream().filter(e -> "active".equals(e.status())
                         && ("platform".equals(e.entityRole()) || MerchantOperationEntityGate.platformOwnCompany(e)))
                 .map(e -> new CompanyOption(e.id(),e.entityName())).toList();
         audit.recordSuccess("staff.registration_companies_viewed", null, "business_entity", "all", null, null, Map.of("count", options.size()));
@@ -170,9 +171,9 @@ public class StaffRegistrationService {
 
     private String projectOf(String companyId) {
         // 员工档案 project_id 与既有 requireProjectScope（actor.organizationId）同义＝所属公司本身；main 无父链可上溯。
-        return platform.listBusinessEntities().stream()
-                .filter(e -> e.id().equals(companyId) && "active".equals(e.status()) && COMPANY_ROLES.contains(e.entityRole()))
-                .map(BusinessEntityRecord::id).findFirst()
+        return platform.findBusinessEntityById(companyId)
+                .filter(e -> "active".equals(e.status()) && COMPANY_ROLES.contains(e.entityRole()))
+                .map(BusinessEntityRecord::id)
                 .orElseThrow(() -> ApiException.conflict("REGISTRATION_PROJECT_UNRESOLVED", "所属公司不存在、已停用或不是经营主体公司"));
     }
 
@@ -201,10 +202,10 @@ public class StaffRegistrationService {
     private List<BusinessEntityRecord> companyChain(MerchantRecord merchant) {
         // 商户的经营主体公司＝生效绑定的运营主体，否则档案上的 business_entity_id；单层，不再沿已删除的父链向上收集。
         // 775-R3：公司暂停、拉黑后名下在营的店照常办，不核公司在用。
-        String id = platform.findActiveBusinessEntityBindingByMerchantId(merchant.id())
-                .map(b -> b.operationEntityId()).orElse(merchant.businessEntityId());
-        List<BusinessEntityRecord> companies = platform.listBusinessEntities().stream()
-                .filter(e -> e.id().equals(id) && COMPANY_ROLES.contains(e.entityRole())).toList();
+        List<BusinessEntityRecord> companies = platform.findActiveBusinessEntityBindingByMerchantId(merchant.id())
+                .map(b -> b.operationEntityId()).or(() -> Optional.ofNullable(merchant.businessEntityId()))
+                .flatMap(platform::findBusinessEntityById)
+                .filter(e -> COMPANY_ROLES.contains(e.entityRole())).stream().toList();
         if (companies.isEmpty()) throw ApiException.conflict("REGISTRATION_COMPANY_UNRESOLVED", "该商户尚未维护有效的经营主体公司归属");
         return companies;
     }

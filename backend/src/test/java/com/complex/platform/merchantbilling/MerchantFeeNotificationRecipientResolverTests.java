@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.governance.PlatformRepository;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MerchantFeeNotificationRecipientResolverTests {
@@ -50,7 +49,7 @@ class MerchantFeeNotificationRecipientResolverTests {
                 .thenReturn(java.util.Optional.empty());
         when(repository.findActiveFeeNotificationRecipient("merchant_1", null))
                 .thenReturn(java.util.Optional.empty());
-        when(platformRepository.listMerchants()).thenReturn(List.of(merchant("merchant_1", "15577009999")));
+        when(platformRepository.findMerchantById("merchant_1")).thenReturn(java.util.Optional.of(merchant("merchant_1", "15577009999")));
 
         MerchantFeeNotificationRecipientResolver resolver =
                 new MerchantFeeNotificationRecipientResolver(repository, platformRepository);
@@ -64,7 +63,7 @@ class MerchantFeeNotificationRecipientResolverTests {
         PlatformRepository platformRepository = mock(PlatformRepository.class);
         when(repository.findActiveFeeNotificationRecipient("merchant_1", "rent"))
                 .thenThrow(new IllegalStateException("config table temporarily unavailable"));
-        when(platformRepository.listMerchants()).thenReturn(List.of(merchant("merchant_1", "15577009999")));
+        when(platformRepository.findMerchantById("merchant_1")).thenReturn(java.util.Optional.of(merchant("merchant_1", "15577009999")));
 
         MerchantFeeNotificationRecipientResolver resolver =
                 new MerchantFeeNotificationRecipientResolver(repository, platformRepository);

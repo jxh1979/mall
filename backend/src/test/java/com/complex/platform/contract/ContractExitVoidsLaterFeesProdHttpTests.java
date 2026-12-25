@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -82,7 +82,8 @@ class ContractExitVoidsLaterFeesProdHttpTests {
     @Test
     void parkingLeftOnTheAmendedContractStopsAfterTheReplacementMovesOut() throws Exception {
         String original = lease("a");
-        change(original, "area_change", Map.of("base_rent_cent", 150000L, "deposit_deadline", day.plusMonths(1).toString()));
+        change(original, "area_change", Map.of("base_rent_cent", 150000L, "deposit_deadline", day.plusMonths(1).toString(),
+                "resolved_area_sqm", 50));
         String current = jdbc.queryForObject("SELECT id FROM contracts WHERE rent_terms->>'parentContractId'=?", String.class, original);
         issue(exit);
         assertThat(billed(exit)).containsExactlyInAnyOrder(original + "|parking_monthly", current + "|property_fee", current + "|rent");
@@ -109,19 +110,20 @@ class ContractExitVoidsLaterFeesProdHttpTests {
         flow.post(flow.drafter, "/api/v1/contracts/settlements/" + jdbc.queryForObject("SELECT id FROM contract_settlements WHERE contract_id=?",
                 String.class, contract) + "/documents-check", Map.of("idempotency_key", flow.key("docs")));
         issue(exit.plusMonths(1));
-        assertThat(billed(exit.plusMonths(1))).as("终审拖过出账日，次月已挂账").hasSize(3);
+        assertThat(billed(exit.plusMonths(1))).as("终审拖过出账日，次月租金、车位已挂账；物业费按天算，退租日以后没有天数，不挂")
+                .containsExactlyInAnyOrder(contract + "|rent", contract + "|parking_monthly");
 
         flow.approveAll(review);
 
         assertThat(statementPlanMonths()).as("商户专区不再列以后月份的「计划中」").containsOnly(exit.toString());
         assertThat(receivable(exit.plusMonths(1))).as("退租月之后已挂的全部冲回").isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id=? AND accounting_period=? AND status='reversed'",
-                Integer.class, flow.merchant, exit.plusMonths(1).toString())).isEqualTo(3);
+                Integer.class, flow.merchant, exit.plusMonths(1).toString())).isEqualTo(2);
         assertThat(billed(exit.plusMonths(1))).isEmpty();
         assertThat(billed(exit)).as("退租当月不动").hasSize(3);
         assertThat(receivable(exit)).isEqualTo(150000L);
-        verify(notifier).notifyAfterCommit(eq(flow.merchant), eq("adjustment"), eq(150000L),
-                eq("退租结算办结，冲回 " + exit.plusMonths(1) + " 合同租金、物业费、车位月租，不用再付"), isNull(), any(LocalDate.class),
+        verify(notifier).notifyAfterCommit(eq(flow.merchant), eq("adjustment"), eq(130000L),
+                eq("退租结算办结，冲回 " + exit.plusMonths(1) + " 合同租金、车位月租，不用再付"), isNull(), any(LocalDate.class),
                 eq(flow.project), eq("contract-exit:" + contract));
     }
 

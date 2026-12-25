@@ -1,6 +1,6 @@
 package com.complex.platform.leasing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -140,6 +140,32 @@ class LeasingSignSpaceProdHttpTests {
         assertThat(spacesOf(ok(sign(intent, oldest, "oldest")).path("id").asText())).containsExactly(oldest);
     }
 
+    /**
+     * 第 1117 条 1117-R3（ENUM:195「每个商户必须归入一种业态」；PGM:502「签约转商户自动带入联系人与联系方式、意向业态/面积/位置……」）：建线索不带意向业态、
+     * 或业态不认识的 400，库里没有线索；带餐饮走完签约，自动建的商户业态是餐饮。改前不带业态也 200：第一处状态断言红。
+     */
+    @Test
+    void leadNeedsABusinessTypeAndTheSignedMerchantTakesIt() throws Exception {
+        for (String type : new String[]{null, "restaurant"}) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("idempotency_key", flow.key("notype"));
+            body.put("contact_name", "没选业态联系人");
+            body.put("source", "outbound");
+            body.put("project_id", flow.project);
+            body.put("intended_business_type", type);
+            MockHttpServletResponse response = mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/leasing/leads").with(flow.drafter)
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn().getResponse();
+            String text = response.getContentAsString(StandardCharsets.UTF_8);
+            assertThat(response.getStatus()).as(text).isEqualTo(400);
+            assertThat(json.readTree(text).path("message").asText()).contains("意向业态");
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM leasing_leads WHERE project_id = ?", Integer.class, flow.project)).isZero();
+
+        String contract = ok(sign(pendingSigning(flow.shop("type", 50)), null, "type")).path("id").asText();
+        assertThat(jdbc.queryForObject("SELECT m.merchant_type FROM merchants m JOIN contracts c ON c.merchant_id = m.id WHERE c.id = ?", String.class,
+                contract)).isEqualTo("catering");
+    }
+
     // ---------- 夹具 ----------
 
     private String otherShop() {
@@ -152,7 +178,7 @@ class LeasingSignSpaceProdHttpTests {
     /** 新建线索与意向（给了铺位才填意向铺位）并逐级推进到待签约，关键阶段由直接上级确认。 */
     private String pendingSigning(String space) throws Exception {
         String lead = flow.post(flow.drafter, "/api/v1/leasing/leads", Map.of("idempotency_key", flow.key("lead"), "contact_name", "签约铺位联系人",
-                "source", "outbound", "project_id", flow.project)).path("id").asText();
+                "source", "outbound", "intended_business_type", "catering", "project_id", flow.project)).path("id").asText();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", flow.key("intent"));
         body.put("lead_id", lead);

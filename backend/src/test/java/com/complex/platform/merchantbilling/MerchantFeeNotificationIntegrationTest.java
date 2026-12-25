@@ -1,6 +1,6 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -103,6 +103,25 @@ class MerchantFeeNotificationIntegrationTest {
         assertThat(logParam("rent", phone, "amount_cent")).isEqualTo("128800");
         assertThat(logCount("utilities", phone)).isZero();
         assertThat(logCount("property", phone)).isZero();
+    }
+
+    /** 第 1134 条 1134-R1（BSM「凡涉及商户应收应付金额发生变化的事项一律短信通知」；规矩 35 不许漏）：后面又进了 500 家，早建的店照样收到出账短信。 */
+    @Test
+    void billSmsStillReachesMerchantBehindFiveHundredNewerOnes() {
+        String prefix = unique("oldest");
+        String merchantId = prefix + "_merchant";
+        String arApItemId = prefix + "_arap";
+        String phone = uniquePhone();
+        insertMerchant(merchantId, phone);
+        jdbcTemplate.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)"
+                + " SELECT ?::text || no, '后进的店' || no, 'retail', 'active', now(), now() FROM generate_series(1, 500) no", prefix + "_newer_");
+        insertArApItem(arApItemId, merchantId, 128_800L);
+
+        merchantBillingService.createBill(createBillRequest(prefix + "_create", merchantId, arApItemId, 128_800L,
+                List.of(new MerchantBillLineRequest("rent", "六月租金", 128_800L))));
+
+        assertThat(logCount("rent", phone)).isEqualTo(1);
+        assertThat(logValue("rent", phone, "status")).isEqualTo("sent");
     }
 
     @Test
@@ -218,7 +237,7 @@ class MerchantFeeNotificationIntegrationTest {
         insertMerchant(merchantId, uniquePhone());
         insertArApItem(arApItemId, merchantId, 128_800L);
         recipientService.upsert(new MerchantFeeNotificationRecipientRequest(
-                merchantId, "rent", "Fee Owner", exactPhone, "staff_finance"));
+                merchantId, "rent", "费用接收人", exactPhone, "staff_finance"));
         MerchantBillRecord bill = merchantBillingService.createBill(createBillRequest(
                 prefix + "_create", merchantId, arApItemId, 128_800L,
                 List.of(new MerchantBillLineRequest("rent", "June rent", 128_800L))));
@@ -245,7 +264,7 @@ class MerchantFeeNotificationIntegrationTest {
         insertMerchant(merchantId, primaryPhone);
         insertArApItem(arApItemId, merchantId, 128_800L);
         recipientService.upsert(new MerchantFeeNotificationRecipientRequest(
-                merchantId, "rent", "Fee Owner", exactPhone, "staff_finance"));
+                merchantId, "rent", "费用接收人", exactPhone, "staff_finance"));
 
         MerchantBillRecord bill = merchantBillingService.createBill(createBillRequest(
                 prefix + "_create",
@@ -274,7 +293,7 @@ class MerchantFeeNotificationIntegrationTest {
         insertArApItem(arApItemId, merchantId, 600L);
         insertEffectiveContract(contractId, merchantId, LocalDate.parse("2026-01-01"), expiryDate);
         recipientService.upsert(new MerchantFeeNotificationRecipientRequest(
-                merchantId, null, "Fee Owner", defaultPhone, "staff_finance"));
+                merchantId, null, "费用接收人", defaultPhone, "staff_finance"));
 
         merchantBillingService.createBill(createBillRequest(
                 prefix + "_create",
@@ -310,7 +329,7 @@ class MerchantFeeNotificationIntegrationTest {
         insertArApItem(arApItemId, merchantId, 128_800L);
         MerchantFeeNotificationRecipientRecord recipient = recipientService.upsert(
                 new MerchantFeeNotificationRecipientRequest(
-                        merchantId, "rent", "Fee Owner", configuredPhone, "staff_finance"));
+                        merchantId, "rent", "费用接收人", configuredPhone, "staff_finance"));
         recipientService.deactivate(recipient.id());
 
         MerchantBillRecord bill = merchantBillingService.createBill(createBillRequest(
@@ -354,14 +373,14 @@ class MerchantFeeNotificationIntegrationTest {
                     id, merchant_name, merchant_type, business_entity_id, contract_entity_id,
                     settlement_entity_id, contact_name, contact_phone, status, created_at, updated_at
                 )
-                VALUES (?, ?, 'retail', NULL, NULL, NULL, 'Primary Contact', ?, 'active', now(), now())
+                VALUES (?, ?, 'retail', NULL, NULL, NULL, '账单联系人', ?, 'active', now(), now())
                 ON CONFLICT (id) DO UPDATE SET
                     merchant_name = EXCLUDED.merchant_name,
                     contact_name = EXCLUDED.contact_name,
                     contact_phone = EXCLUDED.contact_phone,
                     status = EXCLUDED.status,
                     updated_at = now()
-                """, merchantId, "Merchant " + merchantId, piiCipher.encrypt(phone));
+                """, merchantId, "账单通知商户" + (merchantId.hashCode() & 0xffffffffL), piiCipher.encrypt(phone));
     }
 
     private void insertArApItem(String id, String merchantId, long amountCent) {

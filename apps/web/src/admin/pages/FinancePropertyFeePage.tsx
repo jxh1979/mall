@@ -12,9 +12,10 @@ import { EFFECTIVE_FROM_REQUIRED, SavedNotice, VersionCells, VersionHeads, Withd
 import type {
   AdminPageProps,
   GovernanceProjectRow,
-  MerchantAdmissionRow,
+  PropertyFeeAreaRow,
   PropertyFeeBillRow,
   PropertyFeeRateRow,
+  PropertyFeeSegmentRow,
 } from "../types";
 
 // 后端写权限码（与 FinanceController /property-fee/* requirePermission 对齐）。
@@ -23,7 +24,7 @@ const MANAGE_PERMS = ["finance.property_fee.manage"];
 const TEXT = {
   title: "物业费管理",
   description:
-    "独立设置物业费费率（每平米固定单价）并按期逐户出账：不再依赖合同期账单捆绑生成。计费按「单价 × 商户面积」派生应收，不退不补、按期幂等。",
+    "独立设置物业费费率（每平米固定单价）并按期逐户出账：不再依赖合同期账单捆绑生成。当月过完才能出，按「单价 × 合同计租面积」和当月在租天数算，不退不补、按期幂等。",
   loadFailed: "物业费费率读取失败",
   rateFailed: "物业费费率保存失败",
   billFailed: "物业费出账失败",
@@ -58,24 +59,29 @@ function projectLabel(project: GovernanceProjectRow): string {
   return project.name ?? project.code ?? project.id;
 }
 
-function merchantLabel(merchant: MerchantAdmissionRow): string {
-  return merchant.merchantName ?? merchant.displayName ?? merchant.companyName ?? merchant.id;
+const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date()).slice(0, 7);
+function lastMonth(): string {
+  const [year, month] = thisMonth().split("-").map(Number);
+  return month === 1 ? `${year! - 1}-12` : `${year}-${String(month! - 1).padStart(2, "0")}`;
 }
+
+const segmentText = (row: PropertyFeeSegmentRow) => `${cnDate(row.from)}～${cnDate(row.to)}，${row.days} 天，${row.areaSquareMeter} 平方米`
+  + (row.amountCent == null ? "" : `，¥${centToYuan(row.amountCent)}`);
 
 export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [projects, setProjects] = React.useState<GovernanceProjectRow[]>([]);
-  const [merchants, setMerchants] = React.useState<MerchantAdmissionRow[]>([]);
+  const [areas, setAreas] = React.useState<PropertyFeeAreaRow[]>([]);
   const [merchantNotice, setMerchantNotice] = React.useState<string | null>(null);
   const [rates, setRates] = React.useState<PropertyFeeRateRow[]>([]);
   // 本次会话生成的账单（后端无账单列表端点；历史账单在「应收应付台账」按来源=物业费查看）。
-  const [bills, setBills] = React.useState<PropertyFeeBillRow[]>([]);
+  const [bills, setBills] = React.useState<Array<PropertyFeeBillRow & { merchantName?: string }>>([]);
 
   const [projectId, setProjectId] = React.useState("");
   const [effectiveFrom, setEffectiveFrom] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [rateYuan, setRateYuan] = React.useState(""); // 每平米单价（元）
   const [bounds, setBounds] = React.useState({ min: "", max: "" }); // 单价的下限、上限（元）
-  const [billPeriod, setBillPeriod] = React.useState("");
+  const [billPeriod, setBillPeriod] = React.useState(lastMonth);
   const [selectedMerchants, setSelectedMerchants] = React.useState<Record<string, boolean>>({});
 
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
@@ -83,18 +89,11 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
   const [rateOpen, setRateOpen] = React.useState(false);
   const businessDate = useScopeBusinessDate(api, projectId || null, null, rateOpen && Boolean(projectId));
 
-  // 项目 + 商户名单（下拉/勾选用）——一次拉齐；费率随所选项目按需刷新。
+  // 项目下拉；费率、出账名单随所选项目按需刷新。
   const { loading, error, reload } = useAdminResource(
     async () => {
-      // 副资源容错（外包页范式）：商户名单仅供出账勾选，可能因权限/500 单独失败——降级为区块提示，
-      // 不拖垮费率维护主内容（项目为主资源，读失败才整页报错）。
-      const [projectRows, merchantRes] = await Promise.all([
-        api.get<GovernanceProjectRow[]>("/api/v1/platform/projects"),
-        loadSecondary(() => api.get<MerchantAdmissionRow[]>("/api/v1/platform/merchants"), [] as MerchantAdmissionRow[]),
-      ]);
+      const projectRows = await api.get<GovernanceProjectRow[]>("/api/v1/platform/projects");
       setProjects(projectRows);
-      setMerchants(merchantRes.data);
-      setMerchantNotice(merchantRes.notice);
       if (!projectId && projectRows[0]) setProjectId(projectRows[0].id);
     },
     { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
@@ -118,6 +117,21 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
   React.useEffect(() => {
     void loadRates(projectId).catch((e) => setGlobalError(e instanceof Error ? e.message : TEXT.loadFailed));
   }, [projectId, loadRates, setGlobalError]);
+
+  // 1116-R4：某月各店的分段与能不能出，和出账同一份取数。读失败只降级这一块，不拖垮费率维护。
+  const areaRead = React.useRef(0);
+  const loadAreas = React.useCallback(async () => {
+    const read = ++areaRead.current;
+    setSelectedMerchants({});
+    setAreas([]);
+    if (!projectId || !billPeriod) return;
+    const res = await loadSecondary(() => api.get<PropertyFeeAreaRow[]>(
+      `/api/v1/finance/property-fee/areas?project_id=${encodeURIComponent(projectId)}&period=${encodeURIComponent(billPeriod)}`), [] as PropertyFeeAreaRow[]);
+    if (read !== areaRead.current) return;   // 换过综合体或月份，晚到的旧名单丢掉
+    setAreas(res.data);
+    setMerchantNotice(res.notice);
+  }, [api, projectId, billPeriod]);
+  React.useEffect(() => { void loadAreas(); }, [loadAreas]);
 
   const { busyAction, formError, setFormError, runAction } = useAdminAction({
     reload: () => loadRates(projectId),
@@ -190,8 +204,10 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
     setGlobalError(null);
     try {
       const generated = await api.post<PropertyFeeBillRow[]>("/api/v1/finance/property-fee/bills", request);
-      setBills(Array.isArray(generated) ? generated : []);
+      setBills(Array.isArray(generated) ? generated.map((row) => ({ ...row, merchantName: areas.find((shop) => shop.merchantId === row.merchantId)?.merchantName })) : []);
+      setFormError("");
       setActionResult(makeResult("property_fee_billed", request, generated));
+      void loadAreas();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : TEXT.billFailed;
       setFormError(message);
@@ -214,13 +230,13 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
     });
   }
 
-  function openBillDetail(row: PropertyFeeBillRow) {
+  function openBillDetail(row: PropertyFeeBillRow & { merchantName?: string }) {
     setDetail({
       title: `物业费账单明细 · ${row.id}`,
       fields: [
         { label: "计费期", value: row.period ?? "—" },
-        { label: "商户", value: merchants.find((m) => m.id === row.merchantId) ? merchantLabel(merchants.find((m) => m.id === row.merchantId)!) : row.merchantId ?? "—" },
-        { label: "计费面积", value: row.areaSquareMeter !== undefined ? `${row.areaSquareMeter} ㎡` : "—" },
+        { label: "商户", value: row.merchantName ?? row.merchantId ?? "—" },
+        ...(row.segments ?? []).map((segment, index) => ({ label: `第 ${index + 1} 段`, value: segmentText(segment) })),
         { label: "每平米单价", value: `¥${centToYuan(row.ratePerSquareMeterCent)}` },
         { label: "应收金额", value: `¥${centToYuan(row.amountCent)}` },
         { label: "台账单据", value: row.arApItemId ?? "—" },
@@ -229,7 +245,7 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
     });
   }
 
-  const activeMerchants = merchants.filter((m) => m.status === "active" || m.status === undefined);
+  const periodNotEnded = billPeriod >= thisMonth();
 
   return (
     <section data-testid="finance-property-fee-page">
@@ -288,10 +304,11 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
           permissionsState={effectivePermissions}
           permissions={MANAGE_PERMS}
           data-testid="property-fee-bill-run"
-          disabled={busyAction === "property_fee_billed" || !!merchantNotice}
+          disabled={busyAction === "property_fee_billed" || !!merchantNotice || periodNotEnded}
           onClick={runBill}
         >{TEXT.runBill}</PermissionButton>
-        <span className="admin-muted-action">按「所选项目当期费率 × 商户面积」逐户挂应收；不退不补、同一(项目·期·商户)重复出账自动跳过。</span>
+        {periodNotEnded ? <span className="admin-form-error">当月过完才能出。</span> : null}
+        <span className="admin-muted-action">按「所选项目当期费率 × 合同计租面积」和当月在租天数逐户挂应收；不退不补、同一(项目·期·商户)重复出账自动跳过。面积没登记或登记错了的，到合同页办面积变更，选「原来登记错了」。</span>
         {merchantNotice ? <span className="admin-muted-action" data-testid="property-fee-bill-blocked">商户名单加载失败，名单不全恐误出账，暂不能出账（请刷新重试）。</span> : null}
       </div>
       {merchantNotice ? (
@@ -299,18 +316,18 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
       ) : null}
       <div className="admin-table-scroll">
         <table className="admin-table" data-testid="property-fee-merchants-table">
-          <thead><tr><th>选择</th><th>商户</th><th>计费面积（㎡）</th><th>状态</th></tr></thead>
+          <thead><tr><th>选择</th><th>商户</th><th>在租起止、天数、计租面积</th><th>状态</th></tr></thead>
           <tbody>
-            {activeMerchants.length === 0 ? (
+            {areas.length === 0 ? (
               <tr><td colSpan={4} className="admin-muted-action">暂无商户。</td></tr>
-            ) : activeMerchants.map((m) => (
-              <tr key={m.id} data-testid={`property-fee-merchant-row-${m.id}`}>
-                <td><input type="checkbox" aria-label={`勾选商户 ${merchantLabel(m)}`} data-testid={`property-fee-merchant-select-${m.id}`}
-                  checked={!!selectedMerchants[m.id]}
-                  onChange={(event) => setSelectedMerchants((prev) => ({ ...prev, [m.id]: event.target.checked }))} /></td>
-                <td>{merchantLabel(m)}</td>
-                <td className="admin-num" style={{ textAlign: "right" }}>{m.leasedAreaSquareMeter ?? m.areaSquareMeter ?? "—"}</td>
-                <td>{m.status === "active" ? "生效" : (m.status ?? "—")}</td>
+            ) : areas.map((shop) => (
+              <tr key={shop.merchantId} data-testid={`property-fee-merchant-row-${shop.merchantId}`}>
+                <td><input type="checkbox" aria-label={`勾选商户 ${shop.merchantName ?? shop.merchantId}`} data-testid={`property-fee-merchant-select-${shop.merchantId}`}
+                  disabled={!shop.billable} checked={!!selectedMerchants[shop.merchantId]}
+                  onChange={(event) => setSelectedMerchants((prev) => ({ ...prev, [shop.merchantId]: event.target.checked }))} /></td>
+                <td>{shop.merchantName ?? shop.merchantId}</td>
+                <td>{shop.segments?.length ? shop.segments.map((segment) => <div key={`${segment.contractId}-${segment.from}`}>{segmentText(segment)}</div>) : "—"}</td>
+                <td>{shop.billed ? "已出账" : shop.billable ? "可以出账" : `不能出账：${shop.reason}`}</td>
               </tr>
             ))}
           </tbody>
@@ -329,8 +346,8 @@ export function FinancePropertyFeePage({ api, user, setActionResult, setGlobalEr
                     onClick={() => openBillDetail(row)}
                     onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openBillDetail(row); } }}>
                     <td>{row.period ?? "—"}</td>
-                    <td>{merchants.find((m) => m.id === row.merchantId) ? merchantLabel(merchants.find((m) => m.id === row.merchantId)!) : row.merchantId ?? "—"}</td>
-                    <td className="admin-num" style={{ textAlign: "right" }}>{row.areaSquareMeter ?? "—"}</td>
+                    <td>{row.merchantName ?? row.merchantId ?? "—"}</td>
+                    <td className="admin-num" style={{ textAlign: "right" }}>{(row.segments?.length ?? 0) > 1 ? "分段，见明细" : row.areaSquareMeter ?? "—"}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(row.amountCent)}</td>
                     <td>{row.arApItemId ?? "—"}</td>
                   <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看物业费账单详情" onClick={(event) => { event.stopPropagation(); openBillDetail(row); }}>查看详情</button></td></tr>

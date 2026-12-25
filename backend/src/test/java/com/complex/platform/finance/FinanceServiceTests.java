@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -86,6 +86,8 @@ class FinanceServiceTests {
                 new com.complex.platform.settlement.InternalPayDayService.Schedule("turnover_rent", call.getArgument(2), call.getArgument(3),
                         TURNOVER_DUE.minusDays(10), TURNOVER_DUE, TURNOVER_DUE, "pay_days_1", "route_1", 5));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "merchantPayDays", payDays);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "reversalCap", new TurnoverRentReversalCap(
+                mock(org.springframework.jdbc.core.JdbcTemplate.class), mock(com.complex.platform.contract.ContractRepository.class)));
         // 第十八批 AM 段第 241 条 241-R1：付款确认出款闸的桩——requireApproved 不抛，hasApproved 默认 false（用例按需自设）。
         service.paymentConfirmations = mock(PaymentConfirmationService.class);
         // 第十八批 AV 段 305-R1：业务单号平台侧归属的桩（Mockito 对 Optional 默认返回空＝平台侧查不到，不核批次范围）。
@@ -1663,7 +1665,7 @@ class FinanceServiceTests {
         return new com.complex.platform.finance.dto.TurnoverRentRuleRequest(
                 idempotencyKey, "note", List.of(), "ct_p0e", "merchant_1", "阶梯提成规则",
                 10000L, LocalDate.parse("2026-08-01"), null,
-                List.of(new com.complex.platform.finance.dto.TurnoverRentRuleRequest.TierInput(null, 500)));
+                List.of(new com.complex.platform.finance.dto.TurnoverRentRuleRequest.TierInput(null, 500)), null, null, null);
     }
 
     @Test
@@ -2016,19 +2018,18 @@ class FinanceServiceTests {
         assertThat(financeRepository.propertyFeeBillCount()).isEqualTo(1);  // 仍只有一笔
     }
 
+    // 第 1115 条 1115-R2：没登记面积的不再跳过，整批不出并点名。
     @Test
-    void propertyFeeSkipsMerchantWithMissingArea() {
+    void propertyFeeNamesTheMerchantWithMissingAreaAndBillsNobody() {
         propertyFeeRate(1000L);
-        // merchant_no_area 未登记面积 → 跳过；merchant_1 有面积 → 计费。
         financeRepository.seedMerchantArea("merchant_1", new java.math.BigDecimal("80.00"));
+        financeRepository.seedMerchantArea("merchant_no_area", null);
 
-        List<PropertyFeeBillRecord> bills = service.billPropertyFee(new PropertyFeeBillRequest(
-                "pf-bill-3", "note", List.of(), "project_1", "2026-06",
-                List.of("merchant_no_area", "merchant_1")));
-
-        assertThat(bills).hasSize(1);
-        assertThat(bills.get(0).merchantId()).isEqualTo("merchant_1");
-        assertThat(bills.get(0).amountCent()).isEqualTo(80000L);
+        assertThatThrownBy(() -> service.billPropertyFee(new PropertyFeeBillRequest(
+                "pf-bill-3", "note", List.of(), "project_1", "2026-06", List.of("merchant_no_area", "merchant_1"))))
+                .isInstanceOf(ApiException.class).hasMessageContaining("merchant_no_area（合同没登记计租面积）")
+                .extracting("code").isEqualTo("PROPERTY_FEE_MERCHANT_NOT_BILLABLE");
+        assertThat(financeRepository.propertyFeeBillCount()).isZero();
     }
 
     @Test
@@ -2180,11 +2181,13 @@ class FinanceServiceTests {
      */
     @Test
     void turnoverRentReversalsPostedTogetherGetDistinctItemNumbers() {
+        var uncapped = new TurnoverRentReversalCap.Terms(false, null);
+        var origin = new FinanceRepository.BilledTurnoverSale(null, "2026-07", uncapped);
         service.postTurnoverRentLedger("merchant_trv", null, "2026-08",
-                new FinanceService.TurnoverCalc(0L, false, List.of(), List.of(
-                        new FinanceService.TurnoverReversal("refund_trv_1", 400L),
-                        new FinanceService.TurnoverReversal("refund_trv_2", 200L))),
-                false);
+                new FinanceService.TurnoverCalc(0L, 0L, 0L, List.of(), List.of(
+                        new FinanceService.TurnoverReversal("refund_trv_1", 400L, origin),
+                        new FinanceService.TurnoverReversal("refund_trv_2", 200L, origin))),
+                uncapped);
 
         assertThat(financeRepository.listArApItems())
                 .filteredOn(item -> "turnover_rent_reversal".equals(item.sourceType()))
@@ -2682,22 +2685,16 @@ class FinanceServiceTests {
         }
 
         @Override
-        public java.math.BigDecimal findMerchantAreaSquareMeter(String merchantId) {
-            return merchantAreas.get(merchantId);
-        }
-
-        @Override
-        public boolean propertyFeeBillExists(String projectId, String period, String merchantId) {
-            return propertyFeeBills.stream().anyMatch(b ->
-                    b.projectId().equals(projectId) && b.period().equals(period) && b.merchantId().equals(merchantId));
+        public List<PropertyFeeProration.Shop> propertyFeeLeases(String projectId, java.time.YearMonth month) {
+            return merchantAreas.entrySet().stream().map(area -> new PropertyFeeProration.Shop(area.getKey(), area.getKey(),
+                    propertyFeeBills.stream().filter(b -> b.projectId().equals(projectId) && b.period().equals(month.toString())
+                            && b.merchantId().equals(area.getKey())).map(PropertyFeeBillRecord::segments).findFirst().orElse(null), true,
+                    List.of(new PropertyFeeProration.Lease("contract_" + area.getKey(), month.atDay(1), month.atEndOfMonth(), area.getValue())))).toList();
         }
 
         @Override
         public PropertyFeeBillRecord savePropertyFeeBill(PropertyFeeBillRecord bill) {
-            // 模拟 ON CONFLICT(project_id,period,merchant_id) DO NOTHING。
-            if (!propertyFeeBillExists(bill.projectId(), bill.period(), bill.merchantId())) {
-                propertyFeeBills.add(bill);
-            }
+            propertyFeeBills.add(bill);
             return bill;
         }
 

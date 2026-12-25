@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -50,6 +50,7 @@ class FinanceHistoricalRentIntegrationTests {
     @Autowired private JdbcSettlementConfigWriteRepository writeRepository;
     @Autowired private BusinessDayResolver businessDays;
     @Autowired private InternalPayDayService payDays;
+    @Autowired private TurnoverRentReversalCap reversalCap;
 
     @AfterEach
     void clearActor() {
@@ -289,6 +290,7 @@ class FinanceHistoricalRentIntegrationTests {
         FinanceService manual = new FinanceService(repository, operations, audit, mock(AuthorizationService.class),
                 new BusinessDayResolver());
         ReflectionTestUtils.setField(manual, "merchantPayDays", payDays);
+        ReflectionTestUtils.setField(manual, "reversalCap", reversalCap);
         return manual;
     }
 

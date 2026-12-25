@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -197,10 +197,10 @@ class CrossProjectGovernanceJdbcIntegrationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
 
         send(ticked, post("/api/v1/leasing/leads"), "{\"idempotency_key\":\"ll1-" + suffix + "\",\"contact_name\":\"王经理\","
-                + "\"source\":\"outbound\",\"intended_space_id\":\"" + spaceB + "\"}")
+                + "\"source\":\"outbound\",\"intended_business_type\":\"retail\",\"intended_space_id\":\"" + spaceB + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
         send(ticked, post("/api/v1/leasing/leads"), "{\"idempotency_key\":\"ll2-" + suffix + "\",\"contact_name\":\"李经理\","
-                + "\"source\":\"outbound\",\"project_id\":\"" + projectB + "\"}")
+                + "\"source\":\"outbound\",\"intended_business_type\":\"retail\",\"project_id\":\"" + projectB + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectB));
         send(ticked, post("/api/v1/leasing/brands"), "{\"idempotency_key\":\"lb-" + suffix + "\",\"brand_name\":\"B 新品牌\","
                 + "\"brand_type\":\"prospective\",\"business_type\":\"retail\",\"project_id\":\"" + projectB + "\"}")
@@ -228,7 +228,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
                 "leasing.brand.manage"));
 
         String lead = JsonPath.read(send(plain, post("/api/v1/leasing/leads"), "{\"idempotency_key\":\"pl-" + suffix
-                + "\",\"contact_name\":\"赵经理\",\"source\":\"referral\"}")
+                + "\",\"contact_name\":\"赵经理\",\"source\":\"referral\",\"intended_business_type\":\"retail\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.project_id").value(projectA))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
         assertThat(ids(plain, "/api/v1/leasing/leads")).contains(lead);

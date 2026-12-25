@@ -7,7 +7,6 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 // 引导式流程 phase-8：新增物业费率改分步引导弹窗（入口→步进→提交带正确 body + 步内校验拦截）。
 const PROJECTS = [{ id: "proj-1", code: "P1", name: "示范项目公司" }];
-const MERCHANTS = [{ id: "merchant-1", merchant_name: "商户甲", status: "active", leased_area_square_meter: 100 }];
 const RATES = [
   { id: "rate-1", project_id: "proj-1", effective_from: null, rate_per_square_meter_cent: 2500, status: "active", created_at: "2026-07-01T00:00:00Z" },
   { id: "rate-2", project_id: "proj-1", effective_from: "2026-08-01", rate_per_square_meter_cent: 2600, min_rate_per_square_meter_cent: 2000,
@@ -36,7 +35,6 @@ function makeApi(): AdminApi {
       }
       if (url.includes("/property-fee/rates")) return Promise.resolve(envelope(RATES));
       if (url.includes("/platform/projects")) return Promise.resolve(envelope(PROJECTS));
-      if (url.includes("/platform/merchants")) return Promise.resolve(envelope(MERCHANTS));
       return Promise.resolve(envelope([]));
     }),
   );

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -108,8 +108,11 @@ class BusinessConfigVersionProdHttpTests {
     void seed() throws Exception {
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', ?, 'active', now(), now())",
                 project, "钱数版本综合体" + s);
-        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, area_square_meter, status, created_at, updated_at)"
-                + " VALUES (?, ?, 'retail', ?, 10.00, 'active', now(), now())", shop, "钱数版本商户" + s, project);
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'retail', ?, 'active', now(), now())", shop, "钱数版本商户" + s, project);
+        jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date, rent_terms,"
+                + " lifecycle_status, project_id, created_at, updated_at) VALUES (?, ?, 'cs', 'ss', '2020-01-01', '2050-12-31',"
+                + " '{\"resolvedAreaSqm\": 10}'::jsonb, 'effective', ?, now(), now())", "bcv_c_" + s, shop, project);
         for (String table : List.of("customer_member_levels", "customer_check_in_tiers", "customer_birthday_rules")) {
             jdbc.update("DELETE FROM " + table);
         }
@@ -281,11 +284,12 @@ class BusinessConfigVersionProdHttpTests {
         assertBilled(m1, 1200, draft);
     }
 
-    /** ⑤ 下个月 1 号起用的新价已批准、还没到日，提前出下个月的账就用它。 */
+    /** ⑤ 下个月 1 号起用的新价已批准也不能提前出下个月的账（第 1115 条：当月过完才出）；等那个月过完再出，用的就是它。 */
     @Test
-    void billingAheadUsesTheApprovedComingVersion() throws Exception {
+    void nextMonthIsNotBilledAheadAndThenUsesTheApprovedComingVersion() throws Exception {
         approved(1000, today);
         String twelve = approved(1200, m1.atDay(1));
+        assertRefused(isolated(() -> sendBill(m1)), 409, "PROPERTY_FEE_PERIOD_NOT_ENDED");
         assertBilled(m1, 1200, twelve);
     }
 
@@ -622,7 +626,15 @@ class BusinessConfigVersionProdHttpTests {
         return saved.path("id").asText();
     }
 
+    /** 单价只能填今天起生效的，账单只能出已经过完的月份：出账时把单价和账期一起往前挪两年，出完挪回来，两者先后关系不变。 */
     private ResultActions bill(YearMonth month) throws Exception {
+        jdbc.update("UPDATE property_fee_rates SET effective_from = effective_from - interval '2 years' WHERE project_id = ?", project);
+        ResultActions sent = sendBill(month.minusYears(2));
+        jdbc.update("UPDATE property_fee_rates SET effective_from = effective_from + interval '2 years' WHERE project_id = ?", project);
+        return sent;
+    }
+
+    private ResultActions sendBill(YearMonth month) throws Exception {
         return postJson(drafter, BILLS, "{\"idempotency_key\": \"%s\", \"project_id\": \"%s\", \"period\": \"%s\", \"merchant_ids\": [\"%s\"]}"
                 .formatted(key(), project, month, shop));
     }
@@ -634,8 +646,8 @@ class BusinessConfigVersionProdHttpTests {
         assertThat(bills.get(0).path("rate_per_square_meter_cent").asLong()).as(month + " 的单价").isEqualTo(cent);
         assertThat(bills.get(0).path("amount_cent").asLong()).isEqualTo(cent * 10);
         assertThat(bills.get(0).path("rate_id").asText()).as(month + " 用的那一版").isEqualTo(rateId);
-        assertThat(jdbc.queryForObject("SELECT rate_id FROM property_fee_bills WHERE project_id = ? AND period = ?", String.class, project, month.toString()))
-                .isEqualTo(rateId);
+        assertThat(jdbc.queryForObject("SELECT rate_id FROM property_fee_bills WHERE project_id = ? AND period = ?", String.class, project,
+                month.minusYears(2).toString())).isEqualTo(rateId);
     }
 
     private ResultActions activate(RequestPostProcessor who, Kind kind, String id) throws Exception {

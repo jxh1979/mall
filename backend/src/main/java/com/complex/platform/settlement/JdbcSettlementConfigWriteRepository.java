@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -1106,6 +1106,8 @@ public class JdbcSettlementConfigWriteRepository {
                            '合同=' || COALESCE(contract_id, '-') || ' 商户=' || merchant_id
                                || ' 规则=' || rule_name
                                || ' 保底=' || COALESCE(min_amount_cent::text, '-') || '分'
+                               || COALESCE(' 参照期=近 ' || reference_months || ' 个月（下限 ' || reference_months_min
+                                           || '，上限 ' || reference_months_max || '）', '')
                                || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM turnover_rent_rules WHERE is_draft = TRUE AND status = 'active'

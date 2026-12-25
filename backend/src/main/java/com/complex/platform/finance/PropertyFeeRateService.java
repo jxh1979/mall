@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -17,6 +17,7 @@ import com.complex.platform.gate.GuardedAction;
 import com.complex.platform.settlement.SettlementConfigScheduledActivationService;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +84,19 @@ public class PropertyFeeRateService {
     public List<ConfigVersionRow<PropertyFeeRateRecord>> listPropertyFeeRates(String projectId) {
         return ConfigVersionRow.of(repository.listPropertyFeeRates(authorizationService.requireReachableProject(requireText(projectId, "project_id"),
                 PERMISSION, "无权查看其他项目的物业费费率")), row -> row.isDraft() ? row.updatedBy() : null, displayNames);
+    }
+
+    /** 1116-R4：某月各店的计租面积分段、能不能出账与原因，与出账同一份取数。商户账号只看自己的店。 */
+    public List<PropertyFeeProration.ShopArea> listPropertyFeeAreas(String projectId, String period) {
+        String project = authorizationService.requireReachableProject(requireText(projectId, "project_id"), PERMISSION, "无权查看其他项目的物业费名单");
+        YearMonth month = PropertyFeeProration.month(requireText(period, "period"));
+        String own = authorizationService.currentMerchantIdQuietly().orElse(null);
+        return repository.propertyFeeLeases(project, month).stream().filter(shop -> own == null || own.equals(shop.merchantId())).map(shop -> {
+            boolean billed = shop.billedSegments() != null;
+            String problem = billed ? null : shop.problem();
+            return new PropertyFeeProration.ShopArea(shop.merchantId(), shop.merchantName(), billed, !billed && problem == null, problem,
+                    billed ? shop.billedSegments() : PropertyFeeProration.segments(month, null, shop.leases()));
+        }).toList();
     }
 
     private PropertyFeeRateRecord saveDraft(PropertyFeeRateRequest request) {

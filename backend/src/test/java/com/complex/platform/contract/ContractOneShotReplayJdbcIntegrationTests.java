@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -124,7 +124,7 @@ class ContractOneShotReplayJdbcIntegrationTests {
         String contract = effective("chg");
         java.time.YearMonth now = java.time.YearMonth.now(com.complex.platform.common.LocalZone.ID);
         twice("/api/v1/contracts/" + contract + "/changes", "{\"idempotency_key\":\"" + key("chg") + "\",\"change_type\":\"location_change\","
-                + "\"payload\":{\"base_rent_cent\":120000,\"deposit_deadline\":\"" + now.plusMonths(1).atDay(1) + "\"},"
+                + "\"payload\":{\"base_rent_cent\":120000,\"resolved_area_sqm\":100,\"deposit_deadline\":\"" + now.plusMonths(1).atDay(1) + "\"},"
                 + "\"final_approver_id\":\"" + gm + "\",\"parallel_lines\":[" + lines() + "],\"reason\":\"经营位置变更\"}");
         assertThat(count("contract_changes WHERE contract_id = ?", contract)).isEqualTo(1);
     }
@@ -224,7 +224,7 @@ class ContractOneShotReplayJdbcIntegrationTests {
     /** 生效中的合同（押金月数快照 3）。 */
     private String effective(String tag) {
         String contract = draft(tag);
-        jdbc.update("UPDATE contracts SET lifecycle_status = 'effective', snapshot = CAST(? AS jsonb) WHERE id = ?",
+        jdbc.update("UPDATE contracts SET lifecycle_status = 'effective', rent_terms = rent_terms || '{\"resolvedAreaSqm\":80}', snapshot = CAST(? AS jsonb) WHERE id = ?",
                 "{\"depositMonths\": 3}", contract);
         return contract;
     }

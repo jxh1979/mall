@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AuthorizationService.ProjectReach;
@@ -11,6 +11,7 @@ import com.complex.platform.aiprefill.PrefillRow.Suggestion;
 import com.complex.platform.aiprefill.PrefillScene;
 import com.complex.platform.aiprefill.PrefillTextRedactor;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.governance.BusinessEntityRecord;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.governance.PartyNameMatcher;
@@ -48,8 +49,7 @@ public class ContractDraftPrefillScene implements PrefillScene {
     private static final String PARTY_TEXT = "party_text";
     private static final String DATE_TEXT = "date_text";
     private static final int MAX_PICKED = 4000;
-    // shortcut: 商户、公司各只取最新 500 家，与原起草弹窗的下拉一致；超过时要换成按名称查库。
-    private static final int MAX_LISTED = 500;
+    private static final int PAGE_SIZE = 500;
     private static final Pattern SENTENCE_END = Pattern.compile("[\\r\\n。；;]+");
     /** 单位名的字样；「店铺」「购物中心」这类条款里到处都是，不算。 */
     private static final Predicate<String> NAMES_UNIT = Pattern.compile("公司|店(?!铺)|(?<!购物|商业)中心|厂|商行|旅行社|馆|吧|餐厅|酒楼|会所|工作室").asPredicate();
@@ -238,14 +238,14 @@ public class ContractDraftPrefillScene implements PrefillScene {
 
     private List<MerchantRecord> merchants() {
         ProjectReach reach = auth.projectReach(auth.currentActor(), MERCHANT_VIEW);
-        return (reach.platformAdmin() ? platform.listMerchantsPaged(false, null, 1, MAX_LISTED)
-                : platform.listMerchantsPaged(reach.organizationIds(), false, null, 1, MAX_LISTED)).items();
+        return PageResponse.all(page -> reach.platformAdmin() ? platform.listMerchantsPaged(false, null, page, PAGE_SIZE)
+                : platform.listMerchantsPaged(reach.organizationIds(), false, null, page, PAGE_SIZE));
     }
 
     private List<BusinessEntityRecord> companies() {
         ProjectReach reach = auth.projectReach(auth.currentActor(), COMPANY_VIEW);
-        return (reach.platformAdmin() ? platform.listBusinessEntitiesPaged(1, MAX_LISTED)
-                : platform.listBusinessEntitiesPaged(reach.organizationIds(), 1, MAX_LISTED)).items();
+        return PageResponse.all(page -> reach.platformAdmin() ? platform.listBusinessEntitiesPaged(page, PAGE_SIZE)
+                : platform.listBusinessEntitiesPaged(reach.organizationIds(), page, PAGE_SIZE));
     }
 
     private void requireHeld(String code, String name) {

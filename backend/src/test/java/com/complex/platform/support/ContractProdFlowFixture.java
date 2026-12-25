@@ -1,6 +1,6 @@
 package com.complex.platform.support;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,6 +93,14 @@ public final class ContractProdFlowFixture {
         return sessions.get(user(tag, permissions));
     }
 
+    /** 本项目另一家在营商户。 */
+    public String tenant(String name) {
+        String id = "mch_cpf_" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, cooperation_form, business_entity_id, project_id, status, created_at,"
+                + " updated_at) VALUES (?, ?, 'catering', 'lease', ?, ?, 'active', now(), now())", id, name, subject, project);
+        return id;
+    }
+
     /** 本项目商铺（可租）。 */
     public String shop(String tag, int areaSqm) {
         return space(tag, "shop", areaSqm);
@@ -115,6 +123,12 @@ public final class ContractProdFlowFixture {
 
     /** 同上，租金条款自定（如每平米计租）。 */
     public String draft(Map<String, Object> rentTerms, LocalDate effective, LocalDate expiry, String... spaceIds) throws Exception {
+        return draftFor(merchant, rentTerms, effective, expiry, spaceIds);
+    }
+
+    /** 同上，签给指定商户（如 {@link #tenant} 建的另一家店）。 */
+    public String draftFor(String merchant, Map<String, Object> rentTerms, LocalDate effective, LocalDate expiry, String... spaceIds)
+            throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", key("draft"));
         body.put("merchant_id", merchant);

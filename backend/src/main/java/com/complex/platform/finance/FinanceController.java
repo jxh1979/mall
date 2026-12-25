@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -485,6 +485,12 @@ public class FinanceController implements com.complex.platform.security.ExportFi
     public ApiResponse<List<com.complex.platform.evidence.ConfigVersionRow<PropertyFeeRateRecord>>> listPropertyFeeRates(@RequestParam("project_id") String projectId) {
         authorizationService.requirePermission("finance.property_fee.manage");
         return ApiResponse.ok(propertyFeeRates.listPropertyFeeRates(projectId));
+    }
+
+    @GetMapping("/property-fee/areas")
+    public ApiResponse<List<PropertyFeeProration.ShopArea>> listPropertyFeeAreas(@RequestParam("project_id") String projectId, @RequestParam("period") String period) {
+        authorizationService.requirePermission("finance.property_fee.manage");
+        return ApiResponse.ok(propertyFeeRates.listPropertyFeeAreas(projectId, period));
     }
 
     @PostMapping("/property-fee/bills")

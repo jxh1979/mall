@@ -37,7 +37,7 @@ test.describe("招商工作台 UI/后端契约对齐 · 真实后端活证据", 
       const auth = await bearer(request);
       const res = await request.post(`${backendBaseUrl}/api/v1/leasing/leads`, {
         headers: { authorization: auth },
-        data: { contact_name: "契约对齐活证据", source, idempotency_key: `align-src-${source}` },
+        data: { contact_name: "契约对齐活证据", source, intended_business_type: "retail", idempotency_key: `align-src-${source}` },
       });
       expect(res.ok(), await res.text()).toBeTruthy();
     });

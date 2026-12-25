@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -141,13 +141,12 @@ describe("OrganizationMerchantPage KPI 聚焦视图（带参重进本页）", ()
     expect(entitiesText).toContain("平台经营主体");
     expect(entitiesText).toContain("91330100MA27XW8H");
     expect(entitiesText).toContain("对方公司"); // M012-005：V410 三角色，不再用已删的 operation；第 722 条 722-R2：随机编号的 management_company 写「对方公司」
-    // 商户表：商户名/联系人/电话/区块/面积（租赁面积优先）/合作形式中文。
+    // 商户表：商户名/联系人/电话/区块/合作形式中文。
     const m1 = screen.getByTestId("organization-merchant-row-m-1").textContent ?? "";
     expect(m1).toContain("正常商户甲");
     expect(m1).toContain("联系人甲");
     expect(m1).toContain("13800000001");
     expect(m1).toContain("1F-A");
-    expect(m1).toContain("120");
     expect(m1).toContain("租赁"); // M012-005：合作方式六类，不再用已退役的 fixed_rent
     // 项目表：项目名/编码/商户下钻（merchant_id）/业态。
     const projectsText = screen.getByTestId("organization-projects-table").textContent ?? "";
@@ -571,11 +570,11 @@ describe("M012 本次组织档案回归", () => {
 
   it("商户存档按钮用Enter触发原操作而不打开行抽屉", async () => {
     const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
-    // 第 722 条 722-R3：不带主体绑定权限时商户行只有「存档」一个动作，仍是直接按钮。
+    // 第 1117 条 1117-R1：商户行多了「改档案」，「存档」都在「操作▾」里：两下 Enter，先展开、再点中「存档」。
     renderPage(undefined, { effectivePermissions: { status: "ready", value: { grants: ["merchant.profile.view", "merchant.profile.manage", "governance.project.view"], denies: [], wildcard: false } } });
-    const button = await screen.findByTestId("merchant-archive-m-1");
-    button.focus();
+    (await screen.findByTestId("merchant-actions-m-1")).focus();
     await userEvent.setup().keyboard("{Enter}");
+    fireEvent.keyDown(await screen.findByTestId("merchant-archive-m-1"), { key: "Enter", keyCode: 13 });
     expect(prompt).toHaveBeenCalledWith("存档（下线）理由：");
     expect(screen.queryByTestId("row-detail-drawer")).toBeNull();
   });
@@ -875,73 +874,114 @@ describe("OrganizationMerchantPage 对方公司与建主体绑定（第 722 条�
   });
 });
 
-// 第 1091 条 1091-R14（BSM:1689「每平米固定单价 × 商户计租面积」；规矩 112）：面积空着出不了物业费；已有面积的变更走合同，不在这里改。
-describe("商户档案填计租面积", () => {
+// 第 1116 条 1116-R4：计租面积改记在合同上，商户档案不再显示、也不能填，免得和收费用的面积对不上。
+describe("商户档案不管计租面积", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const RETAIL = { ...MERCHANTS[0], id: "m-7", merchant_name: "没填面积商户", merchant_type: "retail", contact_phone: "138****0001", owner_person: "负责人甲", secondary_contact_name: "赵宁",
-    secondary_contact_phone: "138****0002", rent_per_square_meter: 1.5, area_square_meter: null };
-  const OTHER = { ...RETAIL, id: "m-8", merchant_name: "其他业态商户", merchant_type: "other" };
 
-  function renderMerchants() {
+  it("面积空着的商户没有「填计租面积」，列表和明细都没有面积", async () => {
+    renderPage((url) => (url.includes("/platform/merchants?") ? envelope([{ ...MERCHANTS[0], id: "m-7", area_square_meter: null }]) : undefined));
+    await waitFor(() => expect(screen.queryByTestId("merchant-actions-m-7")).not.toBeNull());
+    expect(screen.getByTestId("organization-merchants-table").textContent).not.toContain("面积");
+    fireEvent.click(screen.getByTestId("merchant-actions-m-7"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-archive-m-7")).not.toBeNull());
+    expect(screen.queryByTestId("merchant-area-m-7")).toBeNull();
+    fireEvent.click(screen.getByTestId("organization-merchant-row-m-7"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).not.toContain("面积");
+  });
+});
+
+// 第 1117 条 1117-R1（ENUM:195 主管公司与理由；PGM:494 店名、第一与第二联系人）：商户行「改档案」，整份提交、只换改了的。
+describe("商户行改档案", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const STORE = { ...MERCHANTS[0], id: "m-9", merchant_name: "零售小店", merchant_type: "retail", contact_phone: "138****0001", owner_person: "负责人甲",
+    secondary_contact_name: "赵宁", secondary_contact_phone: "138****0002", rent_per_square_meter: 1.5 };
+  const OTHER = { ...STORE, id: "m-10", merchant_name: "其他小店", merchant_type: "other", supervising_company_id: "be_amusement", supervising_company_reason: "游乐公司代管" };
+  const KEPT = { owner_person: "负责人甲", mall_block_code: "1F-A", area_square_meter: 128.5, leased_area_square_meter: 120, rent_per_square_meter: 1.5, cooperation_form: "lease", status: "active" };
+
+  const valueOf = (testId: string) => (screen.getByTestId(testId) as HTMLInputElement).value;
+  const type = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+
+  async function openProfile(id: string, respondPut?: () => Response) {
     const writes: { url: string; body: Record<string, unknown> }[] = [];
     renderPage((url, init) => {
       if (init?.method === "PUT") {
         writes.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-        return new Response(JSON.stringify({ success: true, data: { id: "m-7" } }));
+        return respondPut?.() ?? new Response(JSON.stringify({ success: true, data: { id } }));
       }
       if (url.includes("/platform/business-entities")) return envelope([...ENTITIES, AMUSEMENT]);
-      if (url.includes("/platform/merchants?")) return envelope([MERCHANTS[0], RETAIL, OTHER]);
+      if (url.includes("/platform/merchants?")) return envelope([STORE, OTHER, MERCHANTS[2]]);
     });
-    return writes;
-  }
-
-  async function openArea(id: string) {
     await waitFor(() => expect(screen.queryByTestId(`merchant-actions-${id}`)).not.toBeNull());
     fireEvent.click(screen.getByTestId(`merchant-actions-${id}`));
     await waitFor(() => expect(screen.queryByTestId(`merchant-archive-${id}`)).not.toBeNull());
-    expect(screen.queryByTestId(`merchant-area-${id}`)?.textContent).toBe("填计租面积");
-    fireEvent.click(screen.getByTestId(`merchant-area-${id}`));
+    expect(screen.queryByTestId(`merchant-profile-edit-${id}`)?.textContent).toBe("改档案");
+    fireEvent.click(screen.getByTestId(`merchant-profile-edit-${id}`));
+    await waitFor(() => expect(screen.queryByTestId("merchant-profile")).not.toBeNull());
+    return writes;
   }
 
-  it("只有面积空着的商户有「填计租面积」；空、负数不能提交，填好后整份档案原样带上，只换面积", async () => {
-    const writes = renderMerchants();
-    await openArea("m-7");
-    await waitFor(() => expect(screen.queryByTestId("merchant-area")?.textContent ?? "").toContain("没有铺位、不收物业费的填 0"));
-    expect(screen.queryByTestId("merchant-area-company")).toBeNull();
-    for (const wrong of ["", "-1"]) {
-      fireEvent.change(screen.getByTestId("merchant-area-value"), { target: { value: wrong } });
-      fireEvent.click(screen.getByTestId("merchant-area-submit"));
-      expect(screen.getByTestId("merchant-area-error").textContent).toContain("计租面积");
-    }
+  it("点开后各字段预填；只改店名，其余原样带回，掩码电话也原样，保存后弹窗收起", async () => {
+    const writes = await openProfile("m-9");
+    expect(["name", "type", "contact-name", "contact-phone", "secondary-name", "secondary-phone"].map((field) => valueOf(`merchant-profile-${field}`)))
+      .toEqual(["零售小店", "retail", "联系人甲", "138****0001", "赵宁", "138****0002"]);
+    expect(screen.queryByTestId("merchant-profile-company")).toBeNull();
+    type("merchant-profile-name", " ");
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
+    expect(screen.getByTestId("merchant-profile-error").textContent).toContain("商户名称不能为空");
     expect(writes).toHaveLength(0);
-    fireEvent.change(screen.getByTestId("merchant-area-value"), { target: { value: "86.5" } });
-    fireEvent.click(screen.getByTestId("merchant-area-submit"));
+    type("merchant-profile-name", "改名小店");
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]!.url).toMatch(/\/api\/v1\/platform\/merchants\/m-7$/);
-    expect(writes[0]!.body).toMatchObject({ merchant_name: "没填面积商户", merchant_type: "retail", contact_name: "联系人甲", contact_phone: "138****0001", owner_person: "负责人甲",
-      mall_block_code: "1F-A", area_square_meter: 86.5, leased_area_square_meter: 120, secondary_contact_name: "赵宁", secondary_contact_phone: "138****0002",
-      rent_per_square_meter: 1.5, cooperation_form: "lease", status: "active" });
-    await waitFor(() => expect(screen.queryByTestId("merchant-area")).toBeNull());
-
-    await waitFor(() => expect(screen.queryByTestId("merchant-actions-m-1")).not.toBeNull());
-    fireEvent.click(screen.getByTestId("merchant-actions-m-1"));
-    await waitFor(() => expect(screen.getByTestId("merchant-archive-m-1")).toBeInTheDocument());
-    expect(screen.queryByTestId("merchant-area-m-1")).toBeNull();
+    expect(writes[0]!.url).toMatch(/\/api\/v1\/platform\/merchants\/m-9$/);
+    expect(writes[0]!.body).toMatchObject({ ...KEPT, merchant_name: "改名小店", merchant_type: "retail", contact_name: "联系人甲", contact_phone: "138****0001",
+      secondary_contact_name: "赵宁", secondary_contact_phone: "138****0002" });
+    expect(writes[0]!.body).not.toHaveProperty("supervising_company_id");
+    await waitFor(() => expect(screen.queryByTestId("merchant-profile")).toBeNull());
   });
 
-  it("业态为其他又没有主管公司的，一并选主管公司、写理由；填 0 也能提交", async () => {
-    const writes = renderMerchants();
-    await openArea("m-8");
-    await waitFor(() => expect(screen.getByTestId("merchant-area-value")).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId("merchant-area-value"), { target: { value: "0" } });
-    fireEvent.click(screen.getByTestId("merchant-area-submit"));
-    expect(screen.getByTestId("merchant-area-error").textContent).toContain("主管公司");
-    expect(Array.from((screen.getByTestId("merchant-area-company") as HTMLSelectElement).options).map((option) => option.value)).toEqual(["", "be_amusement"]);
-    fireEvent.change(screen.getByTestId("merchant-area-company"), { target: { value: "be_amusement" } });
-    fireEvent.change(screen.getByTestId("merchant-area-reason"), { target: { value: " 游乐公司代管 " } });
-    fireEvent.click(screen.getByTestId("merchant-area-submit"));
+  it("业态选「其他」：没选主管公司或没写理由都不发请求，补齐才提交", async () => {
+    const writes = await openProfile("m-9");
+    type("merchant-profile-type", "other");
+    expect(Array.from((screen.getByTestId("merchant-profile-company") as HTMLSelectElement).options).map((option) => option.value)).toEqual(["", "be_amusement"]);
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
+    expect(screen.getByTestId("merchant-profile-error").textContent).toContain("主管公司");
+    type("merchant-profile-company", "be_amusement");
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
+    expect(screen.getByTestId("merchant-profile-error").textContent).toContain("说明理由");
+    expect(writes).toHaveLength(0);
+    type("merchant-profile-reason", " 游乐公司代管 ");
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]!.body).toMatchObject({ area_square_meter: 0, merchant_type: "other", supervising_company_id: "be_amusement", supervising_company_reason: "游乐公司代管" });
+    expect(writes[0]!.body).toMatchObject({ ...KEPT, merchant_type: "other", supervising_company_id: "be_amusement", supervising_company_reason: "游乐公司代管" });
+  });
+
+  it("从「其他」改成零售：不带主管公司与理由", async () => {
+    const writes = await openProfile("m-10");
+    expect([valueOf("merchant-profile-company"), valueOf("merchant-profile-reason")]).toEqual(["be_amusement", "游乐公司代管"]);
+    type("merchant-profile-type", "retail");
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ ...KEPT, merchant_type: "retail" });
+    expect(writes[0]!.body).not.toHaveProperty("supervising_company_id");
+    expect(writes[0]!.body).not.toHaveProperty("supervising_company_reason");
+  });
+
+  it("后端 409 不让改：弹窗不关，写出原因", async () => {
+    const reason = "这家店已经有流水或游乐项目，改业态会把以前各月的账一起改掉";
+    const writes = await openProfile("m-9", () => new Response(JSON.stringify({ success: false, code: "CONFLICT", detail_code: "MERCHANT_FORMAT_CHANGE_LOCKED", message: reason }),
+      { status: 409, headers: { "content-type": "application/json" } }));
+    type("merchant-profile-type", "catering");
+    fireEvent.click(screen.getByTestId("merchant-profile-submit"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-profile-error")?.textContent ?? "").toContain(reason));
+    expect(writes).toHaveLength(1);
+    expect(valueOf("merchant-profile-type")).toBe("catering");
+  });
+
+  it("已存档的商户没有「改档案」", async () => {
+    await openProfile("m-9");
+    fireEvent.click(screen.getByTestId("merchant-actions-m-3"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-unarchive-m-3")).not.toBeNull());
+    expect(screen.queryByTestId("merchant-profile-edit-m-3")).toBeNull();
   });
 });
 

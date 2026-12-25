@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.42
+// 文件版本：V0.43
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1868,7 +1868,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     public Optional<TurnoverRentRuleRecord> findTurnoverRentRuleById(String id) {
         return jdbcTemplate.query("""
                 SELECT id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
-                       effective_from, effective_to, status, created_at
+                       effective_from, effective_to, status, created_at, reference_months, reference_months_min, reference_months_max
                   FROM turnover_rent_rules
                  WHERE id = :id
                 """, Map.of("id", id), this::mapTurnoverRentRule).stream().findFirst();
@@ -1884,7 +1884,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     public Optional<TurnoverRentRuleRecord> findActiveTurnoverRentRuleByContract(String contractId) {
         return jdbcTemplate.query("""
                 SELECT id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
-                       effective_from, effective_to, status, created_at
+                       effective_from, effective_to, status, created_at, reference_months, reference_months_min, reference_months_max
                   FROM turnover_rent_rules
                  WHERE contract_id = :contract_id AND status = 'active' AND is_draft = FALSE
                  ORDER BY effective_from DESC, created_at DESC
@@ -1900,7 +1900,7 @@ class JdbcFinanceRepository implements FinanceRepository {
         return jdbcTemplate.query("""
                 SELECT r.id, r.contract_id, r.merchant_id, r.rule_name, r.rate_bps,
                        r.min_amount_cent, r.max_amount_cent, r.effective_from, r.effective_to,
-                       r.status, r.created_at
+                       r.status, r.created_at, r.reference_months, r.reference_months_min, r.reference_months_max
                   FROM turnover_rent_rules r
                  WHERE r.contract_id IS NOT DISTINCT FROM :contract_id
                    AND r.merchant_id = :merchant_id AND r.is_draft = FALSE
@@ -1943,10 +1943,12 @@ class JdbcFinanceRepository implements FinanceRepository {
         jdbcTemplate.update("""
                 INSERT INTO turnover_rent_rules (
                     id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
-                    effective_from, effective_to, status, is_draft, updated_by, created_at, updated_at
+                    effective_from, effective_to, status, is_draft, updated_by, created_at, updated_at,
+                    reference_months, reference_months_min, reference_months_max
                 ) VALUES (
                     :id, :contract_id, :merchant_id, :rule_name, :rate_bps, :min_amount_cent, :max_amount_cent,
-                    :effective_from, :effective_to, :status, TRUE, :updated_by, :created_at, :created_at
+                    :effective_from, :effective_to, :status, TRUE, :updated_by, :created_at, :created_at,
+                    :reference_months, :reference_months_min, :reference_months_max
                 )
                 """, turnoverRentRuleParameters(rule).addValue("updated_by", updatedBy));
         return rule;
@@ -1965,10 +1967,12 @@ class JdbcFinanceRepository implements FinanceRepository {
         jdbcTemplate.update("""
                 INSERT INTO turnover_rent_rules (
                     id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
-                    effective_from, effective_to, status, created_at, updated_at
+                    effective_from, effective_to, status, created_at, updated_at,
+                    reference_months, reference_months_min, reference_months_max
                 ) VALUES (
                     :id, :contract_id, :merchant_id, :rule_name, :rate_bps, :min_amount_cent, :max_amount_cent,
-                    :effective_from, :effective_to, :status, :created_at, :created_at
+                    :effective_from, :effective_to, :status, :created_at, :created_at,
+                    :reference_months, :reference_months_min, :reference_months_max
                 )
                 """, turnoverRentRuleParameters(rule));
         return rule;
@@ -1986,6 +1990,9 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("effective_from", rule.effectiveFrom())
                 .addValue("effective_to", rule.effectiveTo())
                 .addValue("status", rule.status())
+                .addValue("reference_months", rule.referenceMonths())
+                .addValue("reference_months_min", rule.referenceMonthsMin())
+                .addValue("reference_months_max", rule.referenceMonthsMax())
                 .addValue("created_at", timestampWithTimeZone(rule.createdAt()));
     }
 
@@ -2027,7 +2034,10 @@ class JdbcFinanceRepository implements FinanceRepository {
                 rs.getObject("effective_from", java.time.LocalDate.class),
                 rs.getObject("effective_to", java.time.LocalDate.class),
                 rs.getString("status"),
-                nullableInstant(rs, "created_at"));
+                nullableInstant(rs, "created_at"),
+                rs.getObject("reference_months", Integer.class),
+                rs.getObject("reference_months_min", Integer.class),
+                rs.getObject("reference_months_max", Integer.class));
     }
 
     @Override
@@ -2185,22 +2195,24 @@ class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public Optional<BilledTurnoverSale> findTurnoverSaleSnapshot(String kind, String id) {
         return jdbcTemplate.query("""
-                SELECT net_amount_cent, segments::text AS segments, billed_by_minimum
+                SELECT net_amount_cent, segments::text AS segments, period, billed_by_minimum, reversal_cap_cent
                   FROM turnover_rent_sale_snapshots
                  WHERE source_kind = :source_kind AND source_id = :source_id
                 """, new MapSqlParameterSource().addValue("source_kind", kind).addValue("source_id", id),
                 (rs, n) -> new BilledTurnoverSale(new TurnoverSaleSnapshot(kind, id, rs.getLong("net_amount_cent"),
-                        readSegments(rs.getString("segments"))), rs.getBoolean("billed_by_minimum"))).stream().findFirst();
+                        readSegments(rs.getString("segments"))), rs.getString("period"), new TurnoverRentReversalCap.Terms(
+                        rs.getBoolean("billed_by_minimum"), rs.getObject("reversal_cap_cent", Long.class)))).stream().findFirst();
     }
 
     @Override
     public void insertTurnoverSaleSnapshots(String merchantId, String period, List<TurnoverSaleSnapshot> snapshots,
-            boolean billedByMinimum) {
+            TurnoverRentReversalCap.Terms terms) {
         for (TurnoverSaleSnapshot snapshot : snapshots) {
             jdbcTemplate.update("""
                     INSERT INTO turnover_rent_sale_snapshots
-                        (source_kind, source_id, merchant_id, period, net_amount_cent, segments, billed_by_minimum)
-                    VALUES (:source_kind, :source_id, :merchant_id, :period, :net_amount_cent, CAST(:segments AS jsonb), :billed_by_minimum)
+                        (source_kind, source_id, merchant_id, period, net_amount_cent, segments, billed_by_minimum, reversal_cap_cent)
+                    VALUES (:source_kind, :source_id, :merchant_id, :period, :net_amount_cent, CAST(:segments AS jsonb), :billed_by_minimum,
+                            :reversal_cap_cent)
                     ON CONFLICT DO NOTHING
                     """, new MapSqlParameterSource()
                     .addValue("source_kind", snapshot.kind())
@@ -2210,7 +2222,8 @@ class JdbcFinanceRepository implements FinanceRepository {
                     .addValue("net_amount_cent", snapshot.netAmountCent())
                     .addValue("segments", writeJson(snapshot.segments().stream()
                             .map(segment -> Map.of("rate_bps", segment.rateBps(), "amount_cent", segment.amountCent())).toList()))
-                    .addValue("billed_by_minimum", billedByMinimum));
+                    .addValue("billed_by_minimum", terms.billedByMinimum())
+                    .addValue("reversal_cap_cent", terms.capCent()));
         }
     }
 
@@ -2336,24 +2349,41 @@ class JdbcFinanceRepository implements FinanceRepository {
     }
 
     @Override
-    public BigDecimal findMerchantAreaSquareMeter(String merchantId) {
-        // 只读跨域：finance 不写 merchants，仅取面积用于物业费计费（与 V110 只读 integration_order_syncs 同范式）。
-        return jdbcTemplate.query("""
-                SELECT area_square_meter FROM merchants WHERE id = :id
-                """, new MapSqlParameterSource().addValue("id", merchantId),
-                (rs, rowNum) -> rs.getBigDecimal("area_square_meter")).stream().findFirst().orElse(null);
+    public List<PropertyFeeProration.Shop> propertyFeeLeases(String projectId, java.time.YearMonth month) {
+        Map<String, PropertyFeeProration.Shop> shops = new java.util.LinkedHashMap<>();
+        jdbcTemplate.query("WITH leases AS (SELECT * FROM (" + PropertyFeeProration.LEASES_SQL + """
+                ) l WHERE l.project_id = :project_id)
+                SELECT m.id, m.merchant_name, b.segments::text AS billed, l.contract_id, l.from_date, l.to_date, l.area,
+                       EXISTS (SELECT 1 FROM leases o WHERE o.merchant_id = m.id) AS has_contract
+                  FROM merchants m
+                  LEFT JOIN leases l ON l.merchant_id = m.id AND l.from_date <= l.to_date AND l.from_date <= :last AND l.to_date >= :first
+                  LEFT JOIN property_fee_bills b ON b.merchant_id = m.id AND b.project_id = :project_id AND b.period = :period
+                 WHERE l.contract_id IS NOT NULL OR b.id IS NOT NULL
+                    OR m.status = 'active' AND m.archived_at IS NULL AND m.delete_status <> 'approved' AND (m.project_id = :project_id
+                       OR EXISTS (SELECT 1 FROM merchant_projects p WHERE p.merchant_id = m.id AND p.project_id = :project_id))
+                 ORDER BY m.merchant_name, m.id, l.from_date, l.contract_id
+                """, new MapSqlParameterSource("project_id", projectId).addValue("period", month.toString())
+                .addValue("first", month.atDay(1)).addValue("last", month.atEndOfMonth()), rs -> {
+            String id = rs.getString("id");
+            if (!shops.containsKey(id)) {
+                String billed = rs.getString("billed");
+                shops.put(id, new PropertyFeeProration.Shop(id, rs.getString("merchant_name"), billed == null ? null : readFeeSegments(billed),
+                        rs.getBoolean("has_contract"), new java.util.ArrayList<>()));
+            }
+            if (rs.getString("contract_id") != null) {
+                shops.get(id).leases().add(new PropertyFeeProration.Lease(rs.getString("contract_id"), rs.getObject("from_date", LocalDate.class),
+                        rs.getObject("to_date", LocalDate.class), rs.getBigDecimal("area")));
+            }
+        });
+        return List.copyOf(shops.values());
     }
 
-    @Override
-    public boolean propertyFeeBillExists(String projectId, String period, String merchantId) {
-        Long count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM property_fee_bills
-                 WHERE project_id = :project_id AND period = :period AND merchant_id = :merchant_id
-                """, new MapSqlParameterSource()
-                .addValue("project_id", projectId)
-                .addValue("period", period)
-                .addValue("merchant_id", merchantId), Long.class);
-        return count != null && count > 0;
+    private List<PropertyFeeProration.FeeSegment> readFeeSegments(String json) {
+        try {
+            return objectMapper.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<PropertyFeeProration.FeeSegment>>() {});
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("物业费账单分段无法读取", e);
+        }
     }
 
     @Override
@@ -2361,11 +2391,11 @@ class JdbcFinanceRepository implements FinanceRepository {
         jdbcTemplate.update("""
                 INSERT INTO property_fee_bills (
                     id, project_id, period, merchant_id, area_square_meter,
-                    rate_per_square_meter_cent, rate_id, amount_cent, ar_ap_item_id, created_at
+                    rate_per_square_meter_cent, rate_id, amount_cent, ar_ap_item_id, created_at, segments
                 )
                 VALUES (
                     :id, :project_id, :period, :merchant_id, :area,
-                    :rate, :rate_id, :amount, :ar_ap_item_id, :created_at
+                    :rate, :rate_id, :amount, :ar_ap_item_id, :created_at, CAST(:segments AS jsonb)
                 )
                 ON CONFLICT (project_id, period, merchant_id) DO NOTHING
                 """, new MapSqlParameterSource()
@@ -2378,7 +2408,8 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("rate_id", bill.rateId())
                 .addValue("amount", bill.amountCent())
                 .addValue("ar_ap_item_id", bill.arApItemId())
-                .addValue("created_at", timestampWithTimeZone(bill.createdAt())));
+                .addValue("created_at", timestampWithTimeZone(bill.createdAt()))
+                .addValue("segments", writeJson(bill.segments())));
         return bill;
     }
 

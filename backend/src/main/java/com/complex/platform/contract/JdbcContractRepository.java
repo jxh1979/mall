@@ -1,11 +1,13 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.RevenueRefreshMarks;
+import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.finance.PropertyFeeProration;
 import com.complex.platform.settlement.SingleBarServiceFeeService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,9 +48,12 @@ class JdbcContractRepository implements ContractRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final RevenueRefreshMarks refreshMarks;
+    private final FinanceRepository financeRepository;
 
-    JdbcContractRepository(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper, RevenueRefreshMarks refreshMarks) {
+    JdbcContractRepository(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper, RevenueRefreshMarks refreshMarks,
+            FinanceRepository financeRepository) {
         this.jdbcTemplate = jdbcTemplate;
+        this.financeRepository = financeRepository;
         this.refreshMarks = refreshMarks;
         this.objectMapper = objectMapper.copy().findAndRegisterModules();
     }
@@ -669,9 +674,7 @@ class JdbcContractRepository implements ContractRepository {
         return voided;
     }
 
-    @Override
-    public ContractRentBillRecord insertRentBill(ContractRentBillRecord b, LocalDate dueDate) {
-        Instant now = Instant.now();
+    private void insertReceivable(ContractRentBillRecord b, LocalDate dueDate, Instant now) {
         String sourceType = "contract_" + b.feeType();          // contract_rent / contract_property_fee / contract_energy_fee / contract_parking_monthly
         // 第五轮裁决第 2 条：租金调整在同一合同上重排——该 (合同,期,费目) 已有作废账单时，新应收的来源单号/单据号带重排序号，避开被作废原行仍占着的
         // 「一个来源单据一条台账」唯一键（V344 uq_ar_ap_items_direction_source）与单据号唯一键；来源单号仍以「合同 id|」起头（未清应收按前缀汇总）。
@@ -711,6 +714,14 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("source_id", sourceId)
                 .addValue("amount", b.amountCent())
                 .addValue("now", timestampWithTimeZone(now)));
+    }
+
+    @Override
+    public ContractRentBillRecord insertRentBill(ContractRentBillRecord b, LocalDate dueDate) {
+        Instant now = Instant.now();
+        if (b.arApItemId() != null) {
+            insertReceivable(b, dueDate, now);
+        }
         if (jdbcTemplate.update("""
                 UPDATE contract_rent_bills SET ar_ap_item_id=:item, billed_at=:posted_at
                  WHERE id=:bill AND planned_at IS NOT NULL AND voided_at IS NULL AND ar_ap_item_id IS NULL
@@ -718,9 +729,10 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("posted_at", timestampWithTimeZone(b.createdAt()))) == 1) return b;
         jdbcTemplate.update("""
                 INSERT INTO contract_rent_bills (id, contract_id, merchant_id, project_id, period, fee_type,
-                        amount_cent, ar_ap_item_id, created_at, turnover_rule_id)
+                        amount_cent, ar_ap_item_id, created_at, turnover_rule_id, turnover_share_cent, reflow_missing_reason,
+                        reference_months, reference_period)
                 VALUES (:id, :contract_id, :merchant_id, :project_id, :period, :fee_type, :amount, :ar_item, :now,
-                        :turnover_rule_id)
+                        :turnover_rule_id, :turnover_share, :missing_reason, :reference_months, :reference_period)
                 ON CONFLICT (contract_id, period, fee_type) WHERE voided_at IS NULL DO NOTHING
                 """, new MapSqlParameterSource()
                 .addValue("id", b.id())
@@ -732,6 +744,10 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("amount", b.amountCent())
                 .addValue("ar_item", b.arApItemId())
                 .addValue("turnover_rule_id", b.turnoverRuleId())
+                .addValue("turnover_share", b.turnoverShareCent())
+                .addValue("missing_reason", b.reflowMissingReason())
+                .addValue("reference_months", b.referenceMonths())
+                .addValue("reference_period", b.referencePeriod())
                 .addValue("now", timestampWithTimeZone(now)));
         return b;
     }
@@ -750,7 +766,7 @@ class JdbcContractRepository implements ContractRepository {
             if (ContractRentMath.periodAmountCent(rt, c.effectiveDate(), period) > 0 && !billExistsInChain(chain, period, "rent")) {
                 missing.add(period + ":rent");
             }
-            if (propertyFee > 0 && !billExistsInChain(chain, period, "property_fee")) {
+            if (propertyFee > 0 ? !billExistsInChain(chain, period, "property_fee") : standalonePropertyFeeUnbilled(c, chain, ym)) {
                 missing.add(period + ":property_fee");
             }
             if (parkingMonthly > 0 && !billExistsInChain(chain, period, "parking_monthly")) {
@@ -778,6 +794,20 @@ class JdbcContractRepository implements ContractRepository {
                 Boolean.class));
     }
 
+    /** 1116-R5（BSM:1353）：物业费没写死在合同里的由财务另出。本合同链当月在租、计租面积没登记成 0（没登记的也算），
+     * 综合体当月有单价，这家店却还没有当月物业费账单的，算缺单。 */
+    private boolean standalonePropertyFeeUnbilled(ContractRecord c, List<String> chain, java.time.YearMonth month) {
+        if (financeRepository.findEffectivePropertyFeeRate(c.projectId(), month.toString())
+                .filter(rate -> rate.ratePerSquareMeterCent() > 0).isEmpty()) {
+            return false;
+        }
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM (" + PropertyFeeProration.LEASES_SQL + """
+                ) lease WHERE contract_id IN (:ids) AND (area IS NULL OR area > 0) AND from_date <= :end AND to_date >= :start)
+                   AND NOT EXISTS (SELECT 1 FROM property_fee_bills WHERE merchant_id = :mid AND project_id = :pid AND period = :period)
+                """, new MapSqlParameterSource("ids", chain).addValue("start", month.atDay(1)).addValue("end", month.atEndOfMonth())
+                .addValue("mid", c.merchantId()).addValue("pid", c.projectId()).addValue("period", month.toString()), Boolean.class));
+    }
+
     /** 该商户在该综合体的活跃计量表中，任一表该月实际能源费未登记或未出账（ar_ap_item_id 空）即缺（无计量表=不缺）。 */
     private boolean merchantEnergyChargeUnbilled(String merchantId, String projectId, String period) {
         Boolean exists = jdbcTemplate.queryForObject("""
@@ -791,9 +821,17 @@ class JdbcContractRepository implements ContractRepository {
         return Boolean.TRUE.equals(exists);
     }
 
+    private static final String OWN_STANDALONE_PROPERTY_FEE = """
+            source_id IN (SELECT fee.source_id FROM property_fee_bills b JOIN ar_ap_items fee ON fee.id = b.ar_ap_item_id
+                           WHERE b.segments @> jsonb_build_array(jsonb_build_object('contractId', CAST(:cid AS VARCHAR)))
+                             AND NOT EXISTS (SELECT 1 FROM contracts child WHERE child.rent_terms->>'parentContractId' = :cid
+                                   AND b.segments @> jsonb_build_array(jsonb_build_object('contractId', child.id))))
+            """;
+
     /**
      * 未清应收合计（HP-C02-R4，BSM L1347「只有清退时押金才能抵扣欠费与违约金」「到期未缴款项…包括房租、物业费、水电能源费等各类账单」）：
-     * 合同出账（source_id 以「合同 id|」为前缀）＋能耗域出账（source_type='energy_fee'，经 energy_actual_charges.ar_ap_item_id 归属本合同）。
+     * 合同出账（source_id 以「合同 id|」为前缀）＋能耗域出账（source_type='energy_fee'，经 energy_actual_charges.ar_ap_item_id 归属本合同）
+     * ＋分段里有本合同的独立物业费账单（1116-R5；变更当月新旧两份合同同在一张账单上，只归新的那份，调用方沿变更链相加才不算两遍）。
      * HP-C02-R6：through 非空只计 accounting_period（合同出账＝账期、能耗出账＝实际费用 period，均 yyyy-MM）不晚于截止月的应收。
      */
     @Override
@@ -803,9 +841,10 @@ class JdbcContractRepository implements ContractRepository {
                  WHERE direction = 'receivable'
                    AND (source_id LIKE :prefix
                         OR id IN (SELECT ar_ap_item_id FROM energy_actual_charges
-                                   WHERE contract_id = :cid AND ar_ap_item_id IS NOT NULL))
+                                   WHERE contract_id = :cid AND ar_ap_item_id IS NOT NULL)
+                        OR %s)
                    AND (CAST(:through AS VARCHAR) IS NULL OR accounting_period <= CAST(:through AS VARCHAR))
-                """, new MapSqlParameterSource().addValue("prefix", contractId + "|%").addValue("cid", contractId)
+                """.formatted(OWN_STANDALONE_PROPERTY_FEE), new MapSqlParameterSource().addValue("prefix", contractId + "|%").addValue("cid", contractId)
                 .addValue("through", through == null ? null : through.toString()), Long.class);
         return sum == null ? 0L : sum;
     }
@@ -817,11 +856,12 @@ class JdbcContractRepository implements ContractRepository {
                  WHERE i.direction = 'receivable' AND i.unpaid_amount_cent > 0
                    AND (i.source_id LIKE :prefix
                         OR i.id IN (SELECT ar_ap_item_id FROM energy_actual_charges
-                                     WHERE contract_id = :cid AND ar_ap_item_id IS NOT NULL))
+                                     WHERE contract_id = :cid AND ar_ap_item_id IS NOT NULL)
+                        OR i.%s)
                    AND (CAST(:through AS VARCHAR) IS NULL OR i.accounting_period <= CAST(:through AS VARCHAR))
                    AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = i.id)
                  ORDER BY i.due_date, i.id
-                """, new MapSqlParameterSource().addValue("prefix", contractId + "|%").addValue("cid", contractId)
+                """.formatted(OWN_STANDALONE_PROPERTY_FEE), new MapSqlParameterSource().addValue("prefix", contractId + "|%").addValue("cid", contractId)
                 .addValue("through", through == null ? null : through.toString()), String.class);
     }
 

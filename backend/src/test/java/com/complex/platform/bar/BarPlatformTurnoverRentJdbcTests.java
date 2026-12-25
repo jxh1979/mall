@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,7 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 点单员下单、确认收款、完成、取消走服务点单真实入口。
  * 第十八批 U 段第 155 条 155-R1（ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回，不按冲正发生当期的档位与费率重算，
  * 原账期已定格的账单与档位不因冲正而重算；多笔退款逐笔分别冲正，不合并折算。」；DEC-R8-54；第十八批裁决 36「原月按保底收租的，该月销售跨月退款不冲回；
- * 原月按抽成额收租的，照档位费率冲回」）：出账时逐笔快照原账期档位费率与原月是否按保底收租，跨期退款在退款当期逐笔挂营业额抽成冲正应付，不进退款当期基数。
+ * 原月按抽成额收租的，照档位费率冲回」；第 1187 条「累计最多冲到该月保底金额为止」）：出账时逐笔快照原账期档位费率与原月是否按保底收租，跨期退款在退款当期逐笔挂营业额抽成冲正应付，不进退款当期基数。
  * 155-R2（BSM:1323、BSM:1692）：冲正应付在退款当期抵减商户综合账单的营业额抽成租金，并以红字租金分录挂进费用台账。
  */
 @SpringBootTest(properties = {
@@ -272,20 +272,20 @@ class BarPlatformTurnoverRentJdbcTests {
         assertThat(rentBill("2026-08")).isEqualTo(105_000L);
     }
 
-    /** ④-⑤ 冲回额照原档位费率原额，不以原月抽成超出月租的差额为限：7 月抽成 100500（超 500）→ 冲正 1000。 */
+    /** ④-⑤ 第 1187 条（BSM:1348「累计最多冲到该月保底金额为止」）：7 月抽成 100500（超月租 500）→ 照原费率该冲 1000，只冲 500。 */
     @Test
-    void reversalIsNotCappedAtTheExcessOverBaseRent() throws Exception {
+    void reversalStopsAtTheBaseRentOfTheOriginalMonth() throws Exception {
         decision36("higher_of", 100_000, null, 1_005_000, 0);
         assertThat(rentBill("2026-07")).isEqualTo(100_500L);
-        assertThat(reversals().values()).containsExactly(1_000L);
+        assertThat(reversals().values()).containsExactly(500L);
     }
 
-    /** ④-⑥ 抽成恰好等于月租：没有「没到保底」，算按抽成额收租 → 冲正 1000。 */
+    /** ④-⑥ 抽成恰好等于月租：算按抽成额收租，但已经在保底上，没有可冲的。 */
     @Test
-    void turnoverEqualToBaseRentIsBilledOnTurnoverAndReversed() throws Exception {
+    void turnoverEqualToBaseRentLeavesNothingToReverse() throws Exception {
         String july = decision36("higher_of", 100_000, null, 1_000_000, 0);
         assertSnapshot(july, "[{\"rate_bps\":1000,\"amount_cent\":1000000}]", false);
-        assertThat(reversals().values()).containsExactly(1_000L);
+        assertThat(reversals()).isEmpty();
     }
 
     /** ④-⑦ 纯抽成合同、规则保底 50000 生效（抽成 5000，按保底收）→ 不冲回。 */
@@ -470,9 +470,9 @@ class BarPlatformTurnoverRentJdbcTests {
         assertThat(reversals()).containsExactly(entry(refund, 400L));
     }
 
-    /** ④-⑪ 纯抽成合同 8 月没有销售、只有一笔跨期退款：不出租金单，只挂一笔冲正；重复排租金不重挂。 */
+    /** ④-⑪ 纯抽成合同 8 月没有销售、只有一笔跨期退款：租金单记 0 元、不挂应收，只挂一笔冲正；重复排租金不重挂。 */
     @Test
-    void refundOnlyMonthPostsTheReversalOnceWithoutRentBill() throws Exception {
+    void refundOnlyMonthPostsTheReversalOnceWithAZeroRentBill() throws Exception {
         contract("turnover_only", 0);
         String july = seededBill("july", bar, table, 10_000, 0, 0, 6_000, 10_000, "settled", JULY);
         String refund = refund(july, 4_000, AUGUST);
@@ -480,7 +480,7 @@ class BarPlatformTurnoverRentJdbcTests {
         periodBills("2026-07").andExpect(status().isOk());
         periodBills("2026-08").andExpect(status().isOk());
         periodBills("2026-08").andExpect(status().isOk());
-        assertThat(rentBill("2026-08")).isNull();
+        assertThat(rentBill("2026-08")).isZero();
         assertThat(reversals()).containsExactly(entry(refund, 400L));
     }
 
