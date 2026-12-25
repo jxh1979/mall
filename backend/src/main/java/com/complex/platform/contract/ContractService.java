@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.43
+// 文件版本：V0.44
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -2515,7 +2515,9 @@ public class ContractService implements com.complex.platform.finance.Termination
             // 第三轮并发约定：每张候选单先锁合同行再重读状态与未清额（与终审落账同序）——并发的另一笔收款或终审落账先提交时按锁后事实判定，
             // 收齐的单不会永久停在欠费追缴中；候选含落账前的在办单（终审落账事务可能正持锁、提交后即为欠费追缴中）。
             // ponytail: 押金补退应收收款（先锁押金余额）与同商户终审落账（先锁合同行）恰好同刻时锁序相反，数据库判死锁回滚其一、可重试；不另设全局锁序。
-            for (ContractSettlementRecord candidate : repository.listSettlementsByMerchant(item.counterpartyId())) {
+            // 1220-R2：积分账单的往来方是发行公司，本店在归属商户上。
+            String merchantId = "ticket_points_issuance".equals(item.sourceType()) ? item.merchantId() : item.counterpartyId();
+            for (ContractSettlementRecord candidate : repository.listSettlementsByMerchant(merchantId)) {
                 if (!"arrears_collecting".equals(candidate.status()) && !LIVE_SETTLEMENT_STATUSES.contains(candidate.status())) {
                     continue;
                 }

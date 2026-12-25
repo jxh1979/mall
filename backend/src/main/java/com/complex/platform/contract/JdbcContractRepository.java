@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -44,6 +44,13 @@ class JdbcContractRepository implements ContractRepository {
             lifecycle_status, project_id, terminated_at, termination_reason, renewed_from_contract_id,
             created_at, updated_at, review_id
             """;
+
+    // 1220：工单用料归最后一次完成领料的月份（北京时间），结案早晚不改变归属。欠费与缺单两处同用，同一笔入账前后落在同一个月。
+    private static final String MATERIAL_ISSUES = """
+             work_order_cost_bearers w JOIN inventory_stock_movements m
+                 ON m.business_type = w.business_type AND m.business_id = w.work_order_id AND m.status = 'completed'
+            """;
+    private static final String MATERIAL_MONTH = "to_char(max(m.created_at) AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM')";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -782,6 +789,32 @@ class JdbcContractRepository implements ContractRepository {
                 + " WHERE m.bar_merchant_id = :mid AND m.ar_ap_item_id IS NULL AND m.billing_month <= :through AND "
                 + SingleBarServiceFeeService.MONTH_TOTAL + " > 0 ORDER BY doc",
                 new MapSqlParameterSource("mid", c.merchantId()).addValue("through", through.atEndOfMonth()), String.class));
+        // 1220-R3（BSM:1353）：事后才挂应收的三类，没入账前欠费清单看不到它们，一并算缺单。结算价还没定的停车抵免也算缺，定为 0 的不算。
+        missing.addAll(jdbcTemplate.queryForList("""
+                SELECT to_char(v.cost_month, 'YYYY-MM') || ' 停车抵免成本' AS doc FROM parking_vouchers v
+                 WHERE v.bar_id = :mid AND v.used_session_id IS NOT NULL AND v.settled_at IS NULL
+                   AND v.settlement_cent IS DISTINCT FROM 0 AND to_char(v.cost_month, 'YYYY-MM') <= :through
+                UNION
+                SELECT f.month || ' 积分发行费' FROM (
+                    SELECT to_char(t.confirmed_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') AS month, i.bill_id
+                      FROM ticket_points_issuance_fees t LEFT JOIN ticket_points_monthly_bill_items i ON i.reward_id = t.reward_id
+                     WHERE t.seller_merchant_id = :mid AND t.amount_cent > 0
+                    UNION
+                    SELECT to_char(p.confirmed_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM'), i.bill_id
+                      FROM merchant_points_issuance_fees p LEFT JOIN merchant_points_monthly_bill_items i ON i.reward_id = p.reward_id
+                     WHERE p.seller_merchant_id = :mid AND p.amount_cent > 0) f
+                  LEFT JOIN ticket_points_monthly_bills b ON b.id = f.bill_id
+                 WHERE b.ar_ap_item_id IS NULL AND f.month <= :through
+                UNION
+                (SELECT %1$s || ' 工单用料费' FROM %2$s
+                  WHERE w.cost_bearer = 'merchant' AND w.merchant_id = :mid AND w.ar_ap_item_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM merchant_service_work_orders o
+                                     WHERE w.business_type = 'merchant_service_work_order' AND o.id = w.work_order_id AND o.status = 'cancelled')
+                  GROUP BY w.business_type, w.work_order_id
+                 HAVING sum(m.total_cost_cent) > 0 AND %1$s <= :through)
+                ORDER BY doc
+                """.formatted(MATERIAL_MONTH, MATERIAL_ISSUES),
+                new MapSqlParameterSource("mid", c.merchantId()).addValue("through", through.toString()), String.class));
         return missing;
     }
 
@@ -868,6 +901,8 @@ class JdbcContractRepository implements ContractRepository {
     // 追-23：原账单定退租截止月，跨月冲正与重述仍随根行。追溯和票务来源可重叠，一条根行只能进一次。
     // 分账追收和服务费的 accounting_period 可能是次月付账日所在月，按商户综合账单优先取固化的计费月。
     // 跨截止月作废重开使新行不再有 origin_item_id，通过调整单接回旧欠款。已收先抵旧欠款，新增部分留在发生月。
+    // 1220-R1：再加五类商户欠款。积分账单的往来方是发行公司，按归属商户认本店；对账差异照抄原台账，归属别的商户的不算本店；
+    // 存酒追收与对账差异没有账期，按到期日所在月。
     @Override
     public Map<String, Long> unpaidSettlementArForMerchant(String merchantId, java.time.YearMonth through) {
         Map<String, Long> amounts = new java.util.LinkedHashMap<>();
@@ -875,11 +910,16 @@ class JdbcContractRepository implements ContractRepository {
                 WITH RECURSIVE chain(id, paid, eligible, due_date, carried) AS (
                     SELECT a.id, a.paid_amount_cent, a.unpaid_amount_cent, a.due_date, false
                       FROM ar_ap_items a LEFT JOIN internal_payable_schedules s ON s.ar_ap_item_id = a.id
-                     WHERE a.origin_item_id IS NULL AND a.counterparty_id = :mid AND a.direction = 'receivable'
+                     WHERE a.origin_item_id IS NULL AND a.direction = 'receivable'
+                       AND (a.counterparty_id = :mid OR (a.source_type = 'ticket_points_issuance' AND a.merchant_id = :mid))
                        AND (CAST(:through AS VARCHAR) IS NULL OR
-                            COALESCE(to_char(s.billing_period_start, 'YYYY-MM'), a.accounting_period) <= CAST(:through AS VARCHAR))
+                            COALESCE((SELECT %s FROM %s WHERE a.source_type = 'work_order_material' AND w.ar_ap_item_id = a.id),
+                                     to_char(s.billing_period_start, 'YYYY-MM'), a.accounting_period,
+                                     to_char(a.due_date, 'YYYY-MM')) <= CAST(:through AS VARCHAR))
                        AND (a.source_type IN ('ticket_distribution_recovery', 'single_bar_service_fee', 'pass_drink_settlement',
-                                              'amusement_domain_settlement', 'compensation_fulfillment_recovery')
+                                              'amusement_domain_settlement', 'compensation_fulfillment_recovery', 'work_order_material',
+                                              'parking_credit_cost', 'ticket_points_issuance', 'saved_bottle_remedy_recovery')
+                            OR (a.source_type = 'reconciliation_difference' AND COALESCE(a.merchant_id, :mid) = :mid)
                             OR EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id))
                     UNION ALL
                     SELECT n.id, n.paid_amount_cent,
@@ -894,12 +934,13 @@ class JdbcContractRepository implements ContractRepository {
                       LEFT JOIN single_bar_service_fee_adjustments adj ON adj.reversal_item_id = edge.id
                            AND adj.reopened_cent > 0 AND adj.accounting_period > CAST(:through AS VARCHAR)
                       JOIN ar_ap_items n ON n.id = COALESCE(adj.supplement_item_id, edge.id)
-                     WHERE n.counterparty_id = :mid AND n.direction = 'receivable' AND n.amount_cent > 0
+                     WHERE (n.counterparty_id = :mid OR (n.source_type = 'ticket_points_issuance' AND n.merchant_id = :mid))
+                       AND n.direction = 'receivable' AND n.amount_cent > 0
                 )
                 SELECT c.id, c.eligible FROM chain c
                  WHERE c.eligible > 0 AND NOT EXISTS (SELECT 1 FROM ar_ap_items child WHERE child.origin_item_id = c.id)
                  ORDER BY c.due_date, c.id
-                """, new MapSqlParameterSource().addValue("mid", merchantId)
+                """.formatted(MATERIAL_MONTH, MATERIAL_ISSUES), new MapSqlParameterSource().addValue("mid", merchantId)
                 .addValue("through", through == null ? null : through.toString()),
                 rs -> { amounts.put(rs.getString("id"), rs.getLong("eligible")); });
         return amounts;

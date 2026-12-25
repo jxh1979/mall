@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 全额归该卡座所属的酒吧商户，作为空置补偿计入该商户营业额与营业额抽成基数」「到店未达最低消费、爽约或超时取消的，按上述规则没收」；
  * BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约发生当日所属的营业日归属账期」；BSM:1682「酒吧仍按每家酒吧配置」）：
  * 三种没收（店员按爽约取消、超时释放、关台未达低消）的定金计入该酒吧商户营业额抽成基数，按没收时点所属的该酒吧营业日归账期；
- * 已退还、达标退回、仍为已付的定金与他店的没收定金不计。一体机订台、授权员工登记定金、店员取消、关台与平台管理员出抽成账单
+ * 已退还、达标退回、仍为已付的定金与他店的没收定金不计。一体机订台、授权员工登记定金、店员取消、关台与合同页出抽成账单
  * 都按真实请求形状（蛇形键）走真实入口与真实授权链。
  */
 @SpringBootTest(properties = {
@@ -90,7 +90,7 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
                 """, rule, contract, bar);
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         admin = staffs.staff("usr_ffd_admin_" + s, "platform_admin", f.projectId, null,
-                "terminal.device.bind", "finance.turnover_rent.bill");
+                "terminal.device.bind", "finance.ar_ap.manage");
         // 第十八批 AK 段第 230 条 230-R1：人工取消订台须持 bar.reservation.cancel（店长及以上），原因必填。
         staff = staffs.staff("usr_ffd_staff_" + s, "staff", f.projectId, bar,
                 "bar.reservation.create", "bar.reservation.manage", "bar.reservation.view", "bar.reservation.cancel",
@@ -101,7 +101,7 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
                 .andExpect(status().isOk());
     }
 
-    /** 店员按爽约取消已付定金的订台 → 没收；平台管理员出没收营业日所在月的抽成账单：200 元 × 10% = 20 元。 */
+    /** 店员按爽约取消已付定金的订台 → 没收；合同页出没收营业日所在月的抽成账单：200 元 × 10% = 20 元。 */
     @Test
     void noShowForfeitedDepositIsBilledAsTurnoverRent() throws Exception {
         String booking = kioskPaidDeposit("noshow", table("a"));
@@ -115,14 +115,17 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
         YearMonth month = forfeitMonth(booking);
         // 第十八批 V 段 159-R4：抽成出账要求账期内营业日的订单与核销、退款与冲正已标记为最终（本用例不测该闸，整段标齐）。
         markRangeFinal(jdbc, "bar", bar, month.atDay(1), month.atEndOfMonth());
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("idempotency_key", "ffd-bill-" + s, "rule_id", rule,
-                                "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                                "due_date", month.atEndOfMonth().plusDays(10).toString()))))
+        jdbc.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                    lifecycle_status, project_id, rent_terms, created_at, updated_at)
+                VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, ?::jsonb, now(), now())""",
+                contract, bar, "ffd_subj_" + s, "ffd_subj_" + s, f.projectId, "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
+        mockMvc.perform(post("/api/v1/contracts/" + contract + "/period-bills").with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("idempotency_key", "ffd-bill-" + s, "period", month.toString()))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amount_cent").value(2000));
-        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'turnover_rent' AND source_id = ?",
-                Long.class, rule)).isEqualTo(2000L);
+                .andExpect(jsonPath("$.data[0].amount_cent").value(2000));
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'contract_rent' AND counterparty_id = ?",
+                Long.class, bar)).isEqualTo(2000L);
     }
 
     /** 酒吧营业日起点批准为 12:00：北京 2026-08-01 11:00 没收的定金归 7 月账期（出厂 10:00 会归 8 月）。 */

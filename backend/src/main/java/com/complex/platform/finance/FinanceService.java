@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.84
+// 文件版本：V0.85
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
@@ -20,7 +20,6 @@ import com.complex.platform.finance.dto.DailyCloseActionRequest;
 import com.complex.platform.finance.dto.DailyCloseRequest;
 import com.complex.platform.finance.dto.DepositActionRequest;
 import com.complex.platform.finance.dto.InventoryVariancePostRequest;
-import com.complex.platform.finance.dto.TurnoverRentBillRequest;
 import com.complex.platform.finance.dto.TurnoverRentRuleRequest;
 import com.complex.platform.finance.dto.OfflinePaymentConfirmRequest;
 import com.complex.platform.finance.dto.PaymentIntentRequest;
@@ -1311,25 +1310,6 @@ public class FinanceService implements TerminationSettlementPort {
     // ── P1#14 营业额抽成计费 ─────────────────────────────────────────────────────
 
     /**
-     * 营业额抽成计费引擎：按抽成规则 × 回流营业额生成应收 ar_ap_items(source_type='turnover_rent')。
-     * rent = clamp(turnover × rateBps / 10000, minAmountCent, maxAmountCent)；turnover 由回流营业额只读取数，酒吧商户另加本账期没收的订台定金。
-     */
-    @com.complex.platform.gate.GuardedAction(capability = "finance.turnover_rent.bill", admissionAction = "finance.turnover_rent_bill", objectType = "ar_ap_item")
-    @Transactional
-    public ArApItemRecord billTurnoverRent(TurnoverRentBillRequest request) {
-        return executeWrite(
-                "billTurnoverRent",
-                request == null ? null : request.idempotencyKey(),
-                request,
-                ArApItemRecord.class,
-                "finance.turnover_rent.billed",
-                "finance.turnover_rent.bill_failed",
-                "finance.turnover_rent.bill",
-                "ar_ap_item",
-                () -> billTurnoverRentInternal(request));
-    }
-
-    /**
      * 建提成租金规则(填合同条款时):挂合同 + 阶梯超额累进 + 保底(无封顶)。
      *
      * <p><b>P0-E（v7 审计·抽成规则草案闸）</b>：本端点<b>只落草案</b>（is_draft=TRUE），落库后对结算<b>零影响</b>——
@@ -2195,7 +2175,9 @@ public class FinanceService implements TerminationSettlementPort {
             var bill=ticketPointsJdbc.queryForMap("SELECT id,project_id,due_date,visible_at FROM ticket_points_monthly_bills WHERE id=? FOR UPDATE",current.sourceId());
             LocalDate due=current.dueDate();
             LocalDate paymentDay=(paymentTime==null?Instant.now():paymentTime).atZone(com.complex.platform.common.LocalZone.ID).toLocalDate();
-            if(paymentDay.isBefore(due) || LocalDate.now(com.complex.platform.common.LocalZone.ID).isBefore(due))
+            // 1220-R2：可付日管商户付款，退租押金抵扣不看；锁账补录的 permission 也为空，所以按收款方式判。
+            if(!DEPOSIT_OFFSET_METHOD.equals(paymentMethod)
+                    && (paymentDay.isBefore(due) || LocalDate.now(com.complex.platform.common.LocalZone.ID).isBefore(due)))
                 throw ApiException.conflict("POINTS_BILL_NOT_DUE","尚未到积分账单已锁定的可付日");
             if(ticketPointsJdbc.queryForObject("SELECT count(*) FROM ticket_points_bill_objections WHERE bill_id=? AND status='open'",Integer.class,current.sourceId())>0
                     || ticketPointsJdbc.queryForObject("SELECT count(*) FROM ticket_points_portal_outages WHERE project_id=? AND status='pending_review' AND unavailable_to>?",Integer.class,bill.get("project_id"),bill.get("visible_at"))>0)
@@ -3662,7 +3644,7 @@ public class FinanceService implements TerminationSettlementPort {
         LocalDate periodStart = rule.effectiveFrom().isAfter(billedFrom) ? rule.effectiveFrom() : billedFrom;
         // 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；ENUM:257「营业额＝该商户当期在本综合体内
         // 含税实收成交总额，减去当期已成功的退款金额」）：取数之前，账期内该商户检查单位（酒吧按该店，其他商户按所属综合体）的「当日订单与核销记录」
-        // 「当日退款与冲正记录」须已全部标记为最终；三个出账入口都经本方法，抛出时快照、冲正应付与账单都还没写。
+        // 「当日退款与冲正记录」须已全部标记为最终；两个出账入口都经本方法，抛出时快照、冲正应付与账单都还没写。
         List<String> notFinal = nonFinalDays(rule.merchantId(), null, periodStart, periodEnd,
                 List.of("orders_verifications", "refunds_reversals"));
         if (!notFinal.isEmpty()) {
@@ -3710,6 +3692,7 @@ public class FinanceService implements TerminationSettlementPort {
             // 第十八批 X 段第 175 条 175-R1：另计已付讫的通票分账专属直付与补偿履约结算（同一取数）。
             // 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：
             // 付款逐笔按付款编号留档位快照；追收的实际收回对得上原付款的（voucher_recovery）与退款同走下面的同期相减、跨期按原月快照冲回，对不上的照旧在收回当月相抵。
+            // 第 1221 条（ENUM:257「追溯补得的差额，按执行当月的档位计入抽成」）：追溯补差按执行时点归期，不等付款；没付就撤销的同样按执行月快照冲回。
             for (FinanceRepository.TurnoverSourceRow row : repository.listSettledVoucherSettlementRows(rule.merchantId(), from, to)) {
                 ("voucher_recovery".equals(row.kind()) ? refunds : rows).add(row);
             }
@@ -4029,53 +4012,6 @@ public class FinanceService implements TerminationSettlementPort {
     public long effectiveRefundableDeposit(String merchantId, long contractDepositCent) {
         long balance = repository.currentDepositBalance(merchantId);
         return Math.min(contractDepositCent, balance);
-    }
-
-    private ArApItemRecord billTurnoverRentInternal(TurnoverRentBillRequest request) {
-        TurnoverRentBillRequest actual = requireRequest(request);
-        String ruleId = requireText(actual.ruleId(), "rule_id");
-        LocalDate periodStart = requireDate(actual.periodStart(), "period_start");
-        LocalDate periodEnd = requireDate(actual.periodEnd(), "period_end");
-        if (periodEnd.isBefore(periodStart)) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "期间结束日期不能早于开始日期");
-        }
-
-        TurnoverRentRuleRecord rule = repository.findTurnoverRentRuleById(ruleId)
-                .orElseThrow(() -> ApiException.notFound("TURNOVER_RENT_RULE_NOT_FOUND", "营业额抽成规则不存在或已被删除"));
-        checkMerchantOwnership(rule.merchantId());
-        if (repository.isTurnoverRentRuleDraft(ruleId)) {
-            throw ApiException.badRequest("TURNOVER_RENT_RULE_NOT_ACTIVATED",
-                    "抽成规则仍是待复核草案，须经结算配置中心复核转正后才能计费");
-        }
-        TurnoverRentRuleRecord periodRule = requirePeriodTurnoverRentRule(
-                rule.contractId(), rule.merchantId(), periodStart, periodEnd);
-        if (!ruleId.equals(periodRule.id())) {
-            throw ApiException.conflict("TURNOVER_RENT_RULE_PERIOD_MISMATCH",
-                    "指定的抽成规则不是该账期应采用的版本");
-        }
-        TurnoverCalc calc = calculateTurnoverRent(periodRule, periodStart, periodEnd);
-        long rent = calc.rent();
-        if (rent <= 0) {
-            throw ApiException.badRequest("TURNOVER_RENT_ZERO", "计算出的营业额抽成为 0，无需生成账单");
-        }
-        String period = java.time.YearMonth.from(periodStart).toString();
-        String projectId = repository.findContractProjectId(rule.contractId());
-        // 第十八批 U 段第 155 条 155-R1：同一事务写本期逐笔快照、挂跨期退款冲正；本入口只出抽成应收，保底额照样按合同取（第 1187 条）。
-        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, reversalCap.ofContract(rule.contractId(), period, calc));
-        // 营业额抽成应收：counterparty=商户。V299 起落 accounting_period=期间起始月——
-        // 租金自动挂接（费用台账→分红基数）按 accounting_period 归期；历史行无期间标记不挂接（如实边界）。
-        // 18F 第 80 条（PGM:413；裁决 M737-iter4 说明（三）「跨项目经营商户的金额按项目拆分」）：应收带合同所属项目。
-        return persistDerivedArApItem(
-                "receivable",
-                rule.merchantId(),
-                "turnover_rent",
-                rule.id(),
-                rent,
-                actual.idempotencyKey(),
-                rule.merchantId(),
-                period,
-                null,
-                projectId);
     }
 
     /**

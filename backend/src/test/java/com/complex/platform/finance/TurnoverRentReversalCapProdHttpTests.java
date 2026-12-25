@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -136,16 +136,38 @@ class TurnoverRentReversalCapProdHttpTests {
         assertThat(records()).containsExactly(SKIPPED + " " + refund + " 2026-07 该冲 10 实冲 0");
     }
 
-    /** 平台按规则直接出 7 月抽成账单，保底一样取合同本月月租：合同换过铺位，规则还挂在旧合同上，6 月以前月租 800 元、7 月起 1000 元。 */
+    /** 第 1243 条（ENUM:257「账单一次出准」）：7 月抽成 1000 元只能在合同页出一张；同一请求重发还是那张，换编号再出被拒，旧的按规则出账接口没有了。 */
     @Test
-    void billingStraightFromTheRuleUsesTheRentOfTheContractInForce() throws Exception {
+    void aMonthIsBilledOnceAndOnlyFromTheContractPage() throws Exception {
+        contract(contract, "effective", "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
+        rule(contract, null);
+        order("july", 10_000, "2026-07");
+        Map<String, Object> bill = Map.of("idempotency_key", key(), "period", "2026-07");
+        JsonNode first = send(post("/api/v1/contracts/" + contract + "/period-bills"), bill, finance);
+        assertThat(send(post("/api/v1/contracts/" + contract + "/period-bills"), bill, finance)).isEqualTo(first);
+        var again = mvc.perform(post("/api/v1/contracts/" + contract + "/rent-bills").with(finance).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("idempotency_key", key(), "period", "2026-07")))).andReturn().getResponse();
+        assertThat(json.readTree(again.getContentAsByteArray()).path("detail_code").asText()).isEqualTo("CONTRACT_RENT_ALREADY_BILLED");
+
+        int old = mvc.perform(post("/api/v1/finance/turnover-rent/bills")
+                .with(web.staff("trc_old_" + s, "platform_admin", project, null, "finance.turnover_rent.bill")).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("idempotency_key", key(), "rule_id", contract + "_rule", "period_start", "2026-07-01",
+                        "period_end", "2026-07-31")))).andReturn().getResponse().getStatus();
+
+        assertThat(jdbc.queryForList("SELECT source_type || ' ' || amount_cent / 100 FROM ar_ap_items WHERE merchant_id = ? AND direction = 'receivable'",
+                String.class, merchant)).containsExactly("contract_rent 1000");
+        assertThat(old).isEqualTo(404);
+    }
+
+    /** 合同换过铺位，规则还挂在旧合同上，6 月以前月租 800 元、7 月起 1000 元：7 月从新合同出账，保底取新合同本月月租。 */
+    @Test
+    void aRelocatedShopIsCappedByTheRentOfTheContractInForce() throws Exception {
         contract(contract, "amended", "{\"rentBillingMode\":\"higher_of\",\"baseRentCent\":80000}");
         rule(contract, null);
         contract(contract + "_new", "effective", "{\"rentBillingMode\":\"higher_of\",\"baseRentCent\":100000,\"parentContractId\":\"" + contract
                 + "\",\"priorRentTerms\":[{\"throughPeriod\":\"2026-06\",\"baseRentCent\":80000}]}");
         order("july", 10_050, "2026-07");
-        send(post("/api/v1/finance/turnover-rent/bills"), Map.of("idempotency_key", key(), "rule_id", contract + "_rule", "period_start", "2026-07-01",
-                "period_end", "2026-07-31"), web.staff("trc_adm_" + s, "platform_admin", project, null, "finance.turnover_rent.bill"));
+        send(post("/api/v1/contracts/" + contract + "_new/period-bills"), Map.of("idempotency_key", key(), "period", "2026-07"), finance);
         refund("july", 100, "2026-08");
         send(post("/api/v1/contracts/" + contract + "_new/period-bills"), Map.of("idempotency_key", key(), "period", "2026-08"), finance);
 

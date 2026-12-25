@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -15,7 +15,6 @@ import com.complex.platform.finance.dto.DailyCloseActionRequest;
 import com.complex.platform.finance.dto.DailyCloseRequest;
 import com.complex.platform.finance.dto.DepositActionRequest;
 import com.complex.platform.finance.dto.InventoryVariancePostRequest;
-import com.complex.platform.finance.dto.TurnoverRentBillRequest;
 import com.complex.platform.finance.dto.TurnoverRentRuleRequest;
 import java.util.List;
 import com.complex.platform.finance.dto.OfflinePaymentConfirmRequest;
@@ -450,13 +449,6 @@ public class FinanceController implements com.complex.platform.security.ExportFi
     }
 
     // ── P1#14 综合体计费：营业额抽成 / 保证金 / CAM ─────────────────────────────
-
-    @PostMapping("/turnover-rent/bills")
-    public ApiResponse<ArApItemRecord> billTurnoverRent(@RequestBody @jakarta.validation.Valid TurnoverRentBillRequest request) {
-        authorizationService.requirePermission("finance.turnover_rent.bill");
-        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
-        return ApiResponse.ok(service.billTurnoverRent(request));
-    }
 
     @PostMapping("/turnover-rent/rules")
     public ApiResponse<TurnoverRentRuleRecord> createTurnoverRentRule(@RequestBody @jakarta.validation.Valid TurnoverRentRuleRequest request) {

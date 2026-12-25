@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.02
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.03
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1568 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1567 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3136 | 人工事件矩阵正文未覆盖 3087 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1568 | 人工任务映射正文未逐项覆盖 1562 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 965 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3134 | 人工事件矩阵正文未覆盖 3085 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1567 | 人工任务映射正文未逐项覆盖 1561 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 964 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -282,7 +282,7 @@
 | `finance.reconciliation.view` | staff-token | project-entity | 2 | listReconciliationBatches, listReconciliationDifferences | 已在权限矩阵正文出现 |
 | `finance.refund.create` | staff-token | project-order | 5 | createFinanceRefund, retryFinanceRefund, recordFinanceRefundExecution, createFinanceRefundPaymentConfirmation, confirmFinanceRefundResult | 已在权限矩阵正文出现 |
 | `finance.settlement.view` | staff-token | platform, project | 3 | listSettlementBills, getSettlementBillReview, listSettlementTransactions | OpenAPI 补充，以本附录为准 |
-| `finance.turnover_rent.bill` | staff-token | platform, project-merchant | 2 | billTurnoverRent, createTurnoverRentRule | OpenAPI 补充，以本附录为准 |
+| `finance.turnover_rent.bill` | staff-token | project-merchant | 1 | createTurnoverRentRule | OpenAPI 补充，以本附录为准 |
 | `floor_plan.import.manage` | staff-token | project-space | 2 | createFloorPlanImport, publishFloorPlanImport | OpenAPI 补充，以本附录为准 |
 | `floor_plan.import.view` | staff-token | project-space | 2 | listFloorPlanImports, getFloorPlanImportDetails | OpenAPI 补充，以本附录为准 |
 | `floor_plan.manage` | staff-token | -, project-space | 2 | createFloorPlan, saveFloorPlanShape | OpenAPI 补充，以本附录为准 |
@@ -1833,8 +1833,6 @@
 | `finance.reconciliation.difference_identify_failed` | failure | `identifyFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/identify` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_review_submit_failed` | failure | `closeFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/close` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
 | `finance.reconciliation.difference_review_submitted` | success | `closeFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/close` | FIN-财务台账 | `finance.reconciliation.resolve` | 接口级事件，以本附录为准 |
-| `finance.turnover_rent.bill_failed` | failure | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | FIN-财务台账 | `finance.turnover_rent.bill` | 接口级事件，以本附录为准 |
-| `finance.turnover_rent.billed` | success | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | FIN-财务台账 | `finance.turnover_rent.bill` | 接口级事件，以本附录为准 |
 | `floor_plan.create_failed` | failure | `createFloorPlan` | `POST` | `/api/v1/floor-plans` | P0-待归类 | `floor_plan.manage` | 接口级事件，以本附录为准 |
 | `floor_plan.created` | success | `createFloorPlan` | `POST` | `/api/v1/floor-plans` | P0-待归类 | `floor_plan.manage` | 接口级事件，以本附录为准 |
 | `floor_plan.import_candidate_viewed` | success | `getFloorPlanImportDetails` | `GET` | `/api/v1/floor-plans/{id}/imports/{importId}/candidates` | P0-待归类 | `floor_plan.import.view` | 接口级事件，以本附录为准 |
@@ -4167,7 +4165,6 @@
 | FIN-财务台账 | `approveInternalPayableCompanyAccountChange` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change` | 收款公司财务负责人审批更换收款账户 | `finance.daily_close.lock` | `merchant_portal.payee_account.approved` / `merchant_portal.payee_account.approve_failed` | web | operation 级补充 |
 | FIN-财务台账 | `archiveDailyClose` | `POST` | `/api/v1/finance/daily-closes/{id}/archive` | 归档日结 | `finance.daily_close.lock` | `finance_daily_close.archived` / `finance_daily_close.archive_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billPropertyFee` | `POST` | `/api/v1/finance/property-fee/bills` | 物业费按期计费（每平米固定单价 × 合同计租面积，按天按段，不退不补） | `finance.property_fee.manage` | `finance_property_fee.billed` / `finance_property_fee.bill_failed` | web | operation 级补充 |
-| FIN-财务台账 | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | 营业额抽成计费生成应收 | `finance.turnover_rent.bill` | `finance.turnover_rent.billed` / `finance.turnover_rent.bill_failed` | web | operation 级补充 |
 | FIN-财务台账 | `changeInternalPayablePayDay` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day` | 调整单笔尚未付清的普通内部应付的指定付账日 | `finance.payment.register` | `finance.internal_payment.pay_day_changed` / `finance.internal_payment.pay_day_change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | 关停结算结案（逐项登记、应付已清、留存已释放并付清） | `finance.dividend.manage` | `dividend.closeout_closed` / `dividend.closeout_close_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeFinancePeriod` | `POST` | `/api/v1/finance/period-closes` | 封账（按综合体＋月份） | `finance.period_close.execute` | `finance_period.closed` / `finance_period.close_failed` | web | operation 级补充 |

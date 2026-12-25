@@ -1,20 +1,23 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.settlement.InternalPriceRetroFixture.master;
+import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.finance.MerchantFeeScheduleFixture;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.complex.platform.ticketing.TicketRewardFacts;
 import com.complex.platform.ticketing.VerificationReversedEvent;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -268,7 +271,66 @@ class InternalPriceRetroReversal395Tests {
         assertThat(costSum(f.platform, appDrink)).isEqualTo(500L);
     }
 
+    /**
+     * 第 1221 条（ENUM:257「餐饮、零售商户因费率追溯补得的差额，按执行当月的档位计入抽成；追溯退回的，按原账期的档位冲回」）：面馆 200 张券从 30 元改 33 元，
+     * 执行补 600 元、没付，合同页出当月账就收 10% 的 60 元。改前要等付款，当月收不到。
+     */
+    @Test
+    void cateringTopUpIsBilledInTheExecutionMonth() throws Exception {
+        f.item(f.noodle, "k6_" + s, "牛肉面", 3000);
+        for (int i = 0; i < 200; i++) {
+            f.giftVoucher(f.noodle, "k6_" + s, 3000, f.today.minusDays(3));
+        }
+        f.run(f.reprice("k6_" + s, 3300));
+        turnoverContract();
+
+        assertThat(rent(YearMonth.from(f.today))).isEqualTo(6000L);
+    }
+
+    /** 第 1221 条：面馆两笔补偿 15 元改 18 元，上月执行补 6 元、没付，上月账收 0.60；本月撤销一笔，按上月 10% 冲回 0.30。 */
+    @Test
+    void cateringCancelledTopUpIsReversedFromTheExecutionMonth() throws Exception {
+        String entry = f.item(f.noodle, "k4_" + s, "补偿套餐", 1500);
+        String a = f.compensation(f.noodle, entry, 1500, f.amusementCo, day3);
+        f.compensation(f.noodle, entry, 1500, f.amusementCo, day3.plusSeconds(600));
+        String merged = merged(f.run(f.reprice("k4_" + s, 1800)), "compensation_fulfillment");
+        jdbc.update("UPDATE settlement_config_retro_ledger SET created_at = created_at - interval '1 month' WHERE ar_ap_item_id = ?", merged);
+        turnoverContract();
+        YearMonth month = YearMonth.from(f.today);
+        assertThat(rent(month.minusMonths(1))).isEqualTo(60L);
+
+        reverseCompensation(a);
+        rent(month);
+        assertThat(jdbc.queryForList("SELECT i.amount_cent FROM ar_ap_items i JOIN ar_ap_items x ON x.id = i.source_id AND x.origin_item_id = ?"
+                + " WHERE i.source_type = 'turnover_rent_reversal' AND i.counterparty_id = ?", Long.class, merged, f.noodle)).containsExactly(30L);
+    }
+
     // ---------- 夹具 ----------
+
+    /** 面馆的纯抽成合同：10%，没有保底；上月、本月数据都已最终。 */
+    private void turnoverContract() {
+        MerchantFeeScheduleFixture.seed(jdbc, f.project);
+        jdbc.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                    lifecycle_status, project_id, rent_terms, created_at, updated_at)
+                VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?,
+                    '{"rentBillingMode":"turnover_only","baseRentCent":0}', now(), now())""",
+                "ct_ipr_" + s, f.noodle, "ct_ipr_subj_" + s, "ct_ipr_subj_" + s, f.project);
+        jdbc.update("INSERT INTO turnover_rent_rules (id, contract_id, merchant_id, rule_name, rate_bps, effective_from, status, is_draft)"
+                + " VALUES (?, ?, ?, '面馆抽成', 1000, DATE '2020-01-01', 'active', FALSE)", "trr_ipr_" + s, "ct_ipr_" + s, f.noodle);
+        YearMonth month = YearMonth.from(f.today);
+        markRangeFinal(jdbc, "project", f.project, month.minusMonths(1).atDay(1), month.atEndOfMonth());
+    }
+
+    /** 财务在合同页出 month 的账，返回那张抽成账单的金额；没有为空。 */
+    private Long rent(YearMonth month) throws Exception {
+        mockMvc.perform(post("/api/v1/contracts/ct_ipr_" + s + "/period-bills")
+                .with(supervisors.staff("usr_ipr_fin_" + s, "platform_admin", f.project, null, "finance.ar_ap.manage"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\": \"ipr-pb-" + month + "-" + s + "\", \"period\": \"" + month + "\"}")).andExpect(status().isOk());
+        return jdbc.queryForList("SELECT amount_cent FROM contract_rent_bills WHERE contract_id = ? AND period = ? AND fee_type = 'rent'", Long.class,
+                "ct_ipr_" + s, month.toString()).stream().findFirst().orElse(null);
+    }
 
     /** 后台「核销冲正」真实请求（平台主管；幂等键、原因）。 */
     private ResultActions reverseThroughEndpoint(String verification) throws Exception {

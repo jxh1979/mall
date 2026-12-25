@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,7 +112,6 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
     private RequestPostProcessor reviewer;
     private RequestPostProcessor finance;
     private RequestPostProcessor counter;
-    private RequestPostProcessor platformAdmin;
     private int otp;
 
     private com.complex.platform.support.AdmissionReviewFixture admission;
@@ -173,7 +172,6 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
                 "finance.entity_tax.view", "finance.ar_ap.manage");
         // 项目侧柜台：退综合体通用卡（第十八批 AZ 段 278-R1：不挂商户的项目侧账号可办本项目通用卡）。
         counter = web.staff("usr_gcb_ctr_" + s, "staff", project, null, "customer.stored_value.refund");
-        platformAdmin = web.staff("usr_gcb_adm_" + s, "platform_admin", project, null, "finance.turnover_rent.bill");
     }
 
     /**
@@ -195,7 +193,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         YearMonth month = barMonth(at);
         monthReady(month);
 
-        long rent = rent(month);
+        long rent = periodRent(month);
         JsonNode statement = statement(month);
         BigDecimal board = analytics.sumBarRevenueCentsByMerchant(days.businessDate(null, bar, at), "bar").get(bar);
         SoftAssertions.assertSoftly(soft -> {
@@ -218,7 +216,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         YearMonth month = barMonth(settledAtOf(bill));
         monthReady(month);
 
-        assertThat(rent(month)).as("抽成基数商品记 66.67 元").isEqualTo(667L);
+        assertThat(periodRent(month)).as("抽成基数商品记 66.67 元").isEqualTo(667L);
     }
 
     /**
@@ -247,7 +245,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         YearMonth month = barMonth(at);
         monthReady(month);
 
-        assertThat(rent(month)).as("抽成按 150 元").isEqualTo(1_500L);
+        assertThat(periodRent(month)).as("抽成按 150 元").isEqualTo(1_500L);
     }
 
     /**
@@ -304,7 +302,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         YearMonth month = barMonth(settledAtOf(part));
         monthReady(month);
 
-        assertThat(rent(month)).isEqualTo(5_667L);
+        assertThat(periodRent(month)).isEqualTo(5_667L);
     }
 
     /**
@@ -395,7 +393,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         YearMonth month = barMonth(settledAtOf(bill));
         monthReady(month);
 
-        long rent = rent(month);
+        long rent = periodRent(month);
         Long snapshot = jdbc.queryForObject("SELECT net_amount_cent FROM turnover_rent_sale_snapshots WHERE source_kind = 'bar_bill' AND source_id = ?",
                 Long.class, bill);
         SoftAssertions.assertSoftly(soft -> {
@@ -425,7 +423,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         monthReady(month);
 
         assertThat(statement(month).path("statement").path("revenue_cent").asLong()).as("分红经营收入按退款后净额").isEqualTo(18_000L);
-        assertThat(rent(month)).as("抽成按 180 元").isEqualTo(1_800L);
+        assertThat(periodRent(month)).as("抽成按 180 元").isEqualTo(1_800L);
     }
 
     /**
@@ -444,7 +442,7 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         YearMonth month = barMonth(at);
         monthReady(month);
 
-        assertThat(rent(month)).as("抽成按折后 1000 元").isEqualTo(10_000L);
+        assertThat(periodRent(month)).as("抽成按折后 1000 元").isEqualTo(10_000L);
     }
 
     /**
@@ -679,13 +677,6 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
             }
         });
         return out;
-    }
-
-    /** 平台管理员出本吧该月营业额抽成账单（真实请求），返回应收额。 */
-    private long rent(YearMonth month) throws Exception {
-        return call(post("/api/v1/finance/turnover-rent/bills").with(platformAdmin), Map.of("idempotency_key", "gcb-rent-" + month + "-" + s,
-                "rule_id", rule, "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                "due_date", month.atEndOfMonth().plusDays(10).toString())).path("amount_cent").asLong();
     }
 
     /** 财务在合同工作台「排租金AR」（ContractWorkbenchPage 发 {period}，adminClient 补 idempotency_key 并转蛇形），返回该月租金账单额。 */

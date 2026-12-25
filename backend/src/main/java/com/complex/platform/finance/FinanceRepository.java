@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -33,7 +33,7 @@ public interface FinanceRepository {
         return Optional.empty();
     }
 
-    /** 18F 第 80 条：合同所属项目（营业额抽成应收带合同项目）。default 返回 null 兼容既有测试双子。 */
+    /** 18F 第 80 条：合同所属项目（建抽成规则核项目范围）。default 返回 null 兼容既有测试双子。 */
     default String findContractProjectId(String contractId) {
         return null;
     }
@@ -57,14 +57,6 @@ public interface FinanceRepository {
      */
     default TurnoverRentRuleRecord saveTurnoverRentRuleDraft(TurnoverRentRuleRecord rule, String updatedBy) {
         return saveTurnoverRentRule(rule);
-    }
-
-    /**
-     * P0-E：该抽成规则是否仍是未转正草案。草案不得用于计费（billTurnoverRent 据此 fail-loud）。
-     * default 返回 false 以兼容既有测试双子。
-     */
-    default boolean isTurnoverRentRuleDraft(String id) {
-        return false;
     }
 
     default TurnoverRentRuleRecord saveTurnoverRentRule(TurnoverRentRuleRecord rule) {
@@ -99,6 +91,8 @@ public interface FinanceRepository {
      * 查不到为空）；voucher_settlement 券结算付款（at＝付款时点）。
      * 第十八批 DH 段第 395 条 E1P-R8（追-180）：voucher_settlement 另含对不上原付款的追收收回（金额取负，在收回当月相抵）；voucher_recovery 追收收回里冲某笔原付款的那份
      * （金额取负，at＝收回时点，originId、originAt＝原付款编号与付款时点）。
+     * 第 1221 条：追溯补差也出 voucher_settlement（id＝应付编号，at＝执行时点，付款不再计）；收回或撤销它的 voucher_recovery 以它为原单
+     * （撤销没付的 id＝冲正行编号，at＝撤销时点）。
      * 第十八批 DQ 段第 621 条 621-R2：bar_bill、bar_goods_refund 为扣综合体通用卡赠送金折扣后的净额与净额之差（整单折扣全从商品款减、减到 0 为止；
      * 退小费或服务费回卡冲回折扣、退品驳回追回时 bar_goods_refund 可为正，为 0 不出）；bar_bonus_discount_makeup 通用卡关卡当期补回此前少算的基数
      * （id＝卡号|关卡流水号|账单号，at＝关卡流水时点，作当期普通行，不留快照、不跨期冲）。
@@ -147,6 +141,7 @@ public interface FinanceRepository {
      * 两类追收应收（ticket_distribution_recovery、compensation_fulfillment_recovery）的实际收回取负相抵。
      * 第十八批 DH 段第 395 条 E1P-R8（追-180）：追收的实际收回（另含游乐跨月追收、内部结算价追溯的追收与冲回）逐笔对回原付款，出 voucher_recovery 行；
      * 对不上原付款的照旧出 voucher_settlement 负额。
+     * 第 1221 条：以上四种应付里追溯补得的差额不等付款，按执行时点全额计入；没付就撤销的出 voucher_recovery。
      * default 返回空兼容既有测试双子。
      */
     default List<TurnoverSourceRow> listSettledVoucherSettlementRows(String merchantId, Instant fromInclusive, Instant toExclusive) {

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -82,8 +82,7 @@ class MerchantFeeScheduleProdHttpTests {
                 VALUES(?,?,?,'测试抽成',1000,0,DATE '2020-01-01','active',false)
                 """, rule, contract, bar);
         WebLoginFixture web = new WebLoginFixture(mvc, jdbc);
-        admin = web.staff("master_633_" + key, "platform_admin", project, null,
-                "finance.turnover_rent.bill", "merchant.billing.manage");
+        admin = web.staff("master_633_" + key, "platform_admin", project, null, "merchant.billing.manage");
         finance = web.staff("finance_633_" + key, "staff", project, null, "finance.ar_ap.manage");
         sale(month);
     }
@@ -115,9 +114,7 @@ class MerchantFeeScheduleProdHttpTests {
     }
 
     private void manual(YearMonth period) throws Exception {
-        send("finance/turnover-rent/bills", admin, Map.of("idempotency_key", "manual_" + key + period,
-                "rule_id", month.equals(period) ? rule : rule + "_next", "period_start", period.atDay(1).toString(), "period_end", period.atEndOfMonth().toString(),
-                "due_date", period.atDay(1).toString()));
+        send("contracts/" + contract + "/period-bills", finance, Map.of("idempotency_key", "manual_" + key + period, "period", period.toString()));
     }
 
     private void terms(String mode) throws Exception {
@@ -148,10 +145,9 @@ class MerchantFeeScheduleProdHttpTests {
     void aDifferentProjectsRuleCannotAuthorizeTheCharge() throws Exception {
         jdbc.update("UPDATE internal_pay_day_rules SET project_id=? WHERE project_id=? AND route='turnover_rent'",
                 "other_" + key, project);
-        var response = mvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType("application/json")
-                .content(json.writeValueAsBytes(Map.of("idempotency_key", "excluded_" + key, "rule_id", rule,
-                        "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                        "due_date", today.toString())))).andReturn().getResponse();
+        terms("turnover_only");
+        var response = mvc.perform(post("/api/v1/contracts/" + contract + "/period-bills").with(finance).contentType("application/json")
+                .content(json.writeValueAsBytes(Map.of("idempotency_key", "excluded_" + key, "period", month.toString())))).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(json.readTree(response.getContentAsByteArray()).path("detail_code").asText()).isEqualTo("PAY_DAY_NOT_CONFIGURED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id=?", Integer.class, bar)).isZero();
@@ -180,7 +176,7 @@ class MerchantFeeScheduleProdHttpTests {
     void manualStatementUsesApprovedDatesWithoutCreatingAnotherSchedule() throws Exception {
         terms("turnover_only");
         manual(month);
-        String id = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE merchant_id=? AND source_type='turnover_rent'", String.class, bar);
+        String id = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE merchant_id=? AND source_type='contract_rent'", String.class, bar);
         var response = merchantBill(id, 10000).andReturn().getResponse();
         assertThat(response.getStatus()).as(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(200);
         var data = json.readTree(response.getContentAsByteArray()).path("data");
@@ -217,7 +213,7 @@ class MerchantFeeScheduleProdHttpTests {
         manual(month);
         YearMonth next = month.plusMonths(1);
         sale(next);
-        // 每个抽成版本对应一笔应收。本月改 20%，跨期退货仍用上月原 10% 冲正。
+        // 本月改 20%，跨期退货仍用上月原 10% 冲正。
         jdbc.update("UPDATE turnover_rent_rules SET effective_to=? WHERE id=?", month.atEndOfMonth(), rule);
         jdbc.update("""
                 INSERT INTO turnover_rent_rules(id,contract_id,merchant_id,rule_name,rate_bps,min_amount_cent,effective_from,status,is_draft)
@@ -236,7 +232,7 @@ class MerchantFeeScheduleProdHttpTests {
         manual(next);
         manual(next);
         expectSchedule("turnover_rent_reversal", next, 2000, "turnover_rent");
-        expectSchedule("turnover_rent", month, 10000, "turnover_rent");
-        expectSchedule("turnover_rent", next, 20000, "turnover_rent");
+        expectSchedule("contract_rent", month, 10000, "turnover_rent");
+        expectSchedule("contract_rent", next, 20000, "turnover_rent");
     }
 }

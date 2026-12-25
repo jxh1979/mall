@@ -1,14 +1,7 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
-import com.complex.platform.contract.ContractRecord;
-import com.complex.platform.contract.ContractRentMath;
-import com.complex.platform.contract.ContractRepository;
-import com.complex.platform.contract.ContractService;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,11 +13,9 @@ import org.springframework.stereotype.Service;
 public class TurnoverRentReversalCap {
 
     private final JdbcTemplate jdbc;
-    private final ContractRepository contracts;
 
-    public TurnoverRentReversalCap(JdbcTemplate jdbc, ContractRepository contracts) {
+    public TurnoverRentReversalCap(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
-        this.contracts = contracts;
     }
 
     /** billedByMinimum＝这个月按保底计租，以后退款不冲；capCent＝累计最多冲多少，空为不封顶。 */
@@ -39,21 +30,6 @@ public class TurnoverRentReversalCap {
             return new Terms(reflowMissing || calc.shareCent() < minimum,
                     minimum == 0 || "sum".equals(mode) ? null : (Long) Math.max(0L, calc.shareCent() - minimum));
         }
-    }
-
-    /** 按规则直接出账的，收租方式和本月月租取规则所挂合同，换过铺位、面积的取最后那份，与合同出账同一口径。 */
-    Terms ofContract(String contractId, String period, FinanceService.TurnoverCalc calc) {
-        ContractRecord contract = Optional.ofNullable(contractId).flatMap(contracts::findContractById).orElse(null);
-        if (contract == null || contract.rentTerms() == null) {
-            return Terms.of(null, 0L, calc, false);
-        }
-        for (List<ContractRecord> next = contracts.listChildContracts(contract.id()); !next.isEmpty();
-                next = contracts.listChildContracts(contract.id())) {
-            contract = next.getFirst();
-        }
-        Map<String, Object> rent = contract.rentTerms();
-        return Terms.of((String) rent.get("rentBillingMode"),
-                ContractRentMath.periodAmountCent(ContractService.rentTermsFor(rent, period), contract.effectiveDate(), period), calc, false);
     }
 
     /** 这笔退款实际能冲多少。 */

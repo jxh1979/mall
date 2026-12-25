@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -737,7 +737,7 @@ class ContractJdbcIntegrationTests {
                 .hasSize(3).containsOnly(projectB);
     }
 
-    /** 18F 第 80 条：营业额抽成应收带合同所属项目（带最低额的抽成规则，平台管理员按前端请求形状出账；出账入口须平台或商户范围）。 */
+    /** 18F 第 80 条：营业额抽成应收带合同所属项目（带最低额的抽成规则，合同页按期出账）。 */
     @Test
     void turnoverRentReceivableCarriesContractProject() throws Exception {
         String s = UUID.randomUUID().toString().substring(0, 8);
@@ -752,7 +752,8 @@ class ContractJdbcIntegrationTests {
         jdbcTemplate.update("""
                 INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
                     lifecycle_status, project_id, rent_terms, created_at, updated_at)
-                VALUES (?, ?, ?, ?, DATE '2098-01-01', DATE '2098-12-31', 'effective', ?, '{}'::jsonb, now(), now())""",
+                VALUES (?, ?, ?, ?, DATE '2098-01-01', DATE '2098-12-31', 'effective', ?,
+                    '{"rentBillingMode":"turnover_only","baseRentCent":0}'::jsonb, now(), now())""",
                 contractId, merchantId, "f80_subj_" + s, "f80_subj_" + s, projectB);
         jdbcTemplate.update("""
                 INSERT INTO turnover_rent_rules
@@ -760,14 +761,13 @@ class ContractJdbcIntegrationTests {
                 VALUES (?, ?, ?, '第80条抽成规则', 1000, 5000, DATE '2098-01-01', NULL, 'active', FALSE)
                 """, ruleId, contractId, merchantId);
 
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(staffWith(s, "platform_admin", "finance.turnover_rent.bill"))
+        mockMvc.perform(post("/api/v1/contracts/" + contractId + "/period-bills").with(staffWith(s, "platform_admin", "finance.ar_ap.manage"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"idempotency_key\":\"f80_tr_" + s + "\",\"rule_id\":\"" + ruleId
-                                + "\",\"period_start\":\"2098-02-01\",\"period_end\":\"2098-02-28\",\"due_date\":\"2098-03-10\"}"))
+                        .content("{\"idempotency_key\":\"f80_tr_" + s + "\",\"period\":\"2098-02\"}"))
                 .andExpect(status().isOk());
 
-        assertThat(jdbcTemplate.queryForList("SELECT project_id FROM ar_ap_items WHERE source_type = 'turnover_rent' AND source_id = ?",
-                String.class, ruleId)).containsExactly(projectB);
+        assertThat(jdbcTemplate.queryForList("SELECT project_id FROM ar_ap_items WHERE source_type = 'contract_rent' AND counterparty_id = ?",
+                String.class, merchantId)).containsExactly(projectB);
     }
 
     /**

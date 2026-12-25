@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -202,7 +202,9 @@ public interface ContractRepository {
     List<String> listUnpaidArIdsForContract(String contractId, YearMonth through);
 
     /**
-     * 追-23、追-56：退租时商户名下的追溯及票务应收在合同链之外只计一次。按原账单账期截止，未付额含其后冲正与重述。
+     * 追-23、追-56、第 1220 条：退租时商户名下不挂合同的欠款在合同链之外只计一次，未付额含其后冲正与重述。包括追溯应收、票务五类，
+     * 以及工单用料、停车抵免成本、积分发行费（按归属商户认）、存酒赔付追收、对账差异。归月依次取排期计费月、账期、到期日所在月；
+     * 工单用料例外，取最后一次完成领料的月份，与 {@link #listMissingTerminationDocuments} 同口径。
      */
     default long sumUnpaidSettlementArForMerchant(String merchantId, YearMonth through) {
         return unpaidSettlementArForMerchant(merchantId, through).values().stream().mapToLong(Long::longValue).sum();
@@ -239,6 +241,8 @@ public interface ContractRepository {
      * property_fee（propertyFeeCent&gt;0 而无账单）、energy_fee（energy_fee_basis=by_contract 且商户有计量表时，该月每只表的实际费用须已登记并已出账）。
      * 账单查重沿变更子合同链（与 rentBillExists 同口径）。违约金由结算自身生成、押金抵扣按台账余额算，不属「收齐」。
      * 第 814 条（追-23）：该商户 through 及以前有应收、月结还没过账的单店门票服务费计费月，另列「yyyy-MM 门票服务费」。
+     * 第 1220 条：用掉没结算的赠出停车抵免、没入账的积分发行费、领了料没结案的商户承担工单，同样另列「yyyy-MM 停车抵免成本」「yyyy-MM 积分发行费」
+     * 「yyyy-MM 工单用料费」；归月与 {@link #unpaidSettlementArForMerchant} 一致。
      */
     List<String> listMissingTerminationDocuments(ContractRecord contract, YearMonth through);
 }

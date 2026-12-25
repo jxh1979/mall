@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -135,7 +135,10 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
         jdbc.update("DELETE FROM internal_price_catalog WHERE item_code = ?", catalogCode);
         jdbc.update("DELETE FROM ticket_types WHERE id = ?", typeId);
         jdbc.update("DELETE FROM terminal_devices WHERE id = ?", device);
+        jdbc.update("DELETE FROM contract_rent_bills WHERE merchant_id = ?", restaurant);
+        jdbc.update("DELETE FROM contracts WHERE merchant_id = ?", restaurant);
         jdbc.update("DELETE FROM turnover_rent_rules WHERE merchant_id = ?", restaurant);
+        jdbc.update("UPDATE projects SET status = 'inactive' WHERE id = ?", project);
     }
 
     @Test
@@ -214,17 +217,22 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
         com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
         // 第十八批 X 段第 175 条 175-R1（ENUM:257「未计收服务费的商户（餐饮、零售等），其通票或券核销划归本商户并已完成结算的部分计入」；
         // BSM:1347「未计收服务费的商户其已完成结算的部分计入」）：平台出资餐饮行核销 → 月结专属直付 → 人工过账挂通票分账应付 → 财务付讫 →
-        // 出该餐厅营业额抽成账单，基数含这笔付款：3000 × 10% = 300。过账、付款、出账走真实入口与授权链、蛇形键。
+        // 合同页出该餐厅营业额抽成账单，基数含这笔付款：3000 × 10% = 300。过账、付款、出账走真实入口与授权链、蛇形键。
         InternalPayDayFixtures.seed(jdbc);
         String finance = "usr_c175_fin_" + suffix;
         user(finance, "platform_admin", "org_1", null, "通票抽成财务" + Long.parseLong(suffix, 16),
-                List.of("settlement.bill.post", "finance.payment.register", "finance.turnover_rent.bill"));
-        String rule = "trr_c175_" + suffix;
+                List.of("settlement.bill.post", "finance.payment.register", "finance.ar_ap.manage"));
+        String contract = "contract_c175_" + suffix;
         jdbc.update("""
                 INSERT INTO turnover_rent_rules
                     (id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, effective_from, effective_to, status, is_draft)
                 VALUES (?, ?, ?, '通票餐饮营业额抽成规则', 1000, 0, DATE '2020-01-01', NULL, 'active', FALSE)
-                """, rule, "contract_c175_" + suffix, restaurant);
+                """, "trr_c175_" + suffix, contract, restaurant);
+        jdbc.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                    lifecycle_status, project_id, rent_terms, created_at, updated_at)
+                VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, ?::jsonb, now(), now())""",
+                contract, restaurant, "c175_subj_" + suffix, "c175_subj_" + suffix, project, "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
         String funded = issue(createAndBind("让利餐厅 · 餐饮（平台出资）", catalogCode, "platform_funded"), "tr");
         verify(funded);
 
@@ -246,13 +254,12 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
                                 """.formatted(suffix, CATALOG_PRICE_CENT, paidAt)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(session(finance, "platform_admin", "org_1", null))
+        mockMvc.perform(post("/api/v1/contracts/" + contract + "/period-bills").with(session(finance, "platform_admin", "org_1", null))
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"idempotency_key": "c175-bill-%s", "rule_id": "%s", "period_start": "%s", "period_end": "%s",
-                                 "due_date": "%s"}
-                                """.formatted(suffix, rule, month.atDay(1), month.atEndOfMonth(), month.plusMonths(1).atDay(10))))
+                                {"idempotency_key": "c175-bill-%s", "period": "%s"}
+                                """.formatted(suffix, month)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amount_cent").value(300));
+                .andExpect(jsonPath("$.data[0].amount_cent").value(300));
     }
 
     // 第十八批 X 段第 197 条 197-R1（BSM:800「该票所含的各项权益（各酒吧入场、酒水赠饮、游乐、餐饮券、零售券等），只能在完成检票环节所在的那一个

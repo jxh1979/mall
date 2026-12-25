@@ -1834,8 +1834,6 @@
     "finance.reconciliation_stage_limit.save_failed": "配置对账差异停留时限失败",
     "finance.reconciliation_stage_limit.saved": "配置对账差异停留时限",
     "finance.ticket_refund.payout_pending": "门票退款待拨付",
-    "finance.turnover_rent.bill_failed": "营业额抽成计费生成应收失败",
-    "finance.turnover_rent.billed": "营业额抽成计费生成应收",
     "finance.turnover_rent.reversal_capped": "跨月退款冲抽成，累计已冲到原账期保底，多出的不冲",
     "finance.turnover_rent.reversal_skipped": "跨月退款不冲抽成，原账期按保底计租",
     "finance.verification_reversed_notified": "核销冲正通知财务",

@@ -1,4 +1,4 @@
-# 统一口径基准 V0.06（跨文档单一权威）
+# 统一口径基准 V0.07（跨文档单一权威）
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
@@ -128,7 +128,7 @@
 > 本节把 V099–V124 系列新功能的跨文档共用术语集中为唯一口径，**每条简明定义并指向 `docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md`**（含迁移号、字段、状态机、G/W/T）。术语真实性已经 grep 后端/迁移核实（见各条末"实证"）。
 
 ### D14.1 综合体计费术语（turnover rent / deposit / CAM）
-- **turnover rent（营业额抽成）**：按商户营业额比例计提的租金，落账方向为应收（`direction=receivable`）；计费引擎产出计费台账行 `sourceType='turnover_rent'`。
+- **turnover rent（营业额抽成）**：按商户营业额比例计提的租金，落账方向为应收（`direction=receivable`）；由合同页出账，台账行 `sourceType='contract_rent'`。
 - **deposit（押金四动作）**：押金台账动作集 = **collect（收取）/ refund（退还）/ deduct（抵扣）/ forfeit（没收）**，单行记一个 action；金额按 D1 整数分。
 - **CAM（公摊费）**：~~公共区域分摊费用，按商户份额分摊计入应收。~~ **已废止（2026-06-22 F-OPS-08，V150）**：改为物业费「每平米固定单价 × 商户面积」按期计费、不退不补；`cam_allocations` 旧表只读历史、`allocateCam` 抛 `CAM_ALLOCATION_ABOLISHED`。本术语仅作旧口径历史参考，现行术语见「物业费固定计费」。
 - **CAM true-up（年度多退少补）**：~~年度对预收 CAM 与实际成本做差额清算；少收 → 补应收、多收 → 退应付。~~ **已废止（同 F-OPS-08）**：物业费不退不补、无年度 true-up 对账；`cam_trueup_*` 旧表只读、`trueUpCam` 抛 `CAM_TRUEUP_ABOLISHED`。仅作历史口径。
@@ -200,3 +200,4 @@
 | 2026-12-06 | 改 | 版本 V0.03 → V0.04；D14.5「单综合体（单 project）退化口径」条按现码改为「project 维按真实项目编号写，来源不带项目归属的指标只出平台口径」；实证由 `AnalyticsServiceTests`/`DashboardAggregationJobNetRevenueTests`（单综合体单 project rollup 不伪造）换为 `DashboardAggregationJobNetRevenueTests.etlWritesProjectSegmentsByRealProjectAndNeverProject1` | 第十八批 DB 段第 439 条 439-R2 |
 | 2026-12-22 | 改 | 版本 V0.04 → V0.05；D3「对外路径前缀」条删去 `/api/open/auth/token`，改为现行逐次签名 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；待开发清单第 796 条 |
 | 2026-12-22 | 改 | 版本 V0.05 → V0.06；D5：终端由 10 端改为 11 端，补 `dealer_portal` | PGM「受控的十一类终端」；ENUM「终端十一端」；迁移 V454；待开发清单第 787 条 |
+| 2026-12-25 | 改 | 版本 V0.06 → V0.07；D14.1「turnover rent」条：营业额抽成只从合同页出账，台账来源改为 `contract_rent` | ENUM:257；待开发清单第 1243 条 |
