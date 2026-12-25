@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import java.util.List;
 
@@ -111,7 +111,7 @@ public final class SettlementConfigWriteRequests {
     }
 
     /**
-     * 第十八批第 24 条 high_value_thresholds：全平台统一「高价值物品」判定阈值（退酒/报损/盘点差异/存酒作废共用，ENUM:164）。
+     * 第十八批第 24 条 high_value_thresholds：全平台统一「高价值物品」判定阈值（退酒/报损/盘点差异共用，ENUM:164）。
      * highValueThresholdCent＝物品最近一次实际到货价大于或等于本值即高价值，单位分；须同时配置下限与上限（0 ≤ 下限 ≤ 阈值 ≤ 上限）；
      * 出厂默认 500000（5000 元）；reason 必填，提交后进最高权限审批，批准后按生效起始日期（effectiveFrom，371-R3）生效。
      */

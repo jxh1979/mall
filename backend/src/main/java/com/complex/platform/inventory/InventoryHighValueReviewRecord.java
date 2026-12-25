@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.Instant;
 import java.util.List;
@@ -8,8 +8,8 @@ import java.util.List;
 /**
  * R5 T6（库存域内自建）高价值复核（inventory_high_value_reviews）。
  *
- * <p>裁决②：高价值复核 = 库存域内自建，不走 governance/SupervisorReview。报损（damage_report）/
- * 盘点差异（stock_variance）/存酒作废（saved_bottle_void）命中 {@code is_high_value} 时，<b>不直接生效</b>，
+ * <p>裁决②：高价值复核 = 库存域内自建，不走 governance/SupervisorReview。高价值的报损（damage_report）/
+ * 盘点差异（stock_variance），以及全部存酒作废（saved_bottle_void，第 1217 条不分价值高低）<b>不直接生效</b>，
  * 改为建本复核（{@code pending}）并要求<b>照片 + 视频双证据</b>（{@code photoAttachmentIds} 与
  * {@code videoAttachmentIds} 各非空）。主管 approve 后动作才生效，reject 则回滚（保持原态/不扣减）。
  *

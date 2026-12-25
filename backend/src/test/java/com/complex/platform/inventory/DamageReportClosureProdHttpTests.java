@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,7 +16,10 @@ import com.complex.platform.bar.BarTableRecord;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 报损的真实网页登录回归。BSM:1197「报损仅限两种情形：物品长时间存放过期，以及碰落等造成的损坏」没有排除已开封的酒：
  * 按毫升只扣该库位已开瓶余量（第 570 条）；登记前先告知这件按不按高价值处理（第 571 条）；登记时照片视频分栏留存、当场核真假，
  * 扣库存之后补齐现场照片视频、经财务确认才可废弃（第 794 条）；登错了由主管冲回再登（第 572 条）。
+ * 存酒作废与报损相反：不分价值高低都要照片视频并经主管复核（第 1217 条），放在这里和低价值报损对照。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -149,7 +153,11 @@ class DamageReportClosureProdHttpTests {
     }
 
     private ResultActions decide(RequestPostProcessor who, String decision) throws Exception {
-        String review = jdbc.queryForObject("SELECT id FROM inventory_high_value_reviews WHERE merchant_id=?", String.class, bar);
+        return decide(who, jdbc.queryForObject("SELECT subject_id FROM inventory_high_value_reviews WHERE merchant_id=?", String.class, bar), decision);
+    }
+
+    private ResultActions decide(RequestPostProcessor who, String subject, String decision) throws Exception {
+        String review = jdbc.queryForObject("SELECT id FROM inventory_high_value_reviews WHERE subject_id=?", String.class, subject);
         return call(who, "inventory/high-value-reviews/" + review + "/review", Map.of("decision", decision, "reason", "核对无误"));
     }
 
@@ -308,6 +316,95 @@ class DamageReportClosureProdHttpTests {
             assertThat(json.readTree((String) row.get("batches"))).isEqualTo(json.readTree(
                     "[{\"batch_id\":\"batch1_" + suffix + "\",\"quantity\":1},{\"batch_id\":\"batch9_" + suffix + "\",\"quantity\":2}]"));
         });
+    }
+
+    // ── 第 1217 条（BSM:1197）：全部存酒作废都要照片视频并经主管复核，低价值报损照旧即时扣库存 ──
+
+    /** 散客寄存的一瓶低价值酒，30 天后到期。 */
+    private String savedBottle(String label) {
+        String id = "sb" + label + "_" + suffix;
+        jdbc.update("INSERT INTO saved_bottles(id,bar_project_id,item_id,bottle_name,initial_quantity,remaining_quantity,unit,expire_at,status,"
+                + "evidence_attachment_ids,created_at,updated_at,bottle_label_value,customer_name_or_nickname,registration_photo_refs,manual_note,merchant_id)"
+                + " VALUES(?,?,?,'寄存威士忌',1,1,'瓶',now()+interval '30 days','stored','[]'::jsonb,now(),now(),?,'散客','[\"photo\"]'::jsonb,'吧台登记',?)",
+                id, bar, item, label, bar);
+        return id;
+    }
+
+    private ResultActions bottle(String id, String action, Map<String, ?> body) throws Exception {
+        return call(keeper, "inventory/saved-bottles/" + id + "/" + action, body);
+    }
+
+    private ResultActions voided(String id, List<String> photos, List<String> videos) throws Exception {
+        return bottle(id, "cancel", Map.of("reason", "瓶身碎裂", "photo_attachment_ids", photos, "video_attachment_ids", videos));
+    }
+
+    private ResultActions replaced(String id, String label) throws Exception {
+        return bottle(id, "remedy", Map.of("remedy_type", "replacement", "registration_photo_refs", List.of("photo"), "bottle_label_value", "新" + label,
+                "operator_note", "同品补存", "location_id", shelf));
+    }
+
+    /** 客人手机上刷出一枚取酒码，员工照它取酒。 */
+    private String pickupCode(String id, String tag) throws Exception {
+        String code = "swp_" + tag + suffix;
+        Instant now = Instant.now();
+        repository.saveSavedBottlePickupCode(new SavedBottlePickupCodeRecord("spc" + tag + "_" + suffix, id, "guest_" + suffix,
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(code.getBytes(StandardCharsets.UTF_8))),
+                now, now.plusSeconds(300), 20, "active", null, now));
+        return code;
+    }
+
+    private ResultActions claimed(String id, String label, String code) throws Exception {
+        return bottle(id, "claim", Map.of("verification_code", code, "bottle_label_value", label, "claim_items", List.of(Map.of("quantity", 1))));
+    }
+
+    private String bottleStatus(String id) {
+        return jdbc.queryForObject("SELECT status FROM saved_bottles WHERE id=?", String.class, id);
+    }
+
+    private int reviews() {
+        return jdbc.queryForObject("SELECT count(*) FROM inventory_high_value_reviews WHERE merchant_id=?", Integer.class, bar);
+    }
+
+    @Test
+    void lowValueBottleIsVoidedOnlyAfterAnotherSupervisorSawPhotoAndVideo() throws Exception {
+        arrival(1_000L);
+        grant("keeper_" + suffix, "bar.saved_bottle.manage", "inventory.high_value.review");
+        String broken = savedBottle("1");
+        voided(broken, List.of(), List.of()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("HIGH_VALUE_EVIDENCE_REQUIRED"));
+        assertThat(bottleStatus(broken)).isEqualTo("stored");
+        assertThat(reviews()).isZero();
+
+        String code = pickupCode(broken, "1");
+        voided(broken, List.of(photo()), List.of(video())).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("disputed_frozen"));
+        claimed(broken, "1", code).andExpect(status().isConflict());
+        replaced(broken, "1").andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("SAVED_BOTTLE_NOT_CANCELLED"))
+                .andExpect(jsonPath("$.message").value("存酒须先作废并经主管复核通过，或交平台时登记部分短少后，才能登记补存/赔付"));
+        decide(keeper, broken, "approved").andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("HIGH_VALUE_REVIEW_SELF_APPROVAL"));
+        assertThat(bottleStatus(broken)).isEqualTo("disputed_frozen");
+        assertBalance(10, 0);
+
+        decide(supervisor(), broken, "approved").andExpect(status().isOk());
+        assertThat(bottleStatus(broken)).isEqualTo("cancelled");
+        assertBalance(10, 0);
+        replaced(broken, "1").andExpect(status().isOk());
+        assertBalance(9, 0);
+    }
+
+    @Test
+    void rejectedVoidGivesTheLowValueBottleBackToTheGuest() throws Exception {
+        arrival(1_000L);
+        grant("keeper_" + suffix, "bar.saved_bottle.manage");
+        String kept = savedBottle("2"), before = pickupCode(kept, "2");
+        voided(kept, List.of(photo()), List.of(video())).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("disputed_frozen"));
+        decide(supervisor(), kept, "rejected").andExpect(status().isOk());
+        assertThat(bottleStatus(kept)).isEqualTo("stored");
+        // 报损放在被拒的取酒之前：被拒会把本例共用的外层事务标成只能回滚，其后的准入判定一律按拦下处理。
+        damage(Map.of("quantity", 1), List.of(), List.of()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("completed"));
+        assertBalance(9, 0);
+        assertThat(reviews()).isOne();
+        claimed(kept, "2", before).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("SAVED_BOTTLE_PICKUP_CODE_INVALID"));
+        claimed(kept, "2", pickupCode(kept, "3")).andExpect(status().isOk());
     }
 
     // ── 第 571 条：登记前先告知这件按不按高价值处理 ──

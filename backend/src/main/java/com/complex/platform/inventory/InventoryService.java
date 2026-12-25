@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -178,7 +178,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     private final com.complex.platform.access.MerchantDataReadScope readScope;
     private final TerminalSwitchGuard terminalSwitchGuard;
     private final InventoryHighValueReviewService highValueReviewService;
-    /** V350：「高价值」判定全平台唯一入口（存酒登记快照 / 存酒作废 / 报损 / 盘点差异共用）。 */
+    /** V350：「高价值」判定全平台唯一入口（存酒登记快照 / 报损 / 盘点差异共用）。 */
     private final HighValueDecisionService highValueDecisionService;
     private final TraceabilityService traceabilityService;
     // P1：evidence 统一异常责任链服务。库存风险扫描命中 + 溯源交接断链异常，除写孤岛表外再接入统一
@@ -1823,23 +1823,21 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     }
 
     /**
-     * A1/REQ-32 + R5 T6：存酒作废（库存域内高价值复核闭环）。
+     * A1/REQ-32 + R5 T6：存酒作废（库存域内复核闭环）。
      *
-     * <p><b>高价值</b>存酒作废<b>不直接生效</b>：要求<b>照片 + 视频双证据</b>（{@code photoAttachmentIds} 与
-     * {@code videoAttachmentIds} 各非空，真正区分类型，替换旧"附件数≥2 不分类型"弱校验）；命中后建库存域内高价值
+     * <p>第 1217 条（BSM:1197「全部存酒作废（不分价值高低），必须以照片+视频双证据并经主管复核」）：作废<b>不直接生效</b>：
+     * 要求<b>照片 + 视频双证据</b>（{@code photoAttachmentIds} 与 {@code videoAttachmentIds} 各非空，真正区分类型）；建库存域内
      * 复核单（{@code inventory_high_value_reviews}，pending，subject_type=saved_bottle_void、subject_id=存酒 id），
      * 并把存酒置中间态 {@code disputed_frozen}（待主管复核冻结，不直接 cancelled）。主管经
      * {@link InventoryHighValueReviewService#review} approve 后存酒才真正置 {@code cancelled}；reject 则作废不生效，
      * 存酒回到作废前的状态（第十八批 BD 段 361-R1，作废前状态记在 {@code saved_bottles.void_prior_status}）。
      *
-     * <p><b>非高价值</b>作废维持<b>直接 cancel</b>（向后兼容，无证据要求）。
-     *
      * <p>中间态选用 {@code disputed_frozen}（V061 既有状态："争议冻结/待人工复核"语义），
      * 因本期无新迁移、{@code saved_bottles.status} CHECK 不含 pending_review。
      *
      * <p>第十八批 AP 段 252-R1（BSM:1940「……存酒作废、异常调拨都可能产生责任争议，必须记录原因、员工、时间、点位、照片、视频和主管复核结果。」）：
-     * 作废原因必填，高价值与低价值两路都落 {@code saved_bottles.cancel_reason}，并进成功审计元数据 reason。
-     * 254-R6（第十八批裁决 58「争议成立，走现有存酒作废（高价值的要照片＋视频＋主管复核，裁决 14），作废后按现有补存或赔付处理。」）：
+     * 作废原因必填，落 {@code saved_bottles.cancel_reason}，并进成功审计元数据 reason。
+     * 254-R6（第十八批裁决 58「争议成立，走现有存酒作废……作废后按现有补存或赔付处理。」）：
      * 争议中（disputed）的存酒也可作废，须门店主管码 {@code inventory.high_value.review}（门店主管核实后转作废）。
      */
     @com.complex.platform.gate.GuardedAction(capability = "bar.saved_bottle.manage", admissionAction = "inventory.saved_bottle_cancel", objectType = "saved_bottle")
@@ -1882,33 +1880,27 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     }
 
     /**
-     * 作废收口（cancelSavedBottle 与 FS-017 交接毁损/短少共用）。V350 归一：作废当刻**重新判定**（不看登记快照，也不看前端传值）——
-     * 阈值未配置 / 进货价未知 / 手工标记 / 进货价高于阈值，四者任一即高价值，一律拦下走复核：双证据（照片+视频各非空）→ 建 pending
-     * 复核单 + 存酒置中间态 disputed_frozen（不直接作废）；非高价值直接 cancel（向后兼容）。
+     * 作废收口（cancelSavedBottle 与 FS-017 交接毁损/全数短少共用），不分价值高低：双证据（照片+视频各非空）→ 建 pending
+     * 复核单 + 存酒置中间态 disputed_frozen（不直接作废）。
      */
     private SavedBottleRecord applyCancel(SavedBottleRecord savedBottle, String idempotencySeed,
                                           List<String> photoAttachmentIds, List<String> videoAttachmentIds) {
-        if (highValueDecisionService.decide(savedBottle.itemId(), savedBottle.merchantId()).highValue()) {
-            highValueReviewService.createPending(
-                    idempotencySeed,
-                    InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_VOID,
-                    savedBottle.id(),
-                    photoAttachmentIds,
-                    videoAttachmentIds);
-            repository.revokeActiveSavedBottlePickupCodes(savedBottle.id());
-            // 第十八批 BD 段 361-R1：记下作废前状态，复核驳回时存酒据此恢复。
-            repository.updateSavedBottleVoidPriorStatus(savedBottle.id(), savedBottle.status());
-            return repository.saveSavedBottle(
-                    savedBottleWith(savedBottle, "disputed_frozen", savedBottle.remainingQuantity(), Instant.now()));
-        }
+        highValueReviewService.createPending(
+                idempotencySeed,
+                InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_VOID,
+                savedBottle.id(),
+                photoAttachmentIds,
+                videoAttachmentIds);
         repository.revokeActiveSavedBottlePickupCodes(savedBottle.id());
+        // 第十八批 BD 段 361-R1：记下作废前状态，复核驳回时存酒据此恢复。
+        repository.updateSavedBottleVoidPriorStatus(savedBottle.id(), savedBottle.status());
         return repository.saveSavedBottle(
-                savedBottleWith(savedBottle, "cancelled", savedBottle.remainingQuantity(), Instant.now()));
+                savedBottleWith(savedBottle, "disputed_frozen", savedBottle.remainingQuantity(), Instant.now()));
     }
 
     /**
      * P0#4 争议受理（R6-D05）：将 stored/pending_identity_review 存酒置 {@code disputed} 态，进争议处理流程
-     * （区别于高价值作废的 disputed_frozen）。受理后停止取酒/转赠；争议原因必填并进成功审计元数据 reason。
+     * （区别于作废待复核的 disputed_frozen）。受理后停止取酒/转赠；争议原因必填并进成功审计元数据 reason。
      * 第十八批 AP 段 254-R6 按第十八批裁决 58「门店主管核实后二选一：争议不成立，恢复为存酒中、照常可取；争议成立，走现有存酒作废……」了结：
      * 争议不成立走 {@link #dismissSavedBottleDispute}，争议成立走 {@link #cancelSavedBottle}（均须门店主管码）。
      */
@@ -2011,7 +2003,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                             .orElseThrow(() -> ApiException.notFound("SAVED_BOTTLE_NOT_FOUND", "存酒记录不存在或已被删除"));
                     requireCustody(bottle);
                     if (!"cancelled".equals(bottle.status()) && handoverShortfall(bottle) == 0) {
-                        throw ApiException.conflict("SAVED_BOTTLE_NOT_CANCELLED", "存酒须先作废（高价值经主管复核通过）或交平台时登记短少后才能登记补存/赔付");
+                        throw ApiException.conflict("SAVED_BOTTLE_NOT_CANCELLED", "存酒须先作废并经主管复核通过，或交平台时登记部分短少后，才能登记补存/赔付");
                     }
                     boolean open = repository.listSavedBottleRemedies(bottle.id()).stream()
                             .anyMatch(r -> !"closed".equals(r.customerDeliveryStatus()));
@@ -2291,7 +2283,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     /**
      * 门店退出存酒交平台（BSM L1072 ④「酒吧退出后，所属娱乐平台公司接收仍在保管有效期内的未结存酒实物和存酒记录，并指定领取地点，
      * 继续按原门店的保管规则和原有效期处理」）：由平台方（无商户 scope）办理；接收主体＝酒吧域归属的娱乐平台公司；该门店全部有效期内未结存酒
-     * 必须全部清点（缺项 409）；intact 只记保管主体/领取地点/交接时间，到期日、状态、客户、验证方式全不动；damaged 与实收为 0 的 short 走作废路径
+     * 必须全部清点（缺项 409）；intact 只记保管主体/领取地点/交接时间，到期日、状态、客户、验证方式全不动；damaged 与实收为 0 的 short 走作废路径（须主管复核）
      * （「接收时已存在的毁损、短少……仍由原门店承担」→ 补存/赔付登记时承担方按交接明细判）；已交接过的瓶幂等跳过。
      * 2026-10-20 操作员裁决「按差额」：short 且实收量>0 时不作废，剩余量改为实收量、继续以原瓶由平台保管、客人照常取，
      * 补存/损失/员工赔偿数量＝登记剩余量−实收量（记 shortfall_quantity）。
@@ -2432,10 +2424,10 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 : new String[] {"original_merchant", bottle.merchantId()};
     }
 
-    /** 交平台时登记的短少量（登记剩余量−实收量；操作员裁决「按差额」）；非 short 或未交平台为 0。 */
+    /** 交平台时登记的部分短少量（登记剩余量−实收量；操作员裁决「按差额」）；一瓶没收到的走作废（第 1217 条），与非 short、未交平台一样为 0。 */
     private int handoverShortfall(SavedBottleRecord bottle) {
         return repository.findSavedBottleHandoverItem(bottle.handoverId(), bottle.id())
-                .filter(item -> "short".equals(item.condition()))
+                .filter(item -> "short".equals(item.condition()) && item.receivedQuantity() > 0)
                 .map(SavedBottleHandoverRecord.SavedBottleHandoverItemRecord::shortfallQuantity)
                 .orElse(0);
     }
@@ -2665,7 +2657,11 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     String reason = normalizeAllowed(actual.reason(), INVENTORY_VARIANCE_REASONS, "reason");
                     // 盘点期间业务照常办，账面数由系统退回到清点那一刻，不信客户端传入。
                     Instant now = Instant.now();
-                    Instant countedAt = actual.countedAt() == null ? now : actual.countedAt();
+                    Instant countedAt = actual.countedAt();
+                    // 第 1219 条（BSM:1165「登记盘点差异须填写清点时刻」）：拿提交时间顶上会把清点后的进出算进差异。
+                    if (countedAt == null) {
+                        throw ApiException.badRequest("VALIDATION_FAILED", "请填写清点时刻");
+                    }
                     if (countedAt.isAfter(now)) {
                         throw ApiException.badRequest("VALIDATION_FAILED", "清点时刻不能晚于现在");
                     }

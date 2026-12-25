@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -551,7 +551,7 @@ public class PurchaseWorkflowService {
                 if(firstMovement==null)firstMovement=movement.id();
                 cost=cost==null||movement.totalCostCent()==null?null:Math.addExact(cost,movement.totalCostCent());
             }
-            return handedOver(current,r,firstMovement,cost);
+            return handedOver(p,current,r,firstMovement,cost);
         },Map.class),(String)receipt.get("project_id"));
     }
 
@@ -565,11 +565,15 @@ public class PurchaseWorkflowService {
         String id=(String)ret.get("id");
         var movement=inventory.saveStockMovement(new StockMovementRecord("prm_"+slug(id),"return_to_supplier",p.itemId(),location,null,qty,null,null,
                 "purchase_return",id,null,actor(),r.evidenceAttachmentIds(),"completed",r.handedOverAt(),p.merchantId()),project);
-        return handedOver(ret,r,movement.id(),movement.totalCostCent());
+        return handedOver(p,ret,r,movement.id(),movement.totalCostCent());
     }
 
-    private Map<String,Object> handedOver(Map<String,Object> ret,PurchaseWorkflowRequests.Handover r,String movement,Long cost) {
-        Long difference=cost==null?null:Math.subtractExact(longNumber(ret,"confirmed_amount_cent"),cost);
+    /** 成本差额是退供唯一进销货成本的数（第 1236 条）。寄售没卖出就退回的没付过货款也不退款（BSM:1162），按原入库单价抵，不按退货单价。 */
+    private Map<String,Object> handedOver(PurchaseRequestRecord p,Map<String,Object> ret,PurchaseWorkflowRequests.Handover r,String movement,Long cost) {
+        long settled=ret.get("consignment_sale_id")==null&&"consignment".equals(requireSnapshot(p).settlementMethod())
+                ?Math.multiplyExact(longNumber(receipt((String)ret.get("receipt_id")),"unit_cost_cent"),number(ret,"quantity"))
+                :longNumber(ret,"confirmed_amount_cent");
+        Long difference=cost==null?null:Math.subtractExact(settled,cost);
         jdbc.update("""
                 UPDATE purchase_returns SET status='handed_over',handed_over_by=?,handed_over_at=?,handover_evidence_ids=?::jsonb,movement_id=?,
                  actual_cost_cent=?,cost_difference_cent=? WHERE id=?

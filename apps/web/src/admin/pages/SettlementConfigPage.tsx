@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -98,7 +98,7 @@ const HIGH_VALUE_BLOCKS: BlockDef[] = [
     title: "高价值判定阈值（最近一次实际到货价）",
     defaultKey: "high_value_threshold_cent",
     endpoint: "high-value-threshold",
-    note: "全平台统一一个金额（当前生效值以分计）：物品最近一次实际到货价大于或等于该值即高价值，退酒、报损、盘点差异、存酒作废共用。出厂默认 5000 元；调整须同时填写阈值的下限与上限和调整理由，提交后进最高权限审批，批准后按生效起始日期生效。",
+    note: "全平台统一一个金额（当前生效值以分计）：物品最近一次实际到货价大于或等于该值即高价值，退酒、报损、盘点差异共用。出厂默认 5000 元；调整须同时填写阈值的下限与上限和调整理由，提交后进最高权限审批，批准后按生效起始日期生效。",
   },
 ];
 
@@ -195,7 +195,7 @@ const GROUP_LABELS: Record<string, string> = {
   attribution_rule: "收入归因规则",
   commission_rate: "卡座提成费率",
   commission_notice_period: "提成费率变更通告期",
-  // 第十八批第 24 条：全平台「高价值物品」判定阈值（退酒/报损/盘点差异/存酒作废共用一个值，比的是最近一次实际到货价）。
+  // 第十八批第 24 条：全平台「高价值物品」判定阈值（退酒/报损/盘点差异共用一个值，比的是最近一次实际到货价）。
   high_value_threshold: "高价值判定阈值(最近一次实际到货价)",
   // V346（P0-E）：营业额抽成规则在「合同工作台」填写并落草案，在此复核转正后才对结算生效。
   turnover_rent_rule: "营业额抽成规则",

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AuthorizationService.ProjectReach;
@@ -106,7 +106,7 @@ public class SettlementConfigService {
                 commissionPointsConfigRepository.describeDefaultCommissionRate("sales")));
         defaults.add(new ConfigItem("卡座提成", "commission_rate_non_sales", "卡座提成率·非销售人员(万分比)",
                 commissionPointsConfigRepository.describeDefaultCommissionRate("non_sales")));
-        // 第十八批第 24 条:全平台统一「高价值物品」判定阈值(退酒/报损/盘点差异/存酒作废共用一个值,比的是最近一次实际到货价)。
+        // 第十八批第 24 条:全平台统一「高价值物品」判定阈值(退酒/报损/盘点差异共用一个值,比的是最近一次实际到货价)。
         // 未配置时不报错、如实显示「未配置」——判定侧此时一律按高价值拦下走审批(业务HTML 口径),
         // 概览页照常打开,运营看得见「现在是未配置状态、所有单子都在被拦」才知道要去补。
         Long highValueThresholdCent = highValueThresholdRepository.findHighValueThresholdCent();

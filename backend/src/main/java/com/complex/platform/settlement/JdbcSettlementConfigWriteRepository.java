@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -42,7 +42,7 @@ public class JdbcSettlementConfigWriteRepository {
         //   第十八批 CB 段第 397 条（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：积分累计率业务不读，已撤下（表与种子留库）。
         COMMISSION_RATE("bar_commission_rate_configs", "commission_rate",
                 List.of("project_id", "merchant_id", "role_type")),
-        // 第十八批第 24 条：全平台统一「高价值物品」判定阈值（退酒/报损/盘点差异/存酒作废共用）只一行（项目、商户为空）；
+        // 第十八批第 24 条：全平台统一「高价值物品」判定阈值（退酒/报损/盘点差异共用）只一行（项目、商户为空）；
         //   草案经最高权限审批批准后由本通用换行转正（SettlementConfigWriteService.highValueThresholdDecided）。
         HIGH_VALUE_THRESHOLD("high_value_thresholds", "high_value_threshold",
                 List.of("project_id", "merchant_id")),

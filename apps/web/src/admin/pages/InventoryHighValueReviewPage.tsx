@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -12,7 +12,7 @@ import { damageText } from "./InventoryDamageReportModal";
 import { InventoryDamageReportPanel, evidenceLinks } from "./InventoryDamageReportPanel";
 import type { AdminPageProps } from "../types";
 
-// 第十八批第 24 条 24-R2（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；BSM:1658「主管复核强制项」含
+// 第十八批第 24 条 24-R2（ENUM:164「高价值报损、盘点差异，以及全部存酒作废（不分价值高低），须照片+视频双证据+主管复核」；BSM:1658「主管复核强制项」含
 // 「高价值报损/盘点差异/存酒作废」；决策台账第十四批第 4 条「门店主管与财务审批」）：库存高价值复核后台审批页（ADM-INV-004）。
 // 主管复核码批报损、盘点差异、存酒作废，以及存酒库房存货处置的门店主管一道；财务应收应付管理码只批存酒库房存货处置的财务一道。
 // 申请人不得审批自己的申请（PGM:529），由后端拦截，页面显示中文原因。
@@ -46,7 +46,7 @@ type ReviewRow = {
 const SUBJECT_LABELS: Record<string, string> = {
   damage_report: "高价值报损",
   stock_variance: "高价值盘点差异",
-  saved_bottle_void: "高价值存酒作废",
+  saved_bottle_void: "存酒作废",
   saved_bottle_stock_disposal: "存酒库房存货处置",
   // 第十八批 T 段第 157 条 157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求」）：复核对象为酒吧订单。
   bar_order_bad_debt: "高价值挂起订单转坏账",
@@ -143,7 +143,7 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
     <section data-testid="inventory-high-value-review-page">
       <AdminPageHeader
         title="高价值复核"
-        description="高价值报损、盘点差异、存酒作废须照片＋视频并经主管复核才生效；存酒库房存货处置须门店主管与财务两道审批。发起人不得审批自己的申请。报损物品的废弃，由财务在下方报损单里确认。"
+        description="高价值报损、盘点差异，以及全部存酒作废，须照片＋视频并经主管复核才生效；存酒库房存货处置须门店主管与财务两道审批。发起人不得审批自己的申请。报损物品的废弃，由财务在下方报损单里确认。"
       />
       <label>审批意见（可选）
         <input data-testid="hvr-opinion" value={opinion} onChange={(event) => setOpinion(event.target.value)} />

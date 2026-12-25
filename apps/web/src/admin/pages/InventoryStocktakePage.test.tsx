@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -85,6 +85,11 @@ async function openFirstStocktake() {
   await waitFor(() => expect(screen.queryByTestId("stocktake-variance-table")).not.toBeNull(), { timeout: 3000 });
 }
 
+const COUNTED_AT = "2026-11-19T19:05:30";
+function fillCountedAt() {
+  fireEvent.change(screen.getByTestId("stocktake-variance-counted-at"), { target: { value: COUNTED_AT } });
+}
+
 describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -125,6 +130,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     expect(screen.queryByTestId("stocktake-variance-supplier")).toBeNull();
     fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-2" } });
     fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "3" } });
+    fillCountedAt();
     fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "supplier_fault" } });
     fireEvent.change(screen.getByTestId("stocktake-variance-supplier"), { target: { value: "sup-9" } });
     fireEvent.change(screen.getByTestId("stocktake-variance-unit-cost"), { target: { value: "12.5" } });
@@ -142,7 +148,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
 
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
     expect(posts[0]!.url).toContain("/api/v1/inventory/stocktakes/st-1/variances");
-    expect(posts[0]!.body).toMatchObject({ item_id: "item-2", counted_qty: 3, reason: "supplier_fault", supplier_id: "sup-9", unit_cost_cents: 1250 });
+    expect(posts[0]!.body).toMatchObject({ item_id: "item-2", counted_qty: 3, counted_at: new Date(COUNTED_AT).toISOString(), reason: "supplier_fault", supplier_id: "sup-9", unit_cost_cents: 1250 });
     expect(posts[0]!.body.photo_attachment_ids).toEqual(["att-photo"]);
     expect(posts[0]!.body.video_attachment_ids).toEqual(["att-video"]);
     expect(posts[0]!.body).not.toHaveProperty("book_qty");
@@ -150,31 +156,25 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ 结果: "盘点差异已登记", 盘点单号: "ST001", 物料: "青岛纯生" })));
   });
 
-  // 第 835 条（规矩 75「都不停，系统自动扣除」）：盘点期间业务照常办，差异按清点那一刻的账面数算。
-  it("清点时刻不预填、写明不填就是现在：不填不发，填了按填的发；差异表显示清点时刻", async () => {
+  // 第 1219 条（BSM:1165「登记盘点差异须填写清点时刻，系统扣除清点之后的进出数量再计算差异」；规矩 75）：不预填，预填等于又拿提交时间顶上。
+  it("1219-R2：清点时刻必填且不预填：不填不发请求并提示，填了按所填时刻发；差异表显示清点时刻", async () => {
     const { posts } = renderPage();
     await openFirstStocktake();
-    await waitFor(() => expect(screen.queryByTestId("stocktake-variance-counted-at")?.closest("label")?.textContent ?? "").toContain("不填就是现在"));
+    await waitFor(() => expect(screen.getByTestId("stocktake-variance-row-v-pending").textContent).toContain("2026年11月20日 02:40"));
     expect((screen.getByTestId("stocktake-variance-counted-at") as HTMLInputElement).value).toBe("");
-    expect(screen.getByTestId("stocktake-variance-row-v-pending").textContent).toContain("2026年11月20日 02:40");
 
-    const fill = () => {
-      fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-1" } });
-      fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "8" } });
-      fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
-    };
-    fill();
+    fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-1" } });
+    fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "8" } });
+    fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
+    fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
+    await waitFor(() => expect(screen.queryByTestId("stocktake-error")?.textContent ?? "").toContain("请填写清点时刻。"));
+    expect(posts).toHaveLength(0);
+    expect(screen.getByTestId("stocktake-variance-counted-at").closest("label")?.textContent).toBe("清点时刻（必填）");
+
+    fillCountedAt();
     fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
-    expect(posts[0]!.body).not.toHaveProperty("counted_at");
-
-    await waitFor(() => expect((screen.getByTestId("stocktake-variance-counted") as HTMLInputElement).value).toBe(""));
-    fill();
-    fireEvent.change(screen.getByTestId("stocktake-variance-counted-at"), { target: { value: "2026-11-19T19:05:30" } });
-    await waitFor(() => expect((screen.getByTestId("stocktake-variance-submit") as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
-    await waitFor(() => expect(posts).toHaveLength(2), { timeout: 5000 });
-    expect(posts[1]!.body.counted_at).toBe(new Date("2026-11-19T19:05:30").toISOString());
+    expect(posts[0]!.body.counted_at).toBe(new Date(COUNTED_AT).toISOString());
   });
 
   // 第 859 条：账面数是整个库房的合计，分批各登一次会把库存扣光。
@@ -313,6 +313,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
 
     fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-1" } });
     fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "8" } });
+    fillCountedAt();
     fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
     fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
@@ -334,6 +335,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     await waitFor(() => expect(hint()).toBe("这件按高价值处理：有差异时须当场拍好照片和视频，差异复核通过后才调整库存（最近一次到货价达到高价值阈值）。"));
     expect(screen.getByTestId("inventory-stocktake-page").textContent).not.toContain("提交即扣库存");
     fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "10" } });
+    fillCountedAt();
     fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
     fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
@@ -362,6 +364,7 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     await waitFor(() => expect(screen.getByTestId("stocktake-variance-item").tagName).toBe("SELECT"), { timeout: 3000 });
     fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-1" } });
     fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "7.5" } });
+    fillCountedAt();
     fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
     fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
     expect(screen.queryByTestId("stocktake-error")?.textContent ?? "").toContain("实盘数量须为整数");

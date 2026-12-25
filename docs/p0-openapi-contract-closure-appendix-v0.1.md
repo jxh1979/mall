@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.04
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.05
 
 ## 1. 文档定位
 
@@ -4386,7 +4386,7 @@
 | INV-库存存酒 | `assignDispatchIssue` | `POST` | `/api/v1/inventory/dispatch-issues` | 登记一笔普通出库领给了哪名派驻人员 | `inventory.stock.move` | `inventory.dispatch_issue.assigned` / `inventory.dispatch_issue.assign_failed` | web | operation 级补充 |
 | INV-库存存酒 | `assignSavedBottleRemedyStaffLiability` | `POST` | `/api/v1/inventory/saved-bottles/remedies/{id}/staff-liability` | 复核认定责任员工照价赔偿登记（金额由服务端按内部结算价×数量计，不收前端金额；不改对客状态） | `bar.saved_bottle.manage` | `bar.saved_bottle.remedy_staff_liability_assigned` / `bar.saved_bottle.remedy_staff_liability_assign_failed` | web | operation 级补充 |
 | INV-库存存酒 | `backfillTraceHandoverSegment` | `POST` | `/api/v1/inventory/trace-handovers/{id}/segments/{segment}/backfill` | 交接缺段人工补录（附证据、进主管复核，通过后才生效） | `inventory.handover.scan` | `evidence.manual_backfill_submitted` / `evidence.manual_backfill_submit_failed` | staff_work_phone, web | operation 级补充 |
-| INV-库存存酒 | `cancelSavedBottle` | `POST` | `/api/v1/inventory/saved-bottles/{id}/cancel` | 存酒作废(高价值→照片+视频双证据建复核;非高价值直接作废) | `bar.saved_bottle.manage` | `bar.saved_bottle.cancelled` / `bar.saved_bottle.cancel_failed` | web, staff_work_phone | operation 级补充 |
+| INV-库存存酒 | `cancelSavedBottle` | `POST` | `/api/v1/inventory/saved-bottles/{id}/cancel` | 存酒作废（照片加视频，主管复核通过后生效） | `bar.saved_bottle.manage` | `bar.saved_bottle.cancelled` / `bar.saved_bottle.cancel_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `cancelTransferOrder` | `POST` | `/api/v1/inventory/transfer-orders/{order_id}/cancel` | 取消调拨／要货单 | `inventory.transfer_order.manage` | `inventory.transfer_order_cancelled` / `inventory.transfer_order_cancel_failed` | web | operation 级补充 |
 | INV-库存存酒 | `claimSavedBottle` | `POST` | `/api/v1/inventory/saved-bottles/{id}/claim` | 存酒领取 | `bar.saved_bottle.manage` | `bar.saved_bottle_picked_up` / `bar.saved_bottle.pickup_failed` | staff_work_phone, web | operation 级补充 |
 | INV-库存存酒 | `closeInventoryStocktake` | `POST` | `/api/v1/inventory/stocktakes/{id}/close` | 结束库存盘点 | `inventory.stocktake.create` | `inventory.stocktake.closed` / `inventory.stocktake.close_failed` | web | operation 级补充 |
@@ -4440,7 +4440,7 @@
 | INV-库存存酒 | `getTransferOrder` | `GET` | `/api/v1/inventory/transfer-orders/{order_id}` | 调拨与借调单详情 | `inventory.transfer_order.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | INV-库存存酒 | `getTransferOrderFulfillment` | `GET` | `/api/v1/inventory/transfer-orders/{order_id}/dispositions` | 门店要货签收结果与差异处理 | `inventory.transfer_order.view` | `inventory.transfer_fulfillment_viewed` / `inventory.transfer_fulfillment_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `handoverPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/handover` | 登记批准退供的实际交接并出库 | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
-| INV-库存存酒 | `handoverSavedBottlesToPlatform` | `POST` | `/api/v1/inventory/saved-bottles/handover` | 门店退出存酒交所属娱乐平台公司（平台操作者办理；该门店有效期内未结存酒须全部清点；指定领取地点、原有效期与原取酒规则不变；毁损与实收为 0 的短少走作废路径，部分短少按差额） | `bar.saved_bottle.manage` | `bar.saved_bottle.handed_over` / `bar.saved_bottle.handover_failed` | web | operation 级补充 |
+| INV-库存存酒 | `handoverSavedBottlesToPlatform` | `POST` | `/api/v1/inventory/saved-bottles/handover` | 门店退出存酒交所属娱乐平台公司（平台操作者办理；该门店有效期内未结存酒须全部清点；指定领取地点、原有效期与原取酒规则不变；毁损与实收为 0 的短少走作废路径、须主管复核，部分短少按差额） | `bar.saved_bottle.manage` | `bar.saved_bottle.handed_over` / `bar.saved_bottle.handover_failed` | web | operation 级补充 |
 | INV-库存存酒 | `initiateSavedBottleManualPickup` | `POST` | `/api/v1/inventory/saved-bottles/{id}/manual-pickups` | 人工例外取酒①店长发起（消费历史条件按项目配置，走客人查询专门通道留痕） | `bar.saved_bottle.manual_pickup.initiate` | `bar.saved_bottle.manual_pickup_initiated` / `bar.saved_bottle.manual_pickup_initiate_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `listBarConsumptionStats` | `GET` | `/api/v1/inventory/bar-consumption-stats` | 期间吧台消耗统计（按杯、按瓶、套餐） | `inventory.stock.view` | `inventory.bar_consumption_stats.viewed` / `inventory.bar_consumption_stats.view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listDamageReports` | `GET` | `/api/v1/inventory/damage-reports` | 报损单清单 | `inventory.stock.view` | `inventory.damage_report.viewed` / `inventory.damage_report.view_failed` | web | operation 级补充 |

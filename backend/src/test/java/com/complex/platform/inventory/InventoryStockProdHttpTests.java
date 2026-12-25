@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -495,15 +495,13 @@ class InventoryStockProdHttpTests {
                 "variance_race_" + suffix, id, item)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
     }
 
+    // 第 1219 条（BSM:1165「登记盘点差异须填写清点时刻」）：不拿提交时间顶上。
     @Test
-    void blankCountTimeMeansNow() throws Exception {
+    void blankCountTimeIsRejected() throws Exception {
         String id = start();
-        movement("stock-movements", shelf).andExpect(status().isOk());
-        Instant before = Instant.now();
-        var response = recordVariance(keeper, id, item, 4, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.variance_qty").value(0)).andReturn().getResponse();
-        assertThat(Instant.parse(json.readTree(response.getContentAsByteArray()).path("data").path("counted_at").asText()))
-                .isBetween(before, Instant.now());
+        recordVariance(keeper, id, item, 4, null).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED")).andExpect(jsonPath("$.message").value("请填写清点时刻"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_variance WHERE stocktake_id=?", Integer.class, id)).isZero();
     }
 
     @Test
@@ -590,10 +588,10 @@ class InventoryStockProdHttpTests {
         varianceIs(keeper, id, item, 5, 5);
     }
 
-    /** 高价值物料不填清点时刻登记差异（就是现在，晚于此前登记的报损），核对账面数，返回复核路径。 */
+    /** 高价值物料按现在清点登记差异（晚于此前登记的报损），核对账面数，返回复核路径。 */
     private String countedNow(String stocktake, int counted, int book) throws Exception {
         var data = json.readTree(call(keeper, "stocktakes/" + stocktake + "/variances", Map.of("item_id", item, "counted_qty", counted, "reason", "shortage",
-                "photo_attachment_ids", List.of(upload("count.jpg", "image/jpeg", "photo")),
+                "counted_at", Instant.now().toString(), "photo_attachment_ids", List.of(upload("count.jpg", "image/jpeg", "photo")),
                 "video_attachment_ids", List.of(upload("count.mp4", "video/mp4", "video"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("data");
         assertThat(new BigDecimal(data.path("book_qty").asText())).isEqualByComparingTo(String.valueOf(book));
@@ -670,7 +668,7 @@ class InventoryStockProdHttpTests {
         call(purchaser, "purchase-requests/" + purchase + "/receive", Map.of("location_id", shelf, "warehouse_id", warehouse, "note", "全数合格",
                 "unit_cost_cent", 200, "arrived_quantity", 8, "accepted_quantity", 8, "rejected_quantity", 0, "received_at", COUNTED.minusSeconds(600).toString(),
                 "evidence_attachment_ids", List.of(proof))).andExpect(status().isOk());
-        recordVariance(keeper, start(), goods, 8, null).andExpect(status().isOk())
+        recordVariance(keeper, start(), goods, 8, COUNTED).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.book_qty").value(8)).andExpect(jsonPath("$.data.variance_qty").value(0));
     }
 

@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -21,7 +21,7 @@ import type { AdminPageProps } from "../types";
 // F04：库存按整瓶记、复核纠账按整数，实盘数量只收不小于 0 的整数。
 // 复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」）：不持 inventory.cost.view 的读者接口隐去差异金额
 // （写「无权查看」），「过账」按接口给的 has_variance_amount（差异金额不为 0，不含价格）出现。
-// 第 835 条：盘点期间业务照常办，登记差异带清点时刻，账面数量由系统退回到那一刻算，不由页面填。复核与过账首次提交可能被准入闸拦下送主管复核（ADMISSION_BLOCKED），
+// 第 835 条：盘点期间业务照常办，登记差异须填清点时刻（第 1219 条，BSM:1165），账面数量由系统退回到那一刻算，不由页面填。复核与过账首次提交可能被准入闸拦下送主管复核（ADMISSION_BLOCKED），
 // 主管批准后按原内容再提交才生效，所以被拦下时不清空已填内容。
 const CREATE = "inventory.stocktake.create";
 const RECORD = "inventory.stocktake.variance_record";
@@ -190,6 +190,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
     if (!itemId) { setFormError("请选择盘点的物料。"); return; }
     if (varianceForm.countedQty.trim() === "" || !Number.isFinite(counted) || counted < 0) { setFormError("请填写实盘数量（不小于 0）。"); return; }
     if (!Number.isInteger(counted)) { setFormError("实盘数量须为整数。"); return; }
+    if (!varianceForm.countedAt) { setFormError("请填写清点时刻。"); return; }
     if (!varianceForm.reason) { setFormError("请选择差异原因。"); return; }
     const unitCost = varianceForm.unitCostYuan.trim() === "" ? undefined : Math.round(Number(varianceForm.unitCostYuan) * 100);
     if (unitCost !== undefined && (!Number.isFinite(unitCost) || unitCost < 0)) { setFormError("单位成本填写不正确。"); return; }
@@ -198,7 +199,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
     const ok = await submit("盘点差异已登记", `${BASE}/${encodeURIComponent(selected.id)}/variances`, {
       itemId,
       countedQty: counted,
-      countedAt: varianceForm.countedAt ? new Date(varianceForm.countedAt).toISOString() : undefined,
+      countedAt: new Date(varianceForm.countedAt).toISOString(),
       reason: varianceForm.reason,
       supplierId: varianceForm.reason === "supplier_fault" ? varianceForm.supplierId.trim() || undefined : undefined,
       unitCostCents: unitCost,
@@ -335,7 +336,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
               <label>实盘数量（按整仓合计填；清点时刻前已登记报损的不要数进去，账面数量已经扣掉；清点时刻后才登记的照数）
                 <input data-testid="stocktake-variance-counted" inputMode="numeric" value={varianceForm.countedQty} onChange={(event) => setVarianceForm({ ...varianceForm, countedQty: event.target.value })} />
               </label>
-              <label>清点时刻（不填就是现在）
+              <label>清点时刻（必填）
                 <input type="datetime-local" step="1" data-testid="stocktake-variance-counted-at" value={varianceForm.countedAt} onChange={(event) => setVarianceForm({ ...varianceForm, countedAt: event.target.value })} />
               </label>
               <label>差异原因

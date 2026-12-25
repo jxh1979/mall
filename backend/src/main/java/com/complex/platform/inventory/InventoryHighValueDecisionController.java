@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -15,14 +15,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 第 571 条：报损、存酒作废、盘点差异登记前，先告知这件按高价值还是低价值处理——碰碎的一清理就拍不了。
+ * 第 571 条：报损、盘点差异登记前，先告知这件按高价值还是低价值处理——碰碎的一清理就拍不了。
  * 只是提前告知，提交时服务端重判；到货价与阈值不出响应（PGM:660「没有相应价格权限的商户人员不得查看」）。
  */
 @RestController
 @RequestMapping("/api/v1/inventory/high-value-decision")
 public class InventoryHighValueDecisionController {
 
-    /** 三处登记各自的操作码，任持其一。 */
+    /** 库存与存酒办理的操作码，任持其一。 */
     private static final List<String> PERMISSIONS = List.of("inventory.stock.move", "inventory.stock.adjust",
             "bar.saved_bottle.manage", "inventory.stocktake.variance_record");
     private static final Map<String, String> REASONS = Map.of(
