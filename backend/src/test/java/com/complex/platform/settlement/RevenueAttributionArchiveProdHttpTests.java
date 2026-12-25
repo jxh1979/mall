@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,6 +10,7 @@ import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -112,10 +113,12 @@ class RevenueAttributionArchiveProdHttpTests {
         assertThat(status(draft)).isEqualTo("inactive");
         assertThat(status(row)).isEqualTo("active");
 
-        attribute(project, "venue_rent", otherCity);
+        String current = attribute(project, "venue_rent", otherCity);
         assertThat(revenue(otherCity)).isEqualTo(5_000_000);
         assertThat(revenue(city)).isZero();
         assertThat(status(row)).isEqualTo("inactive");
+        assertThat(jdbc.queryForObject("SELECT activated_at FROM revenue_stream_attribution WHERE id = ?", Timestamp.class, current)).as("1202-R1：新旧两版首尾相接")
+                .isNotNull().isEqualTo(jdbc.queryForObject("SELECT updated_at FROM revenue_stream_attribution WHERE id = ?", Timestamp.class, row));
     }
 
     /** 1114-R1：有全平台默认兜着时，综合体自己的行能下线，50,000.00 落到默认公司；默认行只能改、不能下线（改前都是 200）。 */

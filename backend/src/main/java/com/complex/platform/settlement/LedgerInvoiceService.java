@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.evidence.AuditEventService;
@@ -103,7 +103,9 @@ public class LedgerInvoiceService {
         String subject = g.sellerEntityId();
         if (("single_bar_service_fee".equals(g.ledgerSource()) || SERVICE_FEE_RETRO.equals(g.ledgerSource())
                 || "inventory_transfer".equals(g.ledgerSource())) && rule.revenueStream() != null) {
-            var hit = attribution.resolveAttribution(g.projectId(), rule.revenueStream());
+            // 1202-R2（PGM:498）：由这一组所属月月末的收款公司开，追溯补收看原计费月。
+            var hit = attribution.resolveAttribution(g.projectId(), rule.revenueStream(), RevenueStreamAttributionRepository.monthEnd(
+                    SERVICE_FEE_RETRO.equals(g.ledgerSource()) ? ledger.serviceFeeBillingMonth(g.groupKey(), g.projectId()) : g.periodStart()));
             subject = hit != null && "entity".equals(hit.beneficiaryKind()) ? hit.managementEntityId() : null;
         } else if (SettlementPostingService.SOURCE_PASS_DOMAIN_DIRECT_SETTLEMENT.equals(g.ledgerSource())) {
             // 707-R1（规矩 64）：垫款由娱乐平台公司收回，它开票；购方是组里还垫款的主管公司。

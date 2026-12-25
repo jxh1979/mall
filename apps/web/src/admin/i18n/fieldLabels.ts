@@ -1,4 +1,4 @@
-// 文件版本：V1.28
+// 文件版本：V1.29
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -4214,16 +4214,16 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 DN 段第 695 条 695-R1：税率版本的舍入方式（同后端 EntityTaxService.ROUNDING_LABELS、V859 CHECK 闭集）。
   rounding_mode: { HALF_UP: "四舍五入", DOWN: "直接舍去", UP: "见分进一" },
   // 第十八批 AR 段第 233 条 233-R2：税率版本的收入类型（同后端 EntityTaxService.INCOME_LABELS，开票清单页同码同名；goods、parking、retail 为本条新增，
-  // all 只用于企业所得税）。第十八批 BU 段 374-R4：staff_remuneration 人员报酬拨付（派驻提成与酒吧报酬拨付开票行的税率）。第 1110、1118 条：dealer_goods、card_waiver。
+  // all 只用于企业所得税）。第十八批 BU 段 374-R4：staff_remuneration 人员报酬拨付（派驻提成与酒吧报酬拨付开票行的税率）。第 1110、1118、1199 条：dealer_goods、card_waiver、property_fee。
   income_type: { ticket: "平台通票 / 门票综合服务费", spv_service: "通票可分配池分账", nonstd_service: "非散台服务费", catering: "订台低消 / 二次消费 / 额外酒水",
-    retail: "零售", game: "游乐收入", show: "演出票", rent: "商业租赁 / 市集摊位", parking: "停车费", points_issuance: "积分发行费", goods: "供货货款",
+    retail: "零售", game: "游乐收入", show: "演出票", rent: "商业租赁 / 市集摊位", parking: "停车费", property_fee: "物业费", points_issuance: "积分发行费", goods: "供货货款",
     dealer_goods: "经销货款", card_waiver: "放弃的储值卡余额", staff_remuneration: "人员报酬拨付", all: "全部收入" },
   // 第十八批 AR 段第 233 条 233-R5：差异处理（第十八批裁决 59：增值税、文化事业建设费、附加税出补提或冲回调整单，企业所得税与其他税费按季核对拉平）。
   difference_mechanism: { adjustment: "补提／冲回调整单", alignment: "按季核对拉平" },
   // 第十八批 AR 段第 233 条 233-R6：成本分项（平台主体按第十八批裁决 60；酒吧经营主体同持股分红明细行类型与中文名）与汇总口径。
   cost_type: { payroll: "工资单税前应发", payroll_former_payer: "原公司提成往来", payroll_retro_receivable: "离职员工提成追收（冲减工资）",
     payroll_retro_bad_debt: "离职员工提成追收转坏账（加回工资）", pool_distribution: "通票分账池内分配", pool_distribution_retro: "通票分账追溯调整", exclusive_direct_settlement: "专属直付按内部结算价应直付",
-    channel_fee: "渠道费（通路费与销售渠道费）", channel_fee_retro: "渠道费追溯调整", gift_redemption: "赠送权益兑付", compensation_fulfillment: "游乐故障补偿履约",
+    channel_fee: "渠道费（通路费与销售渠道费）", channel_fee_retro: "渠道费追溯调整", card_bonus: "通用卡赠送金成本", gift_redemption: "赠送权益兑付", compensation_fulfillment: "游乐故障补偿履约",
     amusement_domain_settlement: "游乐域内结算",   // 第十八批 BR 段 357-R4（裁决 60「作为付款方的内部结算应付」）
     commission_transfer_reversal: "提成与报酬拨付冲回", media_ticket_share: "传媒演出门票分成", points_issuance: "积分发行费",
     // 第十八批 DH 段第 395 条 E1P-R7（追-61、追-175）。

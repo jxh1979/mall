@@ -1,9 +1,10 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -17,6 +18,8 @@ import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
@@ -24,6 +27,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第 800 条、第 1112 条：本期合同租金、物业费、停车抵免券成本没出账或没自动挂接进费用台账时不出正式分红单（停车成本的扣减见 ParkingCreditExpenseProdHttpTests）；已登记关店的只等到关店日所在月，
  * 免得分红等以后月份的账、关停结算又等分红。分红与自动挂接走真实接口，合同、计划与五类最终标记为夹具直插。
+ * 第 1201 条：退回商户的费用冲退成那个月，没冲先不出单；第 1207 条：按单价收的物业费能出没出、出了没挂先不出单（物业费出账走真实接口，收款与退款直插）。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -59,8 +64,12 @@ import org.springframework.transaction.annotation.Transactional;
 class DividendUnbilledContractFeeProdHttpTests {
 
     private static final long RENT = 50_000L;
+    private static final long SALES = 1_000_000L;
+    private static final YearMonth SEPTEMBER = YearMonth.of(2025, 9);
     private static final YearMonth OCTOBER = YearMonth.of(2025, 10);
-    private static final String WAIT_OCTOBER = "本期 2025-10 的合同租金、物业费、停车抵免券成本尚未出账或尚未自动挂接，"
+    private static final YearMonth NOVEMBER = YearMonth.of(2025, 11);
+    private static final YearMonth DECEMBER = YearMonth.of(2025, 12);
+    private static final String WAIT_OCTOBER = "本期 2025-10 的合同租金、物业费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，"
             + "请出账并在「商户费用台账」自动挂接后再出正式单";
 
     @DynamicPropertySource
@@ -95,7 +104,7 @@ class DividendUnbilledContractFeeProdHttpTests {
                 """, contract, bar, project);
         EntityTaxFixture.taxDeclaredForAllMonths(jdbc, bar);
         finance = new WebLoginFixture(mockMvc, jdbc).staff("usr_duf_" + s, "staff", project, null,
-                "finance.dividend.manage", "finance.dividend.view", "finance.merchant_expense.manage");
+                "finance.dividend.manage", "finance.dividend.view", "finance.merchant_expense.manage", "finance.property_fee.manage");
     }
 
     @Test
@@ -175,6 +184,8 @@ class DividendUnbilledContractFeeProdHttpTests {
         jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,"
                 + "currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id) VALUES(?,?,'receivable',?,'parking_credit_cost',?,4000,0,4000,"
                 + "'CNY',DATE '2025-12-15',?,'pending_collection',now(),now(),?,?)", "duf_pcc_" + s, "DUFPCC" + s, bar, "duf_pcc_" + s, OCTOBER.toString(), bar, project);
+        leasedAtRate(2_500L, "100");
+        refund(received("contract_rent", 50_000L), 10_000L, "2025-10-20T04:00:00Z");
         markRangeFinal(jdbc, "bar", bar, OCTOBER.atEndOfMonth(), OCTOBER.atEndOfMonth());
 
         JsonNode preview = compute("preview", OCTOBER.toString());
@@ -204,6 +215,230 @@ class DividendUnbilledContractFeeProdHttpTests {
                 + " ORDER BY period", String.class, contract)).as("出单时以后月份的计划仍在").containsExactly("2025-11", "2025-12");
     }
 
+    /** 11 月租金 10,000 元已收已挂、11 月正式单已批准，12 月 20 日退成 2,000 元：只冲 12 月的租金（净利润 12,000 元、主理人 4,800 元），11 月一字不变。 */
+    @Test
+    void rentRefundedAfterItsMonthIsClosedReducesTheMonthTheRefundSucceeded() throws Exception {
+        dividendPlan("monthly");
+        for (YearMonth month : List.of(NOVEMBER, DECEMBER)) {
+            feePlan(contract, month, "rent", 1_000_000L);
+            sales(month, 2_000_000L);
+            markRangeFinal(jdbc, "bar", bar, month.atDay(1), month.atEndOfMonth());
+        }
+        issue(NOVEMBER);
+        attach(NOVEMBER);
+        JsonNode closed = compute("official", NOVEMBER.toString()).at("/computed/0");
+        assertThat(closed.path("net_profit_cent").asLong()).as(closed.toString()).isEqualTo(1_000_000L);
+        jdbc.update("UPDATE dividend_statements SET status='approved' WHERE id=?", closed.path("id").asText());
+        List<Map<String, Object>> november = expenses(NOVEMBER);
+
+        refund(paid(rentItem(NOVEMBER)), 200_000L, "2025-12-20T04:00:00Z");
+        issue(DECEMBER);
+        attach(NOVEMBER);
+        attach(DECEMBER);
+
+        assertThat(expenses(DECEMBER)).as("12 月租金 10,000 元，冲减 2,000 元").extracting(row -> row.get("expense_type"), row -> row.get("amount_cent"))
+                .containsExactly(tuple("rent_allocation", 1_000_000L), tuple("rent_allocation", -200_000L));
+        assertThat(expenses(NOVEMBER)).isEqualTo(november);
+        JsonNode issued = compute("official", DECEMBER.toString());
+        assertThat(issued.at("/computed/0/net_profit_cent").asLong()).as(issued.toString()).isEqualTo(1_200_000L);
+        assertThat(issued.at("/computed/0/principal_gross_cent").asLong()).isEqualTo(480_000L);
+        assertThat(jdbc.queryForMap("SELECT status, net_profit_cent FROM dividend_statements WHERE id=?", closed.path("id").asText()))
+                .isEqualTo(Map.of("status", "approved", "net_profit_cent", 1_000_000L));
+    }
+
+    /** 9 月租金 500 元在 10 月 20 日退 100 元：办理中不拦；办成没冲先不出 10 月单；自动挂接后 10 月租金扣 500－100＝400 元，主理人比没冲多分 40 元。 */
+    @Test
+    void officialStatementWaitsUntilTheMonthsRefundsAreDeducted() throws Exception {
+        dividendPlan("monthly");
+        feePlan(SEPTEMBER, "rent");
+        feePlan(OCTOBER, "rent");
+        sales(OCTOBER, SALES);
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
+        issueOctober();
+        attach(SEPTEMBER);
+        attachOctober();
+        String refund = refund(paid(rentItem(SEPTEMBER)), 10_000L, null);
+        assertProfit(compute("official", OCTOBER.toString()), 950_000L, 380_000L);
+
+        jdbc.update("UPDATE finance_refunds SET status='success', succeeded_at=TIMESTAMPTZ '2025-10-20 12:00:00+08' WHERE id=?", refund);
+        assertWaitsForOctober("退成没冲");
+
+        attachOctober();
+        assertProfit(compute("official", OCTOBER.toString()), 960_000L, 384_000L);
+    }
+
+    /** 北京时间 11 月 1 日 05:00 办成的还在 10 月 31 日这个营业日里：拦 10 月，不拦 11 月；挂进 10 月。 */
+    @Test
+    void refundSucceededBeforeTheBusinessDayCutoffBelongsToThePreviousMonth() throws Exception {
+        dividendPlan("monthly");
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), NOVEMBER.atEndOfMonth());
+        refund(received("energy_fee", 50_000L), 10_000L, "2025-10-31T21:00:00Z");
+
+        assertWaitsForOctober("11 月 1 日 05:00 退成");
+        assertThat(compute("official", NOVEMBER.toString()).path("computed")).hasSize(1);
+
+        attach(NOVEMBER);
+        assertThat(expenses(NOVEMBER)).isEmpty();
+        attachOctober();
+        assertThat(expenses(OCTOBER)).extracting(row -> row.get("expense_type"), row -> row.get("amount_cent")).containsExactly(tuple("energy", -10_000L));
+        assertThat(compute("official", OCTOBER.toString()).path("computed")).hasSize(1);
+    }
+
+    /**
+     * 每平米 25 元、100 平米，10 月物业费 2,500 元，店里另有 10,000 元净利润：没出账、出了没挂都不出单；挂接后扣 2,500 元，主理人 3,000 元。
+     * 9 月那笔在 10 月退成 200 元，没冲又先不出，冲后物业费按 2,300 元扣。
+     */
+    @Test
+    void officialStatementWaitsUntilThePropertyFeeByRateIsBilledAndAttached() throws Exception {
+        dividendPlan("monthly");
+        leasedAtRate(2_500L, "100");
+        sales(OCTOBER, SALES);
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
+        assertWaitsForOctober("没出账");
+
+        assertThat(billPropertyFee(OCTOBER).at("/0/amount_cent").asLong()).isEqualTo(250_000L);
+        assertWaitsForOctober("出了没挂");
+
+        attachOctober();
+        assertProfit(compute("official", OCTOBER.toString()), 750_000L, 300_000L);
+
+        refund(paid(billPropertyFee(SEPTEMBER).at("/0/ar_ap_item_id").asText()), 20_000L, "2025-10-20T04:00:00Z");
+        assertWaitsForOctober("退成没冲");
+        attachOctober();
+        assertProfit(compute("official", OCTOBER.toString()), 770_000L, 308_000L);
+    }
+
+    /** 出不了账的店不能因为等物业费被卡死，照出单、不扣物业费。 */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(nullValues = "-", value = {
+            "没配单价, -, 100, 2026-06-30", "单价是 0, 0, 100, 2026-06-30", "合同没登记面积, 2500, -, 2026-06-30",
+            "面积登记为 0, 2500, 0, 2026-06-30", "当月不在租, 2500, 100, 2025-09-30"})
+    void shopsThatCannotBeBilledForPropertyFeeAreNotHeldUp(String why, Long rateCent, String area, LocalDate leaseEnd) throws Exception {
+        dividendPlan("monthly");
+        leasedAtRate(rateCent, area);
+        jdbc.update("UPDATE contracts SET expiry_date=? WHERE id=?", leaseEnd, contract);
+        sales(OCTOBER, SALES);
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
+
+        assertProfit(compute("official", OCTOBER.toString()), SALES, 400_000L);
+    }
+
+    /** 合同写死了 10 月物业费 500 元并已挂接：不要求再按单价出一笔。 */
+    @Test
+    void propertyFeeFixedInTheContractIsNotAskedForAgainByRate() throws Exception {
+        dividendPlan("monthly");
+        leasedAtRate(2_500L, "100");
+        feePlan(OCTOBER, "property_fee");
+        sales(OCTOBER, SALES);
+        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
+        issueOctober();
+        attachOctober();
+
+        assertProfit(compute("official", OCTOBER.toString()), 950_000L, 380_000L);
+    }
+
+    /** 半年方案、10 月 10 日关店：只等 10 月的物业费，退租后按 10 天收 806.45 元；租约还没了结也不等 11、12 月。 */
+    @Test
+    void closedBarWaitsOnlyForThePropertyFeeOfItsClosingMonth() throws Exception {
+        dividendPlan("semiannual");
+        leasedAtRate(2_500L, "100");
+        LocalDate closed = OCTOBER.atDay(10);
+        jdbc.update("UPDATE contracts SET effective_date=? WHERE id=?", OCTOBER.atDay(1), contract);
+        jdbc.update("INSERT INTO dividend_closeouts(id,merchant_id,closed_business_date,reason,status,created_by)"
+                + " VALUES(?,?,?,'退租关店','open',?)", "duf_close_" + s, bar, closed, "usr_duf_" + s);
+        markRangeFinal(jdbc, "bar", bar, LocalDate.of(2025, 7, 1), closed);
+        assertThat(compute("official", "2025-H2").at("/skipped/0/reason").asText()).isEqualTo(WAIT_OCTOBER);
+
+        jdbc.update("INSERT INTO contract_changes(id,contract_id,change_type,payload,approval_status) VALUES(?,?,'move_out',"
+                + "jsonb_build_object('moveOutDate',?::text),'approved')", "duf_exit_" + s, contract, closed.toString());
+        assertThat(billPropertyFee(OCTOBER).at("/0/amount_cent").asLong()).isEqualTo(80_645L);
+        attachOctober();
+        JsonNode issued = compute("official", "2025-H2");
+        assertThat(issued.at("/computed/0/net_profit_cent").asLong()).as(issued.toString()).isEqualTo(-80_645L);
+    }
+
+    private void assertWaitsForOctober(String why) throws Exception {
+        JsonNode waiting = compute("official", OCTOBER.toString());
+        assertThat(waiting.path("computed")).as(why + "：" + waiting).isEmpty();
+        assertThat(waiting.at("/skipped/0/reason").asText()).as(why).isEqualTo(WAIT_OCTOBER);
+    }
+
+    private static void assertProfit(JsonNode issued, long netCent, long principalCent) {
+        assertThat(issued.path("computed")).as(issued.toString()).hasSize(1);
+        assertThat(issued.at("/computed/0/net_profit_cent").asLong()).as("净利润").isEqualTo(netCent);
+        assertThat(issued.at("/computed/0/principal_gross_cent").asLong()).as("主理人 40%").isEqualTo(principalCent);
+    }
+
+    /** 综合体物业费单价（空＝没配）与本合同的计租面积（空＝没登记）。 */
+    private void leasedAtRate(Long rateCent, String area) {
+        if (rateCent != null) {
+            jdbc.update("INSERT INTO property_fee_rates(id,project_id,rate_per_square_meter_cent,status,created_at,updated_at)"
+                    + " VALUES(?,?,?,'active',now(),now())", "duf_rate_" + s, project, rateCent);
+        }
+        if (area != null) {
+            jdbc.update("UPDATE contracts SET rent_terms=rent_terms||jsonb_build_object('resolvedAreaSqm',?::numeric) WHERE id=?", area, contract);
+        }
+    }
+
+    private JsonNode billPropertyFee(YearMonth month) throws Exception {
+        return ok(post("/api/v1/finance/property-fee/bills"), Map.of("idempotency_key", "duf-pf-" + (++seq) + "-" + s, "project_id", project,
+                "period", month.toString(), "merchant_ids", List.of(bar)));
+    }
+
+    /** 店里这个月 15 日收的一笔现金账。 */
+    private void sales(YearMonth month, long cent) {
+        String k = month + "_" + s;
+        Timestamp at = Timestamp.from(month.atDay(15).atTime(21, 0).atZone(LocalZone.ID).toInstant());
+        jdbc.update("INSERT INTO spaces(id,project_id,space_name,space_type,status,created_at,updated_at)"
+                + " VALUES(?,?,'分红等费用卡座区','unit','active',now(),now())", "duf_space_" + k, project);
+        jdbc.update("INSERT INTO bar_tables(id,bar_id,merchant_id,space_id,table_code,table_name,table_type,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,'分红等费用桌','card_seat','active',now(),now())", "duf_tbl_" + k, bar, bar, "duf_space_" + k, "T" + month);
+        jdbc.update("INSERT INTO bar_orders(id,bar_id,merchant_id,table_id,order_source,status,total_amount_cent,created_at,updated_at,paid_at)"
+                + " VALUES(?,?,?,?,'staff','completed',?,?,?,?)", "duf_ord_" + k, bar, bar, "duf_tbl_" + k, cent, at, at, at);
+        jdbc.update("INSERT INTO bar_bills(id,bill_no,order_id,bar_id,merchant_id,table_id,subtotal_amount_cent,payable_amount_cent,paid_amount_cent,"
+                + "payment_status,settlement_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'paid','settled',?,?)", "duf_bill_" + k, "DUF" + k,
+                "duf_ord_" + k, bar, bar, "duf_tbl_" + k, cent, cent, cent, at, at);
+        jdbc.update("INSERT INTO bar_bill_settlements(id,bill_id,settle_channel,cashier_staff_id,settlement_amount_cent,merchant_id,settled_at)"
+                + " VALUES(?,?,'cash','usr_duf_cashier',?,?,?)", "duf_bs_" + k, "duf_bill_" + k, cent, bar, at);
+    }
+
+    /** 9 月一笔已收的费用应收，返回收款编号。 */
+    private String received(String sourceType, long cent) {
+        String id = "duf_ar_" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,"
+                + "currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id) VALUES(?,?,'receivable',?,?,?,?,0,?,"
+                + "'CNY',DATE '2025-10-15',?,'pending_collection',now(),now(),?,?)", id, "DUFAR" + seq + s, bar, sourceType, id, cent, cent,
+                SEPTEMBER.toString(), bar, project);
+        return paid(id);
+    }
+
+    private String rentItem(YearMonth month) {
+        return jdbc.queryForObject("SELECT ar_ap_item_id FROM contract_rent_bills WHERE contract_id=? AND period=?", String.class, contract, month.toString());
+    }
+
+    /** 整笔收清，返回收款编号。 */
+    private String paid(String item) {
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent=amount_cent, unpaid_amount_cent=0, status='paid' WHERE id=?", item);
+        jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at)"
+                + " SELECT 'duf_pay_'||?,id,amount_cent,'bank_transfer',TIMESTAMPTZ '2025-10-10 12:00:00+08',now() FROM ar_ap_items WHERE id=?",
+                ++seq + "_" + s, item);
+        return "duf_pay_" + seq + "_" + s;
+    }
+
+    /** 原路退款；没有办成时刻的是办理中。 */
+    private String refund(String payment, long cent, String succeededAt) {
+        String id = "duf_rf_" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO finance_refunds(id,target_id,refund_amount_cent,refund_channel,refund_direction,reason,status,project_id,source_type,"
+                + "requested_by,created_at,updated_at,succeeded_at) VALUES(?,?,?,'bank_transfer','original','多收退回',?,?,'ar_ap_payment','usr_duf_req',"
+                + "now(),now(),?)", id, payment, cent, succeededAt == null ? "processing" : "success", project,
+                succeededAt == null ? null : Timestamp.from(Instant.parse(succeededAt)));
+        return id;
+    }
+
+    private List<Map<String, Object>> expenses(YearMonth month) {
+        return jdbc.queryForList("SELECT * FROM merchant_expense_entries WHERE merchant_id=? AND period=? ORDER BY amount_cent DESC", bar, month.toString());
+    }
+
     private void dividendPlan(String periodType) {
         jdbc.update("INSERT INTO dividend_plans(id,merchant_id,principal_user_id,platform_share_bps,period_type,revenue_domains,"
                 + "include_inventory_cost,status,payout_pay_slot,effective_from,reason,period_min_months,period_max_months,principal_type,"
@@ -216,17 +451,30 @@ class DividendUnbilledContractFeeProdHttpTests {
     }
 
     private void feePlan(String contractId, YearMonth month, String feeType) {
+        feePlan(contractId, month, feeType, RENT);
+    }
+
+    private void feePlan(String contractId, YearMonth month, String feeType, long cent) {
         jdbc.update("INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,fee_type,amount_cent,created_at,planned_at)"
                 + " VALUES(?,?,?,?,?,?,?,now(),now())", "duf_" + feeType + "_" + month + "_" + contractId.substring(4), contractId, bar, project, month.toString(),
-                feeType, RENT);
+                feeType, cent);
     }
 
     private void issueOctober() {
-        feePlans.issueDue(LocalDate.of(2025, 11, 3).atTime(18, 0).atZone(LocalZone.ID).toInstant());
+        issue(OCTOBER);
+    }
+
+    /** 次月 3 日出这个月的合同费用。 */
+    private void issue(YearMonth month) {
+        feePlans.issueDue(month.plusMonths(1).atDay(3).atTime(18, 0).atZone(LocalZone.ID).toInstant());
     }
 
     private void attachOctober() throws Exception {
-        ok(post("/api/v1/finance/merchant-expenses/sync-auto"), Map.of("idempotency_key", "duf-sync-" + (++seq) + "-" + s, "period", OCTOBER.toString()));
+        attach(OCTOBER);
+    }
+
+    private void attach(YearMonth month) throws Exception {
+        ok(post("/api/v1/finance/merchant-expenses/sync-auto"), Map.of("idempotency_key", "duf-sync-" + (++seq) + "-" + s, "period", month.toString()));
     }
 
     private JsonNode compute(String kind, String label) throws Exception {

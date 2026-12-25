@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -130,6 +130,7 @@ public class EntityProfitService {
         // 第十八批 FY 段 511-R3：本公司全部第三方支付收款的通路费（BSM:749）。
         for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
             cost.merge("channel_fee", incomes.routeFeeCent(entityId, m), Math::addExact);
+            cost.merge("card_bonus", incomes.cardBonusCent(entityId, m), Math::addExact);
             // 1113-R4：门票以外收款的手续费追溯差额记执行当月，与票款的追溯行并成一项。
             EntityIncomeService.RouteFeeRetro retro = incomes.routeFeeRetro(entityId, m);
             cost.merge("channel_fee_retro", retro.cent(), Math::addExact);

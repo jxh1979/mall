@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.settlement.ConfigVersionAt;
@@ -82,17 +82,31 @@ public final class ArApRouteFeeSources {
     }
 
     /**
+     * 往来行（外层别名 i）沿红冲链最初那行的编号 id 与归属时刻 owned_at（1202-R2，PGM:498）：挂账那一刻与计费月月末取早——11 月的租金换公司后才挂账，也归原公司；
+     * 重述行的账期是调整当月，不能用。计费月先看付款排期（门票综合服务费应收的账期写的是付账日所在月），再看账期，都没有就是挂账那一刻。
+     */
+    public static final String ROOT = """
+              CROSS JOIN LATERAL (
+                   WITH RECURSIVE up (id, origin_item_id, created_at, accounting_period) AS (
+                       SELECT i.id, i.origin_item_id, i.created_at, i.accounting_period
+                       UNION ALL SELECT a.id, a.origin_item_id, a.created_at, a.accounting_period FROM ar_ap_items a JOIN up ON a.id = up.origin_item_id)
+                   SELECT up.id, LEAST(up.created_at, (COALESCE(ps.billing_period_start, CASE WHEN up.accounting_period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+                          THEN to_date(up.accounting_period, 'YYYY-MM') END) + interval '1 month') AT TIME ZONE 'Asia/Shanghai' - interval '1 second') owned_at
+                     FROM up LEFT JOIN internal_payable_schedules ps ON ps.ar_ap_item_id = up.id WHERE up.origin_item_id IS NULL) root
+            """;
+
+    /**
      * 每行一笔收款（sign 1）或它的一次原路退款（sign −1）。手续费＝sign×（high_cent 的手续费−low_cent 的手续费），费率取 paid_at 那一刻、按 counted_at 归月；
      * 退款的 low_cent 是之前已退合计，几次退完正好冲完原来那笔。不挑收付方式：押金抵扣、分红抵扣、现金没有费率，关联不到就不出行。
      *
-     * <p>bar_id 不为空＝该酒吧收。为空＝公司收：entity_id 有值即那家；否则按 stream（收入流）在 project_id 的收入归属；两个都空归该项目的城市项目公司。</p>
+     * <p>bar_id 不为空＝该酒吧收。为空＝公司收：entity_id 有值即那家；否则按 stream（收入流）在 project_id、owned_at 那一刻的收入归属；两个都空归该项目的城市项目公司。</p>
      *
      * <p>第 1113 条：receipt_id、receipt_cent 是原收款的编号与全额，它的退款行带同一对值；doc 是单据名（中文或往来来源码）。</p>
      */
     public static final String ROWS = """
             SELECT got.merchant_id bar_id, o.entity_id, o.stream, COALESCE(i.project_id, shop.project_id) project_id,
                    c.channel, c.paid_at, c.counted_at, c.sign, c.low_cent, c.high_cent,
-                   c.receipt_id, c.receipt_cent, COALESCE(i.display_label, i.source_type) doc, i.item_no doc_no
+                   c.receipt_id, c.receipt_cent, COALESCE(i.display_label, i.source_type) doc, i.item_no doc_no, root.owned_at
               FROM (SELECT ar_ap_item_id, payment_method channel, payment_time paid_at, payment_time counted_at, 1 sign,
                            0::bigint low_cent, amount_cent high_cent, id receipt_id, amount_cent receipt_cent
                       FROM ar_ap_payments
@@ -107,11 +121,7 @@ public final class ArApRouteFeeSources {
               JOIN ar_ap_items i ON i.id = c.ar_ap_item_id
               LEFT JOIN merchants shop ON shop.id = i.merchant_id
               -- 调整后的重述行不写来源记录与追溯台账，沿红冲链回到最初那行判。
-              CROSS JOIN LATERAL (
-                   WITH RECURSIVE up (id, origin_item_id) AS (
-                       SELECT i.id, i.origin_item_id
-                       UNION ALL SELECT a.id, a.origin_item_id FROM ar_ap_items a JOIN up ON a.id = up.origin_item_id)
-                   SELECT id FROM up WHERE origin_item_id IS NULL) root
+            """ + ROOT + """
               -- 离职员工还款认当时那张工资单（或店内服务收入分配行）的发薪公司与所在店。
               LEFT JOIN LATERAL (
                    SELECT payer_company_id, merchant_id FROM staff_payroll_statements

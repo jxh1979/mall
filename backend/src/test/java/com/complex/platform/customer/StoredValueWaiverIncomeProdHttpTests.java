@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -120,6 +120,48 @@ class StoredValueWaiverIncomeProdHttpTests {
             soft.assertThat(waived.path("profit_cent").asLong()).isEqualTo(119_300L);
         });
         assertThat(profit(viewer, month.minusMonths(1)).path("profit_cent").asLong()).as("只算在放弃那个月").isZero();
+    }
+
+    /**
+     * 1200-R1（ENUM:86「充值赠送金额与赠送权益的成本一律由长沙项目公司承担」「固定先回冲该笔消费中已扣且尚未回冲的赠送金」）：三位客人各充 1000 元送 100 元，本月花 1100、900、
+     * 1050 元，用掉的赠送金 100、0、50 元算公司成本；6 月花 1100 元的那笔本月退 300 元，先退回的赠送金 100 元冲本月。商户卡的赠送金归发卡商户，不算。
+     */
+    @Test
+    void usedBonusOfTheGeneralCardIsTheCompanysCost() throws Exception {
+        long[] spends = {110_000L, 90_000L, 105_000L};
+        YearMonth month = null;
+        for (int i = 0; i < spends.length; i++) {
+            String customer = customer("b" + i, i + 1);
+            batch(card("b" + i, customer, project, null, 100_000L, 10_000L), customer, 100_000L, "wechat", 0);
+            month = YearMonth.from(businessDays.businessDate(businessDays.soleProject(), null,
+                    storedValue.consumeInternal(customer, project, null, spends[i], "到店消费", "swi-bonus-" + i + "-" + s).createdAt()));
+        }
+        YearMonth june = YearMonth.of(2026, 6);
+        String past = customer("p", 4);
+        String spent = spentInJune(card("p", past, project, null, 0L, 0L), past, 100_000L, 10_000L);
+        spentInJune(card("m", past, null, "swi_mch_" + s, 20_000L, 0L), past, 5_000L, 2_000L);
+        storedValue.refundConsumption(spent, 30_000L, "退菜", "swi-bonus-back-" + s);
+        for (YearMonth m : new YearMonth[] {june, month}) {
+            jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, ?, ?, 'confirmed')",
+                    "sb_swi_" + m + "_" + s, project, m.atDay(1), m.atEndOfMonth());
+        }
+
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_swi_" + s, "staff", project, null, "finance.entity_tax.view");
+        JsonNode before = profit(viewer, june);
+        JsonNode after = profit(viewer, month);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(amount(before.path("cost_items"), "cost_type", "card_bonus")).as("6 月用掉 100 元").isEqualTo(10_000L);
+            soft.assertThat(before.path("profit_cent").asLong()).isEqualTo(-10_000L);
+            soft.assertThat(amount(after.path("cost_items"), "cost_type", "card_bonus")).as("本月 100＋0＋50−退回 100 元").isEqualTo(5_000L);
+        });
+    }
+
+    /** 2026-06-15 的一笔消费（流水时刻不能改，直插），返回流水编号。 */
+    private String spentInJune(String card, String customer, long principal, long bonus) {
+        String id = "svtxn_" + card;
+        customers.saveStoredValueTransaction(new CustomerStoredValueTransactionRecord(id, card, customer, "consume", -principal - bonus, 0L, null, "到店消费", id,
+                Instant.parse("2026-06-15T06:00:00Z"), null, -principal, -bonus));
+        return id;
     }
 
     private String customer(String tag, int n) {

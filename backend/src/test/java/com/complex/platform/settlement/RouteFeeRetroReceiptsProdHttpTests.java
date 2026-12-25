@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -368,7 +368,7 @@ class RouteFeeRetroReceiptsProdHttpTests {
 
     /**
      * 1113-R4（BSM:749；规矩 5；追-61）：租金 50000 元、停车 20 元由城市项目公司收，执行后 8 月渠道费仍 300.12 元、11 月多一项「渠道费追溯调整」−110.04 元、说明
-     * 「所属 2026 年 8 月」，11 月利润多 110.04 元；同月另有票款追溯行的金额相加、两处原月都写；场地租金改归另一家公司，原手续费与差额一起跟走、两家合计不变。
+     * 「所属 2026 年 8 月」，11 月利润多 110.04 元；同月另有票款追溯行的金额相加、两处原月都写。1202-R2（PGM:498）：场地租金 10 月换了公司，8 月那笔的手续费与差额仍在原公司。
      */
     @Test
     void companyBooksTheRetroDifferenceInTheExecutionMonth() throws Exception {
@@ -396,11 +396,14 @@ class RouteFeeRetroReceiptsProdHttpTests {
         assertThat(costNote(both, "channel_fee_retro")).isEqualTo("所属 2026 年 8 月、2026 年 9 月");
         jdbc.update("DELETE FROM settlement_bill_retro_lines WHERE id = ?", "rfr_rl_" + s);
 
-        String other = company("3", "management_company");
-        jdbc.update("UPDATE revenue_stream_attribution SET management_entity_id = ? WHERE project_id = ? AND revenue_stream = 'venue_rent'", other, project);
-        assertThat(cost(profit(city, NOV), "channel_fee_retro")).as("只剩停车").isEqualTo(-4);
-        assertThat(cost(profit(other, NOV), "channel_fee_retro")).as("差额跟着原手续费走").isEqualTo(-11_000);
-        assertThat(cost(profit(other, AUG), "channel_fee")).isEqualTo(30_000);
+        jdbc.update("UPDATE ar_ap_items SET created_at = ? WHERE project_id = ? AND source_type = 'contract_rent'", at("2026-08-05T15:00"), project);
+        jdbc.update("UPDATE revenue_stream_attribution SET status = 'inactive', updated_at = ? WHERE project_id = ? AND revenue_stream = 'venue_rent'",
+                at("2026-10-01T12:00"), project);
+        String other = company("3", "management_company", "venue_rent");
+        jdbc.update("UPDATE revenue_stream_attribution SET activated_at = ? WHERE management_entity_id = ?", at("2026-10-01T12:00"), other);
+        assertThat(cost(profit(city, NOV), "channel_fee_retro")).as("差额仍在原公司").isEqualTo(-11_004);
+        assertThat(cost(profit(city, AUG), "channel_fee")).as("原手续费仍在原公司").isEqualTo(30_012);
+        assertThat(cost(profit(other, NOV), "channel_fee_retro")).isZero();
     }
 
     /**
@@ -785,14 +788,14 @@ class RouteFeeRetroReceiptsProdHttpTests {
         return "rfr_dop_" + n;
     }
 
-    /** 一家公司及它在本综合体的收入归属。 */
+    /** 一家公司及它在本综合体的收入归属，2020 年起在用（插成此刻启用的话，过去的收款会取到一直在用的出厂默认）。 */
     private String company(String tag, String role, String... streams) {
         String id = "rfr_co_" + tag + "_" + s;
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at) VALUES (?, ?, ?, 'active', now(), now())",
                 id, "通路费公司" + s + tag, role);
         for (String stream : streams) {
             jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
-                    + " updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', now())", "rfr_rsa_" + tag + "_" + s, project, stream, id);
+                    + " updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', DATE '2020-01-01')", "rfr_rsa_" + tag + "_" + s, project, stream, id);
         }
         return id;
     }

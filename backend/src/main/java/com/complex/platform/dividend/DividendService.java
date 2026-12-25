@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -718,13 +718,13 @@ public class DividendService {
                         + " 尚无已生效的税费申报登记，请先登记并审批通过后再出正式单"));
                 continue;
             }
-            // 第 800、1112 条：本期合同租金、物业费、停车抵免券成本没出账或没挂进费用台账就出正式单会漏扣。已登记关店的只看到关店日所在月——以后月份的计划要等退租终审才作废，而终审先等本单。
+            // 第 800、1112、1201、1207 条：本期合同租金、物业费、停车抵免券成本没出账或没挂进费用台账就出正式单会漏扣，退回的费用没冲进去会多扣。已登记关店的只看到关店日所在月——以后月份的计划要等退租终审才作废，而终审先等本单。
             String feesUpTo = java.time.YearMonth.from(planDate(period, closedDay)).toString();
             List<String> unattached = "official".equals(kind) ? repository.listMonthsWithUnattachedContractFees(plan.merchantId(),
                     period.months().stream().filter(month -> month.compareTo(feesUpTo) <= 0).toList()) : List.of();
             if (!unattached.isEmpty()) {
                 skipped.add(new DividendComputeSkipRecord(plan.merchantId(), "本期 " + String.join("、", unattached)
-                        + " 的合同租金、物业费、停车抵免券成本尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单"));
+                        + " 的合同租金、物业费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单"));
                 continue;
             }
             // 511-R5（BSM:749「计算净利润与分红时扣除」）：正式单一批准该月就关账，漏挂的手续费补不回来。

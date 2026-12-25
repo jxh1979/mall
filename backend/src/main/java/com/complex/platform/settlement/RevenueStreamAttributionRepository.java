@@ -1,6 +1,8 @@
 package com.complex.platform.settlement;
 
+import com.complex.platform.common.LocalZone;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -117,6 +119,36 @@ public class RevenueStreamAttributionRepository {
             log.warn("收入归属未配置(阻断开关关闭·按现状返空不阻断):revenue_stream={} scope={}", revenueStream, scope);
         }
         return hit;
+    }
+
+    /**
+     * 1202-R1（PGM:498「所有调整一律只对生效时间之后的业务有效，不追溯改变历史」；BSM:521）：某一刻这类收入归谁的子查询，一行 beneficiary_kind、management_entity_id；
+     * 参数是外层列或绑定变量。本综合体的先于平台默认；那一刻还没有任何归属的取现行。
+     */
+    public static String attributionAt(String project, String stream, String at) {
+        String inForce = "(" + ConfigVersionAt.inForce(at) + ")";
+        return "SELECT beneficiary_kind, management_entity_id FROM revenue_stream_attribution WHERE is_draft = FALSE AND revenue_stream = " + stream
+                + " AND (project_id = " + project + " OR project_id IS NULL) AND (status = 'active' OR " + inForce + ")"
+                + " ORDER BY " + inForce + " DESC, (project_id IS NOT NULL) DESC, activated_at DESC NULLS LAST LIMIT 1";
+    }
+
+    /** 按月收的钱看计费月最后一刻归谁：次月 1 日北京时间零点前一秒。 */
+    public static Instant monthEnd(LocalDate firstDay) {
+        return firstDay.plusMonths(1).atStartOfDay(LocalZone.ID).toInstant().minusSeconds(1);
+    }
+
+    /** 某一刻的收款方；没配过的同 {@link #resolveAttribution(String, String)}。 */
+    public Attribution resolveAttribution(String projectId, String revenueStream, Instant at) {
+        Attribution hit = jdbcTemplate.query(attributionAt(":project_id", ":revenue_stream", ":at"),
+                new MapSqlParameterSource().addValue("project_id", projectId).addValue("revenue_stream", revenueStream)
+                        .addValue("at", java.sql.Timestamp.from(at)),
+                rs -> rs.next() ? new Attribution(rs.getString("beneficiary_kind"), rs.getString("management_entity_id")) : null);
+        return hit != null ? hit : resolveAttribution(projectId, revenueStream);
+    }
+
+    public String resolveManagementEntity(String projectId, String revenueStream, Instant at) {
+        Attribution hit = resolveAttribution(projectId, revenueStream, at);
+        return hit == null ? null : hit.managementEntityId();
     }
 
     /**

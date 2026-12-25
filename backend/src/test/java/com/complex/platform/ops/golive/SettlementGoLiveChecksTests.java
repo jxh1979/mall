@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -203,7 +203,7 @@ class SettlementGoLiveChecksTests {
 
         assertThat(missing("tax_and_invoice")).containsExactly(NO_RENT_OWNER, NO_SUPPLY_OWNER, "「长沙项目公司」还没有这些税率：平台通票 / 门票综合服务费（增值税、文化事业建设费、附加税）、"
                         + "通票可分配池分账（增值税、文化事业建设费、附加税）、非散台服务费（增值税、文化事业建设费、附加税）、"
-                        + "订台低消 / 二次消费 / 额外酒水（增值税、文化事业建设费、附加税）、停车费（增值税、文化事业建设费、附加税）、"
+                        + "订台低消 / 二次消费 / 额外酒水（增值税、文化事业建设费、附加税）、停车费（增值税、文化事业建设费、附加税）、物业费（增值税、文化事业建设费、附加税）、"
                         + "放弃的储值卡余额（增值税、文化事业建设费、附加税）、人员报酬拨付（增值税、文化事业建设费、附加税）、全部收入（企业所得税）",
                 "内部价券结算还没有已生效的开票规则", "游乐域内结算还没有已生效的开票规则");
 

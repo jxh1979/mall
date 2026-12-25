@@ -353,7 +353,7 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
           disabled={busyAction === "merchant_expense_auto_synced"}
           onClick={runSync}
         >自动挂接能耗/物业/租金</PermissionButton>
-        <span className="admin-muted-action">自动挂接把所选月份已出账的能耗费应收、物业费账单与合同计费物业费（双路径均自动归集）、租金（合同租金与营业额抽成，2026-07-18 拍板计入分红基数）、工资单月结人工成本（本店员工工资单及派驻、营销人员提成拨付）、酒吧收款通路费（退款同步冲回）与停车抵免券月结成本汇入台账，重跑不重复计入；上游账单事后被更正的，挂接结果会附金额漂移提示。</span>
+        <span className="admin-muted-action">自动挂接把所选月份已出账的能耗费应收、物业费账单与合同计费物业费（双路径均自动归集）、租金（合同租金与营业额抽成，2026-07-18 拍板计入分红基数）、工资单月结人工成本（本店员工工资单及派驻、营销人员提成拨付）、酒吧收款通路费（退款同步冲回）与停车抵免券月结成本汇入台账，其中能耗费、物业费、租金和停车抵免券成本当月退成的退款各记一行负数，重跑不重复计入；上游账单事后被更正的，挂接结果会附金额漂移提示。</span>
       </div>
 
       {/* ── 金额漂移提示（自动挂接响应附带；上游改账后台账不自动追改）──────── */}

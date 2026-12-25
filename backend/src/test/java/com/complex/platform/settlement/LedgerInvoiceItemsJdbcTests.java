@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -325,6 +325,39 @@ class LedgerInvoiceItemsJdbcTests {
                 .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'general_card_consume')].buyer_name",
                         contains("通用卡城市项目公司" + s, "通用卡城市项目公司" + s, "通用卡城市项目公司" + s, "通用卡城市项目公司" + s)))
                 .andExpect(jsonPath("$.data.items[?(@.subject_entity_id == '" + other + "')]").isEmpty());
+    }
+
+    /** 1202-R2（PGM:498「不追溯改变历史」）：6 月 5 日换了收款公司，补开的 5 月门票综合服务费与要货货款仍由原公司开，6 月的由新公司开。 */
+    @Test
+    void invoicesOfOldMonthsAreIssuedByTheCompanyOfThatMonth() throws Exception {
+        String former = entity("be_lgi_old_" + s, "原收款公司" + s, "management_company");
+        String current = entity("be_lgi_new_" + s, "新收款公司" + s, "management_company");
+        for (String stream : List.of("ticket_service_fee", "supply_goods")) {
+            jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
+                    + " activated_at, updated_at) VALUES (?, ?, ?, ?, 'entity', 'inactive', 'tester', DATE '2025-01-01', TIMESTAMPTZ '2026-06-05 12:00:00+08'),"
+                    + " (?, ?, ?, ?, 'entity', 'active', 'tester', TIMESTAMPTZ '2026-06-05 12:00:00+08', TIMESTAMPTZ '2026-06-05 12:00:00+08')",
+                    "rsa_lgi_o_" + stream + s, project, stream, former, "rsa_lgi_n_" + stream + s, project, stream, current);
+        }
+        String may = "sbfm_lgi_may_" + s;
+        String mayFee = item("receivable", bar, "single_bar_service_fee", may, 300, PAY_DAY, "2026-06", bar, null, false);
+        jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month, ar_ap_item_id) VALUES (?, ?, ?, ?, ?)",
+                may, project, bar, JUNE.minusMonths(1), mayFee);
+        ticket(may, "may", 300, null);
+        pay(mayFee, 300);
+        String june = "sbfm_lgi_june_" + s;
+        pay(serviceFeeMonth(june, 200), 200);
+        ticket(june, "june", 200, null);
+        String supplier = "se_lgi_" + s;
+        jdbc.update("INSERT INTO supply_entities (id, name, entity_type, level, status) VALUES (?, ?, 'liquor', 'platform', 'active')",
+                supplier, "中央酒水供货" + s);
+        String store = merchant("m_lgi_store_" + s, "要货门店" + s, entity("be_lgi_store_" + s, "要货门店经营公司" + s, "management_company"));
+        item("payable", supplier, "inventory_transfer", 10_000, LocalDate.of(2026, 5, 20), null, store, null);
+        item("payable", supplier, "inventory_transfer", 5_000, LocalDate.of(2026, 6, 20), null, store, null);
+
+        assertThat(generate()).isEqualTo(4);
+
+        assertThat(jdbc.queryForList("SELECT amount_cent || ':' || subject_entity_id FROM settlement_invoice_items WHERE project_id = ?", String.class, project))
+                .containsExactlyInAnyOrder("300:" + former, "10000:" + former, "200:" + current, "5000:" + current);
     }
 
     // ------------------------------------------------------------------

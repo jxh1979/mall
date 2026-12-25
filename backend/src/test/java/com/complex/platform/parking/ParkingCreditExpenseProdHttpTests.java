@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -102,7 +102,7 @@ class ParkingCreditExpenseProdHttpTests extends ParkingVoucherProdHttpSupport {
     void officialStatementWaitsForUsedGiftsToBePostedAndAttached() throws Exception {
         park(2, gift(20));
         job.run(Instant.now());
-        String waiting = "本期 2026-10 的合同租金、物业费、停车抵免券成本尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单";
+        String waiting = "本期 2026-10 的合同租金、物业费、停车抵免券成本、退回的费用尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单";
         JsonNode unpriced = compute();
         assertThat(unpriced.at("/skipped/0/reason").asText()).as("缺内部价没入账：" + unpriced).isEqualTo(waiting);
 
@@ -113,6 +113,35 @@ class ParkingCreditExpenseProdHttpTests extends ParkingVoucherProdHttpSupport {
 
         sync();
         assertThat(compute().at("/computed/0/net_profit_cent").asLong()).isEqualTo(SALES - 2_000);
+    }
+
+    /**
+     * 1201-R3（BSM:1761「跨月退款和调整在当期生成冲正」）：10 月停车抵免 40 元 11 月收到、随后退成 10 元，城市项目公司 10 月停车收入仍 40 元、11 月冲 10 元；
+     * 酒吧那边 11 月费用同减 10 元（1201-R1），两家合起来利润不变。
+     */
+    @Test
+    void refundedGiftParkingCostReversesTheProjectCompanysParkingIncome() throws Exception {
+        f.hourPrice(company, 1_000);
+        park(2, gift(19));
+        park(2, gift(20));
+        assertThat(job.run(Instant.now())).isPositive();
+        String payment = "pay_pce_" + f.suffix;
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at) SELECT ?, id, amount_cent,"
+                + " 'bank_transfer', TIMESTAMPTZ '2026-11-10 14:00:00+08', now() FROM ar_ap_items WHERE project_id = ? AND source_type = 'parking_credit_cost'",
+                payment, f.project);
+        jdbc.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, refund_channel, refund_direction, reason, status, project_id, source_type,"
+                + " requested_by, created_at, updated_at, succeeded_at) VALUES (?, ?, 1000, 'bank_transfer', 'original', '原路退回', 'success', ?, 'ar_ap_payment',"
+                + " 'usr_pce_req', now(), now(), TIMESTAMPTZ '2026-11-20 14:00:00+08')", "rf_pce_" + f.suffix, payment, f.project);
+        YearMonth november = OCT.plusMonths(1);
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, ?, ?, 'confirmed')",
+                "sb_pce_nov_" + f.suffix, f.project, november.atDay(1), november.atEndOfMonth());
+
+        markRangeFinal(jdbc, "bar", bar[0], november.atDay(1), november.atEndOfMonth());
+        send(post("/api/v1/finance/merchant-expenses/sync-auto"), Map.of("period", november.toString()));
+
+        assertThat(profit(company).path("revenue_cent").asLong()).as("原月不动").isEqualTo(4_000);
+        assertThat(profit(company, november).path("revenue_cent").asLong()).as("退成那个月冲减").isEqualTo(-1_000);
+        assertThat(profit(company, november).path("profit_cent").asLong() + profit(bar[1], november).path("profit_cent").asLong()).as("两家合计").isZero();
     }
 
     /** 10 月 day 日开台赠的一张券，24 小时内入场可抵。 */
@@ -149,8 +178,12 @@ class ParkingCreditExpenseProdHttpTests extends ParkingVoucherProdHttpSupport {
     }
 
     private JsonNode profit(String entity) throws Exception {
-        return send(get("/api/v1/finance/entity-taxes/profits").param("business_entity_id", entity).param("start_month", OCT.toString())
-                .param("end_month", OCT.toString()), Map.of());
+        return profit(entity, OCT);
+    }
+
+    private JsonNode profit(String entity, YearMonth month) throws Exception {
+        return send(get("/api/v1/finance/entity-taxes/profits").param("business_entity_id", entity).param("start_month", month.toString())
+                .param("end_month", month.toString()), Map.of());
     }
 
     private JsonNode send(MockHttpServletRequestBuilder request, Map<String, Object> body) throws Exception {

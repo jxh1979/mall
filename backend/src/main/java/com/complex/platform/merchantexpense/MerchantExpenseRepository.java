@@ -8,6 +8,16 @@ import java.util.Optional;
 /** 商户费用归集台账存取（append-only：只 INSERT，不 UPDATE/DELETE）。 */
 public interface MerchantExpenseRepository {
 
+    /**
+     * 第 1201 条（BSM:1761「跨月退款和调整在当期生成冲正」）：[:from, :to) 退成的退款 r，经收款 p 找到原应收 i，只取自动挂过台账的几种费用。
+     * 自动挂接与正式分红单的拦单共用；月窗两边都按综合体营业日。
+     */
+    String FEE_REFUNDS = """
+             FROM finance_refunds r JOIN ar_ap_payments p ON p.id = r.target_id JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
+            WHERE r.source_type = 'ar_ap_payment' AND r.status = 'success' AND r.succeeded_at >= :from AND r.succeeded_at < :to
+              AND i.direction = 'receivable' AND i.merchant_id IS NOT NULL
+              AND i.source_type IN ('energy_fee', 'property_fee', 'contract_property_fee', 'contract_rent', 'turnover_rent', 'parking_credit_cost')""";
+
     /** 分页查询（筛选参数均可空；null=不过滤）。merchantIds 不为 null 时只取这些商户（空集合取不到，第十八批 DF 段 459-R3）。 */
     PageResponse<MerchantExpenseEntryRecord> listEntries(
             String merchantId, String period, String expenseType, String source, int page, int pageSize,
@@ -34,6 +44,8 @@ public interface MerchantExpenseRepository {
 
     /** 该月份处于关账（approved/paid 正式单覆盖）状态的商户 id 列表（自动挂接的跳过清单来源）。 */
     List<String> listLockedMerchants(String period);
+
+    // 第 1201 条：以下五项（能耗、两路物业费、租金、停车抵免券成本）都连同当月退成的退款一起挂，每笔退款一行负数，计入各自的行数。
 
     /** 能耗费自动挂接：ar_ap_items(source_type='energy_fee', 应收) 按期汇入；返回新计入行数。 */
     int attachEnergyFees(String period, String operatorUserId, Instant now);

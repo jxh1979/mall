@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -46,7 +46,7 @@ public final class PropertyFeeProration {
     public record Shop(String merchantId, String merchantName, List<FeeSegment> billedSegments, boolean hasContract, List<Lease> leases) {
 
         /** 出不了账的原因，能出的为空。每月只有一张账单，几份合同里有一份没登记面积就整家不出。 */
-        String problem() {
+        public String problem() {
             if (leases.isEmpty()) return hasContract ? "当月不在租" : "没有生效合同";
             if (leases.stream().anyMatch(lease -> lease.areaSquareMeter() == null)) return "合同没登记计租面积";
             return leases.stream().allMatch(lease -> lease.areaSquareMeter().signum() == 0) ? "面积登记为 0，不收物业费" : null;

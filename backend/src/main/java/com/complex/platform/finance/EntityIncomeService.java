@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -107,8 +107,10 @@ public class EntityIncomeService {
      * 第 1113 条：各列同 {@link ArApRouteFeeSources#ROWS}，当月手续费、追溯列单与追溯差额共用。
      */
     private static final String RECEIPTS =
-            "SELECT entity_id, stream, project_id, channel, paid_at, counted_at, sign, low_cent, high_cent, receipt_id, receipt_cent, doc, doc_no FROM ("
-            + ArApRouteFeeSources.ROWS + ") a WHERE a.bar_id IS NULL"
+            "SELECT COALESCE(a.entity_id, own.management_entity_id) entity_id, a.stream, a.project_id, a.channel, a.paid_at, a.counted_at, a.sign, a.low_cent,"
+            + " a.high_cent, a.receipt_id, a.receipt_cent, a.doc, a.doc_no FROM (" + ArApRouteFeeSources.ROWS + ") a LEFT JOIN LATERAL ("
+            + RevenueStreamAttributionRepository.attributionAt("a.project_id", "a.stream", "a.owned_at")
+            + ") own ON a.entity_id IS NULL AND a.stream IS NOT NULL WHERE a.bar_id IS NULL"
             + " UNION ALL SELECT p.receiver_entity_id, NULL, p.project_id, n.channel, p.paid_at, p.paid_at, 1, 0, p.amount_cent,"
             + " p.id, p.amount_cent, 'parking_fee', p.id"
             + " FROM parking_payments p JOIN finance_payment_intents n ON n.id = p.payment_intent_id WHERE p.status = 'paid'"
@@ -142,6 +144,9 @@ public class EntityIncomeService {
     private static final String AR_AP_MONEY = "(SELECT ar_ap_item_id, amount_cent, payment_time AS counted_at FROM ar_ap_payments"
             + " UNION ALL SELECT p.ar_ap_item_id, -r.refund_amount_cent, r.succeeded_at FROM finance_refunds r JOIN ar_ap_payments p ON p.id = r.target_id"
             + " WHERE r.source_type = 'ar_ap_payment' AND r.status = 'success')";
+    /** 1202-R2：应收应付 i 归属时刻的收款公司 own，参数是收入流。 */
+    private static final String OWN = ArApRouteFeeSources.ROOT + " JOIN LATERAL ("
+            + RevenueStreamAttributionRepository.attributionAt("i.project_id", "'%s'", "root.owned_at") + ") own ON own.management_entity_id = ?";
     /** 第 1118 条（BSM:863「放弃的储值卡余额归发卡主体（通用卡归长沙项目公司……）」）：客人注销时放弃余额的通用卡及放弃的本金。退卡等也会关卡并留着批次余额，只认放弃流水。 */
     private static final String WAIVED_CARDS = "(SELECT a.id, a.project_id, -t.principal_cent AS principal_cent FROM customer_stored_value_accounts a"
             + " JOIN customer_stored_value_transactions t ON t.idempotency_key = 'svwaive_' || a.id"
@@ -472,10 +477,10 @@ public class EntityIncomeService {
                 rs -> {
                     items.add(new IncomeItem(rs.getString("income_type"), rs.getLong("amount_cent"), "到期未核销票款（扣通路费与销售渠道费）"));
                 }, entityId, from, to);
-        // c）单一酒吧门票综合服务费：按售出月单独计收（FS-013），按该项目 ticket_service_fee 收入归属定主体。
+        // c）单一酒吧门票综合服务费：按售出月单独计收（FS-013），按该项目 ticket_service_fee 在计费月月末的收入归属定主体。
         long singleBar = 0L;
         for (var total : singleBarFees.monthTotals(first)) {
-            if (entityId.equals(attribution.resolveManagementEntity(total.projectId(), "ticket_service_fee"))) {
+            if (entityId.equals(attribution.resolveManagementEntity(total.projectId(), "ticket_service_fee", RevenueStreamAttributionRepository.monthEnd(first)))) {
                 singleBar = Math.addExact(singleBar, total.amountCent());
             }
         }
@@ -484,7 +489,8 @@ public class EntityIncomeService {
         //   跨月退票的原锁定费部分计退票当月，写「单一酒吧门票综合服务费退票调整（所属…）」；第 513 条（JDU-19）：渠道晚到的单落进已过账月份的部分计收到那个月，
         //   写「单一酒吧门票综合服务费渠道晚到补收（所属…）」。
         for (var retro : singleBarFees.monthRetros(first)) {
-            if (entityId.equals(attribution.resolveManagementEntity(retro.projectId(), "ticket_service_fee"))) {
+            if (entityId.equals(attribution.resolveManagementEntity(retro.projectId(), "ticket_service_fee",
+                    RevenueStreamAttributionRepository.monthEnd(retro.billingMonth())))) {
                 items.add(IncomeItem.noted("ticket", retro.amountCent(), "单一酒吧门票综合服务费"
                         + ("refund".equals(retro.kind()) ? "退票调整" : "late".equals(retro.kind()) ? "渠道晚到补收"
                         : "reversal".equals(retro.kind()) ? "追溯冲回" : "追溯调整") + "（所属 "
@@ -496,13 +502,12 @@ public class EntityIncomeService {
         items.add(new IncomeItem("show", jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM ar_ap_items WHERE direction = 'payable'"
                 + " AND source_type = 'media_performance_settlement' AND counterparty_id = ? AND due_date BETWEEN ? AND ?",
                 Long.class, entityId, first, last), "传媒演出结算"));
-        // e）场地租金：合同租金与营业额抽成租金的当月收款减当月退成的退款、营业额抽成冲正的当月付款，按该项目 venue_rent 收入归属定主体（未配置的不计）。
-        items.add(new IncomeItem("rent", owned(project -> entityId.equals(attribution.resolveManagementEntity(project, "venue_rent")),
-                "SELECT i.project_id, SUM(CASE WHEN i.direction = 'receivable' THEN p.amount_cent ELSE -p.amount_cent END) AS amount_cent"
-                        + " FROM " + AR_AP_MONEY + " p JOIN ar_ap_items i ON i.id = p.ar_ap_item_id"
-                        + " WHERE ((i.direction = 'receivable' AND i.source_type IN ('contract_rent', 'turnover_rent'))"
-                        + " OR (i.direction = 'payable' AND i.source_type = 'turnover_rent_reversal'))"
-                        + " AND p.counted_at >= ? AND p.counted_at < ? GROUP BY i.project_id", from, to), "场地租金当月收款减退款"));
+        // e）场地租金：合同租金与营业额抽成租金的当月收款减当月退成的退款、营业额抽成冲正的当月付款，按该项目 venue_rent 在归属时刻的收入归属定主体（未配置的不计）。
+        items.add(new IncomeItem("rent", jdbc.queryForObject("SELECT COALESCE(SUM(CASE WHEN i.direction = 'receivable' THEN p.amount_cent ELSE -p.amount_cent END), 0)"
+                + " FROM " + AR_AP_MONEY + " p JOIN ar_ap_items i ON i.id = p.ar_ap_item_id" + OWN.formatted("venue_rent")
+                + " WHERE ((i.direction = 'receivable' AND i.source_type IN ('contract_rent', 'turnover_rent'))"
+                + " OR (i.direction = 'payable' AND i.source_type = 'turnover_rent_reversal'))"
+                + " AND p.counted_at >= ? AND p.counted_at < ?", Long.class, entityId, from, to), "场地租金当月收款减退款"));
         // f）停车费：缴费时已定格收款主体；停车系统自收、车位月租的当月收款减退款与酒吧承担的停车赠券成本按该项目唯一城市项目公司计（BSM:1723）。
         Predicate<String> projectCompany = project -> transactions.findProjectCompanies(project).equals(List.of(entityId));
         long parking = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM parking_payments WHERE status = 'paid'"
@@ -515,6 +520,11 @@ public class EntityIncomeService {
                 + " AND p.counted_at >= ? AND p.counted_at < ? GROUP BY i.project_id", from, to));
         parking = Math.addExact(parking, owned(projectCompany, "SELECT project_id, SUM(amount_cent) AS amount_cent FROM ar_ap_items"
                 + " WHERE direction = 'receivable' AND source_type = 'parking_credit_cost' AND accounting_period = ? GROUP BY project_id", month.toString()));
+        //   1201-R3（BSM:1761「跨月退款和调整在当期生成冲正」）：停车抵免成本收来后又退成的，在退成那个月冲减。
+        parking = Math.addExact(parking, owned(projectCompany, "SELECT i.project_id, -SUM(r.refund_amount_cent) AS amount_cent FROM finance_refunds r"
+                + " JOIN ar_ap_payments p ON p.id = r.target_id JOIN ar_ap_items i ON i.id = p.ar_ap_item_id WHERE r.source_type = 'ar_ap_payment'"
+                + " AND r.status = 'success' AND i.source_type = 'parking_credit_cost' AND r.succeeded_at >= ? AND r.succeeded_at < ? GROUP BY i.project_id",
+                from, to));
         //   第 886 条（规矩 100「城市项目公司的停车收入按退款冲减」；BSM:1063、1761）：加买停车抵免券的实收，减当月退成的——同一退款来源还装着没用于本次停车的缴费，
         //   那笔本来就没计收入，只减对得上购买单的；加结算中心付来的停车兑换券。
         parking = Math.addExact(parking, jdbc.queryForObject("""
@@ -527,20 +537,21 @@ public class EntityIncomeService {
                          WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable' AND a.counterparty_id = ? AND a.accounting_period = ?)""",
                 Long.class, entityId, from, to, entityId, from, to, entityId, month.toString()));
         items.add(new IncomeItem("parking", parking, "停车费（停车缴费、停车系统自收、停车抵免券购买减退款、车位月租收款减退款、停车抵免券内部结算）"));
+        // 1199-R1（ENUM:199）：按单价出的与合同写死的物业费；能源费是代收代缴，不算收入。
+        items.add(new IncomeItem("property_fee", owned(projectCompany, "SELECT i.project_id, SUM(p.amount_cent) AS amount_cent FROM " + AR_AP_MONEY + " p"
+                + " JOIN ar_ap_items i ON i.id = p.ar_ap_item_id WHERE i.direction = 'receivable' AND i.source_type IN ('property_fee', 'contract_property_fee')"
+                + " AND p.counted_at >= ? AND p.counted_at < ? GROUP BY i.project_id", from, to), "物业费当月收款减退款"));
         // 第 1118 条：放弃的通用卡本金（赠送金不是收来的钱，不计），计放弃那个月。
         items.add(new IncomeItem("card_waiver", owned(projectCompany, "SELECT w.project_id, SUM(w.principal_cent) AS amount_cent FROM " + WAIVED_CARDS
                 + " w GROUP BY w.project_id", from, to), "放弃的储值卡余额（通用卡本金）"));
         // g）供货货款：只取门店要货（transfer_type='supply'）应付的当月付款；借调买断同来源、出让方是商户，不计。货款调整的重述行不写来源记录，沿 origin_item_id
-        //   红冲链回到签收时那笔根行判来源（BSM:1212「货款调整……不重复收款」）。按该项目 supply_goods 收入归属定主体。
-        items.add(new IncomeItem("goods", owned(project -> entityId.equals(attribution.resolveManagementEntity(project, "supply_goods")),
-                "WITH RECURSIVE chain (id, root_id) AS (SELECT id, id FROM ar_ap_items WHERE source_type = 'inventory_transfer' AND origin_item_id IS NULL"
-                        + " UNION ALL SELECT a.id, c.root_id FROM ar_ap_items a JOIN chain c ON a.origin_item_id = c.id)"
-                        + " SELECT i.project_id, SUM(p.amount_cent) AS amount_cent FROM ar_ap_payments p JOIN ar_ap_items i ON i.id = p.ar_ap_item_id"
-                        + " JOIN chain c ON c.id = i.id"
-                        + " WHERE i.direction = 'payable' AND i.source_type = 'inventory_transfer' AND p.payment_time >= ? AND p.payment_time < ?"
-                        + " AND EXISTS (SELECT 1 FROM ar_ap_item_sources src JOIN inventory_transfer_orders o ON o.id = src.source_id"
-                        + " WHERE src.ar_ap_item_id = c.root_id AND src.source_type = 'inventory_transfer' AND o.transfer_type = 'supply')"
-                        + " GROUP BY i.project_id", from, to), "门店要货货款当月付款"));
+        //   红冲链回到签收时那笔根行判来源（BSM:1212「货款调整……不重复收款」）。按该项目 supply_goods 在归属时刻（签收）的收入归属定主体。
+        items.add(new IncomeItem("goods", jdbc.queryForObject("SELECT COALESCE(SUM(p.amount_cent), 0) FROM ar_ap_payments p JOIN ar_ap_items i"
+                + " ON i.id = p.ar_ap_item_id" + OWN.formatted("supply_goods")
+                + " WHERE i.direction = 'payable' AND i.source_type = 'inventory_transfer' AND p.payment_time >= ? AND p.payment_time < ?"
+                + " AND EXISTS (SELECT 1 FROM ar_ap_item_sources src JOIN inventory_transfer_orders o ON o.id = src.source_id"
+                + " WHERE src.ar_ap_item_id = root.id AND src.source_type = 'inventory_transfer' AND o.transfer_type = 'supply')",
+                Long.class, entityId, from, to), "门店要货货款当月付款"));
         // h）第十八批 DQ 段第 716 条 716-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；JDQ2-01、JDQ2-26）：本主体名下自营酒吧的店内
         //   收入并入（同持股分红逐店取数，自己付给自己的不计），各项写「含自营店：店名」。自营游乐商户不另取：游乐收入已全额在 a），不做游乐域内结算（552-R1）。
         for (Map<String, Object> store : selfOperatedMerchants(entityId)) {
@@ -578,12 +589,22 @@ public class EntityIncomeService {
         return fee;
     }
 
-    /** 这笔收款归哪家公司：写了收款主体即那家；否则按收入流的收入归属；两个都没有归该项目唯一的城市项目公司。解析不到为空。 */
+    /**
+     * 1200-R1（ENUM:86「充值赠送金额与赠送权益的成本一律由长沙项目公司承担」）：某月通用卡消费扣掉的赠送金，退回原卡的在退回那个月冲减，月窗同
+     * {@link #routeFeeCent}。撤销充值、关卡作废的赠送金没花出去，不算。
+     */
+    long cardBonusCent(String entityId, YearMonth month) {
+        String dayProject = businessDays.soleProject();
+        return owned(project -> transactions.findProjectCompanies(project).equals(List.of(entityId)),
+                "SELECT a.project_id, -SUM(t.bonus_cent) AS amount_cent FROM customer_stored_value_transactions t"
+                        + " JOIN customer_stored_value_accounts a ON a.id = t.account_id WHERE a.merchant_id IS NULL"
+                        + " AND t.txn_type IN ('consume', 'consume_reversal') AND t.created_at >= ? AND t.created_at < ? GROUP BY a.project_id",
+                Timestamp.from(businessDays.start(dayProject, null, month.atDay(1))), Timestamp.from(businessDays.end(dayProject, null, month.atEndOfMonth())));
+    }
+
+    /** 这笔收款归哪家公司：有收款公司即那家（按收入流的已在取数时按归属时刻取到）；有收入流却没公司的没配归属，为空；两个都没有归该项目唯一的城市项目公司。 */
     private String receiver(String entityId, String project, String stream, Map<String, Optional<String>> cache) {
-        return entityId != null ? entityId : cache.computeIfAbsent(project + "|" + stream, k -> {
-            if (stream != null) {
-                return Optional.ofNullable(attribution.resolveManagementEntity(project, stream));
-            }
+        return entityId != null || stream != null ? entityId : cache.computeIfAbsent(project, k -> {
             List<String> companies = transactions.findProjectCompanies(project);
             return companies.size() == 1 ? Optional.of(companies.getFirst()) : Optional.empty();
         }).orElse(null);
@@ -611,7 +632,7 @@ public class EntityIncomeService {
 
     /**
      * 1113-R4、1113-R5（BSM:749、1761；规矩 5）：该主体自己收的款在本月执行的手续费追溯差额，加上本月退成的退款按比例冲回的差额。月窗与收款公司的判法同
-     * {@link #routeFeeCent}：换了收入归属，差额跟着原手续费走。
+     * {@link #routeFeeCent}：换收入归属后，旧账期的手续费与差额都留在原公司（1202-R2）。
      */
     RouteFeeRetro routeFeeRetro(String entityId, YearMonth month) {
         String dayProject = businessDays.soleProject();
