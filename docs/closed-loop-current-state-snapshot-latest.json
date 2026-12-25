@@ -91,7 +91,7 @@
   },
   "architecture_line_counts": {
     "apps/web/src/main.tsx": 50,
-    "backend/src/main/java/com/complex/platform/ticketing/TicketingService.java": 1470,
+    "backend/src/main/java/com/complex/platform/ticketing/TicketingService.java": 1477,
     "backend/src/main/java/com/complex/platform/bar/BarService.java": 1438,
     "backend/src/main/java/com/complex/platform/bar/BarOrderService.java": 1601,
     "backend/src/main/java/com/complex/platform/bar/BarBillingService.java": 1437,
@@ -129,10 +129,10 @@
       "reason": "current live mount is usable, but production manifest still needs IT owner, reviewer, approval, scheduled backup, alert and cadence evidence"
     },
     "runtime_acceptance": {
-      "backend_tests": 10281,
+      "backend_tests": 10321,
       "backend_failures": 0,
       "backend_errors": 0,
-      "web_unit_tests": 2969,
+      "web_unit_tests": 2972,
       "ui_tests": 49,
       "real_backend_ui_tests": 3,
       "last_run_passed": true,
