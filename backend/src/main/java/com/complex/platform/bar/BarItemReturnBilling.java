@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.bar.BarBillRecords.billAdjustmentSnapshot;
 import static com.complex.platform.bar.BarBillRecords.billSlug;
@@ -283,7 +283,7 @@ final class BarItemReturnBilling {
     private Optional<BarBillRecord> chosen(String orderId, String billId) {
         Optional<BarBillRecord> bill = live(billId);
         bill.ifPresent(b -> {
-            Optional<String> scope = authorizationService.currentMerchantScope();
+            Optional<String> scope = authorizationService.currentMerchantReadScope();
             if (scope.isPresent() && !scope.get().equals(b.merchantId())) {
                 throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "无权操作其他商户的数据");
             }

@@ -1,9 +1,10 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.complex.platform.common.BusinessDayResolver;
@@ -31,6 +32,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -114,7 +116,10 @@ class BarGuestSourceTicketProdHttpTests {
         member(jia, phone(1));
         member(yi, phone(2));
         web = new WebLoginFixture(mockMvc, jdbc);
-        clerk = web.staff("usr_gst_clerk_" + s, "staff", project, bar, "bar.table_session.create", "bar.order.create", "bar.table_commission.calculate");
+        clerk = web.staff("usr_gst_clerk_" + s, "staff", project, bar, "bar.table_session.create", "bar.order.create", "bar.table_commission.calculate",
+                "evidence.attachment.create");
+        web.staff("usr_gst_mgr_" + s, "staff", project, bar);
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", "usr_gst_clerk_" + s, "usr_gst_mgr_" + s);
         seller = web.staff("usr_gst_seller_" + s, "staff", project, null, "ticket.order.create", "finance.payment_intent.create",
                 "finance.payment.register", "ticket.ticket.issue");
         gate = web.staff("usr_gst_gate_" + s, "platform_admin", project, null, "verification.execute", "ticket.credential.view", "ticket.verify.reverse");
@@ -253,6 +258,53 @@ class BarGuestSourceTicketProdHttpTests {
                     .containsEntry("actor_id", "usr_gst_clerk_" + s);
             assertThat((String) trace.get("metadata")).contains("bar_table_session_source", table).doesNotContain(phone(1));
         });
+    }
+
+    // ── 1247-R1：来源已由门票或订台定下的不能补成营销带客 ─────────────────────────────────────
+
+    /** 自己在小程序买的票、美团买的票、客人在平台上订的台：开台后都补不了销售，不留补录单，也不进主管复核。 */
+    @Test
+    void aGuestWhoseSourceIsFixedCannotBeBackfilled() throws Exception {
+        String type = ticketType(1);
+        String key = key("mini");
+        today(admit(tickets(payAndIssue(key, ok(mockMvc.perform(customerPost("/api/v1/customer/ticket-orders", jia,
+                Map.of("idempotency_key", key, "ticket_type_id", type, "quantity", 1, "contact_phone", phone(1)))).andReturn().getResponse()))).getFirst(), 1, jia));
+        today(admitForGuest(meituan(type, phone(3))));
+        String booked = table();
+        String reservation = "gst_res_" + s;
+        jdbc.update("INSERT INTO bar_reservations (id, bar_id, merchant_id, table_id, reserved_at, guest_count, deposit_status, order_source,"
+                + " status, created_at, updated_at) VALUES (?, ?, ?, ?, now(), 2, 'staff_waived', 'miniapp', 'reserved', now(), now())",
+                reservation, bar, bar, booked);
+        Map<String, Object> fromReservation = body(booked, null, null);
+        fromReservation.put("reservation_id", reservation);
+
+        for (JsonNode session : List.of(opened(open(table(), phone(1), null), "platform_own", null), opened(open(table(), phone(3), null), "channel_reflow", null),
+                opened(send(clerk, "/api/v1/bar/table-sessions", fromReservation), "platform_own", null))) {
+            rejected(backfill(session), 409, "SALES_BACKFILL_SOURCE_FIXED");
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM manual_backfills WHERE merchant_id = ?", Integer.class, bar)).as("补录单").isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_decisions WHERE action_type = 'bar.sales.backfill' AND initiated_by = ?",
+                Integer.class, "usr_gst_clerk_" + s)).as("复核单").isZero();
+    }
+
+    /** 工作人员代卖的票、直接到店的自来客：照旧可以补录，进主管复核。 */
+    @Test
+    void aWalkInCanStillBeBackfilled() throws Exception {
+        today(admitForGuest(kiosk(ticketType(1), phone(3))));
+
+        for (JsonNode session : List.of(opened(open(table(), phone(3), null), "walk_in", null), opened(open(table(), null, null), "walk_in", null))) {
+            assertThat(ok(backfill(session)).path("status").asText()).isEqualTo("pending");
+        }
+    }
+
+    /** 服务员提交销售归属补录，附微信截图。 */
+    private MockHttpServletResponse backfill(JsonNode session) throws Exception {
+        String photo = ok(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
+                .file(new MockMultipartFile("file", "wechat.png", "image/png", new byte[]{1, 2, 3})).param("business_type", "manual_backfill").with(clerk))
+                .andReturn().getResponse()).path("id").asText();
+        return send(clerk, "/api/v1/bar/table-sessions/" + session.path("id").asText() + "/sales-backfill", Map.of("idempotency_key", key("backfill"),
+                "sales_staff_id", sales, "reason", "客人由销售接待，开台漏记", "responsible_staff_id", "usr_gst_clerk_" + s,
+                "evidence_attachment_ids", List.of(photo)));
     }
 
     // ── 夹具：开台 ─────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -22,14 +22,20 @@ final class BarOrderFulfillment {
     private BarOrderFulfillment() {
     }
 
-    /** 收尾了返回已送达的订单；还有未送达的非撤单明细（或没有非撤单明细）返回空、什么也不动。 */
+    /** 收尾了返回已送达的订单；还有未送达的非撤单明细返回空、什么也不动；整单退光的也返回空，只让合着收它的账单再试一次奖励。 */
     static Optional<BarOrderRecord> closeIfFulfilled(BarRepository repository, TraceabilityService traceabilityService,
             MerchantConsumptionRewardService merchantRewards, BarOrderRecord order, String actorId, String idempotencyKey,
             String operatorNote, List<String> evidenceAttachmentIds, Instant now) {
         List<BarOrderItemRecord> live = repository.listOrderItems(order.id()).stream()
                 .filter(item -> !"voided".equals(item.deliveryStatus()))
                 .toList();
-        if (live.isEmpty() || !live.stream().allMatch(item -> "delivered".equals(item.deliveryStatus()))) {
+        if (!live.stream().allMatch(item -> "delivered".equals(item.deliveryStatus()))) {
+            return Optional.empty();
+        }
+        // 第十一批 TK-04-R3（BSM L823「按整笔有效消费全部实际履约完成的时点统一起算」）：最后一项送达后，已结清账单生成待确认积分与成长值；
+        // 整单退光的，合着收的别桌可能只等这一桌（第 885 条）。这一步锁账单，放在写订单之前与结账同序，反过来两边会互等成死锁。
+        if (merchantRewards != null) merchantRewards.tryCreateForBarOrder(order.id());
+        if (live.isEmpty()) {
             return Optional.empty();
         }
         BarOrderRecord deliveredOrder = repository.saveOrder(new BarOrderRecord(
@@ -50,8 +56,6 @@ final class BarOrderFulfillment {
                 now
         ));
         markProductionTicketDelivered(repository, order.id(), idempotencyKey, operatorNote, actorId, evidenceAttachmentIds, now);
-        // 第十一批 TK-04-R3（BSM L823「按整笔有效消费全部实际履约完成的时点统一起算」）：最后一项送达后，已结清账单生成待确认积分与成长值。
-        if (merchantRewards != null) merchantRewards.tryCreateForBarOrder(order.id());
         // B1 留痕接线（REQ-34/37）：出品送达写服务责任链记录（merchant 由 token 注入）。
         traceabilityService.recordResponsibility(new TraceabilityResponsibilityRecord(
                 null, order.id(), order.tableId(), order.customerId(), null,

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -78,6 +78,7 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
         if (session.salesStaffId() != null || (booking != null && booking.salesStaffId() != null)) {
             throw ApiException.conflict("SALES_ATTRIBUTION_PRESENT", "该开台已有销售归属，不属记录缺失；改派销售不走补录");
         }
+        requireSourceOpen(session);
         Ledger ledger = ledger(session);
         if (ledger.settled()) {
             throw ApiException.conflict("BAR_BILL_ALREADY_SETTLED", "账单已结清，不能再补录销售归属");
@@ -105,8 +106,8 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
         BarTableSessionRecord session = session(backfill.targetId());
         BarReservationRecord booking = booking(session);
         Ledger ledger = ledger(session);
-        if (session.salesStaffId() != null || (booking != null && booking.salesStaffId() != null) || ledger.settled()) {
-            throw ApiException.conflict("MANUAL_BACKFILL_TARGET_CHANGED", "该开台已有销售归属或账单已结清，补录不再适用");
+        if (session.salesStaffId() != null || (booking != null && booking.salesStaffId() != null) || sourceFixed(session) || ledger.settled()) {
+            throw ApiException.conflict("MANUAL_BACKFILL_TARGET_CHANGED", "该开台已有销售归属、客人来源已由门票或订台定下，或账单已结清，补录不再适用");
         }
         String sales = String.valueOf(backfill.proposed().get("sales_staff_id"));
         // 第十八批 K 段 95-R1：补记销售即记营销带客（来源与销售成对写）。
@@ -141,6 +142,7 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
         String sales = "marketing".equals(source) ? requireOnDuty(salesStaffId) : null;
         BarReservationRecord booking = booking(session);
         if (sales != null && session.salesStaffId() == null && (booking == null || booking.salesStaffId() == null)) {
+            requireSourceOpen(session);
             throw ApiException.conflict("BAR_SALES_BACKFILL_REQUIRED", "原无销售归属的补记销售走销售归属补录");
         }
         Ledger ledger = ledger(session);
@@ -195,6 +197,17 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
     }
 
     private record Changed(String roleType, List<String> orders, List<String> bills) {
+    }
+
+    /** 第 1247 条（BSM:1021「以上都不命中的直接到店开台默认记自来客——此时现场可人工补选营销带客」）：来源已记平台自有、回流渠道的不能补。 */
+    private static boolean sourceFixed(BarTableSessionRecord session) {
+        return "platform_own".equals(session.guestSource()) || "channel_reflow".equals(session.guestSource());
+    }
+
+    private static void requireSourceOpen(BarTableSessionRecord session) {
+        if (sourceFixed(session)) {
+            throw ApiException.conflict("SALES_BACKFILL_SOURCE_FIXED", "客人来源已由门票或订台定下，不能补成营销带客");
+        }
     }
 
     private void scoped(String targetId, String permission) {

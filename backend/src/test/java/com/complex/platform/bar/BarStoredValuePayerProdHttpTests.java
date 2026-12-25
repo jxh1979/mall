@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -63,6 +63,17 @@ class BarStoredValuePayerProdHttpTests extends BarDepositProdHttpSupport {
 
         voidLine(seat.order(), bill, 1);
         assertThat(balances()).as("退 100").containsExactly(CARD - 10_000L, CARD - 10_000L);
+    }
+
+    /** 第 609 条：乙付 300 结清后反结，300 退回乙那张通用卡。 */
+    @Test
+    void reopeningPutsTheMoneyBackOnTheSameCard() throws Exception {
+        ok(pay(bill, yiPhone, 30_000L));
+        assertThat(balances()).containsExactly(CARD, CARD - 30_000L);
+
+        grant("bar.bill.reopen");
+        reviewed("/api/v1/bar/bills/" + bill + "/reopen", "bar.bill_reopen", Map.of("idempotency_key", key("reopen"), "reason", "客人要加菜，重开再结"));
+        assertThat(balances()).containsExactly(CARD, CARD);
     }
 
     /** 拆出 100 元由乙付：扣乙的卡。 */
@@ -130,7 +141,7 @@ class BarStoredValuePayerProdHttpTests extends BarDepositProdHttpSupport {
     private MockHttpServletResponse settleByCard(String bill, String phone, String code, long amountCent) throws Exception {
         String key = key("settle");
         return send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key, "settlement_amount_cent", amountCent,
-                "payment_channel", "stored_value", "stored_value_card", "general", "phone", phone, "sms_code", code));
+                "payment_channel", "stored_value", "phone", phone, "sms_code", code));
     }
 
     /** 甲、乙两张卡的余额。 */

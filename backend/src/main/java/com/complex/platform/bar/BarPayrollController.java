@@ -1,5 +1,5 @@
 package com.complex.platform.bar;
-// 文件版本：V0.02
+// 文件版本：V0.03
 import static com.complex.platform.bar.BarPayrollRequests.*;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.ApiException;
@@ -16,13 +16,14 @@ public class BarPayrollController {
     private final BarPayrollAllocationService allocations;
     private final BarServiceResponsibilityService responsibilities;
     private final BarPayrollRefundService refunds;
+    private final BarBillingService billing;
     private final AuditEventService audit;
-    public BarPayrollController(BarPayrollRuleService rules,BarPayrollAllocationService allocations,BarServiceResponsibilityService responsibilities,BarPayrollRefundService refunds,AuditEventService audit) {
-        this.rules=rules;this.allocations=allocations;this.responsibilities=responsibilities;this.refunds=refunds;this.audit=audit;
+    public BarPayrollController(BarPayrollRuleService rules,BarPayrollAllocationService allocations,BarServiceResponsibilityService responsibilities,BarPayrollRefundService refunds,BarBillingService billing,AuditEventService audit) {
+        this.rules=rules;this.allocations=allocations;this.responsibilities=responsibilities;this.refunds=refunds;this.billing=billing;this.audit=audit;
     }
     @GetMapping("/bills/{id}/refund-context")
     public ApiResponse<BarPayrollRefundService.RefundContext> refundContext(@PathVariable("id")String id) {
-        return call("bar.refund_context.read","bar.bill.refund","bar_bill",id,null,true,()->refunds.context(id));
+        return call("bar.refund_context.read","bar.bill.refund","bar_bill",id,null,true,()->refunds.context(id,billing::orderNets));
     }
     @GetMapping("/payroll-rules")
     public ApiResponse<List<Rule>> rules(@RequestParam("project_id")String project,@RequestParam(value="merchant_id",required=false)String merchant) {

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -176,18 +176,12 @@ class BarDepositRefundAfterSettledProdHttpTests extends BarDepositProdHttpSuppor
         depositStillPaid(seat.reservation());
     }
 
-    /** 741-R2①：减免后应付为 0，结账就是关单，也算付清。 */
+    /** 741-R2①：事故免单后应付为 0，结账就是关单，也算付清。 */
     @Test
     void aBillWaivedToZeroCountsAsPaidWhenClosed() throws Exception {
         Seat seat = seat(MIN, 7);
         String bill = bill(seat.order());
-        Map<String, Object> waiver = new LinkedHashMap<>();
-        waiver.put("idempotency_key", key("waiver"));
-        waiver.put("adjustment_type", "waiver");
-        waiver.put("amount_cent", 70_000L);
-        waiver.put("reason", "店庆免单");
-        waiver.put("evidence_attachment_ids", List.of());
-        reviewed("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", waiver);
+        waive(bill);
         assertThat(refundPayables(seat.reservation())).as("免单还没关单").isZero();
         settle(bill, 0L);
         assertThat(refundPayables(seat.reservation())).isEqualTo(1);

@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -89,7 +89,7 @@ class MerchantReviewLevelProdHttpTests {
         jdbc.update("DELETE FROM access_users WHERE id = ?", SessionIssuer.MASTER_USER_ID);
     }
 
-    /** 甲店配上两级、乙店没配：免单和账单退款各做一笔，甲店两级批完才放行，乙店一级；送出后再改层级，已送出的单按原来的走完。 */
+    /** 甲店配上两级、乙店没配：账单退款各做两笔，甲店两级批完才放行，乙店一级；送出后再改层级，已送出的单按原来的走完。 */
     @Test
     void configuredShopNeedsTwoLevelsAndTheOtherKeepsOne() throws Exception {
         Shop a = shop("a");
@@ -101,12 +101,9 @@ class MerchantReviewLevelProdHttpTests {
                     saved.path("max_level").asInt())).isEqualTo(List.of(a.bar(), 2, 1, 3));
         }
 
-        adjustThroughReview(a, adjustment("waiver", 1_000L, null), false);
-        adjustThroughReview(b, adjustment("waiver", 1_000L, null), false);
         for (Shop shop : List.of(a, b)) {
-            String payment = key("pay");
-            ok(send(shop.clerk(), "/api/v1/bar/bills/" + shop.bill() + "/settle", Map.of("idempotency_key", payment, "payment_id", payment,
-                    "settlement_amount_cent", 9_000L, "payment_channel", "cash")));
+            pay(shop, shop.bill(), 10_000L);
+            adjustThroughReview(shop, adjustment("refund", 1_000L, shop.bill()), false);
         }
         adjustThroughReview(a, adjustment("refund", 500L, a.bill()), true);
         adjustThroughReview(b, adjustment("refund", 500L, b.bill()), false);
@@ -190,11 +187,10 @@ class MerchantReviewLevelProdHttpTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_decisions WHERE object_id = ?", Integer.class, shop.bill())).isZero();
     }
 
-    /** 免单、服务费、挂账送审同样写明；反结账没有这种说明，照旧为空。 */
+    /** 服务费、挂账送审同样写明；反结账没有这种说明，照旧为空。 */
     @Test
     void theReviewerSeesWhatOtherBillAdjustmentsAskFor() throws Exception {
         Shop shop = shop("l");
-        assertThat(shownReason(shop, blocked(shop, adjustment("waiver", 1_000L, null)))).isEqualTo("免单 10.00 元，理由：服务问题减免");
         assertThat(shownReason(shop, blocked(shop, adjustment("service_fee", 1_050L, null)))).isEqualTo("服务费 10.50 元，理由：服务问题减免");
         assertThat(shownReason(shop, blocked(shop, adjustment("on_account", 0L, null)))).isEqualTo("挂账，理由：服务问题减免");
         pay(shop, shop.bill(), 10_000L);
@@ -210,7 +206,7 @@ class MerchantReviewLevelProdHttpTests {
         Shop shop = shop("c");
         for (var expected : Map.of(1, "one_level_up", 2, "two_levels_up", 3, "top_authority").entrySet()) {
             ok(configure(manager, shop.bar(), expected.getKey(), 1, 3));
-            String review = blocked(shop, adjustment("waiver", 100L + expected.getKey(), null));
+            String review = blocked(shop, adjustment("service_fee", 100L + expected.getKey(), null));
             assertThat(jdbc.queryForObject("SELECT approval_level FROM supervisor_review_decisions WHERE review_id = ?", String.class, review))
                     .isEqualTo(expected.getValue());
         }

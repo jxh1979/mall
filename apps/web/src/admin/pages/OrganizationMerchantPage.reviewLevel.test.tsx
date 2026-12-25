@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -62,7 +62,8 @@ describe("OrganizationMerchantPage 第 1100 条账单调整复核层级", () => 
     await clickReviewLevel();
 
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(prompt).toHaveBeenNthCalledWith(1, expect.stringContaining("免单、账单退款、挂账等账单调整按这个层级逐级复核；退酒退款和超过个人额度的退款不按这个层级"), "1");
+    expect(prompt).toHaveBeenNthCalledWith(1, expect.stringContaining("账单退款、挂账等账单调整按这个层级逐级复核；退酒退款和超过个人额度的退款不按这个层级，事故免单固定由店长、夜班值班经理、娱乐平台公司负责人三方批"), "1");
+    expect(prompt.mock.calls[0]![0]).not.toContain("免单、账单退款");
     expect(prompt).toHaveBeenNthCalledWith(1, expect.stringContaining("未配置，按上一级"), "1");
     expect(puts[0]!.url).toContain(URL_PART);
     expect(puts[0]!.body).toMatchObject({ level: 2, min_level: 1, max_level: 3 });

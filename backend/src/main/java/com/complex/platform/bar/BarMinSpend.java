@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.api.ApiException;
 import java.math.BigDecimal;
@@ -55,6 +55,15 @@ final class BarMinSpend {
     static long retainedBalanceCent(BarRepository repository, String sessionId) {
         return Math.max(0L, adjustmentsCent(repository,
                 repository.listOrderIdsBySessionIds(repository.familySessionIds(rootSessionId(repository, sessionId), true)), false));
+    }
+
+    /** 算留款余额的同一批账单里记过留款的那几张：抵用的部分归当初付这几张账单的人（第 885 条，BSM:822、BSM:1065）。 */
+    static List<String> retainedBills(BarRepository repository, String sessionId) {
+        return repository.listBillsByOrderIds(repository.listOrderIdsBySessionIds(repository.familySessionIds(rootSessionId(repository, sessionId), true)))
+                .stream().map(BarBillRecord::id)
+                .filter(bill -> repository.listBillAdjustments(bill).stream()
+                        .anyMatch(a -> "min_spend_retained".equals(a.adjustmentType()) && "applied".equals(a.status())))
+                .toList();
     }
 
     /** 收款账单和一路合进它的各张账单。 */

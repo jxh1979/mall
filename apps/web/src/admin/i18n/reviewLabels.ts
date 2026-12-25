@@ -1,4 +1,4 @@
-// 文件版本：V0.33
+// 文件版本：V0.34
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -26,8 +26,9 @@ export const PAYMENT_TYPE_LABELS: Record<string, string> = {
 
 export const REVIEW_LABELS: Record<string, string> = {
   "staff.shift.publish": "发布排班", "staff.payroll.penalty_cap.adjust": "调整工资扣罚上限",
-  // 第十八批裁决 47：酒吧收银免单审批（bar.bill_waiver）改叫「酒吧账单免单」，与主管复核页手动发起的免单复核（bill_waiver）分开。
-  bill_waiver: "免单", "bar.bill_waiver": "酒吧账单免单", refund: "退款", ar_ap_adjustment: "调账",
+  // 第十八批裁决 47：酒吧收银的免单审批叫「酒吧账单免单」，与主管复核页手动发起的免单复核（bill_waiver）分开。
+  // 第 745 条：免单改走 bar.bill_accident_waiver，这个名字跟着走；bar.bill_waiver 只剩退款、服务费、挂账。
+  bill_waiver: "免单", "bar.bill_accident_waiver": "酒吧账单免单", "bar.bill_waiver": "酒吧账单调整", refund: "退款", ar_ap_adjustment: "调账",
   permission_grant_l1: "一级权限授权", permission_grant_l2: "二级权限授权", permission_grant_l3: "三级权限授权",
   "finance.tax_rule.adjust": "调整税费规则",
   // 第十八批 AD 段第 204 条 204-R2：审批时限清单里另一个审批类型（包厢关台未付清待办，第十八批裁决 37）。

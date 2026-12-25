@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 // M006-027：现场储值扣款必须先核验报出的手机号和短信验证码。
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -271,6 +271,12 @@ class M006StoredValuePaymentTests {
         // 第十八批 O 段第 127 条 127-R3（BSM:940）：收款人取结账那一次登录会话的操作人——现场储值结账由登录收银员办理。
         when(auth.currentActor()).thenReturn(new com.complex.platform.access.AccessActor(
                 "usr_cashier_1", "cashier_1", "staff", "org_1", "merchant_1", "active"));
+        balance.set(new CustomerStoredValueAccountRecord("card_1", "customer_1", "project_1", null,
+                10000L, "active", now, now, null));
+        when(customers.findStoredValueAccountForUpdate("customer_1", "project_1", null)).thenAnswer(i -> Optional.of(balance.get()));
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        when(jdbc.queryForList(contains("JOIN spaces"), eq(String.class), any(Object[].class))).thenReturn(List.of("project_1"));
+        ReflectionTestUtils.setField(billing, "jdbc", jdbc);
         BarBillRecord result = settle("13800138000", "123456");
         assertThat(balance.get().balanceCent()).isEqualTo(7000L);
         assertThat(result.paidAmountCent()).isEqualTo(3000L);

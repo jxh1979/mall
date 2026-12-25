@@ -1,9 +1,10 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.evidence.AuditEventService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,9 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
  * 第十一批 TK-04-a：商户消费（酒吧账单、专项服务单）的会员识别与整笔履约完成后的待确认积分、成长值入账。
  * <ul>
  *   <li>会员识别（BSM L822「由收银在收款时现场录入会员号累计……走客人查询专门通道并留痕」；PGM L878）：会员号＝注册手机号，
- *       查了谁、谁查的独立留痕；查无会员即拒绝，不代建会员。</li>
+ *       查了谁、谁查的独立留痕；查无会员即拒绝，不代建会员。酒吧账单的会员记在每一笔收款流水上，按各人实付分（第 885 条，BSM L822
+ *       「卡座消费的积分和成长值只归实际付款人」）；没报会员号的那笔谁也不给。</li>
  *   <li>完成快照（BSM L823「按整笔有效消费全部实际履约完成的时点统一起算等待期」「仅完成支付都不视为普通商品服务履约完成」；
- *       台账 §31 Q38A）：酒吧账单须已结清且所覆盖订单的非撤单明细全部送达，完成时点取最后一项送达时点；专项服务单取服务完成时点。
+ *       台账 §31 Q38A）：酒吧账单须已结清且所收全部订单（含合进来的各桌）的非撤单明细全部送达，完成时点取最后一项送达时点；专项服务单取服务完成时点。
  *       有效消费＝账单应付（券抵扣、减免已扣出，小费不在其内）－本单退品留款＋本单抵用的留款（BSM L1064、DEC-MPS-2026-07-28-07）。</li>
  *   <li>规则（BSM L822「积分规则与成长值规则分别配置，任一结果不得从另一结果推导」；DEC-R8-93；2026-10-21 操作员裁决补充第 4 条）：
  *       积分与成长值各按商户业态已生效规则计算，缺积分规则或全国商户等待期不发积分，缺成长值规则不记成长值，互不回落；
@@ -46,6 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MerchantConsumptionRewardService {
     public static final String BAR_BILL = "bar_bill";
+    /** 付款会员记在哪：酒吧收款流水。 */
+    public static final String BAR_SETTLEMENT = "bar_settlement";
     public static final String SERVICE_ORDER = "service_order";
     private final JdbcTemplate jdbc;
     private final CustomerRepository customers;
@@ -64,7 +69,7 @@ public class MerchantConsumptionRewardService {
         String customerId = lookupByPhone(sourceType + "_member", sourceId, phone, permissionCode, idempotencyKey)
                 .orElseThrow(() -> ApiException.badRequest("MEMBER_NOT_FOUND",
                         "该手机号尚未注册会员，请核对；客人不累计积分时会员手机号可不填")).id();
-        bind(sourceType, sourceId, customerId, true);
+        bindPayer(sourceType, sourceId, customerId);
         return customerId;
     }
 
@@ -82,31 +87,60 @@ public class MerchantConsumptionRewardService {
         return found;
     }
 
-    /** 储值支付短信验证通过的付款客人：本单尚未录入会员手机号时作为本单会员。 */
-    public void bindIfAbsent(String sourceType, String sourceId, String customerId) {
-        bind(sourceType, sourceId, customerId, false);
+    /** 记下这一笔是谁付的，后记的为准。 */
+    public void bindPayer(String sourceType, String sourceId, String customerId) {
+        jdbc.update("INSERT INTO merchant_consumption_members(source_type, source_id, customer_id, identified_at) VALUES (?, ?, ?, now()) "
+                + "ON CONFLICT (source_type, source_id) DO UPDATE SET customer_id = EXCLUDED.customer_id, identified_at = EXCLUDED.identified_at",
+                sourceType, sourceId, customerId);
     }
 
-    /** 出品全部送达：该订单下已结清账单逐张尝试生成。 */
+    /** 出品全部送达：该订单的账单、收着它的钱的收款账单逐张尝试生成。 */
     public void tryCreateForBarOrder(String orderId) {
-        for (String billId : jdbc.queryForList("SELECT id FROM bar_bills WHERE order_id=? AND settlement_status='settled' ORDER BY id FOR UPDATE",
-                String.class, orderId)) {
+        for (String billId : jdbc.queryForList("""
+            SELECT id FROM bar_bills WHERE order_id = ?
+            UNION SELECT l.collection_bill_id FROM bar_payroll_collection_links l JOIN bar_bills s ON s.id = l.source_bill_id WHERE s.order_id = ? AND l.active
+            ORDER BY 1""", String.class, orderId, orderId)) {
             tryCreateForBarBill(billId);
         }
     }
 
-    /** 酒吧账单结清或最后一项送达时调用；锁账单行，结账与送达并发时由后提交的一方生成。 */
+    /** 酒吧账单结清或最后一项送达时调用。 */
     public void tryCreateForBarBill(String billId) {
+        createForBarBill(billId);
+        refreshRetainedUsers(billId);
+    }
+
+    /** 每个付款会员一条；先锁账单行再看状态，结账与送达并发时由后提交的一方生成。 */
+    private void createForBarBill(String billId) {
+        jdbc.queryForList("SELECT id FROM bar_bills WHERE id = ? FOR UPDATE", billId);
+        Map<String, Long> shares = shares(billId);
+        if (shares == null || shares.isEmpty()) return;
         jdbc.query("""
-            SELECT b.merchant_id, m.merchant_type, m.project_id, o.paid_at, COALESCE(mm.customer_id, o.customer_id) AS member,
-              """ + BAR_EFFECTIVE + """
-               AS effective,
+            SELECT b.merchant_id, m.merchant_type, m.project_id, o.paid_at,
               (SELECT CASE WHEN bool_and(i.delivery_status = 'delivered' AND i.delivered_at IS NOT NULL) THEN max(i.delivered_at) END
-                 FROM bar_order_items i WHERE i.order_id = b.order_id AND NOT i.voided AND i.delivery_status <> 'voided') AS completed_at
-            FROM bar_bills b JOIN bar_orders o ON o.id = b.order_id JOIN merchants m ON m.id = b.merchant_id
-            LEFT JOIN merchant_consumption_members mm ON mm.source_type = 'bar_bill' AND mm.source_id = b.id
-            WHERE b.id = ? AND b.settlement_status = 'settled' FOR UPDATE OF b
-            """, (ResultSet rs) -> { create(BAR_BILL, billId, fact(rs)); }, billId);
+                 FROM bar_order_items i WHERE NOT i.voided AND i.delivery_status <> 'voided' AND i.order_id IN (SELECT b.order_id
+                    UNION SELECT s.order_id FROM bar_payroll_collection_links l JOIN bar_bills s ON s.id = l.source_bill_id
+                           WHERE l.collection_bill_id = b.id AND l.active)) AS completed_at
+            FROM bar_bills b JOIN bar_orders o ON o.id = b.order_id JOIN merchants m ON m.id = b.merchant_id WHERE b.id = ?
+            """, (ResultSet rs) -> {
+                Fact fact = fact(rs);
+                shares.forEach((member, effective) -> create(BAR_BILL, billId, member, effective, fact));
+            }, billId);
+    }
+
+    /** 抵用过这张账单名下留款的账单：抵用那部分归这张账单的付款人（BSM L822、L1065），它付清、反结、退款、作废后跟着先冲再补。 */
+    private void refreshRetainedUsers(String billId) {
+        for (String user : jdbc.queryForList("""
+            SELECT DISTINCT COALESCE(c.collection_bill_id, a.bill_id)
+            FROM (SELECT ?::varchar AS id UNION SELECT source_bill_id FROM bar_payroll_collection_links WHERE collection_bill_id = ? AND active) s
+            JOIN bar_bill_adjustments a ON a.adjustment_type = 'min_spend_retained_applied' AND a.snapshot_json -> 'retained_source_bill_ids' @> to_jsonb(s.id)
+            LEFT JOIN bar_payroll_collection_links c ON c.source_bill_id = a.bill_id AND c.active
+            ORDER BY 1""", String.class, billId, billId)) {
+            if (!user.equals(billId)) {
+                reconcileOwn(user);
+                createForBarBill(user);
+            }
+        }
     }
 
     /** 专项服务单完成时调用：须收款时已识别会员（服务单本身不带客人）。 */
@@ -117,7 +151,7 @@ public class MerchantConsumptionRewardService {
             FROM service_orders s JOIN merchants m ON m.id = s.bar_id
             JOIN merchant_consumption_members mm ON mm.source_type = 'service_order' AND mm.source_id = s.id
             WHERE s.id = ? AND s.status = 'completed'
-            """, (ResultSet rs) -> { create(SERVICE_ORDER, serviceOrderId, fact(rs)); }, serviceOrderId);
+            """, (ResultSet rs) -> { create(SERVICE_ORDER, serviceOrderId, rs.getString("member"), rs.getLong("effective"), fact(rs)); }, serviceOrderId);
     }
 
     // ── 第十一批 TK-04-b：等待期届满释放、对应退款门槛与冲回、商户积分发行费；客人端与账单端查看 ─────────────
@@ -154,8 +188,9 @@ public class MerchantConsumptionRewardService {
         Reward r = locked(id);
         if (!"pending".equals(r.status()) || at.isBefore(r.availableAt())) return false;
         if (BAR_BILL.equals(r.sourceType())) {
-            if (barRefundPending(r.sourceId()) || returnAwaitingApproval(r.sourceId())) return false;
-            r = reconcile(r, at);
+            Map<String, Long> shares = barRefundPending(r.sourceId()) || returnAwaitingApproval(r.sourceId()) ? null : shares(r.sourceId());
+            if (shares == null) return false;
+            r = reconcile(r, shares.getOrDefault(r.customerId(), 0L), at);
             if (!"pending".equals(r.status())) return false;
         }
         CustomerPointsAccountRecord a = loyalty.loadOrCreateForUpdate(r.customerId(), at);
@@ -167,7 +202,7 @@ public class MerchantConsumptionRewardService {
         long balance = Math.addExact(a.balance(), net);
         customers.savePoints(account(a, balance, a.keepThresholdProgress(), at));
         customers.savePointsLedger(new CustomerPointsLedgerRecord("ledger_confirm_" + id, r.customerId(), gross, balance, "confirm", id,
-                "商户消费积分等待期届满，待追回抵扣：" + offset, null, null, false, at, "confirm", "confirmed", r.sourceType(), r.sourceId()));
+                "商户消费积分等待期届满，待追回抵扣：" + offset, null, null, false, at, "confirm", "confirmed", LEDGER_DOC, id));
         customers.updatePointsLedgerLifecycle("ledger_earn_" + id, "confirmed", null);
         jdbc.update("UPDATE merchant_consumption_rewards SET status = 'confirmed', confirmed_at = ?, confirmed_points = ? WHERE id = ?", ts(at), net, id);
         String priceVersion = null;
@@ -199,10 +234,18 @@ public class MerchantConsumptionRewardService {
      */
     @Transactional
     public void reconcileBarBill(String billId) {
-        for (String id : jdbc.queryForList("SELECT id FROM merchant_consumption_rewards WHERE source_type = 'bar_bill' AND source_id = ? "
-                + "AND status IN ('pending', 'confirmed') FOR UPDATE", String.class, billId)) {
-            if (barRefundPending(billId)) return;
-            reconcile(locked(id), Instant.now());
+        reconcileOwn(billId);
+        refreshRetainedUsers(billId);
+    }
+
+    private void reconcileOwn(String billId) {
+        List<String> ids = jdbc.queryForList("SELECT id FROM merchant_consumption_rewards WHERE source_type = 'bar_bill' AND source_id = ? "
+                + "AND refunded_amount_cent < effective_amount_cent ORDER BY customer_id FOR UPDATE", String.class, billId);
+        Map<String, Long> shares = ids.isEmpty() || barRefundPending(billId) ? null : shares(billId);
+        if (shares == null) return;
+        for (String id : ids) {
+            Reward r = locked(id);
+            reconcile(r, shares.getOrDefault(r.customerId(), 0L), Instant.now());
         }
     }
 
@@ -213,11 +256,76 @@ public class MerchantConsumptionRewardService {
         jdbc.queryForList("SELECT bill_id FROM bar_bill_adjustments WHERE id = ?", String.class, event.sourceId()).forEach(this::reconcileBarBill);
     }
 
-    /** 酒吧账单有效消费。合过单的，合进来的各桌的留款与抵用一起算（第 1106、1107 条）。 */
-    private static final String BAR_EFFECTIVE = """
-            b.payable_amount_cent + COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'min_spend_retained' THEN -a.amount_cent ELSE a.amount_cent END)
-                FROM bar_collection_adjustments(b.id) a WHERE a.status = 'applied'
-                 AND a.adjustment_type IN ('min_spend_retained', 'min_spend_retained_applied')), 0)""";
+    /** 积分流水的来源单据写奖励自己：同一来源单据、同一变动只能有一行，一张账单几个人付会撞。 */
+    private static final String LEDGER_DOC = "merchant_consumption_reward";
+
+    /** 一笔留款抵用：抵了多少、留款当初在哪几张账单收的。 */
+    private record Applied(long cent, List<String> sources, boolean unpaid) {}
+
+    /**
+     * 这张账单的有效消费现在归谁、各多少（分）；没报会员号的那几笔占比例、不发。应付减留款的部分按本账单各人实付分，抵用留款的部分按留款来源账单的实付分
+     * （第 885 条）；合过单的，合进来的各桌的留款与抵用一起算（第 1106、1107 条）。没结清（含反结、作废）为空；留款来源账单还没付清、不知道归谁时返回 null，等它。
+     */
+    private Map<String, Long> shares(String billId) {
+        Map<String, Long> shares = new TreeMap<>();
+        List<Long> settled = jdbc.queryForList("""
+            SELECT b.payable_amount_cent - COALESCE((SELECT sum(a.amount_cent) FROM bar_collection_adjustments(b.id) a
+                WHERE a.status = 'applied' AND a.adjustment_type = 'min_spend_retained'), 0)
+            FROM bar_bills b WHERE b.id = ? AND b.settlement_status = 'settled'""", Long.class, billId);
+        if (settled.isEmpty()) return shares;
+        long own = settled.getFirst();
+        split(shares, own, paid(List.of(billId)));
+        for (Applied a : jdbc.query("""
+            SELECT a.amount_cent, string_agg(DISTINCT c.id, ',') AS sources, bool_or(c.settlement_status IN ('unsettled', 'partial_settled')) AS unpaid
+            FROM bar_collection_adjustments(?) a
+            LEFT JOIN LATERAL jsonb_array_elements_text(a.snapshot_json -> 'retained_source_bill_ids') r(id) ON TRUE
+            LEFT JOIN bar_payroll_collection_links l ON l.source_bill_id = r.id AND l.active
+            LEFT JOIN bar_bills c ON c.id = COALESCE(l.collection_bill_id, r.id)
+            WHERE a.status = 'applied' AND a.adjustment_type = 'min_spend_retained_applied' GROUP BY a.id, a.amount_cent ORDER BY a.id""",
+                (rs, n) -> new Applied(rs.getLong("amount_cent"), rs.getString("sources") == null ? List.of() : List.of(rs.getString("sources").split(",")),
+                        rs.getBoolean("unpaid")), billId)) {
+            if (a.unpaid()) return null;
+            // 留款比应付还多：抵用进来的商品又退成了留款，那部分不算。
+            split(shares, a.cent() + Math.min(0, own), paid(a.sources()));
+            own = Math.min(0, own + a.cent());
+        }
+        shares.remove("");
+        return shares;
+    }
+
+    /** 这几张账单每个人净付了多少，后付的在前；退款从最后付的一笔往前冲，与原路退款、反结冲正同一次序。会员号为空的记在空串。 */
+    private Map<String, Long> paid(List<String> billIds) {
+        Map<String, Long> paid = new LinkedHashMap<>();
+        for (String billId : billIds) {
+            long[] refunded = {jdbc.queryForObject("""
+                SELECT COALESCE((SELECT sum(CASE adjustment_type WHEN 'refund' THEN amount_cent ELSE -amount_cent END) FROM bar_bill_adjustments
+                          WHERE bill_id = ? AND status = 'applied' AND adjustment_type IN ('refund', 'refund_reversal')), 0)
+                     - COALESCE((SELECT sum(settlement_amount_cent) FROM bar_bill_settlements WHERE bill_id = ? AND starts_with(id, 'settle_kept_')), 0)
+                """, Long.class, billId, billId)};
+            jdbc.query("""
+                SELECT s.settlement_amount_cent, COALESCE(m.customer_id, '') AS member FROM bar_bill_settlements s
+                LEFT JOIN merchant_consumption_members m ON m.source_type = 'bar_settlement' AND m.source_id = s.id
+                WHERE s.bill_id = ? AND NOT s.reversed AND NOT starts_with(s.id, 'settle_kept_') ORDER BY s.settled_at DESC, s.id DESC
+                """, rs -> {
+                long back = Math.min(Math.max(0, refunded[0]), rs.getLong("settlement_amount_cent"));
+                refunded[0] -= back;
+                paid.merge(rs.getString("member"), rs.getLong("settlement_amount_cent") - back, Long::sum);
+            }, billId);
+        }
+        return paid;
+    }
+
+    /** 按各人实付比例分，四舍五入到分，最后一位取余数。 */
+    private static void split(Map<String, Long> shares, long cent, Map<String, Long> paid) {
+        long total = paid.values().stream().mapToLong(Long::longValue).sum();
+        for (Map.Entry<String, Long> payer : paid.entrySet()) {
+            if (cent <= 0 || total == 0) return;
+            long part = MoneyRounding.prorate(cent, payer.getValue(), total);
+            shares.merge(payer.getKey(), part, Long::sum);
+            cent -= part;
+            total -= payer.getValue();
+        }
+    }
 
     private record Reward(String id, String sourceType, String sourceId, String customerId, long effective, String pointsRuleId,
             String growthRuleId, long levelBp, long birthdayBp, long points, long growth, Instant completedAt, Instant availableAt,
@@ -234,11 +342,11 @@ public class MerchantConsumptionRewardService {
 
     /**
      * 退品待审核，或退款已生效但应付尚未实际退出（含失败仍需办理）；驳回的退品不算。一次退品可以减几张账单，按撤单键认（第 1170 条）。
-     * 第十七批（操作员裁决补充第 1 条「作废时……冲回已发积分、成长值」）：异常账单作废并冲正的不等退款退出，作废即全额冲回（有效消费按 0）。
+     * 第十七批（操作员裁决补充第 1 条「作废时……冲回已发积分、成长值」）：异常账单作废并冲正的不等退款退出，作废即全额冲回（有效消费按 0）；反结同样（第 885 条）。
      */
     private boolean barRefundPending(String billId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-            SELECT b.payment_status <> 'void' AND (
+            SELECT b.settlement_status = 'settled' AND (
                 EXISTS (SELECT 1 FROM bar_order_item_voids v WHERE v.bill_id = b.id AND v.status = 'pending')
                 OR EXISTS (SELECT 1 FROM bar_bill_adjustments a JOIN bar_order_item_voids v ON v.idempotency_key = a.idempotency_key
                             WHERE a.bill_id = b.id AND starts_with(a.id, 'bill_adjustment_void_') AND v.merchant_id = b.merchant_id AND v.status = 'pending')
@@ -262,9 +370,8 @@ public class MerchantConsumptionRewardService {
             """, Boolean.class, billId, billId));
     }
 
-    private Reward reconcile(Reward r, Instant at) {
-        long current = jdbc.queryForObject("SELECT CASE WHEN b.payment_status = 'void' THEN 0 ELSE " + BAR_EFFECTIVE + " END"
-                + " FROM bar_bills b WHERE b.id = ?", Long.class, r.sourceId());
+    /** current＝这位会员现在的份额；只冲不加。 */
+    private Reward reconcile(Reward r, long current, Instant at) {
         long refunded = Math.max(0, r.effective() - current);
         if (refunded <= r.refunded()) return r;
         long remaining = r.effective() - refunded;
@@ -301,7 +408,7 @@ public class MerchantConsumptionRewardService {
                     "growth_reverse_" + step, r.customerId(), r.id(), -growthBack, ts(at));
             loyalty.regrade(r.customerId(), at, true); // 裁决补充（第十四批）第 2 条：冲回后立即按当前滚动周期成长值重新定级。
         }
-        boolean pointsGone = r.points() > 0 && points == 0;
+        boolean pointsGone = pointsBack > 0 && points == 0;
         String status = !pointsGone ? r.status() : confirmed ? "reversed" : "cancelled";
         if (pointsGone) customers.updatePointsLedgerLifecycle("ledger_earn_" + r.id(), "reversed", null);
         jdbc.update("UPDATE merchant_consumption_rewards SET refunded_amount_cent = ?, reversed_points = reversed_points + ?, "
@@ -329,17 +436,15 @@ public class MerchantConsumptionRewardService {
                 a.levelPeriodStart(), growth, a.protectionUntil(), a.lastCheckInDate(), a.checkInStreak(), a.createdAt(), at);
     }
 
-    private record Fact(String merchantId, String format, String projectId, Instant paidAt, String member,
-            long effective, Instant completedAt) {}
+    private record Fact(String merchantId, String format, String projectId, Instant paidAt, Instant completedAt) {}
 
     private static Fact fact(ResultSet rs) throws SQLException {
         return new Fact(rs.getString("merchant_id"), rs.getString("merchant_type"), rs.getString("project_id"),
-                TicketRewardConfigService.instant(rs, "paid_at"), rs.getString("member"), rs.getLong("effective"),
-                TicketRewardConfigService.instant(rs, "completed_at"));
+                TicketRewardConfigService.instant(rs, "paid_at"), TicketRewardConfigService.instant(rs, "completed_at"));
     }
 
-    private void create(String sourceType, String sourceId, Fact f) {
-        if (f.member() == null || f.paidAt() == null || f.completedAt() == null || f.effective() <= 0) return;
+    private void create(String sourceType, String sourceId, String member, long effective, Fact f) {
+        if (f.paidAt() == null || f.completedAt() == null || effective <= 0) return;
         Optional<TicketRewardConfig> pointsRule = configs.effectiveOptional("merchant_points", null, null, f.format(), f.paidAt());
         Optional<TicketRewardConfig> wait = configs.effectiveOptional("national", null, null, null, f.paidAt())
                 .filter(n -> n.values().merchantWaitingHours() != null);
@@ -350,14 +455,14 @@ public class MerchantConsumptionRewardService {
             audit.recordFailure("merchant.reward.points_blocked", "not_applicable", sourceType, sourceId, null, null,
                     pointsRule.isEmpty() ? "MERCHANT_POINTS_RULE_REQUIRED" : "MERCHANT_WAITING_HOURS_REQUIRED");
         }
-        CustomerRecord customer = customers.findCustomerById(f.member()).orElse(null);
+        CustomerRecord customer = customers.findCustomerById(member).orElse(null);
         if (customer == null) return;
-        CustomerPointsAccountRecord account = loyalty.loadOrCreateForUpdate(f.member(), f.completedAt());
+        CustomerPointsAccountRecord account = loyalty.loadOrCreateForUpdate(member, f.completedAt());
         LoyaltyService.Multiplier level = loyalty.levelMultiplier(account.level(), f.paidAt());
         LoyaltyService.Multiplier birthday = loyalty.birthdayMultiplier(customer, f.paidAt());
-        long base = pointsOn ? f.effective() / pointsRule.get().values().fixedValue() : 0;
+        long base = pointsOn ? effective / pointsRule.get().values().fixedValue() : 0;
         long points = base * level.basisPoints() / 10_000 * birthday.basisPoints() / 10_000;
-        long growth = growthRule.map(g -> f.effective() / g.values().fixedValue()).orElse(0L);
+        long growth = growthRule.map(g -> effective / g.values().fixedValue()).orElse(0L);
         if (points + growth == 0) return;
         String id = "mcr_" + UUID.randomUUID().toString().replace("-", "");
         Integer hours = points > 0 ? wait.get().values().merchantWaitingHours() : null;
@@ -367,8 +472,8 @@ public class MerchantConsumptionRewardService {
               effective_amount_cent, points_rule_id, growth_rule_id, wait_rule_id, level_code, level_multiplier_bp, birthday_multiplier_bp,
               level_id, birthday_rule_id, paid_at, base_points, points, growth, waiting_hours, completed_at, available_at, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-            ON CONFLICT (source_type, source_id) DO NOTHING
-            """, id, sourceType, sourceId, f.member(), f.merchantId(), f.projectId(), f.format(), f.effective(),
+            ON CONFLICT (source_type, source_id, customer_id) WHERE refunded_amount_cent < effective_amount_cent DO NOTHING
+            """, id, sourceType, sourceId, member, f.merchantId(), f.projectId(), f.format(), effective,
                 pointsOn ? pointsRule.get().id() : null, growthRule.map(TicketRewardConfig::id).orElse(null),
                 hours == null ? null : wait.get().id(), account.level(), level.basisPoints(), birthday.basisPoints(),
                 level.versionId(), birthday.versionId(), ts(f.paidAt()), base, points, growth,
@@ -380,23 +485,16 @@ public class MerchantConsumptionRewardService {
                     Math.addExact(account.keepThresholdProgress(), growth), account.protectionUntil(), account.lastCheckInDate(),
                     account.checkInStreak(), account.createdAt(), f.completedAt()));
             jdbc.update("INSERT INTO customer_growth_ledger(id, customer_id, merchant_reward_id, change_type, growth_delta, created_at) VALUES (?, ?, ?, 'earn', ?, ?)",
-                    "growth_" + id, f.member(), id, growth, ts(f.completedAt()));
-            loyalty.regrade(f.member(), f.completedAt(), false); // OBS-13-01（BSM L820）：达到门槛立即升级。
+                    "growth_" + id, member, id, growth, ts(f.completedAt()));
+            loyalty.regrade(member, f.completedAt(), false); // OBS-13-01（BSM L820）：达到门槛立即升级。
         }
         if (points > 0) {
-            customers.savePointsLedger(new CustomerPointsLedgerRecord("ledger_earn_" + id, f.member(), points, account.balance(),
-                    "earn", id, "商户消费待确认积分", null, null, false, f.completedAt(), "earn", "pending", sourceType, sourceId));
+            customers.savePointsLedger(new CustomerPointsLedgerRecord("ledger_earn_" + id, member, points, account.balance(),
+                    "earn", id, "商户消费待确认积分", null, null, false, f.completedAt(), "earn", "pending", LEDGER_DOC, id));
         }
         audit.recordSuccess("merchant.reward.pending", "not_applicable", "merchant_consumption_reward", id, null, sourceId,
-                Map.of("source_type", sourceType, "customer_id", f.member(), "points", points, "growth", growth,
-                        "effective_amount_cent", f.effective()));
-    }
-
-    private void bind(String sourceType, String sourceId, String customerId, boolean overwrite) {
-        jdbc.update("INSERT INTO merchant_consumption_members(source_type, source_id, customer_id, identified_at) VALUES (?, ?, ?, now()) "
-                + "ON CONFLICT (source_type, source_id) DO " + (overwrite
-                        ? "UPDATE SET customer_id = EXCLUDED.customer_id, identified_at = EXCLUDED.identified_at" : "NOTHING"),
-                sourceType, sourceId, customerId);
+                Map.of("source_type", sourceType, "customer_id", member, "points", points, "growth", growth,
+                        "effective_amount_cent", effective));
     }
 
     private static Timestamp ts(Instant at) {

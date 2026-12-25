@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { withBase } from "../../basePath";
 import { FormModal } from "../components/FormModal";
@@ -144,7 +144,9 @@ export function BarSalesBackfillPanel({ api, effectivePermissions, setActionResu
     } catch (e) { setReassignError(failure(e, "改派客人来源与销售失败")); } finally { setBusy(false); }
   }
 
-  const canStart = session?.status === "open" && !session.salesStaffId && !reservation?.salesStaffId;
+  const noSales = session?.status === "open" && !session.salesStaffId && !reservation?.salesStaffId;
+  // 第 1247 条（BSM:1021）：只有自来客能现场补选营销带客。
+  const sourceFixed = ["platform_own", "channel_reflow"].includes(session?.guestSource ?? "");
   return (
     <details data-testid="bar-sales-backfill"><summary>本场销售归属与人工补录</summary>
       <p data-testid="bar-sales-current">当前场次：{session?.id ?? "请先选择"}；客人来源：{guestSourceLabel(session?.guestSource)}；销售：{session?.salesStaffId ?? "无"}
@@ -159,7 +161,8 @@ export function BarSalesBackfillPanel({ api, effectivePermissions, setActionResu
           </tr>
         ))}</tbody>
       </table>
-      {canStart ? (
+      {noSales && sourceFixed ? <p>客人来源已由门票或订台定下，不能补成营销带客</p> : null}
+      {noSales && !sourceFixed ? (
         <PermissionButton permissionsState={effectivePermissions} permissions={["bar.table_session.create", "evidence.attachment.create"]} disabled={busy}
           data-testid="bar-sales-backfill-open" onClick={() => { setSales(""); setApprover(""); setFormError(""); setOpen(true); }}>补录销售归属</PermissionButton>
       ) : null}

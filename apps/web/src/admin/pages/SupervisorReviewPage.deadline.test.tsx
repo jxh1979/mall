@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +21,7 @@ function deadline(actionType: string, money: boolean) {
 const DEADLINES = [
   deadline("access.role_viewable_projects.reduce", false),
   deadline("bar.bill.unpaid_close", true),
+  deadline("bar.bill_accident_waiver", true),
   deadline("bar.bill_waiver", true),
   deadline("bill_waiver", true),
   deadline("contract.new", false),
@@ -161,11 +162,12 @@ describe("SupervisorReviewPage 第十八批 AD 段 204-R2：审批时限区块",
     expect((screen.getByTestId("approval-deadline-edit-contract.new") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("⑥ 第十八批裁决 47：两行免单各叫各的——bill_waiver「免单」，bar.bill_waiver「酒吧账单免单」", async () => {
+  it("⑥ 第十八批裁决 47、第 745 条：两行免单各叫各的——bill_waiver「免单」，bar.bill_accident_waiver「酒吧账单免单」；bar.bill_waiver 只管其余账单调整", async () => {
     renderPage();
     await waitFor(() => expect(screen.queryByTestId("approval-deadline-row-bar.bill_waiver")).not.toBeNull());
     expect(cells("bill_waiver")[0]).toBe("免单");
-    expect(cells("bar.bill_waiver")[0]).toBe("酒吧账单免单");
+    expect(cells("bar.bill_accident_waiver")[0]).toBe("酒吧账单免单");
+    expect(cells("bar.bill_waiver")[0]).toBe("酒吧账单调整");
   });
 
   it("⑦ 1182-R1：35 类单步审批都有中文名、互不重名", async () => {

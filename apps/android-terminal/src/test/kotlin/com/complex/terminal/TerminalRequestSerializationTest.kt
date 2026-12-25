@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -208,9 +208,13 @@ class TerminalRequestSerializationTest {
           settlementAmountCent = 9900,
           paymentChannel = "wechat",
           posTransactionNo = "pos_1",
+          memberPhone = "19900010001",
         ),
       ),
     ).jsonObject
+    // 第 885 条（BSM:822）：付这一笔的会员手机号；不填就没有这个键。
+    assertTrue("member_phone" in settle)
+    assertFalse("member_phone" in api.json.encodeToString(BarBillSettleRequest(idempotencyKey = "android_bar_settle_2")))
     assertTrue("idempotency_key" in settle)
     assertTrue("payment_id" in settle)
     assertTrue("settlement_amount_cent" in settle)

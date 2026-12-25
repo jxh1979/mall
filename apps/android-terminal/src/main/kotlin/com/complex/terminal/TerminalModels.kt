@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -517,6 +517,8 @@ data class BarBillSettleRequest(
   val settlementAmountCent: Long? = null,
   val paymentChannel: String? = null,
   val posTransactionNo: String? = null,
+  // 第 885 条（BSM:822「POS、现金等其他付款方式，由收银在收款时现场录入会员号累计」）：付这一笔的会员注册手机号，选填；不填这一笔谁也不累计。
+  val memberPhone: String? = null,
 )
 
 @Serializable

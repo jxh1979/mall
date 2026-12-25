@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -170,9 +170,7 @@ class BarCommissionSnapshotProdHttpTests {
                 "paid_"+seq,month,merchant,"company_"+seq,project);
         configure("sales",2500);
         approved(bill,"reopen","bar.bill_reopen",Map.of("reason","账单重开改正"));
-        approved(bill,"adjustments","bar.bill_waiver", Map.of("adjustment_type","waiver","amount_cent",1000,
-                "reason","服务问题减免","evidence_attachment_ids",List.of("att_"+seq)));
-        send("bills/" + bill + "/settle",Map.of("payment_id","second_"+seq,"payment_channel","cash","settlement_amount_cent",6600));
+        settledWithTheRestWaived(bill);
         assertThat(jdbc.queryForObject("SELECT commission_amount_cent FROM bar_commission_calculations WHERE id=?",Long.class,calculation))
                 .isEqualTo(1315L);
         assertThat(jdbc.queryForList("SELECT before_amount_cent - after_amount_cent FROM bar_bill_commission_adjustments WHERE commission_id=?",
@@ -340,9 +338,7 @@ class BarCommissionSnapshotProdHttpTests {
         String session = open();
         String bill = settledBill(order());
         approved(bill,"reopen","bar.bill_reopen",Map.of("reason","账单重开改正"));
-        approved(bill,"adjustments","bar.bill_waiver", Map.of("adjustment_type","waiver","amount_cent",1000,
-                "reason","服务问题减免","evidence_attachment_ids",List.of("att_"+seq)));
-        send("bills/" + bill + "/settle",Map.of("payment_id","second_"+seq,"payment_channel","cash","settlement_amount_cent",6600));
+        settledWithTheRestWaived(bill);
         assertThat(commission(bill)).isEqualTo(1142L);
         approved(bill,"reopen","bar.bill_reopen",Map.of("reason","销售记错了人"));
         send("table-sessions/" + session + "/attribution-reassign", Map.of("guest_source","marketing","sales_staff_id",clerk));
@@ -389,6 +385,16 @@ class BarCommissionSnapshotProdHttpTests {
         send("bills/" + bill + "/settle", Map.of("payment_id","first_"+seq,"payment_channel","cash","settlement_amount_cent",7600));
         assertThat(commission(bill)).isEqualTo(1315L);
         return bill;
+    }
+
+    /** 重开后付 66 元，剩下的 10 元由最高权限按事故免掉，再点结账关单。 */
+    private void settledWithTheRestWaived(String bill) throws Exception {
+        send("bills/" + bill + "/settle",Map.of("payment_id","second_"+seq,"payment_channel","cash","settlement_amount_cent",6600));
+        var cashier = actor;
+        actor = new WebLoginFixture(mockMvc,jdbc).master();
+        send("bills/" + bill + "/adjustments",Map.of("adjustment_type","waiver","circumstance","major_accident","amount_cent",1000,"reason","包厢吊顶脱落"));
+        actor = cashier;
+        send("bills/" + bill + "/settle",Map.of("payment_id","close_"+seq,"payment_channel","cash","settlement_amount_cent",0));
     }
 
     private long commission(String bill) throws Exception {

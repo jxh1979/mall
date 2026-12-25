@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,13 +10,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.support.AdmissionReviewFixture;
 import com.complex.platform.support.WebLoginFixture;
+import com.complex.platform.voucher.VoucherDefinitionRecord;
+import com.complex.platform.voucher.VoucherInstanceRecord;
+import com.complex.platform.voucher.VoucherRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +70,7 @@ abstract class BarDepositProdHttpSupport {
     @Autowired MockMvc mockMvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+    @Autowired VoucherRepository vouchers;
 
     final String s = Long.toString(System.nanoTime());
     final String project = "dep_prj_" + s;
@@ -73,6 +79,11 @@ abstract class BarDepositProdHttpSupport {
     final String space = "dep_space_" + s;
     final String wine = "dep_wine_" + s;
     final String clerkId = "usr_dep_clerk_" + s;
+    /** 事故免单的三位审批人（第 745 条），见 {@link #waiverApprovers}。 */
+    static final String[] REVIEW_CODES = {"governance.supervisor_review.view", "governance.supervisor_review.approve"};
+    final String storeManager = "usr_dep_store_" + s;
+    final String nightManager = "usr_dep_night_" + s;
+    final String platformHead = "usr_dep_head_" + s;
     final AtomicInteger seq = new AtomicInteger();
     WebLoginFixture web;
     RequestPostProcessor clerk;
@@ -162,6 +173,25 @@ abstract class BarDepositProdHttpSupport {
         jdbc.update("DELETE FROM bar_payroll_rules WHERE project_id = ?", project);
     }
 
+    /** 服务费全部分给当班的这名店员，不扣留。 */
+    void shareAll() throws Exception {
+        jdbc.update("INSERT INTO bar_payroll_rules(id,rule_kind,project_id,merchant_id,effective_from,version,rule_json,reason,status,platform_company_id,created_by)"
+                + " VALUES(?,'allocation',?,?,'2020-01-01','V0.01',?::jsonb,'当班的都分','approved',?,'usr_dep')", "bpr_share_" + s, project, bar,
+                json.writeValueAsString(new BarPayrollRequests.RuleValues(null, null, null, 0, 0, 5_000,
+                        List.of(new BarPayrollRequests.Participant(clerkId, 1, "actual_shift_fraction", company)))), company);
+        onDuty();
+    }
+
+    /** 本酒吧发的一张满减券。 */
+    String voucher(long faceCent) {
+        Instant now = Instant.now();
+        vouchers.insertDefinition(new VoucherDefinitionRecord("vdef_dep_" + s, "满减券" + s, "merchant_discount", "in_store_staff", "none", bar,
+                faceCent, null, null, null, null, 30, null, "active", true, now, now));
+        vouchers.insertInstance(new VoucherInstanceRecord("vi_dep_" + s, "vdef_dep_" + s, "cus_dep_" + s, "VCDEP" + s, "marketing_grant", "vgrant_dep_" + s,
+                "issued", now, now.plusSeconds(86_400L), null, null, null, false, now, now));
+        return "vi_dep_" + s;
+    }
+
     // ---------- 收银 ----------
 
     String order(String table, int bottles) throws Exception {
@@ -239,9 +269,37 @@ abstract class BarDepositProdHttpSupport {
                 "reason", "客人分开付款"))).path("generated_bill_id").asText();
     }
 
-    void waive(String bill, long amountCent) throws Exception {
-        reviewed("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", Map.of("idempotency_key", key("waive"), "adjustment_type", "waiver",
-                "amount_cent", amountCent, "reason", "服务问题减免", "evidence_attachment_ids", List.of("att_" + s)));
+    /** 事故免单：把这张账单没付的全部免掉，三方批准后原样再提交。 */
+    void waive(String bill) throws Exception {
+        waiverApprovers();
+        reviewed("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_accident_waiver", waiver(jdbc.queryForObject(
+                "SELECT payable_amount_cent - paid_amount_cent FROM bar_bills WHERE id = ?", Long.class, bill)));
+    }
+
+    Map<String, Object> waiver(long amountCent) {
+        return Map.of("idempotency_key", key("waive"), "adjustment_type", "waiver", "circumstance", "guest_injury", "amount_cent", amountCent,
+                "reason", "客人在包厢里滑倒受伤", "evidence_attachment_ids", List.of("att_" + s));
+    }
+
+    /** 本店店长、此刻在班的夜班值班经理、本店所属娱乐平台公司负责人，按审批顺序返回各自的登录。 */
+    List<RequestPostProcessor> waiverApprovers() throws Exception {
+        jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by, updated_at)"
+                + " VALUES (?, ?, 'all_pass_ticket', ?, 'entity', 'active', 'usr_dep', now()) ON CONFLICT DO NOTHING", "rsa_dep_" + s, project, company);
+        RequestPostProcessor store = web.staff(storeManager, "staff", project, bar, "bar.bill.hang_escalation", REVIEW_CODES[0], REVIEW_CODES[1]);
+        RequestPostProcessor night = web.staff(nightManager, "staff", project, null, REVIEW_CODES);
+        jdbc.update("INSERT INTO staff_shift_schedules(id,user_id,work_date,start_at,end_at,project_id,night_duty_project_id)"
+                + " VALUES(?,?,current_date,now() - interval '2 hours',now() + interval '4 hours',?,?) ON CONFLICT DO NOTHING",
+                "sft_dep_night_" + s, nightManager, project, project);
+        RequestPostProcessor head = web.staff(platformHead, "staff", project, null, "customer.blacklist.approve", REVIEW_CODES[0], REVIEW_CODES[1]);
+        employ(platformHead, company);
+        return List.of(store, night, head);
+    }
+
+    /** 不挂商户的人员，员工档案在 employer 这家公司。 */
+    void employ(String user, String employer) {
+        jdbc.update("INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, company_id, registration_status, status, employment_status,"
+                + " created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?, 'approved', 'active', 'employed', now(), now()) ON CONFLICT DO NOTHING",
+                "pro_" + user, project, user, "平台人员" + seq.incrementAndGet() + s, employer);
     }
 
     void mergeTables(Seat primary, Seat merged) throws Exception {
@@ -267,6 +325,17 @@ abstract class BarDepositProdHttpSupport {
         RequestPostProcessor payroll = web.staff("usr_dep_pay_" + s, "staff", project, bar, "bar.payroll.manage");
         return ok(send(payroll, "/api/v1/bar/payroll-runs/close", Map.of("idempotency_key", key("month"), "project_id", project, "merchant_id", bar,
                 "month", month.toString().substring(0, 7))));
+    }
+
+    /** 办一次月结：都没有待处理来源，返回每张原账单应发的服务费。 */
+    Map<String, Long> paidOut() throws Exception {
+        Map<String, Long> paid = new TreeMap<>();
+        for (JsonNode run : monthlyServicePay()) {
+            assertThat(run.path("unresolved_sources")).as(run.toString()).isEmpty();
+            String bill = jdbc.queryForObject("SELECT source_snapshot->>'source_bill_id' FROM bar_payroll_runs WHERE id = ?", String.class, run.path("id").asText());
+            paid.put(bill, run.path("payable_service_fee_cent").asLong());
+        }
+        return paid;
     }
 
     /** 后台「转台」：接手服务员为本酒吧在岗、目标台位点位此刻有班次的员工。 */
@@ -309,6 +378,18 @@ abstract class BarDepositProdHttpSupport {
                 "adjustment_type", "refund", "amount_cent", goods.values().stream().mapToLong(Long::longValue).sum(), "reason", "客人退款",
                 "evidence_attachment_ids", List.of("att_" + s), "refund_lines", goods.entrySet().stream().map(line ->
                         Map.of("source_bill_id", line.getKey(), "component_type", "goods", "amount_cent", line.getValue())).toList()));
+    }
+
+    /** 退款时商品和服务费分开填；source 是客人原账单。 */
+    void refundWithFee(String bill, String source, long goodsCent, long feeCent) throws Exception {
+        ok(requestRefund(bill, source, goodsCent, feeCent));
+    }
+
+    MockHttpServletResponse requestRefund(String bill, String source, long goodsCent, long feeCent) throws Exception {
+        return resent("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", Map.of("idempotency_key", key("refund"),
+                "adjustment_type", "refund", "amount_cent", goodsCent + feeCent, "reason", "客人退款", "evidence_attachment_ids", List.of("att_" + s),
+                "refund_lines", List.of(Map.of("source_bill_id", source, "component_type", "goods", "amount_cent", goodsCent),
+                        Map.of("source_bill_id", source, "component_type", "service_fee", "amount_cent", feeCent))));
     }
 
     /** 退掉订单里那行 bottles 瓶的干红，先减 bill 那张（空＝不选账单）；返回撤单编号。 */

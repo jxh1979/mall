@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 
 import android.app.Activity
 import android.content.Intent
@@ -994,9 +994,12 @@ class MainActivity : Activity() {
     }
     val posRequired = target !is KioskPayTarget.TicketOrder
     val posNo = editText(if (posRequired) "POS 流水号（POS 收款必填）" else "POS 单号（POS 收款时可填）")
+    // 第 885 条（BSM:822「POS、现金等其他付款方式，由收银在收款时现场录入会员号累计」）：只有酒吧账单累计，票务单与订台定金不显示。
+    val memberPhone = if (target is KioskPayTarget.BarBill) editText("付款会员手机号（选填，累计积分与成长值）") else null
     val register = button("工作人员登记现金 / POS") {
       val ch = if (pos.isChecked) "pos" else "cash"
       val no = posNo.text.toString().trim().ifEmpty { null }
+      val phone = memberPhone?.text?.toString()?.trim()?.ifEmpty { null }
       if (posRequired && ch == "pos" && no == null) {
         status.text = "POS 收款须填写 POS 流水号"
         return@button
@@ -1004,7 +1007,7 @@ class MainActivity : Activity() {
       fun submit(staff: LoginResponse, signOut: Boolean) {
         status.text = "正在登记收款…"
         runBackground(
-          action = { api.registerKioskPayment(target, amountCent, ch, staff, no, signOut, stepKey) },
+          action = { api.registerKioskPayment(target, amountCent, ch, staff, no, signOut, stepKey, phone) },
           onSuccess = {
             // 提示同时用浮层显示：onPaid 随即换到结果屏，只写本屏状态行看不到。
             stepKey.completedNotice?.let { notice ->
@@ -1020,7 +1023,7 @@ class MainActivity : Activity() {
         if (signedIn != null) submit(signedIn, false) else staffSignInDialog("授权员工登记收款") { submit(it, true) }
       }
     }
-    setContentView(screen(title = title, children = listOf(status, fieldLabel("收款方式"), channel, posNo, register, backButton())))
+    setContentView(screen(title = title, children = listOfNotNull(status, fieldLabel("收款方式"), channel, posNo, memberPhone, register, backButton())))
   }
 
   // ---------------------------------------------------------------------------
@@ -2921,12 +2924,13 @@ class MainActivity : Activity() {
     val status = statusText("订单 ${order.id} 已提交\n正在生成账单…")
     val amount = statusText("应收金额：账单生成后显示")
     val (channel, selectedChannel) = channelPicker()
+    val memberPhone = editText("付款会员手机号（选填，累计积分与成长值）")
     var bill: BarBillRecord? = null
     val settleButton = button("整桌结算") {
       val b = bill
       if (b == null) { status.text = "账单尚未生成，请稍候或返回重试"; return@button }
       settleAction(
-        status, b, selectedChannel(),
+        status, b, selectedChannel(), memberPhone.text.toString().trim().ifEmpty { null },
         title = "整桌结算",
         messageTail = "结算本桌账单 ${b.id}。\n结算即确认收款完成、账单关闭，不可撤销。",
       )
@@ -2934,7 +2938,7 @@ class MainActivity : Activity() {
     setContentView(
       screen(
         title = "平板 POS · 结账",
-        children = listOf(status, amount, channel, settleButton,
+        children = listOf(status, amount, channel, memberPhone, settleButton,
           button("返回选桌") { showPosTables() }, backButton()),
       ),
     )
@@ -2964,14 +2968,14 @@ class MainActivity : Activity() {
   }
 
   /** 结算动作（按桌结账屏用）：二次确认（账单剩余应收+渠道回显+屏内差异尾句）→ settleBarBillByScan（建支付意图、带意图编号结算）→ 状态回显。 */
-  private fun settleAction(status: TextView, bill: BarBillRecord, ch: String, title: String, messageTail: String) {
+  private fun settleAction(status: TextView, bill: BarBillRecord, ch: String, memberPhone: String?, title: String, messageTail: String) {
     confirmThen(
       title = title,
       message = "将按 ¥${"%.2f".format(bill.remainingDueCent / 100.0)}（渠道 ${payChannelZh(ch)}）$messageTail",
     ) {
       status.text = "正在结算…"
       runBackground(
-        action = { workflow.settleBarBillByScan(bill, ch) },
+        action = { workflow.settleBarBillByScan(bill, ch, memberPhone) },
         onSuccess = { b ->
           status.text = "结算完成：账单 ${b.id}\n支付状态：${statusZh(b.paymentStatus)}，结算状态：${statusZh(b.settlementStatus)}"
         },

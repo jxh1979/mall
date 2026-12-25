@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -96,11 +96,12 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
                 """.formatted(s, s, phone), BarBillSettleRequest.class);
         billingService.settleBill(bill, request);
 
-        assertThat(jdbc.queryForList("SELECT customer_id FROM merchant_consumption_members WHERE source_type='bar_bill' AND source_id=?",
-                String.class, bill)).containsExactly(member);
+        assertThat(jdbc.queryForList("SELECT m.customer_id FROM merchant_consumption_members m JOIN bar_bill_settlements p ON p.id=m.source_id"
+                + " WHERE m.source_type='bar_settlement' AND p.bill_id=?", String.class, bill)).as("记在这一笔收款上").containsExactly(member);
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM audit_events WHERE event_name='customer.account.viewed' AND business_id=?
-                   AND metadata->>'purpose'='bar_bill_member' AND metadata->>'source_id'=? AND metadata->>'phone_hash' IS NOT NULL
+                   AND metadata->>'purpose'='bar_settlement_member' AND metadata->>'source_id'=(SELECT id FROM bar_bill_settlements WHERE bill_id=?)
+                   AND metadata->>'phone_hash' IS NOT NULL
                    AND actor_id='usr_admin'""", Integer.class, member, bill)).isEqualTo(1);
         Map<String, Object> reward = reward(bill);
         assertThat(reward.get("customer_id")).isEqualTo(member);
@@ -115,7 +116,7 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
                 "pay-" + s, null, "aggregate_pay", null, null, null, null, null, null, "137" + digits())))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("MEMBER_NOT_FOUND"));
         assertThat(barRepository.findBillById(bill).orElseThrow().settlementStatus()).isEqualTo("unsettled");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_consumption_members WHERE source_id=?", Integer.class, bill)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_consumption_members WHERE identified_at=now()", Integer.class)).as("本事务里没记过付款人").isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customers WHERE id LIKE 'c_mcr_%' AND created_at > now() - interval '1 minute'", Integer.class)).isZero();
     }
 
@@ -126,7 +127,7 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         rules(Instant.now().minusSeconds(5), 1_000L, 100L);
         String member = customer("138" + digits(), null);
         String bill = bill(member, 30_000L, false, null, Instant.now().minusSeconds(600), (Instant) null);
-        billingService.settleBill(bill, new BarBillSettleRequest("mcr-partial-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        settle(bill, member);
         assertThat(rewardCount(bill)).isZero();
 
         orderService.deliverOrder("order_mcr_" + s, new BarOrderDeliveryRequest("mcr-deliver-" + s, null, List.of(),
@@ -138,11 +139,11 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         assertThat(((Timestamp) reward.get("available_at")).toInstant()).isEqualTo(lastDelivered.plusSeconds(24 * 3600L));
         assertThat(((Number) reward.get("points")).longValue()).isEqualTo(30L);
         assertThat(((Number) reward.get("growth")).longValue()).isEqualTo(300L);
-        // 成长值完成即记、积分待确认：余额不动，保级进度加成长值，积分流水挂账单可反查（ENUM L77）。
+        // 成长值完成即记、积分待确认：余额不动，保级进度加成长值，积分流水挂奖励，从账单经奖励反查（ENUM L77）。
         assertThat(jdbc.queryForObject("SELECT balance FROM customer_points_accounts WHERE customer_id=?", Long.class, member)).isZero();
         assertThat(jdbc.queryForObject("SELECT keep_threshold_progress FROM customer_points_accounts WHERE customer_id=?", Long.class, member)).isEqualTo(300L);
-        assertThat(jdbc.queryForObject("SELECT points_delta FROM customer_points_ledger WHERE source_doc_type='bar_bill' AND source_doc_id=? AND change_type='earn' AND status='pending'",
-                Long.class, bill)).isEqualTo(30L);
+        assertThat(jdbc.queryForObject("SELECT points_delta FROM customer_points_ledger WHERE source_doc_type='merchant_consumption_reward' AND source_doc_id=? AND change_type='earn' AND status='pending'",
+                Long.class, reward.get("id"))).isEqualTo(30L);
         assertThat(jdbc.queryForObject("SELECT growth_delta FROM customer_growth_ledger WHERE merchant_reward_id=? AND change_type='earn'",
                 Long.class, reward.get("id"))).isEqualTo(300L);
     }
@@ -180,42 +181,44 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         rules(base.minus(1, ChronoUnit.DAYS), 1_000L, 100L);
         String member = customer("134" + digits(), null);
         String retainedBill = bill(member, 30_000L, true, base, base);
-        adjustment(retainedBill, "min_spend_retained", 3_000L);
+        adjustment(retainedBill, "min_spend_retained", 3_000L, null);
         rewards.tryCreateForBarBill(retainedBill);
         assertThat(((Number) reward(retainedBill).get("effective_amount_cent")).longValue()).isEqualTo(27_000L);
 
         String appliedBill = bill(member, 20_000L, true, base, base, "x");
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=17000,paid_amount_cent=17000 WHERE id=?", appliedBill);
-        adjustment(appliedBill, "min_spend_retained_applied", 3_000L);
+        adjustment(appliedBill, "min_spend_retained_applied", 3_000L, retainedBill);
         rewards.tryCreateForBarBill(appliedBill);
         assertThat(((Number) reward(appliedBill).get("effective_amount_cent")).longValue()).isEqualTo(20_000L);
     }
 
     /**
      * 第 1106 条（BSM:1065「以该笔留款抵付的部分不重复收款」）：A 桌 1000 元、B 桌 600 元用本台留款抵了 200 元，合着付 1400 元。
-     * 抵用的 200 元当时已退成留款、没算过奖励，这次一起算：按 1600 元记。B 桌隔着一张中间单并进来也一样。
+     * 抵用的 200 元当时已退成留款、没算过奖励，这次一起算：按 1600 元记，留款和这 1400 元都是同一位会员付的。B 桌隔着一张中间单并进来也一样。
      */
     @Test
     void theRetainedMoneyUsedByAMergedTableStillCounts() {
         rules(Instant.now().minusSeconds(5), 100L, 100L);
         String member = customer("133" + digits(), null);
         Instant delivered = Instant.now().minusSeconds(60);
+        String origin = bill(member, 100_000L, true, delivered, delivered, "r");
+        adjustment(origin, "min_spend_retained", 40_000L, null);
         String side = bill(null, 60_000L, false, null, delivered, "b");
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=40000 WHERE id=?", side);
-        adjustment(side, "min_spend_retained_applied", 20_000L);
+        adjustment(side, "min_spend_retained_applied", 20_000L, origin);
         String primary = bill(member, 100_000L, false, null, delivered, "a");
         merge(primary, side);
-        billingService.settleBill(primary, new BarBillSettleRequest("mcr-merged-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        settle(primary, member);
         assertThat(((Number) reward(primary).get("points")).longValue()).isEqualTo(1_600L);
 
         String far = bill(null, 60_000L, false, null, delivered, "d");
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=40000 WHERE id=?", far);
-        adjustment(far, "min_spend_retained_applied", 20_000L);
+        adjustment(far, "min_spend_retained_applied", 20_000L, origin);
         String middle = bill(null, 10_000L, false, null, delivered, "m");
         String top = bill(member, 90_000L, false, null, delivered, "t");
         merge(middle, far);
         merge(top, middle);
-        billingService.settleBill(top, new BarBillSettleRequest("mcr-merged2-" + s, null, List.of(), "pay2-" + s, null, "aggregate_pay"));
+        settle(top, member);
         assertThat(((Number) reward(top).get("points")).longValue()).isEqualTo(1_600L);
     }
 
@@ -228,11 +231,11 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         String side = bill(null, 150_000L, false, null, delivered, "b");
         String primary = bill(member, 100_000L, false, null, delivered, "a");
         merge(primary, side);
-        billingService.settleBill(primary, new BarBillSettleRequest("mcr-kept-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        settle(primary, member);
         assertThat(((Number) reward(primary).get("effective_amount_cent")).longValue()).isEqualTo(250_000L);
 
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=200000 WHERE id=?", primary);
-        adjustment(side, "min_spend_retained", 10_000L);
+        adjustment(side, "min_spend_retained", 10_000L, null);
         rewards.reconcileBarBill(primary);
 
         assertThat(((Number) reward(primary).get("refunded_amount_cent")).longValue()).as("2500 元里不再算的部分").isEqualTo(60_000L);
@@ -354,7 +357,7 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         assertThat(((Number) reward.get("points")).longValue()).isZero();
         assertThat(reward.get("status")).isEqualTo("confirmed");
         assertThat(((Number) reward.get("growth")).longValue()).isEqualTo(300L);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_points_ledger WHERE source_doc_type='bar_bill' AND source_doc_id=?", Integer.class, bill)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_points_ledger WHERE customer_id=?", Integer.class, member)).isZero();
 
         jdbc.update("UPDATE merchants SET merchant_type='retail' WHERE id=?", merchant);
         String retail = bill(member, 30_000L, true, base, base, "r");
@@ -447,27 +450,33 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         return String.format("%08d", Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 100_000_000L));
     }
 
-    /** 已送达明细 A（deliveredA）＋待送达明细 B（deliveredB 为空即未送达）。 */
-    private String bill(String orderCustomer, long amountCent, boolean settled, Instant paidAt, Instant deliveredA, Instant deliveredB) {
-        return bill(orderCustomer, amountCent, settled, paidAt, deliveredA, deliveredB, "");
+    /** 收银结清，payer 报会员号。 */
+    private void settle(String bill, String payer) {
+        billingService.settleBill(bill, new BarBillSettleRequest("mcr-settle-" + bill, null, List.of(), "pay-" + bill, null, "aggregate_pay",
+                null, null, null, null, null, null, customers.findCustomerById(payer).orElseThrow().phone()));
     }
 
-    private String bill(String orderCustomer, long amountCent, boolean settled, Instant paidAt, Instant delivered) {
-        return bill(orderCustomer, amountCent, settled, paidAt, delivered, delivered, "");
+    /** 已送达明细 A（deliveredA）＋待送达明细 B（deliveredB 为空即未送达）；已结清的由 customer 一笔付清。 */
+    private String bill(String customer, long amountCent, boolean settled, Instant paidAt, Instant deliveredA, Instant deliveredB) {
+        return bill(customer, amountCent, settled, paidAt, deliveredA, deliveredB, "");
     }
 
-    private String bill(String orderCustomer, long amountCent, boolean settled, Instant paidAt, Instant delivered, String tag) {
-        return bill(orderCustomer, amountCent, settled, paidAt, delivered, delivered, tag);
+    private String bill(String customer, long amountCent, boolean settled, Instant paidAt, Instant delivered) {
+        return bill(customer, amountCent, settled, paidAt, delivered, delivered, "");
     }
 
-    private String bill(String orderCustomer, long amountCent, boolean settled, Instant paidAt, Instant deliveredA, Instant deliveredB, String tag) {
+    private String bill(String customer, long amountCent, boolean settled, Instant paidAt, Instant delivered, String tag) {
+        return bill(customer, amountCent, settled, paidAt, delivered, delivered, tag);
+    }
+
+    private String bill(String customer, long amountCent, boolean settled, Instant paidAt, Instant deliveredA, Instant deliveredB, String tag) {
         Instant now = Instant.now();
         String k = s + tag;
         String table = "table_mcr_" + k, order = "order_mcr_" + k, bill = "bill_mcr_" + k, product = "product_mcr_" + k;
         barRepository.saveTable(new BarTableRecord(table, "bar_mcr", merchant, "T-MCR" + k, "奖励测试桌", "card_seat", 4, 1, 0L, "CNY", "active", now, now));
         barRepository.saveProduct(new BarProductRecord(product, "bar_mcr", merchant, "测试酒", "spirit", amountCent / 2, "CNY", null, null, false,
                 "active", now, now, null, null, null, false, null, null, null));
-        barRepository.saveOrder(new BarOrderRecord(order, "bar_mcr", merchant, table, null, orderCustomer, "staff", "created", amountCent, "CNY",
+        barRepository.saveOrder(new BarOrderRecord(order, "bar_mcr", merchant, table, null, customer, "staff", "created", amountCent, "CNY",
                 "web", null, null, now, now, "standard", paidAt));
         barRepository.saveOrderItem(new BarOrderItemRecord("item_mcr_a_" + k, order, product, "测试酒", 1, amountCent / 2, amountCent / 2,
                 "delivered", now, now, null, 0L, false, null, null, null, false, false, deliveredA));
@@ -475,12 +484,18 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
                 amountCent - amountCent / 2, deliveredB == null ? "pending" : "delivered", now, now, null, 0L, false, null, null, null, false, false, deliveredB));
         barRepository.saveBill(new BarBillRecord(bill, "BILL-MCR-" + k, order, "bar_mcr", merchant, table, null, amountCent, 0L, 0L, amountCent,
                 settled ? amountCent : 0L, "CNY", settled ? "paid" : "unpaid", settled ? "settled" : "unsettled", null, null, now, now));
+        if (settled) {
+            barRepository.saveBillSettlement(new BarBillSettlementRecord("settle_" + bill, bill, "aggregate_pay", null, null, amountCent, merchant, paidAt));
+            rewards.bindPayer(MerchantConsumptionRewardService.BAR_SETTLEMENT, "settle_" + bill, customer);
+        }
         return bill;
     }
 
-    private void adjustment(String bill, String type, long amountCent) {
+    /** source＝抵用的留款来自哪张账单。 */
+    private void adjustment(String bill, String type, long amountCent, String source) {
         barRepository.saveBillAdjustment(new BarBillAdjustmentRecord("adj_mcr_" + UUID.randomUUID().toString().replace("-", ""), bill, type, amountCent, 0L, 0L,
-                "留款测试", "usr_admin", false, "applied", "mcr-adj-" + UUID.randomUUID(), List.of(), null, "{}", Instant.now(), null));
+                "留款测试", "usr_admin", false, "applied", "mcr-adj-" + UUID.randomUUID(), List.of(), null,
+                source == null ? "{}" : "{\"retained_source_bill_ids\":[\"" + source + "\"]}", Instant.now(), null));
     }
 
     private Map<String, Object> reward(String bill) {

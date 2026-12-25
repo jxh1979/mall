@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -195,6 +195,10 @@ public class BarController {
         // 第十八批 AY 段第 346 条 346-R1：补足低消差额是结账补收，不走账单调整准入闸 bar.bill_waiver；其余调整类型照旧。
         if ("min_spend_top_up".equals(request.adjustmentType())) {
             return ApiResponse.ok(service.applyMinSpendTopUp(billId, request));
+        }
+        if ("waiver".equals(request.adjustmentType())) {
+            service.requireAccidentWaivable(billId, request);
+            return ApiResponse.ok(service.applyAccidentWaiver(billId, request));
         }
         return ApiResponse.ok(service.applyBillAdjustment(billId, request));
     }

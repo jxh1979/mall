@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -103,11 +103,11 @@ class BarBillReopenJdbcIntegrationTests {
                 VALUES (?, 'charge', ?, NULL, ?, 'V0.01', ?::jsonb, '服务费 0', 'approved', ?, 'usr_rb')
                 """, "bpr_rb_" + s, project, java.sql.Date.valueOf(LocalDate.now().minusDays(1)),
                 json.writeValueAsString(new BarPayrollRequests.RuleValues(0, 0, 2000, null, null, null, List.of())), company);
-        // 客人在本酒吧的储值卡 8000 分。
+        // 客人在本综合体的通用卡 8000 分。
         phone = "139" + String.format("%08d", Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 100_000_000L));
         customers.saveCustomer(new CustomerRecord("cust_rb_" + s, phone, "139****" + phone.substring(7), "active", null, null, now, now));
-        customers.saveStoredValueAccount(new CustomerStoredValueAccountRecord(card, "cust_rb_" + s, null, bar, 8_000L,
-                "active", now, now, "merchant_prepaid", 8_000L, 0L));
+        customers.saveStoredValueAccount(new CustomerStoredValueAccountRecord(card, "cust_rb_" + s, project, null, 8_000L,
+                "active", now, now, null, 8_000L, 0L));
         // 收银：下单、生成账单、登记收款、反结；也持主管复核审批码，用来验证不能批自己发起的反结。本酒吧主管为收银的直接上级。
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         String supervisorId = "usr_rb_sup_" + s;

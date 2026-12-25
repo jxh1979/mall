@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -114,7 +114,7 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
     void refundPendingBlocksReleaseAfterWaitAndPaidRefundCancelsOnlyItsShare() throws Exception {
         String member = customer();
         String bill = bill(member, 30_000L, false, null, now.minus(30, ChronoUnit.HOURS), now.minus(30, ChronoUnit.HOURS), "");
-        billingService.settleBill(bill, new BarBillSettleRequest("mcr2-settle-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        settle(bill, member);
         Map<String, Object> reward = reward(bill);
         assertThat(reward.get("status")).isEqualTo("pending");
         Instant available = ((Timestamp) reward.get("available_at")).toInstant();
@@ -254,6 +254,7 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
         String split = "bill_split_mcr2_" + s;
         barRepository.saveBill(new BarBillRecord(split, "BILL-MCR2-" + s + "-S", "order_mcr2_" + s, "bar_mcr2", merchant, "table_mcr2_" + s, null,
                 50_000L, 0L, 0L, 50_000L, 50_000L, "CNY", "paid", "settled", null, null, now, now));
+        paid(split, customer(), 50_000L);
         String otherTable = bill(customer(), 50_000L, true, paid, delivered, delivered, "o");
         jdbc.update("INSERT INTO bar_payroll_collection_links(source_bill_id,collection_bill_id) VALUES(?,?)", first, otherTable);
         List<String> ids = java.util.stream.Stream.of(first, split, otherTable).map(bill -> {
@@ -313,8 +314,8 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
         assertThat(balance(member)).isEqualTo(30L);
         assertThat(reward(bill).get("status")).isEqualTo("confirmed");
         assertThat(jdbc.queryForObject("SELECT status FROM customer_points_ledger WHERE id=?", String.class, "ledger_earn_" + id)).isEqualTo("confirmed");
-        assertThat(jdbc.queryForObject("SELECT points_delta FROM customer_points_ledger WHERE source_doc_type='bar_bill' AND source_doc_id=? AND change_type='confirm'",
-                Long.class, bill)).isEqualTo(30L);
+        assertThat(jdbc.queryForObject("SELECT points_delta FROM customer_points_ledger WHERE source_doc_type='merchant_consumption_reward' AND source_doc_id=? AND change_type='confirm'",
+                Long.class, id)).isEqualTo(30L);
         assertThat(rewards.release(id)).isFalse();
         assertThat(feeCount(id)).isEqualTo(1);
     }
@@ -323,7 +324,7 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
     void refundAfterConfirmedDeductsAndCreatesRecoveryDebtRepaidByLaterPoints() throws Exception {
         String member = customer();
         String bill = bill(member, 30_000L, false, null, now.minus(30, ChronoUnit.HOURS), now.minus(30, ChronoUnit.HOURS), "");
-        billingService.settleBill(bill, new BarBillSettleRequest("mcr2-settle-" + s, null, List.of(), "pay-" + s, null, "aggregate_pay"));
+        settle(bill, member);
         String id = (String) reward(bill).get("id");
         assertThat(rewards.release(id)).isTrue();
         jdbc.update("UPDATE customer_points_accounts SET balance=10 WHERE customer_id=?", member);
@@ -503,14 +504,27 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
         return id;
     }
 
-    private String bill(String orderCustomer, long amountCent, boolean settled, Instant paidAt, Instant deliveredA, Instant deliveredB, String tag) {
+    /** 收银结清，payer 报会员号。 */
+    private void settle(String bill, String payer) {
+        billingService.settleBill(bill, new BarBillSettleRequest("mcr2-settle-" + bill, null, List.of(), "pay-" + bill, null, "aggregate_pay",
+                null, null, null, null, null, null, customers.findCustomerById(payer).orElseThrow().phone()));
+    }
+
+    /** 落一笔 payer 付的收款流水。 */
+    private void paid(String bill, String payer, long amountCent) {
+        barRepository.saveBillSettlement(new BarBillSettlementRecord("settle_" + bill, bill, "aggregate_pay", null, null, amountCent, merchant, now));
+        rewards.bindPayer(MerchantConsumptionRewardService.BAR_SETTLEMENT, "settle_" + bill, payer);
+    }
+
+    /** 已结清的由 customer 一笔付清。 */
+    private String bill(String customer, long amountCent, boolean settled, Instant paidAt, Instant deliveredA, Instant deliveredB, String tag) {
         Instant at = Instant.now();
         String k = s + tag;
         String table = "table_mcr2_" + k, order = "order_mcr2_" + k, bill = "bill_mcr2_" + k, product = "product_mcr2_" + k;
         barRepository.saveTable(new BarTableRecord(table, "bar_mcr2", merchant, "T-MCR2" + k, "奖励释放测试桌", "card_seat", 4, 1, 0L, "CNY", "active", at, at));
         barRepository.saveProduct(new BarProductRecord(product, "bar_mcr2", merchant, "测试酒", "spirit", amountCent / 2, "CNY", null, null, false,
                 "active", at, at, null, null, null, false, null, null, null));
-        barRepository.saveOrder(new BarOrderRecord(order, "bar_mcr2", merchant, table, null, orderCustomer, "staff", "created", amountCent, "CNY",
+        barRepository.saveOrder(new BarOrderRecord(order, "bar_mcr2", merchant, table, null, customer, "staff", "created", amountCent, "CNY",
                 "web", null, null, at, at, "standard", paidAt));
         barRepository.saveOrderItem(new BarOrderItemRecord("item_mcr2_a_" + k, order, product, "测试酒", 1, amountCent / 2, amountCent / 2,
                 "delivered", at, at, null, 0L, false, null, null, null, false, false, deliveredA));
@@ -518,6 +532,7 @@ class MerchantConsumptionRewardReleaseJdbcIntegrationTests {
                 amountCent - amountCent / 2, "delivered", at, at, null, 0L, false, null, null, null, false, false, deliveredB));
         barRepository.saveBill(new BarBillRecord(bill, "BILL-MCR2-" + k, order, "bar_mcr2", merchant, table, null, amountCent, 0L, 0L, amountCent,
                 settled ? amountCent : 0L, "CNY", settled ? "paid" : "unpaid", settled ? "settled" : "unsettled", null, null, at, at));
+        if (settled) paid(bill, customer, amountCent);
         return bill;
     }
 

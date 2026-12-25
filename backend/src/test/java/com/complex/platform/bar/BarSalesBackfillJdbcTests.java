@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -263,6 +263,20 @@ class BarSalesBackfillJdbcTests {
                 .andExpect(jsonPath("$.detail_code").value("MANUAL_BACKFILL_TARGET_CHANGED"));
         assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_table_sessions WHERE id=?", String.class, t)).isNull();
         assertThat(jdbc.queryForObject("SELECT status FROM manual_backfills WHERE review_id=?", String.class, third)).isEqualTo("pending");
+    }
+
+    /** 第 1247 条：自来客送审后来源改成平台自有渠道，再批准也补不成营销带客（BSM:1021 该来源自动记，不能人工补选）。 */
+    @Test
+    void approvalIsRefusedOnceTheSourceBecomesThePlatformsOwn() throws Exception {
+        String s = session(Instant.now().minus(Duration.ofHours(1)), null, null, null);
+        String review = reviewOf(submit(s, "f1", user("sales"), List.of(upload("wechat.png")), null));
+        approve(mid, review, "approved").andExpect(status().isOk());
+        jdbc.update("UPDATE bar_table_sessions SET guest_source='platform_own' WHERE id=?", s);
+
+        approveInSavepoint(review).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("MANUAL_BACKFILL_TARGET_CHANGED"));
+        assertThat(jdbc.queryForMap("SELECT guest_source, sales_staff_id FROM bar_table_sessions WHERE id=?", s))
+                .containsEntry("guest_source", "platform_own").containsEntry("sales_staff_id", null);
+        assertThat(jdbc.queryForObject("SELECT status FROM manual_backfills WHERE review_id=?", String.class, review)).isEqualTo("pending");
     }
 
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────

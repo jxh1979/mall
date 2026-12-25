@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,9 +9,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import com.complex.platform.bar.BarRevenueSourceService.CollectionRevenue;
 import com.complex.platform.bar.BarRevenueSourceService.GoodsRefund;
 import com.complex.platform.support.PaymentConfirmationFixture;
-import com.complex.platform.voucher.VoucherDefinitionRecord;
-import com.complex.platform.voucher.VoucherInstanceRecord;
-import com.complex.platform.voucher.VoucherRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -33,7 +30,6 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
 
     @Autowired private BarRevenueSourceService revenues;
-    @Autowired private VoucherRepository vouchers;
 
     @BeforeEach
     void chargeAndRefund() {
@@ -227,7 +223,7 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
 
     /** 退赠品不动钱；应付免到 0 以后再退，没有服务费可退，分项不变。 */
     @Test
-    void aGiftOrAFullyWaivedBillKeepsItsServiceFeeLines() throws Exception {
+    void aGiftOrAReturnAfterAFullWaiverGivesBackNoServiceFee() throws Exception {
         String gift = "dep_gift_" + s;
         jdbc.update("INSERT INTO bar_products (id, bar_id, merchant_id, product_name, product_type, price_cent, currency, stock_location_id,"
                 + " stock_deduction_required, status, internal_settlement_price_cent, created_at, updated_at)"
@@ -239,11 +235,12 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         String bill = bill(order);
         voidLine(order, bill, 1);
         assertThat(payable(bill)).as("退赠品").isEqualTo(110_000L);
-        waive(bill, 110_000L);
+        waive(bill);
+        assertThat(feeLines()).as("全免").containsExactlyInAnyOrder(10_000L, -10_000L);
         voidLine(order, bill, 2);
 
         assertThat(payable(bill)).isZero();
-        assertThat(feeLines()).containsExactly(10_000L);
+        assertThat(feeLines()).as("再退不多冲").containsExactlyInAnyOrder(10_000L, -10_000L);
     }
 
     /** 券抵 50 元、付 1050，退 200：服务费按抵券前的消费算，退 220。 */
@@ -279,7 +276,7 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         Seat seat = seat(0, 8, 2);
         String bill = bill(seat.order());
         settle(bill, 110_000L);
-        refundWithFee(bill, 20_000L, 2_000L);
+        refundWithFee(bill, bill, 20_000L, 2_000L);
         assertThat(payable(bill)).as("前置").isEqualTo(88_000L);
         voidLine(seat.order(), bill, 8);
         assertThat(payable(bill)).as("退光").isZero();
@@ -288,7 +285,7 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         Seat other = seat(0, 7, 3);
         String part = bill(other.order());
         settle(part, 110_000L);
-        refundWithFee(part, 20_000L, 2_000L);
+        refundWithFee(part, part, 20_000L, 2_000L);
         voidLine(other.order(), part, 3);
         assertThat(payable(part)).as("剩一半").isEqualTo(55_000L);
         assertThat(refundDue()).as("再加 220＋330").isEqualTo(165_000L);
@@ -508,25 +505,6 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         return new Seat(table, null, opened.path("id").asText(), opened.path("first_order_id").asText());
     }
 
-    /** 服务费全部分给当班的这名店员，不扣留。 */
-    private void shareAll() throws Exception {
-        jdbc.update("INSERT INTO bar_payroll_rules(id,rule_kind,project_id,merchant_id,effective_from,version,rule_json,reason,status,platform_company_id,created_by)"
-                + " VALUES(?,'allocation',?,?,'2020-01-01','V0.01',?::jsonb,'当班的都分','approved',?,'usr_dep')", "bpr_share_" + s, project, bar,
-                json.writeValueAsString(new BarPayrollRequests.RuleValues(null, null, null, 0, 0, 5_000,
-                        List.of(new BarPayrollRequests.Participant(clerkId, 1, "actual_shift_fraction", company)))), company);
-        onDuty();
-    }
-
-    /** 本酒吧发的一张满减券。 */
-    private String voucher(long faceCent) {
-        Instant now = Instant.now();
-        vouchers.insertDefinition(new VoucherDefinitionRecord("vdef_dep_" + s, "满减券" + s, "merchant_discount", "in_store_staff", "none", bar,
-                faceCent, null, null, null, null, 30, null, "active", true, now, now));
-        vouchers.insertInstance(new VoucherInstanceRecord("vi_dep_" + s, "vdef_dep_" + s, "cus_dep_" + s, "VCDEP" + s, "marketing_grant", "vgrant_dep_" + s,
-                "issued", now, now.plusSeconds(86_400L), null, null, null, false, now, now));
-        return "vi_dep_" + s;
-    }
-
     // ---------- 动作 ----------
 
     /** 先审后退：酒已送到、整瓶没开，带现场照片和视频报退 bottles 瓶那一行。 */
@@ -536,14 +514,6 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         return resent("/api/v1/bar/orders/" + order + "/void-item", "bar.order_item_void", Map.of("idempotency_key", key("void"),
                 "order_item_id", item, "reason", "整瓶没开，客人不要了", "reason_code", "customer_change", "return_to_stock", false, "bill_id", bill,
                 "evidence_attachment_ids", List.of(upload("现场照片.jpg", "image/jpeg"), upload("现场视频.mp4", "video/mp4"))));
-    }
-
-    /** 收银在账单上退款，商品和服务费分开填。 */
-    private void refundWithFee(String bill, long goodsCent, long feeCent) throws Exception {
-        reviewed("/api/v1/bar/bills/" + bill + "/adjustments", "bar.bill_waiver", Map.of("idempotency_key", key("refund"),
-                "adjustment_type", "refund", "amount_cent", goodsCent + feeCent, "reason", "客人退款", "evidence_attachment_ids", List.of("att_" + s),
-                "refund_lines", List.of(Map.of("source_bill_id", bill, "component_type", "goods", "amount_cent", goodsCent),
-                        Map.of("source_bill_id", bill, "component_type", "service_fee", "amount_cent", feeCent))));
     }
 
     /** 财务把退给客人的应付（payable）或客人补回来的应收（receivable）全部办完。 */
@@ -595,17 +565,6 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
     private long commissionBase(String bill) throws Exception {
         ok(send(clerk, "/api/v1/bar/bills/" + bill + "/commissions/calculate", Map.of("idempotency_key", key("commission"))));
         return jdbc.queryForObject("SELECT commission_base_cent FROM bar_commission_current WHERE bill_id = ?", Long.class, bill);
-    }
-
-    /** 办一次月结：都没有待处理来源，返回每张原账单应发的服务费。 */
-    private Map<String, Long> paidOut() throws Exception {
-        Map<String, Long> paid = new TreeMap<>();
-        for (JsonNode run : monthlyServicePay()) {
-            assertThat(run.path("unresolved_sources")).as(run.toString()).isEmpty();
-            String bill = jdbc.queryForObject("SELECT source_snapshot->>'source_bill_id' FROM bar_payroll_runs WHERE id = ?", String.class, run.path("id").asText());
-            paid.put(bill, run.path("payable_service_fee_cent").asLong());
-        }
-        return paid;
     }
 
     /** 月结记给店员的每一笔。 */

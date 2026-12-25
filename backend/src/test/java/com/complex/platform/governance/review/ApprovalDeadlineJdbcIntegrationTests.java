@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -100,6 +100,7 @@ class ApprovalDeadlineJdbcIntegrationTests {
         factory.put("staff.payroll.adjustment.add", 1);
         factory.put("bill_waiver", 1);
         factory.put("bar.bill_waiver", 1);
+        factory.put("bar.bill_accident_waiver", 1);
         factory.put("access.grant_request", 3);
         factory.put("access.grant_request.money", 1);
         factory.put("contract.new", 3);
