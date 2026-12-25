@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -61,19 +61,25 @@ public class MerchantConsumptionRewardService {
 
     /** 收银录入会员手机号识别本单会员；查询留痕独立落库（本次收款失败回滚也留住）。 */
     public String identifyByPhone(String sourceType, String sourceId, String phone, String permissionCode, String idempotencyKey) {
+        String customerId = lookupByPhone(sourceType + "_member", sourceId, phone, permissionCode, idempotencyKey)
+                .orElseThrow(() -> ApiException.badRequest("MEMBER_NOT_FOUND",
+                        "该手机号尚未注册会员，请核对；客人不累计积分时会员手机号可不填")).id();
+        bind(sourceType, sourceId, customerId, true);
+        return customerId;
+    }
+
+    /** 按手机号查会员，查无为空；查了谁、谁查的、为了什么独立落库留痕。 */
+    public Optional<CustomerRecord> lookupByPhone(String purpose, String sourceId, String phone, String permissionCode, String idempotencyKey) {
         String number = phone.trim();
         Optional<CustomerRecord> found = customers.findCustomerByPhone(number);
         Map<String, Object> lookup = new LinkedHashMap<>();
-        lookup.put("purpose", sourceType + "_member");
+        lookup.put("purpose", purpose);
         lookup.put("source_id", sourceId);
         lookup.put("phone_hash", sha256(number));
         lookup.put("matched", found.isPresent());
         audit.recordSuccessIndependently("customer.account.viewed", permissionCode, "customer",
                 found.map(CustomerRecord::id).orElse("not_found"), null, idempotencyKey, lookup);
-        String customerId = found.orElseThrow(() -> ApiException.badRequest("MEMBER_NOT_FOUND",
-                "该手机号尚未注册会员，请核对；客人不累计积分时会员手机号可不填")).id();
-        bind(sourceType, sourceId, customerId, true);
-        return customerId;
+        return found;
     }
 
     /** 储值支付短信验证通过的付款客人：本单尚未录入会员手机号时作为本单会员。 */

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 // 第十八批 K 段第 95 条：BSM 第 1021 行「开台时系统自动判定并记录客人来源……经平台自有渠道订台或购票到店的，自动记平台自有渠道……
-// 来源与销售人员的事后改派须店长复核并留痕，只能在该账单结清前办理」；裁决 21「开台记来源只看有没有订台、订台从哪里来」。
+// 来源与销售人员的事后改派须店长复核并留痕，只能在该账单结清前办理」；操作员规矩 120：没订台的看客人当天已核销的门票从哪买，美团等买的记回流渠道。
 // 后台请求按真实形状（AdminApi 发蛇形键）核对，假响应用文本体。
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
@@ -25,7 +25,7 @@ function list(items: unknown[]): Response {
   return envelope({ items, page: 1, page_size: 50, total: items.length });
 }
 
-function renderPage(posts: Post[], salesBackfills: unknown[] = [], perms: EffectivePermissionsState = ADMIN_PERMS) {
+function renderPage(posts: Post[], salesBackfills: unknown[] = [], perms: EffectivePermissionsState = ADMIN_PERMS, session: Record<string, unknown> = SESSION) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if ((init?.method ?? "GET").toUpperCase() === "POST") {
@@ -34,7 +34,7 @@ function renderPage(posts: Post[], salesBackfills: unknown[] = [], perms: Effect
     }
     if (url.includes("/evidence/manual-backfills") && url.includes("bar_session_sales")) return Promise.resolve(list(salesBackfills));
     if (url.includes("/evidence/manual-backfills") || url.includes("/service-responsibilities")) return Promise.resolve(list([]));
-    if (url.includes("/bar/table-sessions")) return Promise.resolve(list([SESSION]));
+    if (url.includes("/bar/table-sessions")) return Promise.resolve(list([session]));
     return Promise.resolve(list([]));
   }));
   const props: AdminPageProps = { api: new AdminApi("test-token"), user: { id: "u-m", username: "店长", accountType: "staff" }, setActionResult: vi.fn(),
@@ -91,6 +91,20 @@ describe("BarTableSessionsPage 第 95 条开台客人来源", () => {
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 3000 });
     expect(posts[0]!.body.guest_source).toBe("walk_in");
     expect("sales_staff_id" in posts[0]!.body).toBe(false);
+  });
+
+  it("1216-R1：来源为回流渠道时面板与明细照实显示，改派下拉给齐四类来源", async () => {
+    renderPage([], [], ADMIN_PERMS, { ...SESSION, guest_source: "channel_reflow" });
+    await waitFor(() => expect(screen.queryByTestId("bar-sales-current")?.textContent ?? "").toContain("客人来源：回流渠道"), { timeout: 3000 });
+    await waitFor(() => expect((screen.queryByTestId("bar-attribution-reassign-open") as HTMLButtonElement | null)?.disabled).toBe(false), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("bar-attribution-reassign-open"));
+    await waitFor(() => expect(screen.queryByTestId("bar-attribution-reassign-source")).not.toBeNull());
+    const source = screen.getByTestId("bar-attribution-reassign-source") as HTMLSelectElement;
+    expect(Array.from(source.options).map((option) => option.textContent)).toEqual(["自来客", "平台自有渠道", "回流渠道", "营销带客"]);
+    expect(source.value).toBe("channel_reflow");
+    fireEvent.click(screen.getByTestId("bar-session-row-s-1"));
+    const fields = Array.from(screen.getByTestId("row-detail-drawer").querySelectorAll(".admin-drawer-field")).map((field) => field.textContent ?? "");
+    expect(fields).toContain("客人来源回流渠道");
   });
 
   it("95-R2：没有改派权限时按钮不可点", async () => {

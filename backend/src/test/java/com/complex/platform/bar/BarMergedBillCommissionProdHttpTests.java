@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -458,6 +458,7 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
                 "items", items));
         if (sales != null) {
             body.put("sales_staff_id", sales);
+            body.put("customer_phone", "13600000000");
         }
         JsonNode opened = ok(send(clerk, "/api/v1/bar/table-sessions", body));
         String order = opened.path("first_order_id").asText();

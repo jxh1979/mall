@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { withBase } from "../../basePath";
 import { FormModal } from "../components/FormModal";
@@ -93,7 +93,7 @@ export function BackfillFormModal({ open, title, testId, api, submitting, error,
 type SalesProps = Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult"> & {
   session?: BarTableSessionRow; reservation?: BarReservationRow; onChanged?: () => void;
 };
-const GUEST_SOURCES = ["walk_in", "platform_own", "marketing"] as const;
+const GUEST_SOURCES = ["walk_in", "platform_own", "channel_reflow", "marketing"] as const;
 
 /** 本场客人来源与销售归属：现值、该场全部销售归属补录并列；本场与其订台都没有销售、仍开台时可发起补录（店长复核，后端另核账单结清）。 */
 export function BarSalesBackfillPanel({ api, effectivePermissions, setActionResult, session, reservation, onChanged }: SalesProps) {

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -48,6 +48,11 @@ public class BarTableSessionService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.context.annotation.Lazy
     com.complex.platform.parking.ParkingVoucherService parkingVouchers;
+    // 第 1216 条（规矩 120）：没订台的开台按客人手机号看当天已核销的门票从哪买的（字段注入同上；单测不置位即不查票）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.complex.platform.customer.MerchantConsumptionRewardService merchantRewards;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.complex.platform.ticketing.TicketEntryChannelLookup entryChannels;
 
     private final BarRepository repository;
     private final AuthorizationService authorizationService;
@@ -241,6 +246,7 @@ public class BarTableSessionService {
         }
         BarReservationRecord reservation = null;
         String reservationId = trimToNull(actual.reservationId());
+        String guestPhone = reservationId == null ? guestPhone(actual) : null;
         requireNotHeldByOther(table.id(), reservationId);
         if (reservationId != null) {
             reservation = repository.findReservationById(reservationId)
@@ -252,19 +258,22 @@ public class BarTableSessionService {
             repository.releaseHold(reservation.id());
         }
         repository.saveTable(tableWithStatus(table, "opened", now));
+        LocalDate businessDate = businessDays.businessDate(null, barId, now);
+        String ticketSource = guestPhone == null ? null : ticketSource(guestPhone, table, businessDate, actual.idempotencyKey());
         // 第十八批 I 段 86-R2（BSM 第 1021 行「由有销售归属的订台开台的，自动记营销带客并带出该销售人员；……直接到店开台默认记自来客——此时现场可
         // 人工补选营销带客并选定销售人员」）：带订台一律取该订台的销售（员工代订＝经手员工，客人自助订台为空），请求销售只在直接到店时作现场补选。
-        String sales = reservation != null ? reservation.salesStaffId() : trimToNull(actual.salesStaffId());
-        // 第十八批 K 段 95-R1（BSM 第 1021 行「经平台自有渠道订台或购票到店的，自动记平台自有渠道」；裁决 21「开台记来源只看有没有订台、订台从哪里来；
-        // 开台时不对客人的门票」）：带订台且不是员工代订（客人在 App／小程序自助订台）记平台自有渠道；否则有销售记营销带客；否则自来客。
+        String sales = reservation != null ? reservation.salesStaffId() : ticketSource != null ? null : trimToNull(actual.salesStaffId());
+        // 第十八批 K 段 95-R1（BSM 第 1021 行「经平台自有渠道订台或购票到店的，自动记平台自有渠道」；规矩 120「有订台的先看订台，没订台才看门票」）：
+        // 带订台且不是员工代订（客人在 App／小程序自助订台）记平台自有渠道；没订台的先看门票；否则有销售记营销带客；否则自来客。
         // 来源与销售成对（营销带客⇔有销售），提成判定（账单无销售不计提成）即引用此记录。
-        String guestSource = reservation != null && !"staff".equals(reservation.orderSource()) ? "platform_own"
+        String guestSource = ticketSource != null ? ticketSource
+                : reservation != null && !"staff".equals(reservation.orderSource()) ? "platform_own"
                 : sales != null ? "marketing" : "walk_in";
         BarTableSessionRecord created = repository.saveTableSession(new BarTableSessionRecord(
                 "session_" + slug(actual.idempotencyKey()),
                 barId,
                 merchantId,
-                businessDays.businessDate(null, barId, now),
+                businessDate,
                 table.id(),
                 reservationId,
                 trimToDefault(actual.customerId(), reservation == null ? null : reservation.customerId()),
@@ -285,6 +294,37 @@ public class BarTableSessionService {
         if (serviceResponsibilities != null) serviceResponsibilities.recordOpened(created);
         if (parkingVouchers != null && reservation != null) parkingVouchers.giftReservationHolder(reservation.id());
         return created;
+    }
+
+    /** 没订台时报的客人手机号；没报为空。没看过门票就不知道命没命中，不能先补选销售（BSM:1021「以上都不命中的……此时现场可人工补选营销带客」）。 */
+    private static String guestPhone(BarTableSessionRequest request) {
+        String phone = trimToNull(request.customerPhone());
+        if (phone == null) {
+            if (trimToNull(request.salesStaffId()) != null) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "补选销售前须填客人手机号，先按当天已核销的门票判客人来源");
+            }
+            return null;
+        }
+        phone = phone.replaceAll("[\\s-]", "");
+        if (!phone.matches("1\\d{10}")) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "客人手机号须为 11 位手机号");
+        }
+        return phone;
+    }
+
+    /** 第 1216 条（规矩 120；BSM:780「当天」按营业日）：客人本营业日已核销的门票定下的来源；没有这样的票为空，照直接到店。查客人留痕（PGM:878）。 */
+    private String ticketSource(String phone, BarTableRecord table, LocalDate businessDate, String idempotencyKey) {
+        if (merchantRewards == null || entryChannels == null) {
+            return null;
+        }
+        String customerId = merchantRewards.lookupByPhone("bar_table_session_source", table.id(), phone, "bar.table_session.create", idempotencyKey)
+                .map(com.complex.platform.customer.CustomerRecord::id).orElse(null);
+        String channel = entryChannels.latestSince(customerId, phone, businessDays.start(null, table.barId(), businessDate)).orElse("");
+        if (com.complex.platform.ticketing.TicketOrderService.THIRD_PARTY_SALES_CHANNELS.contains(channel)) {
+            return "channel_reflow";
+        }
+        // 门口一体机、后台由工作人员代卖的（kiosk、admin）照直接到店，可现场补选营销带客。
+        return java.util.Set.of("app", "miniapp").contains(channel) ? "platform_own" : null;
     }
 
     BarTableSpaceAssignmentRecord assignTableSpace(String tableId, BarTableSpaceAssignmentRequest request) {

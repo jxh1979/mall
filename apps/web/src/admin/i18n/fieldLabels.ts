@@ -1,4 +1,4 @@
-// 文件版本：V1.24
+// 文件版本：V1.25
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -4329,8 +4329,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   cost_bearer: { property: "物业承担", merchant: "商户承担" },
   claimed_cost_bearer: { property: "物业承担", merchant: "商户承担" },
   warehouse_type: { main: "总库", bar: "酒吧库", bar_counter: "吧台库存", consumable: "消耗品库", gift: "礼品库", saved_bottle: "存酒区" },
-  // 第十八批 K 段 95-R1（BSM:1021）：开台客人来源；回流渠道随第三方团购接入（清单第 47 条）再加。
-  guest_source: { platform_own: "平台自有渠道", marketing: "营销带客", walk_in: "自来客" },
+  // 第十八批 K 段 95-R1、GK 段 1216-R1（BSM:1021「四类来源的名称和判定规则固定」）：开台客人来源。
+  guest_source: { platform_own: "平台自有渠道", marketing: "营销带客", walk_in: "自来客", channel_reflow: "回流渠道" },
   // 第十八批 K 段 97-R3（BSM:1065「按杯、按瓶、套餐」）：吧台消耗统计的销售形式。
   sale_form: { by_glass: "按杯", by_bottle: "按瓶", combo: "套餐" },
   // 第十八批 K 段 93-R1（BSM:1323、1385；裁决 D-12）：商户服务工单类型 service 叫「其他服务请求」（同 MERCHANT_WORK_ORDER_TYPE_LABELS；物业工单类型闭集无 service）。

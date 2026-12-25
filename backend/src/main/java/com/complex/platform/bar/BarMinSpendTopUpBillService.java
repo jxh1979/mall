@@ -1,10 +1,11 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /**
@@ -25,7 +26,10 @@ public class BarMinSpendTopUpBillService {
     }
 
     BarBillAdjustmentRecord topUp(String billId, BarBillAdjustmentRequest request) {
-        BarBillRecord bill = repository.findBillById(billId).orElse(null);
+        BarBillRecord bill = repository.findBillByIdForUpdate(billId).orElse(null);
+        if (bill != null) {
+            lockTables(bill);
+        }
         BarTableSessionRecord session = bill == null || request == null || !"settled".equals(bill.settlementStatus()) ? null
                 : BarMinSpend.openRootSession(repository, bill).orElse(null);
         if (session == null) {
@@ -41,6 +45,15 @@ public class BarMinSpendTopUpBillService {
                 0L, 0L, 0L, 0L, 0L, bill.currency(), "unpaid", "unsettled",
                 bill.salesStaffId(), bill.salesRoleType(), now, now));
         return billing.applyBillAdjustment(topUpBill.id(), request);
+    }
+
+    /** 第 1213 条（PGM:303「一律以“先处理成功”的那个为准」）：差额按整桌算，先锁这张账单和合进来的各桌会话再算；同桌另一张账单同时在补的，等它提交后重算。 */
+    private void lockTables(BarBillRecord bill) {
+        BarMinSpend.family(repository, bill.id()).stream()
+                .map(repository::findBillById).flatMap(Optional::stream)
+                .flatMap(member -> Optional.ofNullable(member.orderId()).flatMap(repository::findSessionIdByOrderId).stream())
+                .map(sessionId -> BarMinSpend.rootSessionId(repository, sessionId))
+                .distinct().sorted().forEach(repository::lockTableSession);
     }
 
     /** 第 1167 条（BSM:1065、BSM:1080）：合着付的几桌都差低消的，一次收合计，逐桌各记一条，返回第一条；任一桌失败整笔回滚。 */

@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.util.UUID
 
@@ -81,6 +81,10 @@ class TerminalOperationKeys(private val now: () -> Long = System::currentTimeMil
     }
     return submit(VERIFY_SLOT, content, prefix) { key -> send(content.copy(idempotencyKey = key)) }
   }
+
+  /** 该槽没拿到结果、再提交还会沿用原编号的上一次内容，没有为空：要重填一遍的弹窗照它预填，否则填得不一样就认不出是同一次。 */
+  @Synchronized
+  fun unconfirmed(slot: String): Any? = live(slot)?.content
 
   @Synchronized
   private fun earlierVerification(content: VerificationRequest): VerificationRequest? {

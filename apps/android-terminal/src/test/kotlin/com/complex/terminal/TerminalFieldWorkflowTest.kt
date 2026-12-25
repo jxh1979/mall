@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -1028,7 +1028,7 @@ class TerminalFieldWorkflowTest {
 
     assertFailsWith<java.io.IOException> { api.openBarTableWithFirstOrder("bar-1", held, 3, wine, keys) }
     val order = api.openBarTableWithFirstOrder("bar-1", held, 3, wine, keys)
-    assertEquals("order-2", api.openBarTableWithFirstOrder("bar-1", free, 2, wine, keys).id)
+    assertEquals("order-2", api.openBarTableWithFirstOrder("bar-1", free, 2, wine, keys, "13800000000").id)
 
     assertEquals("order-1", order.id, "用首单号进结账")
     assertEquals(List(3) { "/api/v1/bar/table-sessions" }, captured.drop(1).map { it.path })
@@ -1036,6 +1036,29 @@ class TerminalFieldWorkflowTest {
     listOf("\"table_id\":\"seat-1\"", "\"guest_count\":3", "\"reservation_id\":\"res-1\"", "\"items\":[{\"product_id\":\"wine-1\",\"quantity\":\"7\"}]")
       .forEach { assertTrue(it in captured[2].body, "${captured[2].body} 缺 $it") }
     assertTrue("reservation_id" !in captured[3].body, captured[3].body)
+    assertTrue("\"customer_phone\":\"13800000000\"" in captured[3].body, "没订台的带客人手机号判来源：${captured[3].body}")
+    assertTrue("customer_phone" !in captured[2].body, captured[2].body)
+  }
+
+  /** 第十八批 GK 段 1216-R2（PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成」）：开台没收到结果再点一次，弹窗照上次填的预填，原样提交认得出是同一次。 */
+  @Test
+  fun reopeningAfterNoResultGetsBackWhatWasFilledIn() {
+    val captured = mutableListOf<StubHttpClient.Captured>()
+    val api = newApi(replying(captured, null, envelope("""{"id":"session-1","status":"open","first_order_id":"order-1"}"""),
+      StubResponse(400, """{"code":"VALIDATION_FAILED","message":"客人手机号须为 11 位手机号"}""")))
+    val table = BarTableAvailabilityRow(id = "seat-2")
+    val keys = TerminalOperationKeys()
+    val wine = listOf(mapOf("product_id" to "wine-1", "quantity" to "7"))
+
+    assertFailsWith<java.io.IOException> { api.openBarTableWithFirstOrder("bar-1", table, 3, wine, keys, "138 0000 0000") }
+    val last = keys.unconfirmed("bar-table-open") as? BarTableOpenRequest
+    assertEquals(listOf("seat-2", 3, "138 0000 0000"), listOf(last?.tableId, last?.guestCount, last?.customerPhone), "弹窗照上次填的预填")
+    api.openBarTableWithFirstOrder("bar-1", table, last!!.guestCount, wine, keys, last.customerPhone)
+    assertEquals(captured[0].body, captured[1].body, "原样再提交沿用原编号")
+    assertEquals(null, keys.unconfirmed("bar-table-open"), "拿到结果后不再预填")
+
+    assertFailsWith<ApiException> { api.openBarTableWithFirstOrder("bar-1", table, 2, wine, keys, "1380000000") }
+    assertEquals(null, keys.unconfirmed("bar-table-open"), "被明确拒绝的不算没结果")
   }
 
   @Test

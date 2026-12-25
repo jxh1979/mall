@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -3147,7 +3147,7 @@ class BarServiceTests {
     private BarTableSessionRecord openSession(String key, String tableId, String barId, String reservationId) {
         return open(new BarTableSessionRequest(
                 "session-" + key, "open session", List.of(), barId, null,
-                tableId, reservationId, null, 2, "staff_sales", "staff_service", "supervisor_1"));
+                tableId, reservationId, null, 2, "staff_sales", "staff_service", "supervisor_1", null, "13600000000"));
     }
 
     // ========================================================================
@@ -3465,7 +3465,9 @@ class BarServiceTests {
                 2,
                 "staff_sales",
                 "staff_service",
-                "supervisor_1"
+                "supervisor_1",
+                null,
+                "13600000000"
         ));
     }
 

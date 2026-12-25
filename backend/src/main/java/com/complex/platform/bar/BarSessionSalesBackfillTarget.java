@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -35,7 +35,8 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
 
     static final String TYPE = "bar_session_sales";
     // 第十八批 K 段 95-R1：开台客人来源中文名（与前端 fieldLabels.ts KEY_VALUE_LABELS.guest_source 同名）。
-    private static final Map<String, String> SOURCE_LABELS = Map.of("platform_own", "平台自有渠道", "marketing", "营销带客", "walk_in", "自来客");
+    private static final Map<String, String> SOURCE_LABELS = Map.of("platform_own", "平台自有渠道", "channel_reflow", "回流渠道", "marketing", "营销带客",
+            "walk_in", "自来客");
     static final String REASSIGN_PERMISSION = "bar.table_session.attribution_reassign";
 
     private final BarPayrollSupport p;
@@ -135,7 +136,7 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
         }
         String source = requireText(guestSource, "guest_source");
         if (!SOURCE_LABELS.containsKey(source)) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "客人来源须为自来客、平台自有渠道或营销带客");
+            throw ApiException.badRequest("VALIDATION_FAILED", "客人来源须为自来客、平台自有渠道、回流渠道或营销带客");
         }
         String sales = "marketing".equals(source) ? requireOnDuty(salesStaffId) : null;
         BarReservationRecord booking = booking(session);

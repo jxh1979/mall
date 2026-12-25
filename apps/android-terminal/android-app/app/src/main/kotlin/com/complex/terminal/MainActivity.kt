@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 
 import android.app.Activity
 import android.content.Intent
@@ -2862,18 +2862,18 @@ class MainActivity : Activity() {
    * ⑤ 下单：购物车 → items（SKU=product_id、套餐=combo_id）→ createBarOrder 挂当前桌。
    * 第十八批 EI 段 739-R5（BSM:1065）：空闲的低消台位改走开台带首单（[askPosOpening] 填人数 → [openBarTableWithFirstOrder]），用首单接同一结账屏。
    */
-  private fun submitPosOrder(bar: String, table: BarTableAvailabilityRow?, status: TextView, openGuests: Int? = null) {
+  private fun submitPosOrder(bar: String, table: BarTableAvailabilityRow?, status: TextView, openGuests: Int? = null, openPhone: String? = null) {
     if (posCart.isEmpty()) { status.text = "购物车为空，请先加入商品"; return }
     if (openGuests == null && table != null && opensWithFirstOrder(table)) {
       val gap = barFirstOrderGapText(table, posCart.values.sumOf { it.unitPriceCent * it.qty })
-      if (gap != null) status.text = gap else askPosOpening(table) { guests -> submitPosOrder(bar, table, status, guests) }
+      if (gap != null) status.text = gap else askPosOpening(table) { guests, phone -> submitPosOrder(bar, table, status, guests, phone) }
       return
     }
     val items = posCartItems()
     status.text = "正在下单…"
     runBackground(
       action = {
-        if (openGuests != null && table != null) api.openBarTableWithFirstOrder(bar, table, openGuests, items, workflow.operationKeys)
+        if (openGuests != null && table != null) api.openBarTableWithFirstOrder(bar, table, openGuests, items, workflow.operationKeys, openPhone)
         else workflow.createBarOrder(barId = bar, items = items, tableId = table?.id)
       },
       onSuccess = { order ->
