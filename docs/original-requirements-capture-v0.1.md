@@ -226,7 +226,7 @@
 ## 17. 终端开关和 SaaS 化
 
 - 所有端都要有开关接口。
-- 包括小程序、App、Web、平板、员工端 App、商户侧 App/Web、一体机、移动管理端。<!-- 修订说明（2026-06-08 三轮收口；2026-08-27 旁注同步）：保留原始口述措辞；现行终端枚举以 ENUM/GOV 受控十一类终端为准（app(客人手机应用)、miniapp(客人小程序)、web(Web 前端)、tablet(工作人员平板)、staff_work_phone(员工工作手机)、staff_private_phone(员工私人手机)、merchant_portal(商户网页门户)、merchant_app(商户手机应用)、kiosk(触摸屏一体机)、mobile_admin(移动管理端)、dealer_portal(独立经销商 Web 门户)），其中"员工端 App"对应工作手机与私人手机两端，"商户侧 App/Web"对应 merchant_app 与 merchant_portal。依据 ENUM「终端十一端」、GOV 终端开关条 -->
+- 包括小程序、App、Web、平板、员工端 App、商户侧 App/Web、一体机、移动管理端。<!-- 修订说明（2026-06-08 三轮收口；2026-08-27 旁注同步）：保留原始口述措辞；现行终端枚举以 ENUM/GOV 受控十一类终端为准（app(客人手机应用)、miniapp(客人小程序)、web(Web 前端)、tablet(工作人员平板)、staff_work_phone(员工工作手机)、staff_private_phone(员工私人手机)、merchant_portal(商户网页门户)、merchant_app(商户手机应用)、kiosk(触摸屏一体机)、mobile_admin(移动管理端)、dealer_portal(独立经销商 Web 门户)），其中"员工端 App"对应工作手机与私人手机两端，"商户侧 App/Web"对应 merchant_app 与 merchant_portal。依据 ENUM「终端十端」、GOV 终端开关条 -->
 - 如果接口关了，该端或模块不可用；打开后才可用。
 - 开关关闭后，菜单不可见或不可用，接口拒绝业务动作并留痕。
 - 终端开关用于未来酒吧系统和乐园系统 SaaS 化。
