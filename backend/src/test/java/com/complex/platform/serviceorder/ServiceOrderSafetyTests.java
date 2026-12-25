@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.serviceorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,6 +51,17 @@ class ServiceOrderSafetyTests {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        jdbcTemplate.update("DELETE FROM staff_profiles WHERE merchant_id=?", BAR);
+        jdbcTemplate.update("UPDATE merchants SET status='inactive', contact_phone=NULL WHERE id LIKE 'mch_feentf_%'");
+        jdbcTemplate.update("DELETE FROM notification_send_log WHERE domain='service' AND event_key='catalog_fee_changed'");
+    }
+
+    /** 本店的一名履约人（第 1193 条）。 */
+    private String performer() {
+        String id = "usr_perf_" + key();
+        jdbcTemplate.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,registration_status,status,created_at,updated_at)"
+                + " VALUES(?,'seed-org',?,?,'本店履约人','approved','active',now(),now())", "sp_" + id, BAR, id);
+        return id;
     }
 
     /** 1【P1】同一 paid 单并发多次 complete(不同幂等键)→ 只 1 次成功,审计只 1 条完成,提成只 1 条。 */
@@ -59,7 +70,7 @@ class ServiceOrderSafetyTests {
         ServiceCatalogItemRecord item = service.upsertCatalogItem(
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                         key(), null, "并发舞", 30000L, 15, true, "percent", 1000L));
-        String performer = "usr_perf_" + key();
+        String performer = performer();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
                         key(), item.id(), performer, BAR, null, null));
@@ -109,7 +120,7 @@ class ServiceOrderSafetyTests {
         ServiceCatalogItemRecord item = service.upsertCatalogItem(
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                         key(), null, "对账舞", 12345L, 10, true, "none", 0L));
-        String performer = "usr_perf_" + key();
+        String performer = performer();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
                         key(), item.id(), performer, BAR, null, null));
@@ -138,7 +149,7 @@ class ServiceOrderSafetyTests {
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                         key(), itemId, "快照舞", 30000L, 10, true, "percent", 1000L)); // 10%
         assertThat(item.id()).isEqualTo(itemId);
-        String performer = "usr_perf_" + key();
+        String performer = performer();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
                         key(), item.id(), performer, BAR, null, null));
@@ -166,7 +177,7 @@ class ServiceOrderSafetyTests {
         ServiceCatalogItemRecord item = service.upsertCatalogItem(
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                         key(), null, "潜伏舞", 20000L, 10, true, "none", 0L));
-        String performer = "usr_perf_" + key();
+        String performer = performer();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
                         key(), item.id(), performer, BAR, null, null));
@@ -210,7 +221,7 @@ class ServiceOrderSafetyTests {
                         key(), null, "满额固定费", 10000L, 10, true, "fixed", 10000L));
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), full.id(), "usr_perf_" + key(), BAR, null, null));
+                        key(), full.id(), performer(), BAR, null, null));
         service.markPaid(order.id(), new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
         ServiceOrderRecord done = service.complete(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderActionRequest(key()));
@@ -361,6 +372,7 @@ class ServiceOrderSafetyTests {
         staffUser("svp_rs_" + tag, "active", "inactive", resignedPhone, true);
         staffUser("svp_pr_" + tag, "active", "active", principalPhone, false);
         staffUser("svp_hi_" + tag, "active", "active", historyPhone, false);
+        jdbcTemplate.update("UPDATE staff_profiles SET merchant_id=? WHERE user_id=?", bar, "svp_hi_" + tag);
         jdbcTemplate.update("INSERT INTO dividend_plans(id,merchant_id,principal_user_id,principal_name,status,payout_pay_slot,effective_from) VALUES(?,?,?,'主理人','active',1,DATE '2000-01-02')",
                 "dp_feentf_" + tag, bar, "svp_pr_" + tag);
         // 第十八批 AQ 段 234-R1（第十八批裁决 10「主理人取该酒吧分红方案里的主理人」；BSM:521 已发生的业务按当时生效的版本）：同店已被新版本取代的旧版本主理人不收。
@@ -422,7 +434,7 @@ class ServiceOrderSafetyTests {
         authenticateAs(userGranted("service.catalog.approve"));
         service.activateFeeDraft(itemId, key());
         authenticateAs("usr_admin");
-        String performer = "usr_perf_" + key();
+        String performer = performer();
         ServiceOrderRecord before = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(key(), itemId, performer, BAR, null, null));
         var snapBefore = jdbcTemplate.queryForMap(
@@ -461,7 +473,7 @@ class ServiceOrderSafetyTests {
                         key(), null, itemName, priceCent, 10, true, "none", 0L));
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), "usr_perf_" + key(), BAR, null, null));
+                        key(), item.id(), performer(), BAR, null, null));
         return service.markPaid(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
     }

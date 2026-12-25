@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.serviceorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +58,9 @@ class ServiceOrderJdbcIntegrationTests {
     void setUp() {
         authenticateAs("usr_admin");
         insertBar(bar);
+        // 第 1193 条：履约人是本店员工。
+        jdbcTemplate.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,registration_status,status,created_at,updated_at)"
+                + " VALUES(?,'seed-org',?,'usr_admin','本店履约人','approved','active',now(),now())", "sprof_" + bar, bar);
     }
 
     private void insertBar(String id) {
@@ -182,8 +185,8 @@ class ServiceOrderJdbcIntegrationTests {
         jdbcTemplate.update("""
                 INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name,
                         registration_status, status, created_at, updated_at)
-                VALUES (?, 'prj_a', NULL, ?, '履约人A', 'approved', 'active', now(), now())
-                """, "sprof_" + key(), performer);
+                VALUES (?, 'prj_a', ?, ?, '履约人A', 'approved', 'active', now(), now())
+                """, "sprof_" + key(), bar, performer);
         ServiceCatalogItemRecord item = service.upsertCatalogItem(
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                         key(), null, "隔离测试舞", 10000L, 10, true, "none", 0L));

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -135,7 +135,7 @@ class StaffApprovalOriginalJdbcIntegrationTests {
 
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
 
-    /** 已批薪资方案（发薪主体为本项目），内含已批分值表条目「擅自离岗」2.5 分。 */
+    /** 已批薪资方案（发薪主体为本项目），本店已批绩效规则里有「擅自离岗」2.5 分。 */
     private String approvedScheme() {
         jdbc.update("UPDATE staff_profiles SET company_id=? WHERE id=?", project, profileId);
         return PayrollApprovedFactsFixture.createForSubject(jdbc, json, employee, project, merchant, project, managerId, "2099-01", 500000, 100000,

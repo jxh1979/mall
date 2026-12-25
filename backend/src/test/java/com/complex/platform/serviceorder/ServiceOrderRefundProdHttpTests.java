@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -105,8 +105,8 @@ class ServiceOrderRefundProdHttpTests {
                 company, "点单退款主体" + s);
         jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)", company, project);
         for (Map.Entry<String, String> bar : Map.of(jia, project, yi, project, outside, otherProject).entrySet()) {
-            jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at) VALUES(?,?,'bar',?,'active',now(),now())",
-                    bar.getKey(), "点单退款酒吧" + seq.incrementAndGet() + s, bar.getValue());
+            jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,settlement_entity_id,status,created_at,updated_at)"
+                    + " VALUES(?,?,'bar',?,?,'active',now(),now())", bar.getKey(), "点单退款酒吧" + seq.incrementAndGet() + s, bar.getValue(), company);
         }
         jdbc.update("INSERT INTO service_catalog_items(id,name,price_cent,duration_minutes,active,mgmt_fee_mode,mgmt_fee_value) VALUES(?,'点舞',50000,15,TRUE,'percent',2000)", item);
         jdbc.update("INSERT INTO service_catalog_items(id,name,price_cent,duration_minutes,active,mgmt_fee_mode,mgmt_fee_value) VALUES(?,'赠舞',0,15,TRUE,'none',0)", freeItem);

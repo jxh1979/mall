@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
@@ -15,9 +15,10 @@ public final class StaffPayrollModels {
 
     public record Component(String code, String label, String type, String method,
             long amountCent, String unit, String leaveMode, String calculationBasis) {}
+    /** minPoints、maxPoints 是基础分能填的上下限（BSM:1490），不是员工实得分的上下限。 */
     public record PerformanceRules(BigDecimal basePoints, BigDecimal minPoints, BigDecimal maxPoints,
             Map<String,BigDecimal> gradeCoefficients, String aCondition, int cMissedPeriods,
-            int assessmentPeriodMonths, Map<String,BigDecimal> deductionRules, String deductionRuleReviewId,
+            int assessmentPeriodMonths,
             BigDecimal aCoefficientMin, BigDecimal aCoefficientMax, BigDecimal cCoefficientMin, BigDecimal cCoefficientMax,
             Integer cMissedPeriodsMin, Integer cMissedPeriodsMax,
             Integer assessmentPeriodMonthsMin, Integer assessmentPeriodMonthsMax) {}
@@ -26,12 +27,12 @@ public final class StaffPayrollModels {
             String approvalBasis, String calculationBasis) {}
     public record SchemeDraftRequest(String idempotencyKey, String userId, LocalDate effectiveFrom,
             LocalDate effectiveTo, String positionCode, List<Component> components,
-            PerformanceRules performanceRules, WorkTimeTerms worktimeTerms, String paymentBasis, String reason) {}
+            WorkTimeTerms worktimeTerms, String paymentBasis, String reason) {}
     public record SubmitRequest(String idempotencyKey, List<String> evidenceAttachmentIds,
             List<com.complex.platform.governance.review.SupervisorReviewEvaluateRequest.ParallelLine> parallelLines) {}
     public record Scheme(String id,String userId,String projectId,String merchantId,String payerCompanyId,
             String version,LocalDate effectiveFrom,LocalDate effectiveTo,String positionCode,
-            List<Component> components,PerformanceRules performanceRules,WorkTimeTerms worktimeTerms,
+            List<Component> components,WorkTimeTerms worktimeTerms,
             String paymentBasis,String reason,String status,String reviewId,List<String> evidenceAttachmentIds,
             String createdBy,Instant createdAt) {}
     public record CalendarDay(LocalDate date,String kind) {}
@@ -52,10 +53,11 @@ public final class StaffPayrollModels {
             PerformanceFact performanceFacts,LocalDate cycleStart,LocalDate cycleEnd,long cycleStandardMinutes,
             Map<LocalDate,Long> restCompensatedMinutes,LocalDate agreedDueDate,LocalDate statutoryDueDate,
             String reason,String status,String reviewId,List<String> evidenceAttachmentIds,String createdBy,Instant createdAt) {}
-    public record ScoreRuleDraftRequest(String idempotencyKey,String projectId,String merchantId,String ownerCompanyId,
-            LocalDate effectiveFrom,Map<String,BigDecimal> deductions,String reason) {}
-    public record ScoreRuleVersion(String id,String projectId,String merchantId,String ownerCompanyId,String version,
-            LocalDate effectiveFrom,Map<String,BigDecimal> deductions,String reason,String status,String reviewId,
+    /** 绩效规则：有商户的归商户，没有商户的归公司，不分综合体；deductions 是其中的扣分标准。 */
+    public record ScoreRuleDraftRequest(String idempotencyKey,String merchantId,String ownerCompanyId,
+            LocalDate effectiveFrom,PerformanceRules rules,Map<String,BigDecimal> deductions,String reason) {}
+    public record ScoreRuleVersion(String id,String merchantId,String ownerCompanyId,String version,
+            LocalDate effectiveFrom,PerformanceRules rules,Map<String,BigDecimal> deductions,String reason,String status,String reviewId,
             List<String> evidenceAttachmentIds,String createdBy,Instant createdAt) {}
     public record ScoreRequest(String idempotencyKey,String userId,String month,String ruleCode,String reason) {}
     public record ScoreAdjustment(String id,String userId,String month,BigDecimal points,String ruleCode,

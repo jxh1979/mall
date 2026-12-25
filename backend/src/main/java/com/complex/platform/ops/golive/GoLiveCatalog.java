@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import java.util.List;
 import java.util.Set;
@@ -112,7 +112,8 @@ final class GoLiveCatalog {
                     "财务提交，财务、税务、法务三线审批", "ADM-FIN-010", "ADM-STL-002", "ADM-STL-001"),
             auto(SETTLEMENT, "dividend_plans", "分红方案", "「持股分红」", "财务按工商登记填，最高权限本人审批", "ADM-FIN-007"),
             auto(SETTLEMENT, "service_fee_split", "服务费分配", "「酒吧小费与服务费」的「商户服务费分配」", "酒吧主理人与娱乐平台公司共同定", "ADM-BAR-007"),
-            auto(SETTLEMENT, "salary_plans", "员工薪资方案和个税税表", "薪资方案在「薪酬与请假」，扣分分值表也在这里；税表在「税表与专业认定」", "人事起草薪资方案，财务起草税表",
+            auto(SETTLEMENT, "salary_plans", "员工薪资方案和个税税表", "薪资方案在「薪酬与请假」，绩效规则（基础分、三档系数、升降档条件、扣分标准）也在这里；税表在「税表与专业认定」",
+                    "人事起草薪资方案和绩效规则，绩效规则由该公司总经理批；财务起草税表",
                     "ADM-STF-002", "ADM-STF-003"),
 
             manual(EXTERNAL, "sms_voice", "短信和语音服务商", "写明短信和语音服务商，附试发、试打成功的凭证", "在本页填写；短信开关在「短信通知开关」",

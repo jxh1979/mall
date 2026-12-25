@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -290,8 +290,9 @@ class RoleProjectOptionsCounterpartyProdHttpTests {
         String user = "usr_rpo_" + tag + "_draft_" + s;
         RequestPostProcessor drafter = web.staff(user, "staff", project, actorMerchant, "staff.payroll.manage", "evidence.attachment.create");
         jdbc.update("INSERT INTO org_hierarchy(user_id, superior_id) VALUES (?, ?)", user, "usr_rpo_" + tag + "_boss_" + s);
-        String rule = data(send(drafter, post(PAYROLL + "/performance-rules"), Map.of("idempotency_key", key("sr"), "project_id", project,
-                "merchant_id", merchant, "owner_company_id", company, "effective_from", MONTH + "-01", "deductions", Map.of("late", 1),
+        String rule = data(send(drafter, post(PAYROLL + "/performance-rules"), Map.of("idempotency_key", key("sr"),
+                "merchant_id", merchant, "owner_company_id", company, "effective_from", MONTH + "-01",
+                "rules", PerformanceRuleByEmployerProdHttpTests.ruleValues(1.3), "deductions", Map.of("late", 1),
                 "reason", "迟到扣分"))).path("id").asText();
         return data(send(drafter, post(PAYROLL + "/performance-rules/" + rule + "/submit"), Map.of("idempotency_key", key("ss"),
                 "evidence_attachment_ids", List.of(proof(drafter, "staff_performance_rule", rule))))).path("review_id").asText();

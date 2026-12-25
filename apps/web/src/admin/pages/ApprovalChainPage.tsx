@@ -19,7 +19,7 @@ import { methods as partialCoverMethods } from "./BarPayrollPage";
 import { payrollDayKinds } from "./StaffPayrollCalendarForm";
 import { componentTypes, leaveModes, methods, units, worktimeSystems } from "./StaffPayrollSchemeForm";
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
@@ -119,16 +119,16 @@ const TAX_FIELD_LABELS: Record<string, string> = {
 // 证照宽限期申请快照：valid_to 是证照有效期止，不是供货合同的「合同结束日期」。
 const COMPLIANCE_FIELD_LABELS: Record<string, string> = { ...TAX_FIELD_LABELS, validTo: "有效期止" };
 
-// 第 564 条 564-R2：薪资方案、计薪日历、计薪事实、扣分分值表、酒吧服务收入规则的原件，中文名取自各自的填写表单。
+// 第 564 条 564-R2：薪资方案、计薪日历、计薪事实、绩效规则、酒吧服务收入规则的原件，中文名取自各自的填写表单。
 const PAYROLL_ORIGINALS = ["staff_payroll_scheme", "staff_payroll_calendar", "staff_payroll_period", "staff_performance_rule", "bar_payroll_rule"];
 const PAYROLL_FIELD_LABELS: Record<string, string> = {
   ...TAX_FIELD_LABELS,
   projectId: "所属项目", merchantId: "所属商户", effectiveTo: "方案结束日期", positionCode: "适用岗位编号", paymentBasis: "工资支付约定",
   components: "逐项薪资", code: "项目编号", label: "项目名称", type: "项目类型", method: "计算方式", amountCent: "金额或单价", unit: "计量单位", leaveMode: "事假口径",
-  performanceRules: "绩效规则", basePoints: "绩效基础分", minPoints: "绩效分下限", maxPoints: "绩效分上限", gradeCoefficients: "各档倍率", aCondition: "A档条件",
+  rules: "绩效规则", basePoints: "绩效基础分", minPoints: "绩效基础分下限", maxPoints: "绩效基础分上限", gradeCoefficients: "各档倍率", aCondition: "A档条件",
   aCoefficientMin: "A档倍率下限", aCoefficientMax: "A档倍率上限", cCoefficientMin: "C档倍率下限", cCoefficientMax: "C档倍率上限",
   cMissedPeriodsMin: "C档连续未达标周期下限", cMissedPeriodsMax: "C档连续未达标周期上限", assessmentPeriodMonthsMin: "绩效周期月数下限", assessmentPeriodMonthsMax: "绩效周期月数上限",
-  cMissedPeriods: "C档连续未达标周期", assessmentPeriodMonths: "绩效周期月数", deductionRules: "违规扣分表", deductionRuleReviewId: "扣分表审批单号",
+  cMissedPeriods: "C档连续未达标周期", assessmentPeriodMonths: "绩效周期月数",
   worktimeTerms: "工时与计薪约定", system: "工时制度", standardDailyMinutes: "每日标准分钟", standardWeeklyMinutes: "每周标准分钟", hourlyBaseCent: "小时计薪基数",
   ordinaryOvertimeBps: "普通日加班比例", restDayOvertimeBps: "休息日加班比例", holidayOvertimeBps: "法定节假日加班比例", approvalBasis: "工时制度批准依据",
   startDate: "开始日期", endDate: "结束日期", days: "逐日性质", date: "日期", kind: "日期性质", sourceBasis: "来源依据",

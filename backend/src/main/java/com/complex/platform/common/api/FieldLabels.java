@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.88
+// 文件版本：V0.89
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1078,7 +1078,6 @@ public final class FieldLabels {
         p("evidence_basis", "凭证依据");
         p("approval_basis", "审批依据");
         p("a_condition", "A档条件");
-        p("deduction_rule_review_id", "扣分规则审批单");
         p("professional_calculation_reference", "专业计算参考");
         p("owner_company_id", "经营主体");
         p("payer_company_id", "发薪主体");

@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -242,6 +242,12 @@ function classify(table, definition) {
     scope_type: "direct", scope_source: "business_entity_id",
     scope_path: "business_entity_id column on settlement_tax_configs",
     multi_complex_note: "ready for project/merchant scoped query enforcement",
+  };
+  // 第十八批 GX 段第 1141 条：绩效规则一家公司或一家酒吧一份，删了 project_id（建表定义里仍有该列文字）。
+  if (table === "staff_performance_rule_versions") return {
+    scope_type: "direct", scope_source: "merchant_id",
+    scope_path: "merchant_id for a bar's own rules; rows without merchant_id belong to the paying company in owner_company_id; the two never stand in for each other",
+    multi_complex_note: "one set of rules per company or bar across all complexes; merchant accounts reach only their own bar",
   };
   // 第十八批第 12 条：V558 删了 project_id（建表定义里仍有该列文字），按全平台一套的参考表登记。
   if (["customer_member_levels", "customer_birthday_rules"].includes(table)) return {

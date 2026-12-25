@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1131,7 +1131,7 @@ class M738CrossProjectJdbcIntegrationTests {
 
     private ResultActions createOrder(RequestPostProcessor session, String catalogItem, String performer, String barProject) throws Exception {
         String bar = merchant("svo" + System.nanoTime(), barProject);
-        jdbcTemplate.update("UPDATE merchants SET merchant_type = 'bar' WHERE id = ?", bar);
+        jdbcTemplate.update("UPDATE merchants SET merchant_type = 'bar', settlement_entity_id = ? WHERE id = ?", barProject, bar);
         return postJson(session, "/api/v1/services/orders", """
                 {"idempotency_key": "%s", "catalog_item_id": "%s", "performer_user_id": "%s", "bar_id": "%s"}
                 """.formatted(key(), catalogItem, performer, bar));

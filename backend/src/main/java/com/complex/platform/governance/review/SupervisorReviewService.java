@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.59
+// 文件版本：V0.60
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -71,6 +71,7 @@ public class SupervisorReviewService {
     public static final String STAFF_EMPLOYMENT_STATUS_ACTION = "staff.profile.employment_status.change";
     public static final String STAFF_ADJUSTMENT_ACTION = "staff.payroll.adjustment.add";
     public static final String STAFF_ADJUSTMENT_APPEAL_ACTION = "staff.payroll.adjustment.appeal";
+    private static final String PERFORMANCE_RULE_ACTION = "staff.performance.rule.publish";
     public static final String HR_LINE = "hr_review";
     // 18E 复核后操作员裁决补充第 16 条（所选选项原文「这三类人事复核单按所处理员工的登记项目判普通查看人能不能看；审批人、发起人本人照旧。」）：
     // 员工状态变更、奖惩、排班发布三类复核单，普通查看人的「同项目」按所处理员工的登记项目判，见 visibleTo。
@@ -371,8 +372,8 @@ public class SupervisorReviewService {
                     String actionType = normalize(requireText(request.actionType(), "action_type"));
                     SupervisorReviewPolicyRecord policy = resolvePolicy(actionType, request.amountCent());
                     List<ApprovalChainService.ParallelLine> lines = parallelLines(request.parallelLines());
-                    // 规矩 3「它是可以做所有操作的……他不需要任何人批准，可以直接操作」：最高权限本人发起的人事单存成已通过，由发起处照通过办理。
-                    boolean direct = ApprovalLevel.HR_THREE_LEVELS_UP.code().equals(policy.approvalLevel())
+                    // 规矩 3「它是可以做所有操作的……他不需要任何人批准，可以直接操作」：最高权限本人发起的人事单、绩效规则存成已通过，由发起处照通过办理。
+                    boolean direct = (ApprovalLevel.HR_THREE_LEVELS_UP.code().equals(policy.approvalLevel()) || PERFORMANCE_RULE_ACTION.equals(actionType))
                             && authorizationService.isMasterAuthority(authorizationService.currentActor());
                     if (!direct) requireDefaultLines(policy, lines);
                     long amountCent = request.amountCent() == null ? 0 : request.amountCent();
@@ -678,6 +679,8 @@ public class SupervisorReviewService {
 
     /** specific_role 节点：沿用 M007 的主管级别闸、角色闸与同商户范围闸（不满足即抛原错误码）。 */
     private void requireRoleNodeGates(SupervisorReviewDecisionRecord pending, String reviewerId, int reviewerLevel) {
+        // 第 1141 条 1141-R1（规矩 3「它是可以做所有操作的」）：绩效规则可由最高权限本人替总经理批，不核角色。
+        if (PERFORMANCE_RULE_ACTION.equals(pending.actionType()) && authorizationService.isMasterAuthority(authorizationService.currentActor())) return;
         if (reviewerLevel < roleNodeLevelGate(pending.requiredLevel())) {
             throw ApiException.forbidden("SUPERVISOR_LEVEL_TOO_LOW", "复核人级别低于要求的复核级别");
         }

@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.serviceorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -104,6 +104,9 @@ class ServiceOrderScopeTests {
         when(repo.saveOrder(any(), any())).thenAnswer(i -> i.getArgument(0));
         when(businessDays.barOfMerchant("mch_bar")).thenReturn("mch_bar");
         when(businessDays.businessDate(any(), any(), any())).thenReturn(java.time.LocalDate.parse("2099-07-10"));
+        var profile = mock(com.complex.platform.access.staff.StaffProfileRecord.class);
+        when(profile.merchantId()).thenReturn("mch_bar");
+        when(staffRepo.findProfileByUserId("usr_b")).thenReturn(Optional.of(profile));
 
         assertThatCode(() -> svc.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
                 "k4", "svc1", "usr_b", "mch_bar", null, null))).doesNotThrowAnyException();

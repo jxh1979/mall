@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -266,11 +266,8 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       ["高价值判定阈值5000.00 元", "阈值下限1000.00 元", "阈值上限10000.00 元"]],
     ["薪资方案", "staff_payroll_scheme", { ...PROPOSAL, user_id: "员工1", payer_company_id: "公司1", effective_from: "2099-08-01", effective_to: null, position_code: "吧台", payment_basis: "次月十日",
       components: [{ code: "底薪", label: "基本工资", type: "base", method: "fixed_monthly", amount_cent: 500000, unit: "month", leave_mode: "proportional", calculation_basis: "合同" }],
-      performance_rules: { base_points: 100, min_points: 0, max_points: 200, grade_coefficients: { A: 1.2, B: 1, C: 0.8 }, a_condition: "满勤", c_missed_periods: 2, assessment_period_months: 1, deduction_rules: { 擅自离岗: 2.5 }, deduction_rule_review_id: "审批1",
-        a_coefficient_min: 1, a_coefficient_max: 1.5, c_coefficient_min: 0.5, c_coefficient_max: 0.9, c_missed_periods_min: 1, c_missed_periods_max: 3, assessment_period_months_min: 1, assessment_period_months_max: 6 },
       worktime_terms: { system: "standard", standard_daily_minutes: 480, standard_weekly_minutes: 2400, hourly_base_cent: 2350, ordinary_overtime_bps: 15000, rest_day_overtime_bps: 20000, holiday_overtime_bps: 30000, approval_basis: "批文", calculation_basis: "约定" } },
-      ["金额或单价5000.00 元", "项目类型基础工资", "计算方式固定月额", "计量单位月", "事假口径按事假比例处理", "工时制度标准工时", "小时计薪基数23.50 元", "普通日加班比例150%", "休息日加班比例200%", "擅自离岗2.5",
-        "A档倍率下限1", "A档倍率上限1.5", "C档倍率下限0.5", "C档倍率上限0.9", "C档连续未达标周期下限1", "C档连续未达标周期上限3", "绩效周期月数下限1", "绩效周期月数上限6"]],
+      ["金额或单价5000.00 元", "项目类型基础工资", "计算方式固定月额", "计量单位月", "事假口径按事假比例处理", "工时制度标准工时", "小时计薪基数23.50 元", "普通日加班比例150%", "休息日加班比例200%"]],
     ["计薪日历", "staff_payroll_calendar", { ...PROPOSAL, start_date: "2099-08-01", end_date: "2099-08-01", days: [{ date: "2099-08-01", kind: "rest_day" }], source_basis: "放假通知" }, ["日期2099-08-01日期性质休息日", "来源依据放假通知"]],
     ["计薪事实", "staff_payroll_period", { ...PROPOSAL, user_id: "员工1", month: "2099-08", payer_company_id: "公司1", scheme_version_id: "方案1", calendar_version_id: "日历1",
       component_facts: [{ component_code: "班次", quantity: 20, denominator: 22, embedded_leave_cent: 12000, applied_leave_ids: ["请假1"], evidence_basis: "考勤" }],
@@ -278,7 +275,11 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       rest_compensated_minutes: { "2099-08-02": 60 }, agreed_due_date: "2099-09-10", statutory_due_date: null },
       ["公式内已扣事假120.00 元", "是否满足A档条件否", "本期是否达标是", "2099-08-0260"]],
     ["没有补休的计薪事实", "staff_payroll_period", { ...PROPOSAL, rest_compensated_minutes: {} }, ["各日已补休分钟无"]],
-    ["扣分分值表", "staff_performance_rule", { ...PROPOSAL, owner_company_id: "公司1", effective_from: "2099-08-01", deductions: { 擅自离岗: 2.5 } }, ["经营主体公司1", "违规事项与分值擅自离岗2.5"]],
+    ["绩效规则", "staff_performance_rule", { ...PROPOSAL, project_id: undefined, owner_company_id: "公司1", effective_from: "2099-08-01", deductions: { 擅自离岗: 2.5 },
+      rules: { base_points: 100, min_points: 80, max_points: 120, grade_coefficients: { A: 1.2, B: 1, C: 0.8 }, a_condition: "满勤", c_missed_periods: 2, assessment_period_months: 1,
+        a_coefficient_min: 1, a_coefficient_max: 1.5, c_coefficient_min: 0.5, c_coefficient_max: 0.9, c_missed_periods_min: 1, c_missed_periods_max: 3, assessment_period_months_min: 1, assessment_period_months_max: 6 } },
+      ["经营主体公司1", "违规事项与分值擅自离岗2.5", "绩效规则绩效基础分100", "绩效基础分下限80", "绩效基础分上限120", "A档条件满勤",
+        "A档倍率下限1", "A档倍率上限1.5", "C档倍率下限0.5", "C档倍率上限0.9", "C档连续未达标周期下限1", "C档连续未达标周期上限3", "绩效周期月数下限1", "绩效周期月数上限6"]],
     ["酒吧收费规则", "bar_payroll_rule", { ...PROPOSAL, rule_kind: "charge", effective_from: "2099-08-01", platform_company_id: "公司1", merchant_confirmed_by: null, platform_confirmed_by: "主管1",
       values: { rate_bps: 1000, minimum_rate_bps: 0, maximum_rate_bps: 1550, withheld_bps: null, minimum_withheld_bps: null, maximum_withheld_bps: null, participants: null } },
       ["规则类型综合体卡座收费比例", "服务费比例10%", "收费比例下限0%", "收费比例上限15.5%"]],

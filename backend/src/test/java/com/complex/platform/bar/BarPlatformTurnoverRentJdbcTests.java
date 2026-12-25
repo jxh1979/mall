@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -499,7 +499,7 @@ class BarPlatformTurnoverRentJdbcTests {
     void completedServiceOrderCountsInFullForTheBar() throws Exception {
         String performer = "usr_bpt_dancer_" + s;
         jdbc.update("INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, registration_status, status, created_at, updated_at)"
-                + " VALUES (?, ?, NULL, ?, '抽成舞者', 'approved', 'active', now(), now())", "bpt_sprof_" + s, project, performer);
+                + " VALUES (?, ?, ?, ?, '抽成舞者', 'approved', 'active', now(), now())", "bpt_sprof_" + s, project, bar, performer);
         String dance = "bpt_dance_" + s;
         jdbc.update("INSERT INTO service_catalog_items (id, name, price_cent, duration_minutes, active, mgmt_fee_mode, mgmt_fee_value, updated_at)"
                 + " VALUES (?, '点舞', 30000, 15, TRUE, 'percent', 1000, now())", dance);
@@ -532,6 +532,7 @@ class BarPlatformTurnoverRentJdbcTests {
         servicePost(waiter, paidOnly, "mark-paid", "paid", Map.of());
         // 第 1085 条 1085-R2：本店点单员只能记本店，他店的单由没有店的运营代客下。
         RequestPostProcessor operator = new StaffRequestFixture(jdbc).staff("usr_bpt_operator_" + s, "staff", project, null, "service.order.create");
+        jdbc.update("UPDATE staff_profiles SET merchant_id=? WHERE user_id=?", other, performer);
         String elsewhere = serviceOrder(operator, "other", dance, performer, other, null);
         servicePost(operator, elsewhere, "mark-paid", "other", Map.of());
         servicePost(operator, elsewhere, "complete", "other", Map.of());

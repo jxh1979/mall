@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static org.assertj.core.api.Assertions.*;
@@ -16,7 +16,7 @@ class StaffPayrollCalculatorTests {
     }
     @Test void performanceReductionDoesNotConsumeCashPenaltyAllowance() {
         var rules=new PerformanceRules(new BigDecimal("100"),BigDecimal.ZERO,new BigDecimal("200"),
-            Map.of("A",new BigDecimal("1.2"),"B",BigDecimal.ONE,"C",new BigDecimal("0.8")),"达标",2,1,Map.of(),null,
+            Map.of("A",new BigDecimal("1.2"),"B",BigDecimal.ONE,"C",new BigDecimal("0.8")),"达标",2,1,
             BigDecimal.ONE,new BigDecimal("1.5"),new BigDecimal("0.5"),BigDecimal.ONE,1,3,1,3);
         var r=StaffPayrollCalculator.calculate(List.of(component("base","base","fixed_monthly",500000,"proportional"),
             component("performance","performance","performance",100000,"proportional")),List.of(),new BigDecimal("80"),rules,"B",0,3600,120000,2000);

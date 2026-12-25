@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -55,7 +55,7 @@ public class StaffPayrollService {
     record Snapshot(Scheme scheme,PeriodFacts facts,CalendarVersion calendar,StaffPayrollCalculator.Earnings earnings,
             List<Line> lines,StaffPayrollWorktimeService.Facts worktime,BigDecimal points,String grade,
             List<Map<String,Object>> adjustments,List<ScoreAdjustment> scores,int capBps,List<PendingItem> pending,
-            LocalDate dueDate,Map<String,Object> dueBasis,long beforeTaxCent) {}
+            LocalDate dueDate,Map<String,Object> dueBasis,long beforeTaxCent,ScoreRuleVersion scoreRule) {}
 
     public List<CalculationDraft> calculations(String user,String month) {
         requireText(user,"user_id");c.month(month);
@@ -136,14 +136,16 @@ public class StaffPayrollService {
             if("penalty_reversal".equals(row.get("adj_type")))requested=Math.subtractExact(requested,amount);
         }
         int cap=jdbc.queryForObject("SELECT numeric_value FROM staff_policy_settings WHERE policy_key='payroll_penalty_cap_bps' AND scope_id='global'",Integer.class);
-        BigDecimal points=points(scheme,scores);String grade=null;List<Component> confirmedComponents=scheme.components();
-        try {grade=grade(scheme,facts);}catch(ApiException error) {
+        ScoreRuleVersion rule=null;BigDecimal points=null;String grade=null;List<Component> confirmedComponents=scheme.components();
+        if(StaffPayrollConfigurationService.hasPerformance(scheme))try {
+            rule=c.effectiveScoreRule(scheme,request.month());points=points(rule.rules(),scores);grade=grade(rule.rules(),scheme,facts);
+        }catch(ApiException error) {
             if(!"PAYROLL_REVIEW_REQUIRED".equals(error.code()))throw error;
             confirmedComponents=scheme.components().stream().filter(component->!"performance".equals(component.method())).toList();
             for(var component:scheme.components())if("performance".equals(component.method()))
                 pending.add(new PendingItem("PERFORMANCE_BASIS_PENDING",salaryKey(request.userId(),request.month(),component.code()),error.getMessage()+"；"+component.label()));
         }
-        var earnings=StaffPayrollCalculator.calculate(confirmedComponents,facts.componentFacts(),points,scheme.performanceRules(),grade,
+        var earnings=StaffPayrollCalculator.calculate(confirmedComponents,facts.componentFacts(),points,rule==null?null:rule.rules(),grade,
             work.leaveSeconds(),work.scheduledSeconds(),Math.max(0,requested),cap);
         boolean extra="supplemental".equals(request.statementKind());
         List<Line> lines=new ArrayList<>();
@@ -238,7 +240,7 @@ public class StaffPayrollService {
         var basis=new LinkedHashMap<String,Object>();basis.put("agreed_due_date",facts.agreedDueDate());
         if(facts.statutoryDueDate()!=null)basis.put("statutory_due_date",facts.statutoryDueDate());
         basis.put("calendar_version_id",calendar.id());basis.put("payment_basis",scheme.paymentBasis());basis.put("resolved_due_date",due);
-        return new Snapshot(scheme,facts,calendar,earnings,List.copyOf(lines),work,points,grade,adjustments,scores,cap,List.copyOf(pending),due,basis,sum);
+        return new Snapshot(scheme,facts,calendar,earnings,List.copyOf(lines),work,points,grade,adjustments,scores,cap,List.copyOf(pending),due,basis,sum,rule);
     }
     /** 159-R7：单位该营业日所给类别未最终时返回待结说明，已最终返回空串；同一（单位, 营业日, 类别）一次计算只查一次。 */
     private String nonFinal(Map<String,String> cache,String merchant,String project,LocalDate day,List<String> categories) {
@@ -247,13 +249,12 @@ public class StaffPayrollService {
             return days.isEmpty()?"":"所属营业日数据尚未标记为最终，提成保留预计数："+FinanceService.describeNonFinalDays(days);
         });
     }
-    private BigDecimal points(Scheme scheme,List<ScoreAdjustment> rows) {
-        var p=scheme.performanceRules();if(p==null)return null;BigDecimal value=p.basePoints();
+    private BigDecimal points(PerformanceRules p,List<ScoreAdjustment> rows) {
+        BigDecimal value=p.basePoints();
         for(var r:rows)value=r.reversalOf()==null?value.subtract(r.points()):value.add(r.points());
-        return value.max(p.minPoints()).min(p.maxPoints());
+        return value.max(BigDecimal.ZERO);
     }
-    private String grade(Scheme scheme,PeriodFacts facts) {
-        var p=scheme.performanceRules();if(p==null)return null;
+    private String grade(PerformanceRules p,Scheme scheme,PeriodFacts facts) {
         var current=facts.performanceFacts();if(current==null)throw StaffPayrollCalculator.pending("绩效档次评定事实尚未确认");
         if(current.aConditionMet())return "A";
         int missed=current.targetMet()?0:1;
@@ -475,19 +476,18 @@ public class StaffPayrollService {
             boolean reversed=jdbc.queryForObject("SELECT count(*) FROM staff_payroll_adjustments WHERE reversal_of=? AND adj_type='penalty_reversal'",Integer.class,adjustment.get("id"))>0;
             if(!reversed)remaining=Math.addExact(remaining,((Number)adjustment.get("amount_cent")).longValue());
         }
-        BigDecimal points=snap.points();
+        var rules=snap.scoreRule()==null?null:snap.scoreRule().rules();BigDecimal points=snap.points();
         if(points!=null) {
-            BigDecimal total=snap.scheme().performanceRules().basePoints();
+            points=rules.basePoints();
             for(var score:snap.scores()) {
                 if(score.reversalOf()!=null)continue;
                 if(jdbc.queryForObject("SELECT count(*) FROM staff_performance_score_adjustments WHERE reversal_of=? AND status='approved'",Integer.class,score.id())==0)
-                    total=total.subtract(score.points());
+                    points=points.subtract(score.points());
             }
-            points=total.max(snap.scheme().performanceRules().minPoints()).min(snap.scheme().performanceRules().maxPoints());
         }
         var confirmed=snap.scheme().components().stream().filter(component->snap.earnings().lines().stream().anyMatch(line->line.componentCode().equals(component.code()))).toList();
         var recomputed=StaffPayrollCalculator.calculate(confirmed,snap.facts().componentFacts(),points,
-            snap.scheme().performanceRules(),snap.grade(),leaveSeconds,work.scheduledSeconds(),remaining,snap.capBps());
+            rules,snap.grade(),leaveSeconds,work.scheduledSeconds(),remaining,snap.capBps());
         long oldSalary=snap.earnings().lines().stream().filter(line->paidCodes.contains(line.componentCode())).mapToLong(Line::amountCent).sum();
         long newSalary=recomputed.lines().stream().filter(line->paidCodes.contains(line.componentCode())).mapToLong(Line::amountCent).sum();
         long originalAmount=snap.lines().stream().mapToLong(Line::amountCent).sum();

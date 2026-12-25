@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -52,6 +52,14 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                                  WHERE (ri.adjustment_ref = split_part(%1$s.id, '~', 1) OR ri.reversal_ref = %1$s.id)
                                    AND ri.phase = 'executed' AND ri.document_type = 'bar_commission_calculation'
                                  LIMIT 1) ob ON TRUE""";
+
+    // 第 1017 条：本月向离职员工追收的卡座提成（应收来源行），配上当初发这笔提成的工资单。
+    private static final String CHASED_COMMISSIONS = """
+                  FROM ar_ap_items i
+                  JOIN ar_ap_item_sources src ON src.ar_ap_item_id = i.id AND src.source_type = 'bar_commission_reversal'
+                  JOIN staff_payroll_statement_lines l ON l.source_type = 'bar_commission' AND l.source_id = src.source_id
+                  JOIN staff_payroll_statements s ON s.id = l.statement_id
+                       AND i.source_type = 'staff_bar_recovery' AND i.accounting_period = :period""";
 
     private static void addMonthBounds(MapSqlParameterSource params, String period) {
         YearMonth month = YearMonth.parse(period);
@@ -355,6 +363,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
      * (b) 派驻、营销人员提成拨付：ar_ap_items source_type=dispatch_commission_transfer，应付取正、作废冲回应收取负，按其会计期间归月；
      * 卡座提成追溯调整（settlement_retro）同样应付取正、应收取负，说明取该提成台账行的说明（第十八批 CR 段第 395 条）。
      * 第 1194 条（BSM:1144）：派驻人员所属公司就是酒吧自己结算公司的没有拨付，提成从工资行逐行记进促成订单那家酒吧（mex_ads_），追溯行由 mex_arr_、mex_aer_ 记。
+     * 第 1017 条（BSM:1490、1775）：离职结算办完后账单作废、退款重算多发的卡座提成向员工追收，没有工资行可记负数，在挂应收当月减当初计这笔人工的店（mex_abr_）；
+     * 派驻到别家公司店里的已由拨付冲回（mex_adc_）减过，不记；追收的小费、服务费本来就不计人工，也不记。
      */
     @Override
     public int attachPayrollLabor(String period, String operatorUserId, Instant now) {
@@ -366,18 +376,24 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
         List<String> dispatchedLines = new ArrayList<>();
         List<String> sameCompanyLines = new ArrayList<>();
         jdbcTemplate.query("""
-                SELECT l.id, c.sales_staff_id, COALESCE(b.merchant_id, b.bar_id) AS bar_merchant_id, c.created_at, %s AS bar_company
-                  FROM staff_payroll_statements s
-                  JOIN staff_payroll_statement_lines l ON l.statement_id = s.id
-                  JOIN bar_commission_calculations c ON c.id = split_part(l.source_id, '#', 1)
+                SELECT p.id, c.sales_staff_id, COALESCE(b.merchant_id, b.bar_id) AS bar_merchant_id, c.created_at, %s AS bar_company
+                  FROM (SELECT l.id, split_part(l.source_id, '#', 1) AS commission_id,
+                               CASE WHEN l.calculation_snapshot->>'former_payer_id' IS NULL THEN s.merchant_id
+                                    ELSE l.calculation_snapshot->>'former_merchant_id' END AS paid_shop
+                          FROM staff_payroll_statements s
+                          JOIN staff_payroll_statement_lines l ON l.statement_id = s.id
+                         WHERE s.month = :period
+                           AND l.source_type IN ('bar_commission', 'bar_commission_reversal', 'bar_commission_adjustment')
+                        UNION ALL
+                        SELECT src.id, src.source_id, s.merchant_id
+                %s
+                       ) p
+                  JOIN bar_commission_calculations c ON c.id = p.commission_id
                   JOIN bar_bills b ON b.id = c.bill_id
                   LEFT JOIN merchants m ON m.id = COALESCE(b.merchant_id, b.bar_id)
-                 WHERE s.month = :period
-                   AND l.source_type IN ('bar_commission', 'bar_commission_reversal', 'bar_commission_adjustment')
-                   AND c.sales_staff_id IS NOT NULL
-                   AND COALESCE(b.merchant_id, b.bar_id) IS DISTINCT FROM CASE WHEN l.calculation_snapshot->>'former_payer_id' IS NULL THEN s.merchant_id
-                                                                               ELSE l.calculation_snapshot->>'former_merchant_id' END
-                """.formatted(JdbcStaffRepository.BAR_SETTLEMENT_COMPANY), params, rs -> {
+                 WHERE c.sales_staff_id IS NOT NULL
+                   AND COALESCE(b.merchant_id, b.bar_id) IS DISTINCT FROM p.paid_shop
+                """.formatted(JdbcStaffRepository.BAR_SETTLEMENT_COMPANY, CHASED_COMMISSIONS), params, rs -> {
                     var dispatch = staffRepository.dispatchAt(rs.getString("sales_staff_id"), rs.getString("bar_merchant_id"),
                             rs.getTimestamp("created_at").toInstant());
                     if (dispatch.isPresent()) {
@@ -455,8 +471,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND i.amount_cent <> 0"""
                 + lockNotExists("i.merchant_id")
                 + "\n                ON CONFLICT (id) DO NOTHING", params);
+        params.addValue("same_company_lines", sameCompanyLines);
         if (!sameCompanyLines.isEmpty()) {
-            params.addValue("same_company_lines", sameCompanyLines);
             statements += jdbcTemplate.update("""
                     INSERT INTO merchant_expense_entries (
                         id, merchant_id, period, expense_type, amount_cent, source, source_ref,
@@ -522,6 +538,25 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND s.payer_company_id IN (COALESCE(bb.operation_entity_id, m.business_entity_id), %s)
                    AND NOT EXISTS (SELECT 1 FROM ar_ap_items d WHERE d.source_type = 'dispatch_commission_transfer' AND d.source_id = ob.scr_id)"""
                 .formatted(RETRO_ORIGIN_BAR.formatted("l"), JdbcStaffRepository.BAR_SETTLEMENT_COMPANY)
+                + lockNotExists("m.id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+        // 第 1017 条：在同公司派驻清单里的记促成订单那家店（同 mex_ads_），没派驻的记当初那张工资单的店（经营公司就是当时的发薪公司，同 mex_apy_）。
+        statements += jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_abr_' || src.id, m.id, :period, 'labor', -src.amount_cent, 'auto_payroll', src.id,
+                       '离职员工卡座提成追收（离职员工应收单 ' || i.item_no || '）', :operator, :created_at
+                %1$s
+                  JOIN bar_commission_calculations c ON c.id = src.source_id
+                  JOIN bar_bills b ON b.id = c.bill_id
+                  JOIN merchants m ON m.id = CASE WHEN src.id IN (%2$s) THEN COALESCE(b.merchant_id, b.bar_id) ELSE s.merchant_id END
+                  LEFT JOIN LATERAL (SELECT b.operation_entity_id FROM business_entity_bindings b
+                                      WHERE b.merchant_id = m.id AND b.status = 'active'
+                                      ORDER BY b.created_at DESC, b.id LIMIT 1) bb ON TRUE
+                 WHERE (src.id IN (%2$s) OR (src.id NOT IN (%3$s) AND s.payer_company_id = COALESCE(bb.operation_entity_id, m.business_entity_id)))"""
+                .formatted(CHASED_COMMISSIONS, sameCompanyLines.isEmpty() ? "''" : ":same_company_lines", dispatchedLines.isEmpty() ? "''" : ":dispatched_lines")
                 + lockNotExists("m.id")
                 + "\n                ON CONFLICT (id) DO NOTHING", params);
         // EC-R10 五（2026-12-03 EC-Q5a「把 200 元加回甲酒吧确认当月的人工」、EC-Q5a-6「撤销当月人工再减回」）：只给在酒吧人工里确有减项（mex_arr_／mex_aer_）的台账行

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -41,6 +41,7 @@ public class StaffPayrollConfigurationService {
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.context.ApplicationEventPublisher events;
     @org.springframework.beans.factory.annotation.Autowired private StaffHrRoutingService hrRouting;
     @org.springframework.beans.factory.annotation.Autowired private com.complex.platform.settlement.InternalPayDayService payDays;
+    @org.springframework.beans.factory.annotation.Autowired private com.complex.platform.governance.PlatformRepository platform;
     public StaffPayrollConfigurationService(JdbcTemplate jdbc,ObjectMapper json,AuthorizationService auth,AccessRepository access,
             JdbcStaffRepository staff,IdempotencyService idem,SupervisorReviewService reviews,EvidenceEventRepository evidence,
             EvidenceAttachmentValidator attachments,AuditEventService audit) {
@@ -51,9 +52,14 @@ public class StaffPayrollConfigurationService {
     Scope scope(String permission) {auth.requirePermission(permission);var actor=auth.currentActor();return new Scope(actor,auth.projectReach(actor,permission));}
     /** 第十八批 EV 段 771-R1（PGM:659）：可触及范围不含对方公司，挂商户的员工按项目与商户判，不核发薪公司；没有商户的公司自有员工照旧核。 */
     void requireScope(Scope scope,String project,String merchant,String payer) {
-        if(!scope.reach().covers(project) || (merchant==null&&payer!=null&&!scope.reach().covers(payer))
+        if(!scope.reach().covers(reachable(scope,project,merchant,payer)) || (merchant==null&&payer!=null&&!scope.reach().covers(payer))
             || (scope.actor().merchantId()!=null&&!Objects.equals(scope.actor().merchantId(),merchant)))
             throw ApiException.forbidden("PAYROLL_SCOPE_MISMATCH","无权处理该项目、商户或发薪主体的工资");
+    }
+    /** 绩效规则不挂综合体（项目传空）：公司的按公司判，商户的按他够得着的任一经营项目判，一个都够不着返回空、照旧拒绝。 */
+    private String reachable(Scope scope,String project,String merchant,String company) {
+        if(project!=null)return project;
+        return merchant==null?company:platform.listMerchantOperatingProjectIds(merchant).stream().filter(scope.reach()::covers).findFirst().orElse(null);
     }
     StaffProfileRecord employee(Scope scope,String user) {
         var p=staff.findProfileByUserId(requireText(user,"user_id")).orElseThrow(()->ApiException.notFound("STAFF_NOT_FOUND","员工档案不存在"));
@@ -74,9 +80,9 @@ public class StaffPayrollConfigurationService {
         return idem.execute("payrollSchemeDraft",requireText(r.idempotencyKey(),"idempotency_key"),r,()->{
             lockEmployee(r.userId());String id=id("psc");
             int seq=jdbc.queryForObject("SELECT count(*)+1 FROM staff_payroll_scheme_versions WHERE user_id=?",Integer.class,r.userId());
-            jdbc.update("INSERT INTO staff_payroll_scheme_versions(id,user_id,project_id,merchant_id,payer_company_id,version,effective_from,effective_to,position_code,components,performance_rules,worktime_terms,payment_basis,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?,?)",
+            jdbc.update("INSERT INTO staff_payroll_scheme_versions(id,user_id,project_id,merchant_id,payer_company_id,version,effective_from,effective_to,position_code,components,worktime_terms,payment_basis,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?)",
                 id,r.userId(),p.projectId(),p.merchantId(),p.companyId(),version(seq),r.effectiveFrom(),r.effectiveTo(),r.positionCode(),
-                encode(r.components()),encode(r.performanceRules()),encode(r.worktimeTerms()),r.paymentBasis().trim(),r.reason().trim(),scope.actor().id());
+                encode(r.components()),encode(r.worktimeTerms()),r.paymentBasis().trim(),r.reason().trim(),scope.actor().id());
             success("scheme_drafted",SCHEME,id,r.idempotencyKey());return scheme(id);
         },Scheme.class);
     }
@@ -84,7 +90,7 @@ public class StaffPayrollConfigurationService {
     @Transactional public Scheme submitScheme(String id,SubmitRequest r) {
         var scope=scope(MANAGE);var before=scheme(id);requireScope(scope,before.projectId(),before.merchantId(),before.payerCompanyId());
         return idem.execute("payrollSchemeSubmit:"+id,key(r),r,()->{
-            lockEmployee(before.userId());var row=scheme(id);draft(row.status());requireApprovedScoreRule(row);verifyAttachments(SCHEME,id,r.evidenceAttachmentIds());
+            lockEmployee(before.userId());var row=scheme(id);draft(row.status());verifyAttachments(SCHEME,id,r.evidenceAttachmentIds());
             var review=submit(r,SCHEME_ACTION,SCHEME,id,row.userId(),row.reason(),encode(row));
             jdbc.update("UPDATE staff_payroll_scheme_versions SET status='pending_review',review_id=?,evidence_attachment_ids=?::jsonb WHERE id=?",review.reviewId(),encode(r.evidenceAttachmentIds()),id);
             if("approved".equals(review.reviewStatus()))afterDecision(review); // 最高权限本人发起，不经审批
@@ -172,53 +178,71 @@ public class StaffPayrollConfigurationService {
             return period(id);
         },PeriodFacts.class);
     }
-    public List<ScoreRuleVersion> scoreRules(String project,String merchant,String owner) {
-        var scope=scope(MANAGE);requireScope(scope,project,merchant,owner);
-        return jdbc.query("SELECT * FROM staff_performance_rule_versions WHERE project_id=? AND merchant_id IS NOT DISTINCT FROM ? AND owner_company_id=? ORDER BY effective_from DESC,created_at DESC",
-            this::scoreRuleRow,project,merchant,owner);
+    /** 第 1141 条：给了商户只按商户取，没给按公司取，两边互不顶替；生效日最近的在前，同一生效日最后批准的在前。 */
+    public List<ScoreRuleVersion> scoreRules(String merchant,String owner) {
+        var scope=scope(MANAGE);if(merchant==null)requireText(owner,"owner_company_id");requireScope(scope,null,merchant,owner);
+        return jdbc.query("SELECT * FROM staff_performance_rule_versions WHERE "+RULE_KEY+RULE_ORDER,this::scoreRuleRow,merchant,owner);
     }
+    private static final String RULE_KEY="merchant_id IS NOT DISTINCT FROM ? AND (merchant_id IS NOT NULL OR owner_company_id=?)",
+        RULE_ORDER=" ORDER BY effective_from DESC,approved_at DESC NULLS LAST,created_at DESC";
+    /** BSM:1490「只对后续周期生效」：这家已有不晚于该生效日的已批准规则，新的只能从下月起；首份与更早没有规则的月份不受限。起草与批准共用。 */
+    private void requireLaterPeriod(String merchant,String owner,LocalDate from) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))","performance-rule:"+(merchant==null?owner:merchant));
+        if(from.isAfter(LocalDate.now(com.complex.platform.common.LocalZone.ID).withDayOfMonth(1)))return;
+        if(jdbc.queryForObject("SELECT count(*) FROM staff_performance_rule_versions WHERE "+RULE_KEY+" AND status='approved' AND effective_from<=?",Integer.class,merchant,owner,from)>0)
+            throw invalid("绩效规则变更只适用于未来计分周期，请重新填写生效月份");
+    }
+    /** 该月生效的绩效规则：有商户的按商户，没有的按发薪公司；没配就不能过（规矩 112）。 */
+    ScoreRuleVersion effectiveScoreRule(Scheme scheme,String month) {
+        return jdbc.query("SELECT * FROM staff_performance_rule_versions WHERE "+RULE_KEY+" AND status='approved' AND effective_from<=?"+RULE_ORDER+" LIMIT 1",
+            this::scoreRuleRow,scheme.merchantId(),scheme.payerCompanyId(),month(month).atDay(1)).stream().findFirst().orElseThrow(()->StaffPayrollCalculator.pending(
+                jdbc.queryForObject("SELECT COALESCE((SELECT merchant_name FROM merchants WHERE id=?),(SELECT entity_name FROM business_entities WHERE id=?),'发薪公司')",
+                    String.class,scheme.merchantId(),scheme.payerCompanyId())+"还没有覆盖 "+month+" 的已批准绩效规则"));
+    }
+    static boolean hasPerformance(Scheme scheme){return scheme.components().stream().anyMatch(i->"performance".equals(i.method()));}
     @com.complex.platform.gate.GuardedAction(permission=MANAGE,capability=MANAGE)
     @Transactional public ScoreRuleVersion draftScoreRule(ScoreRuleDraftRequest r) {
-        var scope=scope(MANAGE);if(r==null)throw invalid("须填写经营主体扣分分值表");
-        requireScope(scope,r.projectId(),r.merchantId(),requireText(r.ownerCompanyId(),"owner_company_id"));
-        if(!r.ownerCompanyId().equals(businessOwner(r.merchantId(),r.ownerCompanyId())))throw invalid("分值表经营主体须与商户真实所属一致");
+        var scope=scope(MANAGE);if(r==null)throw invalid("须填写经营主体绩效规则");
+        requireScope(scope,null,r.merchantId(),requireText(r.ownerCompanyId(),"owner_company_id"));
+        if(!r.ownerCompanyId().equals(businessOwner(r.merchantId(),r.ownerCompanyId())))throw invalid("绩效规则经营主体须与商户真实所属一致");
         if(r.effectiveFrom()==null||r.effectiveFrom().getDayOfMonth()!=1||r.deductions()==null||r.deductions().isEmpty()
             ||r.deductions().entrySet().stream().anyMatch(e->e.getKey()==null||e.getKey().isBlank()||e.getValue()==null||e.getValue().signum()<=0))
-            throw invalid("须填写未来计分周期和各事项正数扣分");
-        requireText(r.reason(),"reason");
+            throw invalid("须填写从某月 1 日起的生效日期和各事项正数扣分");
+        var p=r.rules();
+        if(p==null||p.basePoints()==null||p.minPoints()==null||p.maxPoints()==null||p.basePoints().signum()<=0
+            ||p.minPoints().signum()<0||p.basePoints().compareTo(p.minPoints())<0||p.basePoints().compareTo(p.maxPoints())>0
+            ||p.gradeCoefficients()==null||!p.gradeCoefficients().keySet().equals(Set.of("A","B","C"))
+            ||p.gradeCoefficients().values().stream().anyMatch(v->v==null||v.signum()<0)
+            ||p.gradeCoefficients().get("B").compareTo(BigDecimal.ONE)!=0||p.cMissedPeriods()<1||p.assessmentPeriodMonths()<1)
+            throw invalid("须填写完整绩效基础分、上下限、三档系数和评定周期；B档倍率为1");
+        // 第 1100 条（BSM:1490、ENUM:283「须同时配置上下限」）
+        ParameterBounds.require("A档倍率",0,p.aCoefficientMin(),p.gradeCoefficients().get("A"),p.aCoefficientMax(),null);
+        ParameterBounds.require("C档倍率",0,p.cCoefficientMin(),p.gradeCoefficients().get("C"),p.cCoefficientMax(),null);
+        ParameterBounds.require("C档连续未达标周期",1,p.cMissedPeriodsMin(),p.cMissedPeriods(),p.cMissedPeriodsMax(),null);
+        ParameterBounds.require("绩效周期月数",1,p.assessmentPeriodMonthsMin(),p.assessmentPeriodMonths(),p.assessmentPeriodMonthsMax(),null);
+        requireText(p.aCondition(),"a_condition");requireText(r.reason(),"reason");
         return idem.execute("payrollScoreRuleDraft",requireText(r.idempotencyKey(),"idempotency_key"),r,()->{
-            jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))","performance-rule:"+r.projectId()+":"+r.merchantId()+":"+r.ownerCompanyId());
-            int seq=jdbc.queryForObject("SELECT count(*)+1 FROM staff_performance_rule_versions WHERE project_id=? AND merchant_id IS NOT DISTINCT FROM ? AND owner_company_id=?",Integer.class,r.projectId(),r.merchantId(),r.ownerCompanyId());
-            if(seq>1&&!r.effectiveFrom().isAfter(LocalDate.now(com.complex.platform.common.LocalZone.ID).withDayOfMonth(1)))
-                throw invalid("扣分分值变更只适用于未来计分周期");
+            requireLaterPeriod(r.merchantId(),r.ownerCompanyId(),r.effectiveFrom());
+            int seq=jdbc.queryForObject("SELECT count(*)+1 FROM staff_performance_rule_versions WHERE "+RULE_KEY,Integer.class,r.merchantId(),r.ownerCompanyId());
             String id=id("psr");
-            jdbc.update("INSERT INTO staff_performance_rule_versions(id,project_id,merchant_id,owner_company_id,version,effective_from,deductions,reason,created_by) VALUES(?,?,?,?,?,?,?::jsonb,?,?)",
-                id,r.projectId(),r.merchantId(),r.ownerCompanyId(),version(seq),r.effectiveFrom(),encode(r.deductions()),r.reason(),scope.actor().id());
+            jdbc.update("INSERT INTO staff_performance_rule_versions(id,merchant_id,owner_company_id,version,effective_from,rules,deductions,reason,created_by) VALUES(?,?,?,?,?,?::jsonb,?::jsonb,?,?)",
+                id,r.merchantId(),r.ownerCompanyId(),version(seq),r.effectiveFrom(),encode(p),encode(r.deductions()),r.reason(),scope.actor().id());
             return scoreRule(id);
         },ScoreRuleVersion.class);
     }
     @com.complex.platform.gate.GuardedAction(permission=MANAGE,capability=MANAGE)
     @Transactional public ScoreRuleVersion submitScoreRule(String id,SubmitRequest r) {
-        var scope=scope(MANAGE);var row=scoreRule(id);requireScope(scope,row.projectId(),row.merchantId(),row.ownerCompanyId());
+        var scope=scope(MANAGE);var row=scoreRule(id);requireScope(scope,null,row.merchantId(),row.ownerCompanyId());
         return idem.execute("payrollScoreRuleSubmit:"+id,key(r),r,()->{
             jdbc.queryForList("SELECT id FROM staff_performance_rule_versions WHERE id=? FOR UPDATE",id);
             var current=scoreRule(id);draft(current.status());verifyAttachments("staff_performance_rule",id,r.evidenceAttachmentIds());
             var review=submit(r,"staff.performance.rule.publish","staff_performance_rule",id,null,current.reason(),encode(current));
             jdbc.update("UPDATE staff_performance_rule_versions SET status='pending_review',review_id=?,evidence_attachment_ids=?::jsonb WHERE id=?",review.reviewId(),encode(r.evidenceAttachmentIds()),id);
+            if("approved".equals(review.reviewStatus()))afterDecision(review);
             return scoreRule(id);
         },ScoreRuleVersion.class);
     }
-    ScoreRuleVersion scoreRule(String id){return jdbc.query("SELECT * FROM staff_performance_rule_versions WHERE id=?",this::scoreRuleRow,id).stream().findFirst().orElseThrow(()->missing("扣分分值表"));}
-    private void requireApprovedScoreRule(Scheme scheme) {
-        var rules=scheme.performanceRules();
-        if(rules==null||rules.deductionRules()==null||rules.deductionRules().isEmpty())return;
-        var rows=jdbc.query("SELECT * FROM staff_performance_rule_versions WHERE review_id=? AND status='approved'",this::scoreRuleRow,rules.deductionRuleReviewId());
-        if(rows.size()!=1)throw invalid("扣分规则须引用真实总经理批准的分值表");
-        var approved=rows.getFirst();
-        if(!scheme.projectId().equals(approved.projectId())||!Objects.equals(scheme.merchantId(),approved.merchantId())
-            ||!businessOwner(scheme.merchantId(),scheme.payerCompanyId()).equals(approved.ownerCompanyId())||approved.effectiveFrom().isAfter(scheme.effectiveFrom())
-            ||!rules.deductionRules().equals(approved.deductions()))throw invalid("扣分分值或经营主体不符合原批准分值表");
-    }
+    ScoreRuleVersion scoreRule(String id){return jdbc.query("SELECT * FROM staff_performance_rule_versions WHERE id=?",this::scoreRuleRow,id).stream().findFirst().orElseThrow(()->missing("绩效规则"));}
     public List<ScoreAdjustment> myScores(String month) {
         auth.requirePermission("staff.payroll.view_mine");month(month);
         return jdbc.query("SELECT * FROM staff_performance_score_adjustments WHERE user_id=? AND month=? ORDER BY created_at,id",
@@ -238,11 +262,9 @@ public class StaffPayrollConfigurationService {
     @Transactional public ScoreAdjustment deductScore(ScoreRequest r) {
         var scope=scope(MANAGE);if(r==null)throw invalid("须填写绩效扣分");var p=employee(scope,r.userId());month(r.month());
         requireText(r.reason(),"reason");
-        var scheme=effectiveScheme(r.userId(),r.month());requireScope(scope,scheme.projectId(),scheme.merchantId(),scheme.payerCompanyId());var rules=scheme.performanceRules();
-        if(rules==null||rules.deductionRules()==null||!rules.deductionRules().containsKey(r.ruleCode()))
-            throw invalid("须选择已批准分值表内的违规事项");
-        BigDecimal points=rules.deductionRules().get(r.ruleCode());
-        if(points==null||points.signum()<=0)throw invalid("违规事项扣分必须大于零");
+        var scheme=effectiveScheme(r.userId(),r.month());requireScope(scope,scheme.projectId(),scheme.merchantId(),scheme.payerCompanyId());
+        BigDecimal points=hasPerformance(scheme)?effectiveScoreRule(scheme,r.month()).deductions().get(r.ruleCode()):null;
+        if(points==null)throw invalid("须选择已批准分值表内的违规事项");
         return idem.execute("payrollScoreDeduct",requireText(r.idempotencyKey(),"idempotency_key"),r,()->{
             lockEmployee(r.userId());String id=id("psd");
             var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",r.reason(),List.of(),
@@ -283,17 +305,18 @@ public class StaffPayrollConfigurationService {
         String action=switch(d.objectType()){case SCHEME->SCHEME_ACTION;case CALENDAR->CALENDAR_ACTION;case PERIOD->PERIOD_ACTION;case "staff_performance_rule"->"staff.performance.rule.publish";default->d.actionType();};
         if(!action.equals(d.actionType())||("staff_performance_score".equals(d.objectType())&&!Set.of(SCORE_ACTION,APPEAL_ACTION).contains(d.actionType())))return;
         if(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_decisions WHERE review_id=? AND object_id=? AND object_type=? AND action_type=? AND review_status=?",Integer.class,d.reviewId(),d.objectId(),d.objectType(),d.actionType(),d.reviewStatus())!=1)return;
-        if("approved".equals(d.reviewStatus())&&"staff_performance_rule".equals(d.objectType())) {
+        // 规矩 3：最高权限本人提交或替总经理批准的，不核总经理节点。
+        if("approved".equals(d.reviewStatus())&&"staff_performance_rule".equals(d.objectType())&&!auth.isMasterAuthority(auth.currentActor())) {
             var row=scoreRule(d.objectId());
             var approvers=reviews.chain(d.reviewId()).stream().filter(n->ApprovalChainNode.MAIN_LINE.equals(n.lineCode())
                 &&ApprovalChainNode.APPROVED.equals(n.status())).map(ApprovalChainNode::decidedBy).filter(Objects::nonNull).toList();
-            if(approvers.isEmpty())throw invalid("扣分分值表缺少实际总经理审批节点");
+            if(approvers.isEmpty())throw invalid("绩效规则缺少实际总经理审批节点");
             for(String user:approvers) {
                 var account=access.findUserById(user).orElseThrow(()->invalid("批准人账号不存在"));
-                if(!auth.holdsPermissionViaRole(user,"staff.performance.rule.approve"))throw invalid("批准人须持经营主体总经理的正式扣分规则审批授权");
+                if(!auth.holdsPermissionViaRole(user,"staff.performance.rule.approve"))throw invalid("批准人须持经营主体总经理的正式绩效规则审批授权");
                 var actor=new AccessActor(account.id(),account.username(),account.accountType(),account.organizationId(),account.merchantId(),account.status());
-                // BSM:1490 分值表须经该经营公司总经理批准：挂商户的表，批准人也须触及经营公司；本店账号照旧按同一商户判。
-                requireScope(new Scope(actor,auth.projectReach(actor,"staff.performance.rule.approve")),row.projectId(),
+                // BSM:1490 绩效规则须经该经营公司总经理批准：挂商户的规则，批准人也须触及经营公司；本店账号照旧按同一商户判。
+                requireScope(new Scope(actor,auth.projectReach(actor,"staff.performance.rule.approve")),null,
                     actor.merchantId()==null?null:row.merchantId(),row.ownerCompanyId());
             }
         }
@@ -303,13 +326,15 @@ public class StaffPayrollConfigurationService {
         }
         var rows=jdbc.queryForList("SELECT * FROM "+table+" WHERE id=? AND review_id=? AND status='pending_review' FOR UPDATE",d.objectId(),d.reviewId());
         if(rows.isEmpty())return;
+        if("approved".equals(d.reviewStatus())&&"staff_performance_rule".equals(d.objectType())) {
+            var row=scoreRule(d.objectId());requireLaterPeriod(row.merchantId(),row.ownerCompanyId(),row.effectiveFrom());
+        }
         if("approved".equals(d.reviewStatus())&&SCHEME.equals(d.objectType())) {
             var row=scheme(d.objectId());
             if(jdbc.queryForObject("SELECT count(*) FROM staff_payroll_scheme_versions WHERE user_id=? AND status='approved' AND id<>? AND effective_from=?",Integer.class,row.userId(),row.id(),row.effectiveFrom())>0)
                 throw ApiException.conflict("PAYROLL_SCHEME_OVERLAP","同一生效日只能有一份已批准薪资方案");
             if(jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statements WHERE user_id=? AND month>=?",Integer.class,row.userId(),YearMonth.from(row.effectiveFrom()).toString())>0)
                 throw ApiException.conflict("PAYROLL_SCHEME_LOCKED_PERIOD","方案不能追溯影响已定格工资；须使用后续周期");
-            requireApprovedScoreRule(row);
         }
         jdbc.update("UPDATE "+table+" SET status=?,approved_at=CASE WHEN ?='approved' THEN clock_timestamp() ELSE NULL END WHERE id=?",d.reviewStatus(),d.reviewStatus(),d.objectId());
         if("staff_performance_score".equals(d.objectType())&&"approved".equals(d.reviewStatus())) {
@@ -357,7 +382,7 @@ public class StaffPayrollConfigurationService {
         if(SCHEME.equals(type)){var r=scheme(id);project=r.projectId();merchant=r.merchantId();payer=r.payerCompanyId();review=r.reviewId();}
         else if(PERIOD.equals(type)){var r=period(id);project=r.projectId();merchant=r.merchantId();payer=r.payerCompanyId();review=r.reviewId();}
         else if(CALENDAR.equals(type)){var r=calendar(id);project=r.projectId();merchant=null;payer=null;review=r.reviewId();}
-        else if("staff_performance_rule".equals(type)){var r=scoreRule(id);project=r.projectId();merchant=r.merchantId();payer=r.ownerCompanyId();review=r.reviewId();}
+        else if("staff_performance_rule".equals(type)){var r=scoreRule(id);project=null;merchant=r.merchantId();payer=r.ownerCompanyId();review=r.reviewId();}
         else throw missing("工资依据");
         boolean reading="evidence.timeline.view".equals(permission);
         if(reading&&currentReviewer(type,id,review)) {
@@ -415,22 +440,6 @@ public class StaffPayrollConfigurationService {
             ||w.standardDailyMinutes()<0||w.standardWeeklyMinutes()<0||w.ordinaryOvertimeBps()<0||w.restDayOvertimeBps()<0||w.holidayOvertimeBps()<0)
             throw invalid("须完整填写依法确认的工时制度和计薪依据");
         requireText(w.approvalBasis(),"approval_basis");requireText(w.calculationBasis(),"calculation_basis");
-        if(r.components().stream().anyMatch(c->"performance".equals(c.type()))) {
-            var p=r.performanceRules();
-            if(p==null||p.basePoints()==null||p.minPoints()==null||p.maxPoints()==null||p.basePoints().signum()<=0
-                ||p.minPoints().signum()<0||p.basePoints().compareTo(p.minPoints())<0||p.basePoints().compareTo(p.maxPoints())>0
-                ||p.gradeCoefficients()==null||!p.gradeCoefficients().keySet().equals(Set.of("A","B","C"))
-                ||p.gradeCoefficients().values().stream().anyMatch(v->v==null||v.signum()<0)
-                ||p.gradeCoefficients().get("B").compareTo(BigDecimal.ONE)!=0||p.cMissedPeriods()<1||p.assessmentPeriodMonths()<1)
-                throw invalid("须填写完整绩效基础分、上下限、三档系数和评定周期；B档倍率为1");
-            // 第 1100 条（BSM:1490、ENUM:283「须同时配置上下限」）
-            ParameterBounds.require("A档倍率",0,p.aCoefficientMin(),p.gradeCoefficients().get("A"),p.aCoefficientMax(),null);
-            ParameterBounds.require("C档倍率",0,p.cCoefficientMin(),p.gradeCoefficients().get("C"),p.cCoefficientMax(),null);
-            ParameterBounds.require("C档连续未达标周期",1,p.cMissedPeriodsMin(),p.cMissedPeriods(),p.cMissedPeriodsMax(),null);
-            ParameterBounds.require("绩效周期月数",1,p.assessmentPeriodMonthsMin(),p.assessmentPeriodMonths(),p.assessmentPeriodMonthsMax(),null);
-            requireText(p.aCondition(),"a_condition");
-            if(p.deductionRules()!=null&&!p.deductionRules().isEmpty())requireText(p.deductionRuleReviewId(),"deduction_rule_review_id");
-        }
     }
     static Map<LocalDate,String> calendarMap(List<CalendarDay> days) {
         if(days==null)throw invalid("须填写逐日性质");
@@ -445,7 +454,7 @@ public class StaffPayrollConfigurationService {
     /** 只用于读（方案、期间事实、评分调整、试算、工资单可见）。第十八批 E 段 20-R3：商户账号只按商户，看得到各经营项目里本商户的；写入口用 requireScope。 */
     boolean visible(Scope s,String p,String m,String c){
         if(!s.reach().platformAdmin()&&s.actor().merchantId()!=null)return Objects.equals(s.actor().merchantId(),m);
-        return s.reach().covers(p)&&(m!=null||c==null||s.reach().covers(c))&&(s.actor().merchantId()==null||Objects.equals(s.actor().merchantId(),m));}
+        return s.reach().covers(reachable(s,p,m,c))&&(m!=null||c==null||s.reach().covers(c))&&(s.actor().merchantId()==null||Objects.equals(s.actor().merchantId(),m));}
     static String id(String prefix){return prefix+"_"+UUID.randomUUID().toString().replace("-","");}
     static String version(int seq){return "V"+(seq/100)+"."+String.format("%02d",seq%100);}
     String encode(Object value){try{return json.writeValueAsString(value);}catch(Exception e){throw invalid("工资依据无法保存");}}
@@ -456,7 +465,7 @@ public class StaffPayrollConfigurationService {
     static ApiException missing(String text){return ApiException.notFound("PAYROLL_RECORD_NOT_FOUND",text+"不存在");}
     private Scheme schemeRow(ResultSet r,int n)throws SQLException{return new Scheme(r.getString("id"),r.getString("user_id"),r.getString("project_id"),r.getString("merchant_id"),r.getString("payer_company_id"),r.getString("version"),
         r.getObject("effective_from",LocalDate.class),r.getObject("effective_to",LocalDate.class),r.getString("position_code"),decode(r.getString("components"),new TypeReference<List<Component>>(){}),
-        decode(r.getString("performance_rules"),PerformanceRules.class),decode(r.getString("worktime_terms"),WorkTimeTerms.class),r.getString("payment_basis"),r.getString("reason"),r.getString("status"),r.getString("review_id"),
+        decode(r.getString("worktime_terms"),WorkTimeTerms.class),r.getString("payment_basis"),r.getString("reason"),r.getString("status"),r.getString("review_id"),
         decode(r.getString("evidence_attachment_ids"),new TypeReference<List<String>>(){}),r.getString("created_by"),r.getTimestamp("created_at").toInstant());}
     private CalendarVersion calendarRow(ResultSet r,int n)throws SQLException{return new CalendarVersion(r.getString("id"),r.getString("project_id"),r.getString("version"),
         r.getObject("start_date",LocalDate.class),r.getObject("end_date",LocalDate.class),decode(r.getString("days"),new TypeReference<List<CalendarDay>>(){}),r.getString("source_basis"),r.getString("reason"),r.getString("status"),r.getString("review_id"),
@@ -466,8 +475,8 @@ public class StaffPayrollConfigurationService {
         r.getObject("cycle_start",LocalDate.class),r.getObject("cycle_end",LocalDate.class),r.getLong("cycle_standard_minutes"),decode(r.getString("rest_compensated_minutes"),new TypeReference<Map<LocalDate,Long>>(){}),
         r.getObject("agreed_due_date",LocalDate.class),r.getObject("statutory_due_date",LocalDate.class),r.getString("reason"),r.getString("status"),r.getString("review_id"),decode(r.getString("evidence_attachment_ids"),new TypeReference<List<String>>(){}),
         r.getString("created_by"),r.getTimestamp("created_at").toInstant());}
-    private ScoreRuleVersion scoreRuleRow(ResultSet r,int n)throws SQLException{return new ScoreRuleVersion(r.getString("id"),r.getString("project_id"),r.getString("merchant_id"),r.getString("owner_company_id"),r.getString("version"),
-        r.getObject("effective_from",LocalDate.class),decode(r.getString("deductions"),new TypeReference<Map<String,BigDecimal>>(){}),r.getString("reason"),r.getString("status"),r.getString("review_id"),
+    private ScoreRuleVersion scoreRuleRow(ResultSet r,int n)throws SQLException{return new ScoreRuleVersion(r.getString("id"),r.getString("merchant_id"),r.getString("owner_company_id"),r.getString("version"),
+        r.getObject("effective_from",LocalDate.class),decode(r.getString("rules"),PerformanceRules.class),decode(r.getString("deductions"),new TypeReference<Map<String,BigDecimal>>(){}),r.getString("reason"),r.getString("status"),r.getString("review_id"),
         decode(r.getString("evidence_attachment_ids"),new TypeReference<List<String>>(){}),r.getString("created_by"),r.getTimestamp("created_at").toInstant());}
     private ScoreAdjustment scoreRow(ResultSet r,int n)throws SQLException{return new ScoreAdjustment(r.getString("id"),r.getString("user_id"),r.getString("month"),r.getBigDecimal("points"),r.getString("rule_code"),r.getString("reason"),r.getString("review_id"),r.getString("status"),r.getString("reversal_of"),r.getTimestamp("created_at").toInstant());}
 }
