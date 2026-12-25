@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V2.59
+文档版本：V2.60
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -20962,3 +20962,12 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 1141-R6（复核后修正，无新裁决）：一、没有绩效项目的员工，计薪依据面板的「已批准扣分规则」为空、「发起绩效扣分复核」点不了，不再等提交后才被后端拒绝。二、扣分合计超过基础分时，核算原件与工资单快照的绩效分记 0，不再写负数；绩效金额本来就按 0 算，不变。例：基础分 100、四次各扣 30 分，写 0 分、绩效 0 元。三、缺当月规则的提示写明是哪家、缺哪个月（「还没有覆盖 2025-06 的已批准绩效规则」），已批的那份从下月起时不再说成没有已批准的规则；工资待处理与扣分被拒用同一句。四、操作 staffPayrollRuleSubmit 的说明按现码写准：批准时生效月份已经开始（含当月）、这家又已有生效日不晚于它的已批准规则的，不能批准；代码没有改。依据：BSM:1490；规矩 112。落地：StaffPayrollBasisPanel；StaffPayrollService.points；StaffPayrollConfigurationService.effectiveScoreRule；操作 staffPayrollRuleSubmit 的说明。测试：StaffPayrollBasisPanel.test.tsx；PerformanceRuleByEmployerProdHttpTests 的 performanceUsesTheShopsRuleAndIsNotRaisedToTheLowerBound、missingRuleHoldsOnlyThePerformanceItemAndIsPaidOnceApproved、aShopWithoutItsOwnRuleDoesNotBorrowTheCompanys。
 - 18GX 合并前变基（2026-12-26）：本段自 d0867c01 变基到 origin/main 21cc36e9；合并时 OpenAPI 共 1575 个操作（主干 1575）、info.version V2.15、决策台账 V2.59，Flyway 最新 V1051（共 755 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18GX 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 0c2e4ad1 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 10621 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 42 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 3019；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-25 16:35 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+2026-12-25 第三次补入三份 HTML（BSM V0.61 / ENUM V0.51）：操作员要求“把没写的那两条弹窗给我确认”，当日弹窗逐句确认，共 3 条、5 处；取代第二次补入时“物业费起止与免租期一条，操作员没勾，不写”。只改句子，HTML 行数不变。
+
+- **租金与物业费**（1 条）
+  - 物业费从交付日算到退租日或到期日，免租期照收（BSM:1689、ENUM:198）。2026-12-25 弹窗，操作员选「照这句写（推荐）」。
+- **酒吧**（2 条）
+  - 事故免单在办理人当月赠送额度以内的主管复核，超过的三方批准（BSM:1070、BSM:2019）。操作员原话：“这句我想改一下吧。彻底的改一下。额度以内的。配置层级主管符合，额度以外的三方。”“改一下，经过批准的员工每个月都有一定的额度。可以做赠送，”；两句全文再弹窗，选「照这两句改（推荐）」；退款、调账不按额度分档，选「只管事故免单（推荐）」。
+  - 同一名员工多次给同一位客人免单、打折的，每月出报表，特别频繁的预警（BSM:1070）。操作员原话：“因为每个员工都有一定的额度，如果出现一个时间内，比如说三个月内，员工免单或者是折扣，这个员工包括主管，这个多次出现同一人。就是被免单的对象或者折扣的对象是同一人，那么这个需要出一个报表的，特别高频的需要预警，不管这这一个人是自己订卡的还是。被邀请的，还是买门票进入的，”“这个不应该按账单吧？应该按入场的次数吧？就是他，比如一天买个三张账单，都打八折，这个不算高频。但是来了三次，每次都八折，这个就是高频。三次是我举的例子啊。”哪些算次数，选「免单、打折、用额度的赠送和请客（推荐）」；全文再弹窗，选「照这段写（推荐）」。
+- 生效版本与 SHA-256：`docs/business-system-map-for-operations-v0.1.html` V0.60→V0.61（`928a37af608fbfc36718c308af1581f8de011eedef960d2eabe994a8b4e21c04`）；`docs/business-enum-quick-reference-v0.1.html` V0.50→V0.51（`8b416f738dbcb566fec14e6c7bca65efda3ade1a03b556ae96e1d48231d89a83`）；配套同步 `entry-registry.csv`、`authority-rule-ledger.csv` 与本台账（V2.59→V2.60）。
