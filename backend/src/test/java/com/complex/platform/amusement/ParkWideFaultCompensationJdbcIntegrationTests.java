@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -965,7 +965,73 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
                 .containsExactly("amusement_pass");
     }
 
+    /**
+     * 第 1257 条（ENUM:148、BSM:800「同一故障下同一原人份或次份只补偿一次」）：第 1 人份玩了两个设施后全园故障，只补一套票面（两项游乐、一杯酒水共 3 行），
+     * 挂在后玩的那个设施上；再发起一批，这个人份不再出现。改前两个设施各补一整套，共 6 行。
+     */
+    @Test
+    void twoRidesOfTheSameShareAreCompensatedOnce() {
+        String later = rideAgain("w", 1, 10);
+        AmusementParkWideFaultRecord fault = activateFault();
+        AmusementFaultCompensationBatchRecord batch = compensate(fault, "r1257a");
+        assertThat(jdbcTemplate.queryForList("SELECT entitlement_id FROM amusement_fault_compensation_items WHERE batch_id = ?", String.class, batch.id()))
+                .as("一个人份一条，挂后玩的设施").containsExactly(later);
+        assertThat(reissuedTypes(1)).as("补一套票面").containsExactly("amusement_pass", "amusement_pass", "bar_drink");
+
+        assertThatThrownBy(() -> compensate(fault, "r1257b")).isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).code()).isEqualTo("COMPENSATION_NO_ELIGIBLE_SHARES");
+    }
+
+    /** 第 1257 条：同一张票两个人各玩一个设施，各补各的一套。 */
+    @Test
+    void twoPeopleOnTheSameTicketAreEachCompensated() {
+        rideAgain("w", 2, 10);
+        AmusementFaultCompensationBatchRecord batch = compensate(activateFault(), "r1257c");
+        assertThat(jdbcTemplate.queryForList("SELECT slot_index FROM amusement_fault_compensation_items WHERE batch_id = ? ORDER BY slot_index",
+                Integer.class, batch.id())).containsExactly(1, 2);
+        assertThat(reissuedTypes(1)).containsExactly("amusement_pass", "bar_drink");
+        assertThat(reissuedTypes(2)).containsExactly("amusement_pass", "amusement_pass");
+    }
+
     // ---------- helpers ----------
+
+    /** 该人份另有第二个设施的一项游乐，minutesAgo 分钟前入场；返回这项权益的编号。 */
+    private String rideAgain(String key, int slot, int minutesAgo) {
+        Instant now = Instant.now();
+        Instant entered = now.minus(minutesAgo, ChronoUnit.MINUTES);
+        String ride = "amp_cg08b_" + key + "_" + suffix;
+        String session = "ses_cg08b_" + key + "_" + suffix;
+        jdbcTemplate.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, created_at, updated_at)"
+                + " VALUES (?, '补偿测试第二个设施', 100, 'open', now(), now())", ride);
+        AmusementBusinessDayTestFixture.bind(jdbcTemplate, ride, projectId);
+        jdbcTemplate.update("INSERT INTO amusement_sessions (id, project_id, start_time, end_time, capacity, used_capacity, status, created_at, updated_at)"
+                + " SELECT ?, ?, start_time, end_time, capacity, used_capacity, status, created_at, updated_at FROM amusement_sessions WHERE id = ?",
+                session, ride, sessionId);
+        lifecycle.lockSessionWindow(amusementRepository.findSessionById(session).orElseThrow());
+        String entitlement = entitlement(key, "tpl_cg08b_amusement_pass_" + suffix, "amusement_pass", 1, 1, now.minus(2, ChronoUnit.DAYS),
+                now.plus(5, ChronoUnit.DAYS), "tkt_cg08b_" + suffix, slot);
+        String entry = "amv_cg08b_" + key + "_" + suffix;
+        jdbcTemplate.update("INSERT INTO amusement_verifications (id, project_id, session_id, credential_payload, device_id, verification_result,"
+                + " evidence_attachment_ids, created_at, verified_people, direction, entitlement_id)"
+                + " VALUES (?, ?, ?, 'payload', 'dev', 'success', '[]'::jsonb, ?, 1, 'entry', ?)", entry, ride, session, Timestamp.from(entered), entitlement);
+        lifecycle.recordEntryWindow(entry, businessDays.requireWindow(ride, entered));
+        return entitlement;
+    }
+
+    /** 负责人发起、工程岗确认一批补偿。 */
+    private AmusementFaultCompensationBatchRecord compensate(AmusementParkWideFaultRecord fault, String key) {
+        actAs(headUser);
+        AmusementFaultCompensationBatchRecord batch = compensationService.initiateBatch(fault.id(),
+                new CompensationBatchInitiateRequest(key + "-init-" + suffix, HEAD, "供电故障，游乐园整体关闭", BEARER));
+        actAs(engineeringUser);
+        return compensationService.confirmBatch(batch.id(), new CompensationBatchConfirmRequest(key + "-ok-" + suffix, ENG, "确认"));
+    }
+
+    /** 补发给该人份的各项权益。 */
+    private List<String> reissuedTypes(int slot) {
+        return jdbcTemplate.queryForList("SELECT entitlement_type FROM issued_entitlements WHERE parent_ticket_id = ? AND slot_index = ?"
+                + " AND compensation_item_id IS NOT NULL ORDER BY entitlement_type", String.class, "tkt_cg08b_" + suffix, slot);
+    }
 
     /** 客人按前端真实请求（客人 token、蛇形键响应）查看本订单的票，返回 $.data.items。 */
     private List<Map<String, Object>> customerOrderTickets() throws Exception {

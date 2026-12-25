@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.15
+# P0 OpenAPI Operation 验收矩阵 V2.16
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1575 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1577 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -467,6 +467,8 @@
 | ticketing | `GET` | `/api/v1/ticketing/safety-events` | `listTicketSafetyEvents` | 查询通票安全事件 | `-` | `ticket.refund.view` | `staff-token` | `project-order` | web, merchant_portal, merchant_app | 否 | `ticket_safety_event.viewed` | `ticket_safety_event.view_failed` |
 | ticketing | `POST` | `/api/v1/ticketing/safety-events` | `requestTicketSafetyEvent` | 登记通票安全事件 | `TicketSafetyEventRequest` | `ticket.refund.request` | `staff-token` | `project-order` | web, merchant_portal, merchant_app | 是 | `ticket_safety_event.requested` | `ticket_safety_event.request_failed` |
 | ticketing | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/approve` | `approveTicketSafetyEvent` | 批准通票安全事件 | `StatusChangeRequest` | `ticket.refund.approve` | `staff-token` | `project-order` | web | 是 | `ticket_safety_event.approved` | `ticket_safety_event.approve_failed` |
+| ticketing | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/reject` | `rejectTicketSafetyEvent` | 驳回通票安全事件 | `StatusChangeRequest` | `ticket.refund.approve` | `staff-token` | `project-order` | web | 是 | `ticket_safety_event.rejected` | `ticket_safety_event.reject_failed` |
+| ticketing | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/withdraw` | `withdrawTicketSafetyEvent` | 撤回通票安全事件 | `object` | `ticket.refund.request` | `staff-token` | `project-order` | web, merchant_portal, merchant_app | 是 | `ticket_safety_event.withdrawn` | `ticket_safety_event.withdraw_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/qr-refresh-config` | `getTicketQrRefreshConfig` | 读全场统一动态码刷新间隔 | `-` | `ticket.product.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `PUT` | `/api/v1/ticketing/qr-refresh-config` | `updateTicketQrRefreshConfig` | 改全场统一动态码刷新间隔 | `object` | `ticket.product.manage` | `staff-token` | `platform` | web | 是 | `ticket.qr_refresh_config.updated` | `ticket.qr_refresh_config.update_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/payment-limit` | `getTicketPaymentLimit` | 读下单支付时限及上下限 | `-` | `ticket.product.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |

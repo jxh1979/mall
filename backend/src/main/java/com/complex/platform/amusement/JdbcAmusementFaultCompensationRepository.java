@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuditDataWindow;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -306,12 +306,14 @@ public class JdbcAmusementFaultCompensationRepository {
 
     /**
      * 故障发生时已完成入场核销、且本场次履约受影响的人份：入场核销（success）所在场次与故障时间窗 [from, to] 相交，
-     * 且故障发生前未出场；只取游乐类权益；排除补偿补发行与同故障已补偿的人份。行：entitlement_id、order_id、ticket_type_id、
+     * 且故障发生前未出场；只取游乐类权益；排除补偿补发行与同故障已补偿的人份。第 1257 条（ENUM:148「同一故障下同一原人份或次份只补偿一次」）：
+     * 同一人份先后玩了几个设施的只取最近一次入场那条。行：entitlement_id、order_id、ticket_type_id、
      * parent_ticket_id、slot_index、valid_to、customer_id、session_id、entry_verification_id。
      */
     public List<Map<String, Object>> listVerifiedAffectedShares(String faultId, String projectId, Instant from, Instant to) {
         return jdbcTemplate.queryForList("""
-                SELECT DISTINCT ON (e.id) e.id AS entitlement_id, e.order_id, e.ticket_type_id, e.parent_ticket_id, e.slot_index,
+                SELECT DISTINCT ON (COALESCE(e.parent_ticket_id, e.id), e.slot_index)
+                       e.id AS entitlement_id, e.order_id, e.ticket_type_id, e.parent_ticket_id, e.slot_index,
                        e.valid_to, COALESCE(h.holder_customer_id, o.customer_id) AS customer_id,
                        av.session_id, av.id AS entry_verification_id
                   FROM amusement_verifications av
@@ -329,8 +331,9 @@ public class JdbcAmusementFaultCompensationRepository {
                    AND e.compensation_item_id IS NULL
                    AND o.project_id = :project_id
                    AND NOT EXISTS (SELECT 1 FROM amusement_fault_compensation_items i
-                                    WHERE i.fault_id = :fault_id AND i.entitlement_id = e.id)
-                 ORDER BY e.id, av.created_at DESC
+                                    WHERE i.fault_id = :fault_id AND (i.entitlement_id = e.id
+                                       OR i.parent_ticket_id = e.parent_ticket_id AND i.slot_index = e.slot_index))
+                 ORDER BY COALESCE(e.parent_ticket_id, e.id), e.slot_index, av.created_at DESC
                 """, new MapSqlParameterSource().addValue("fault_id", faultId).addValue("project_id", projectId)
                 .addValue("window_from", ts(from)).addValue("window_to", ts(to)));
     }

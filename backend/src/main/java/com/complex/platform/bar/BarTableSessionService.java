@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -352,7 +352,7 @@ public class BarTableSessionService {
     }
 
     java.util.List<BarTableSpaceBacklogRecord> listTablesWithoutSpace() {
-        return repository.listTablesWithoutSpace(authorizationService.currentMerchantScope());
+        return repository.listTablesWithoutSpace(authorizationService.currentMerchantReadScope());
     }
 
     BarTableSessionAdjustmentRecord transferTableSession(String sessionId, BarTableTransferRequest request) {

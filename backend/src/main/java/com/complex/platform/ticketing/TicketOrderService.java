@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -205,14 +205,7 @@ public class TicketOrderService {
         if (customerPrice != null) {
             priceRule = customerPrice.selected();
         } else if (trimToNull(actual.priceRuleId()) != null) {
-            priceRule = repository.findPriceRuleById(actual.priceRuleId())
-                    .orElseThrow(() -> ApiException.notFound("PRICE_RULE_NOT_FOUND", "价格规则不存在或已被删除"));
-            if (!ticketType.id().equals(priceRule.ticketTypeId())) {
-                throw ApiException.badRequest("VALIDATION_FAILED", "价格规则与票种不匹配");
-            }
-            if (priceRule.archivedAt() != null || !"none".equals(priceRule.deleteStatus())) {
-                throw ApiException.conflict("TICKET_PRICE_RULE_NOT_SELLABLE", "该价格规则已下线（存档/待删除），不可下单");
-            }
+            priceRule = requireSellablePriceRule(ticketType.id(), actual.priceRuleId());
             // 第 1138 条（BSM:2013「不符合规则不能使用」；PGM:744「后端接口必须独立校验」）：官方渠道指定新人、学生、多人票价须够条件；第三方渠道客人已付过款，不核。
             if (OFFICIAL_SALES_CHANNELS.contains(salesChannel) && Set.of("new_customer", "student", "group").contains(priceRule.variantType())
                     && !pricingService.usable(priceRule, buyerCustomerId == null || kioskBuyerVerifier == null ? Set.of()
@@ -1023,6 +1016,19 @@ public class TicketOrderService {
         if ("cancelled".equals(order.status())) throw ApiException.conflict("ORDER_CANCELLED",
                 order.closeReason() == null ? "票务订单已取消" : "订单超过支付时限，已关闭，请重新下单");
         requireAmusementSalesOpen(order.ticketTypeId(), resolveOriginalOrderProjectId(order));
+    }
+
+    /** 价格规则存在、属于这个票种、没下线；下单与登记渠道票种映射（第 1196 条）同一套核对。 */
+    public TicketPriceRuleRecord requireSellablePriceRule(String ticketTypeId, String priceRuleId) {
+        TicketPriceRuleRecord priceRule = repository.findPriceRuleById(priceRuleId)
+                .orElseThrow(() -> ApiException.notFound("PRICE_RULE_NOT_FOUND", "价格规则不存在或已被删除"));
+        if (!ticketTypeId.equals(priceRule.ticketTypeId())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "价格规则与票种不匹配");
+        }
+        if (priceRule.archivedAt() != null || !"none".equals(priceRule.deleteStatus())) {
+            throw ApiException.conflict("TICKET_PRICE_RULE_NOT_SELLABLE", "该价格规则已下线（存档/待删除），不可下单");
+        }
+        return priceRule;
     }
 
     /** 172-R1（BSM:749「单店酒吧门票……经第三方渠道售出也不改变该归属」）：票种所属酒吧（通票为 null），供渠道回流出票带上。 */

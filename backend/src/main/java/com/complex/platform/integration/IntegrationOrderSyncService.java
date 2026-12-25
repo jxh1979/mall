@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.integration.IntegrationValidation.*;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -272,6 +272,11 @@ final class IntegrationOrderSyncService {
     private IntegrationChannelTicketTypeMapRecord saveChannelTicketTypeMapOnce(
             IntegrationChannelTicketTypeMapRequest request) {
         validateChannelTicketTypeMapRequest(request);
+        String priceRuleId = request.priceRuleId() == null || request.priceRuleId().isBlank()
+                ? null : request.priceRuleId();
+        if (ticketIssuePort != null) {
+            ticketIssuePort.requireMappable(request.ticketTypeId(), priceRuleId);
+        }
         Instant now = clock.instant();
         String channel = channel(request.channel());
         // 自然键 upsert：重录同一渠道商品复用既有 id（改绑票种 / 复活），返回值与 DB 一致。
@@ -279,8 +284,6 @@ final class IntegrationOrderSyncService {
                         request.providerCode(), channel, request.externalProductId())
                 .map(IntegrationChannelTicketTypeMapRecord::id)
                 .orElse("channel_ticket_map_" + UUID.randomUUID());
-        String priceRuleId = request.priceRuleId() == null || request.priceRuleId().isBlank()
-                ? null : request.priceRuleId();
         IntegrationChannelTicketTypeMapRecord record = new IntegrationChannelTicketTypeMapRecord(
                 id,
                 request.providerCode(),

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -126,12 +126,15 @@ class PassNightReward495ProdHttpTests {
         SecurityContextHolder.clearContext();
     }
 
-    /** 495①：周五 22:00 甲吧、周六 22:00 乙吧，两晚各记一份，编号 1、2。改前两条权益各自第 1 次核销都编 1、第二晚并进第一晚：断言红。 */
+    /**
+     * 495①：两次票周五 22:00 甲吧、周六 22:00 乙吧，两晚各记一份，编号 1、2（单次票第二晚不能再进，第 1239 条）。改前两条权益各自第 1 次核销都编 1、第二晚并进
+     * 第一晚：断言红。
+     */
     @Test
     void eachNightAtAnotherBarEarnsItsOwnShare() throws Exception {
         String ticket = pass(1);
-        String first = entitlement(ticket, 1, "admission", barA, 1, null);
-        String second = entitlement(ticket, 1, "admission", barB, 1, null);
+        String first = entitlement(ticket, 1, "admission", barA, 2, null);
+        String second = entitlement(ticket, 1, "admission", barB, 2, null);
 
         admitAt(first, FRIDAY, 22, 0);
         String saturday = admitAt(second, SATURDAY, 22, 0);

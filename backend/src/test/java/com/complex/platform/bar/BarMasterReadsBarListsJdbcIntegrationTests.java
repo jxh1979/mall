@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -42,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
  * ① 344-R1：订单、退酒待审、班次、挂起看板含甲乙两店；乙店账单奖励、退款原账单、服务责任区间、服务补录、服务收费规则、月结都 200。
  * ② 344-R2：存酒列表含甲乙两店；乙店存酒的续存记录、人工例外取酒、补偿方案都 200。
  * ③ 344-R3：乙店账单的证据附件回读与证据时间线 200。
+ * ④ 第 1223 条 1223-R3：出品单、台位空位、赠饮兑换、商品、待指定空间的台位含甲乙两店；不挂商户的普通员工照旧 403。
  * 修复前：最高权限订单列表与挂起看板为空，其余 403（MERCHANT_SCOPE_REQUIRED、BAR_PAYROLL_SCOPE_MISMATCH）。
  */
 @SpringBootTest(properties = {
@@ -136,6 +137,45 @@ class BarMasterReadsBarListsJdbcIntegrationTests {
 
         mockMvc.perform(get("/api/v1/evidence/attachments/" + attachment + "/file").with(staffA))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
+    }
+
+    /**
+     * ④ 1223-R3（BSM:707「最高权限可以查看全部商户和全部项目的数据」）：五个列表最高权限看得到甲乙两店，甲店员工只看本店，不挂商户的普通员工 403。改前最高权限 403：断言红。
+     */
+    @Test
+    void masterReadsTheFiveListsThatTookTheWriteScope() throws Exception {
+        List<String> urls = List.of("/api/v1/bar/production-tickets", "/api/v1/bar/tables/availability", "/api/v1/bar/entitlement-redemptions",
+                "/api/v1/bar/tables/without-space");
+        for (Bar bar : List.of(a, b)) {
+            jdbc.update("INSERT INTO bar_production_tickets(id,order_id,bar_id,merchant_id,ticket_status,created_at,updated_at) VALUES(?,?,?,?,'pending',now(),now())",
+                    "row_" + bar.id(), bar.order(), bar.id(), bar.id());
+            jdbc.update("INSERT INTO bar_gift_redemptions(id,entitlement_id,verification_id,bar_order_id,bar_id,merchant_id,status,created_at,updated_at)"
+                    + " VALUES(?,?,?,?,?,?,'delivered',now(),now())", "row_" + bar.id(), "ent_" + bar.id(), "vf_" + bar.id(), bar.order(), bar.id(), bar.id());
+            jdbc.update("INSERT INTO bar_tables(id,bar_id,merchant_id,table_code,table_name,table_type,capacity,allowed_pass_free_guest_count,"
+                    + "min_consumption_cent,currency,status,created_at,updated_at) VALUES(?,?,?,'W1','散台','card_seat',4,0,0,'CNY','active',now(),now())",
+                    "row_" + bar.id(), bar.id(), bar.id());
+        }
+        StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
+        String[] codes = {"bar.production_ticket.view", "bar.entitlement.read", "bar.table.manage", "bar.product.view"};
+        RequestPostProcessor shop = staffs.staff("r1223usr_a_" + s, "staff", a.project(), a.id(), codes);
+        RequestPostProcessor unattached = staffs.staff("r1223usr_n_" + s, "staff", a.project(), null, codes);
+        for (String url : urls) {
+            assertThat(httpStatus(master(), url)).as("最高权限 " + url).isEqualTo(200);
+            assertThat(this.<String>read(master(), url, "$.data.items[*].id")).as(url).contains("row_" + a.id(), "row_" + b.id());
+            assertThat(this.<String>read(shop, url, "$.data.items[*].id")).as("甲店员工 " + url).contains("row_" + a.id()).doesNotContain("row_" + b.id());
+            assertThat(httpStatus(unattached, url)).as("不挂商户的普通员工 " + url).isEqualTo(403);
+        }
+        for (Bar bar : List.of(a, b)) {
+            String products = "/api/v1/bar/catalog/products?bar_id=" + bar.id();
+            assertThat(httpStatus(master(), products)).as("最高权限 " + products).isEqualTo(200);
+            assertThat(this.<String>read(master(), products, "$.data[*].id")).containsExactly(bar.id().replace("r344bar_", "r344prd_"));
+            assertThat(this.<String>read(shop, products, "$.data[*].id")).as("甲店员工").hasSize(bar == a ? 1 : 0);
+            assertThat(httpStatus(unattached, products)).isEqualTo(403);
+        }
+    }
+
+    private int httpStatus(RequestPostProcessor who, String url) throws Exception {
+        return mockMvc.perform(get(url).with(who)).andReturn().getResponse().getStatus();
     }
 
     // ---------- 夹具 ----------

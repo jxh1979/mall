@@ -1,4 +1,4 @@
-# 酒吧基础经营产品 PRD V0.77
+# 酒吧基础经营产品 PRD V0.78
 
 > 权限边界：本 PRD 只提供产品细化；三份业务 HTML 拥有最终业务解释权。其他文档、配置、代码和数据结构均不得覆盖 HTML；HTML 未记载的新规则须经用户批准并写入 HTML 后方可生效。**三份 HTML 之间若出现冲突，按确认时间线判定：凡经用户确认过的内容，确认时间越晚的优先级越高，后确认的覆盖先确认的（以决策台账记录的裁决时间为准）；无法确定确认时间先后的，仍须逐项重新裁决**（2026-08-05 补，依据 PGM「解释权声明」条；DIFF-A-051）。
 
@@ -946,7 +946,7 @@ flowchart TD
 9. 酒水从库房或机器人送达后厨、服务员取走、送达客人或卡座的全过程必须留痕。
 10. 订单获取、销售归属、卡座服务、加单送达、服务责任变更和异常第一处理人必须留痕，优先由平板、工作手机、登录账号、班次和点位自动生成。
 11. **实现现状（2026-11-16 第十八批 AO 段第 249 条 249-R1、R2、R8、R9；第十八批裁决 71）**：酒吧商品、分类、套餐的删除审批只认持授权 U 盘密钥的最高权限本人，其他人批准、驳回都 403 `MASTER_APPROVAL_REQUIRED`，审批不按商户范围取记录；最高权限本人对已存档的商品、分类、套餐申请删除即生效（仍查占用，另落 `bar.category.delete_approved`、`bar.product.delete_approved`、`bar.combo.delete_approved`；有占用 409、整笔回滚）；套餐删前查订单明细占用（套餐下单展开出的明细记 `combo_id`，不分订单状态），有引用 409 `BAR_COMBO_IN_USE`；最高权限打开商品、分类、套餐列表看到全部酒吧的目录，其他人照旧按本商户范围。后台商品页、套餐页的删除理由提示改为「删除理由（提交后需最高权限审批）：」，最高权限本人看到的按钮为「直接删除」、提示「删除理由（最高权限本人发起即删除）：」。
-   - **实现现状（2026-11-19 第十八批 AY 段第 344 条 344-R1、344-R3）**：最高权限读酒吧各列表不按商户、综合体范围，看全部酒吧：订单列表（`listBarOrders`）、退菜退酒申请（`listBarOrderItemVoids`）、班次（`listBarShifts`）、挂起订单风险看板及导出（`listBarSuspendedOrders`、`exportBarSuspendedOrders`）、账单奖励（`listBarBillMerchantRewards`）、服务收费规则（`listBarPayrollRules`）、月结（`listBarPayrollRuns`）、服务责任区间（`listBarServiceResponsibilities`）、退款原账单（`getBarBillRefundContext`）、台位会话销售与服务责任补录的查看（`listManualBackfills` 的 `bar_session_sales`、`bar_session_service` 两类）；回读按商户归属的默认业务类型证据附件与证据时间线（`readEvidenceAttachmentFile`、`getEvidenceTimeline`）不按商户。存酒各列表见 §7.6.3 末条实现现状。写入口与其他账号读法不变，但第十八批 DE 段第 461 条 461-R1、461-R2（PGM:682「内部稽核可查看本综合体全部数据」）起，不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按入口权限码可触及的项目读卡座（`listBarTables`）、开台会话（`listBarTableSessions`）与订台（`listBarReservations`），读账单奖励须账单所属酒吧在 `bar.order.view` 可触及的项目内、否则 403 `CROSS_PROJECT_FORBIDDEN`（`BarProjectReadScope`，外审数据时段口径见 `docs/platform-governance-prd-v0.1.md` §4）；出品票列表没有页面调用，不在此列。回归 `BarMasterReadsBarListsJdbcIntegrationTests`、`BarProjectSideReadJdbcIntegrationTests`。依据第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576。
+   - **实现现状（2026-11-19 第十八批 AY 段第 344 条 344-R1、344-R3）**：最高权限读酒吧各列表不按商户、综合体范围，看全部酒吧：订单列表（`listBarOrders`）、退菜退酒申请（`listBarOrderItemVoids`）、班次（`listBarShifts`）、挂起订单风险看板及导出（`listBarSuspendedOrders`、`exportBarSuspendedOrders`）、账单奖励（`listBarBillMerchantRewards`）、服务收费规则（`listBarPayrollRules`）、月结（`listBarPayrollRuns`）、服务责任区间（`listBarServiceResponsibilities`）、退款原账单（`getBarBillRefundContext`）、台位会话销售与服务责任补录的查看（`listManualBackfills` 的 `bar_session_sales`、`bar_session_service` 两类）；回读按商户归属的默认业务类型证据附件与证据时间线（`readEvidenceAttachmentFile`、`getEvidenceTimeline`）不按商户。第十八批 GY 段第 1223 条 1223-R3（2026-12-25；BSM:707「最高权限可以查看全部商户和全部项目的数据」）起另加五个列表：出品单（`listBarProductionTickets`）、空位查询（`listBarTableAvailability`）、赠饮兑换（`listBarEntitlementRedemptions`）、商品按分类（`listBarProductsByCategory`）、没指定空间的台位（`listBarTablesWithoutSpace`），其他人的范围不变。存酒各列表见 §7.6.3 末条实现现状。写入口与其他账号读法不变，但第十八批 DE 段第 461 条 461-R1、461-R2（PGM:682「内部稽核可查看本综合体全部数据」）起，不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按入口权限码可触及的项目读卡座（`listBarTables`）、开台会话（`listBarTableSessions`）与订台（`listBarReservations`），读账单奖励须账单所属酒吧在 `bar.order.view` 可触及的项目内、否则 403 `CROSS_PROJECT_FORBIDDEN`（`BarProjectReadScope`，外审数据时段口径见 `docs/platform-governance-prd-v0.1.md` §4）；出品票列表没有页面调用，不在此列。回归 `BarMasterReadsBarListsJdbcIntegrationTests`、`BarProjectSideReadJdbcIntegrationTests`。依据第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576。
 
 后续细化：
 
@@ -1118,6 +1118,7 @@ flowchart TD
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 第十八批 GY 段第 1223 条 1223-R3 实现现状（V0.78） | §11 已确认第 11 条 344 段实现现状 | 最高权限看全部酒吧的列表再加五个：出品单、空位查询、赠饮兑换、商品按分类、没指定空间的台位 | BSM:707；待开发清单第 1223 条 |
 | 2026-12-25 | 第十八批 GX 段第 1141 条实现现状（V0.77） | 「发薪日」实现现状 | 绩效各项的上下限不再随薪资方案审批，改填在公司或酒吧的绩效规则里 | BSM:1490；ENUM:283；待开发清单第 1141 条 |
 | 2026-12-25 | 第十八批 GR 段第 609、680、745、885、1247 条与整张账单退款带服务费的实现现状（V0.76） | §6 支付与收款通则、§7.1、§7.3A.4、§9、§10.3.3、§11 已确认第 5、7、7a 条、§11A.2、§11B.1、§11B.3 | 酒吧储值只扣综合体通用卡；来源已定的不能补成营销带客；整张账单退商品要一并退服务费；积分和成长值按每一笔是谁付的分；事故免单由店长、夜班值班经理、娱乐平台公司负责人依次批；最高权限可办任一酒吧的账单 | BSM:576；BSM:822；BSM:1021；BSM:1065；BSM:1067；BSM:1070；BSM:1071；BSM:1634；规矩 3、6、83、120、122；待开发清单第 609、680、745、885、1247 条 |
 | 2026-12-25 | 第十八批 GP 段第 956、970、1191、1192、1194 条实现现状（V0.75） | §6 支付与收款通则、§7.3A.4、§9、§10.2.2、§10.3.3 | 退品时服务费按剩下的消费一起退，驳回一起加回，付清后才驳回的并进补收；同桌每人可以刷自己的储值卡；派驻人员所属公司就是酒吧自己结算公司的，提成不挂往来；没有服务来源的历史账单按营业日归月 | BSM:833；BSM:1060；BSM:1065；BSM:1071；BSM:1077；BSM:1080；BSM:1144；ENUM:187；待开发清单第 956、970、1191、1192、1194 条 |

@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.ticketing;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -440,7 +440,7 @@ class TicketingControllerTests {
     void refundReasonAndSafetyEventRoutesBindFrontendSnakeCaseShape() throws Exception {
         TicketSafetyEventRecord event = new TicketSafetyEventRecord("tse_1", "prj_1", "ticket_order_1", "tkt_1", 2, null, null,
                 null, "客人突发情绪失控", "场内冲突", "be_amusement", "refund", "pending", "ops", Instant.parse("2026-10-20T14:00:00Z"),
-                null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
         when(service.requestTicketRefund(any(TicketRefundRequest.class))).thenReturn(new TicketRefundRecord("refund_1",
                 "ticket_order_1", 9900L, "活动取消", "original", "requested", "ops", null, null,
                 Instant.parse("2026-10-20T14:00:00Z"), Instant.parse("2026-10-20T14:00:00Z"), null, "event_cancelled", "be_amusement", false));

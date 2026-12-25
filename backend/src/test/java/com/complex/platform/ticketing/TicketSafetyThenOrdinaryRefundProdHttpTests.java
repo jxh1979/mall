@@ -1,10 +1,11 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.customer.CustomerRecord;
 import com.complex.platform.customer.CustomerRepository;
 import com.complex.platform.customer.CustomerStoredValueAccountRecord;
@@ -69,6 +70,7 @@ class TicketSafetyThenOrdinaryRefundProdHttpTests {
 
     private static final String REFUNDS = "/api/v1/ticketing/refunds";
     private static final String EVENTS = "/api/v1/ticketing/safety-events";
+    private static final String MASTER = SessionIssuer.MASTER_USER_ID;
     private static final Timestamp PAID = Timestamp.from(Instant.parse("2026-01-16T12:00:00Z"));
     private static final Timestamp RULES = Timestamp.from(Instant.parse("2026-01-01T00:00:00Z"));
     private static final Timestamp VALID_TO = Timestamp.from(Instant.parse("2099-12-31T16:00:00Z"));
@@ -287,10 +289,84 @@ class TicketSafetyThenOrdinaryRefundProdHttpTests {
         enter(ticket, 2);
     }
 
+    // ───────── 最高权限本人办理 ─────────
+
+    /**
+     * 1223-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：老板给没用过的 388.00 元票提退款，当场已批准、等原路打款，审批人记本人；
+     * 同一张票再提被拒。改前停在待审批，谁也批不了：断言红。
+     */
+    @Test
+    void masterOwnRefundIsApprovedOnTheSpot() throws Exception {
+        String ticket = pass(1, 38_800L, 1);
+
+        JsonNode refund = data(refundBy(master, List.of(ticket), null, "master_override"));
+
+        assertThat(refund.path("status").asText()).isEqualTo("approved");
+        assertThat(refund.path("refund_amount_cent").asLong()).isEqualTo(38_800L);
+        assertThat(refund.path("requested_by").asText()).isEqualTo(MASTER);
+        assertThat(refund.path("approved_by").asText()).isEqualTo(MASTER);
+        assertThat(refund.path("approved_at").isTextual()).isTrue();
+        assertThat(status("ticket_instances", ticket)).isEqualTo("refunded");
+        assertThat(isolated(() -> refundBy(master, List.of(ticket), null, "event_cancelled")).getResponse().getStatus()).isEqualTo(409);
+        assertThat(refundCount()).isEqualTo(1);
+        assertThat(audits("ticket_refund", refund.path("id").asText())).as("申请、批准各一条").containsExactly("ticket_refund.approved|" + MASTER, "ticket_refund.requested|" + MASTER);
+        confirmPayout(refund.path("id").asText());
+    }
+
+    /** 1223-R1（守护，BSM:804「最高权限逐笔放行不解除已开始核销后的退款禁止」）：有人入过场的票，最高权限本人提普通退款也不行。 */
+    @Test
+    void masterOwnRefundOfAUsedTicketIsStillRefused() throws Exception {
+        String ticket = pass(1, 38_800L, 1);
+        enter(ticket, 2);
+
+        for (String reason : List.of("event_cancelled", "master_override")) {
+            assertRefused(isolated(() -> refundBy(master, List.of(ticket), null, reason)), 409, "TICKET_INSTANCE_VERIFIED_NO_REFUND");
+        }
+    }
+
+    /** 1223-R2①②：老板当晚登记安全事件，返回就是已批准、依据最高权限，那位客人的 97.00 元退款单同时生成；登记与批准各留一条痕，同一请求重发不多出来。改前停在待批准：断言红。 */
+    @Test
+    void masterOwnSafetyEventIsApprovedOnTheSpot() throws Exception {
+        String ticket = pass(1, 38_800L, 1);
+        Map<String, Object> request = safetyRequest(ticket, 1);
+
+        JsonNode event = data(send(master, EVENTS, request));
+
+        assertThat(event.path("status").asText()).isEqualTo("approved");
+        assertThat(event.path("approver_basis").asText()).isEqualTo("master");
+        assertThat(event.path("approved_by").asText()).isEqualTo(MASTER);
+        assertThat(amount(event.path("refund_id").asText())).isEqualTo(9_700L);
+        String id = event.path("id").asText();
+        assertThat(audits("ticket_safety_event", id)).containsExactly("ticket_safety_event.approved|" + MASTER, "ticket_safety_event.requested|" + MASTER);
+
+        assertThat(data(send(master, EVENTS, request)).path("id").asText()).isEqualTo(id);
+        assertThat(refundCount()).isEqualTo(1);
+        assertThat(audits("ticket_safety_event", id)).hasSize(2);
+    }
+
+    /** 1223-R2③：多次票由最高权限登记，当场恢复 1 次，不退钱。 */
+    @Test
+    void masterOwnSafetyEventRestoresOneVisitOfAMultiVisitPass() throws Exception {
+        String ticket = pass(1, 38_800L, 1);
+        jdbc.update("UPDATE ticket_instances SET total_times = 3 WHERE id = ?", ticket);
+        enter(ticket, 1);
+
+        JsonNode event = data(send(master, EVENTS, safetyRequest(ticket, 1)));
+
+        assertThat(event.path("status").asText() + "|" + event.path("outcome").asText()).isEqualTo("approved|restore");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM amusement_fault_compensation_items WHERE safety_event_id = ? AND status = 'issued'", Integer.class,
+                event.path("id").asText())).isEqualTo(1);
+        assertThat(refundCount()).isZero();
+    }
+
     // ───────── 办理 ─────────
 
     /** 普通退款申请；chosen 为空＝不指定票，amountCent 为空＝不带金额。 */
     private MvcResult refund(List<String> chosen, Long amountCent, String reasonCode) throws Exception {
+        return refundBy(clerk, chosen, amountCent, reasonCode);
+    }
+
+    private MvcResult refundBy(RequestPostProcessor who, List<String> chosen, Long amountCent, String reasonCode) throws Exception {
         Map<String, Object> request = new HashMap<>(Map.of("idempotency_key", key(), "target_id", order, "reason", "场次取消退票",
                 "reason_code", reasonCode, "responsible_entity_id", entity));
         if (chosen != null) {
@@ -299,12 +375,22 @@ class TicketSafetyThenOrdinaryRefundProdHttpTests {
         if (amountCent != null) {
             request.put("refund_amount_cent", amountCent);
         }
-        return send(clerk, REFUNDS, request);
+        return send(who, REFUNDS, request);
     }
 
     private String safetyEvent(String ticket, int slot) throws Exception {
-        return data(send(clerk, EVENTS, Map.of("idempotency_key", key(), "ticket_instance_id", ticket, "slot_index", slot, "reason", "客人情绪不稳定",
-                "situation", "入场前身体不适，家属接走", "responsible_entity_id", entity))).path("id").asText();
+        return data(send(clerk, EVENTS, safetyRequest(ticket, slot))).path("id").asText();
+    }
+
+    private Map<String, Object> safetyRequest(String ticket, int slot) {
+        return Map.of("idempotency_key", key(), "ticket_instance_id", ticket, "slot_index", slot, "reason", "客人情绪不稳定",
+                "situation", "入场前身体不适，家属接走", "responsible_entity_id", entity);
+    }
+
+    /** 这条安全事件的留痕：事件名|操作人。 */
+    private List<String> audits(String kind, String id) {
+        return jdbc.queryForList("SELECT event_name || '|' || actor_id FROM audit_events WHERE business_id = ? AND event_name LIKE ? ORDER BY event_name",
+                String.class, id, kind + ".%");
     }
 
     private MvcResult approveEvent(String event) throws Exception {

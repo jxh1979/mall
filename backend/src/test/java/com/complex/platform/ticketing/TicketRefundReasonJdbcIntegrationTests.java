@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -167,10 +167,11 @@ class TicketRefundReasonJdbcIntegrationTests {
                 .containsExactly(entityId);
     }
 
-    /** 五种情形之外：只能由最高权限逐笔放行——非最高权限审批人拒，最高权限批准生效。 */
+    /** 普通员工提的，五种情形之外只能由最高权限逐笔放行——停在待审批，非最高权限审批人拒，最高权限批准生效。 */
     @Test
     void masterOverrideRequiresMasterApprover() {
         TicketRefundRecord refund = refundService.requestRefund(request("r1-mo", "master_override", entityId, instA));
+        assertThat(refund.status()).isEqualTo("requested");
 
         TestSecurityActors.asPlatformAdmin("usr_tk05r1_approver");
         assertThatThrownBy(() -> refundService.approveRefund(refund.id(),
@@ -178,14 +179,28 @@ class TicketRefundReasonJdbcIntegrationTests {
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code()).isEqualTo("MASTER_AUTHORITY_REQUIRED");
 
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME, SessionIssuer.MASTER_ACCOUNT_TYPE,
-                        null, null, "active"), "token", List.of()));
+        asMaster();
         TicketRefundRecord approved = refundService.approveRefund(refund.id(),
                 new StatusChangeRequest("r1-mo-a2-" + suffix, "approve", "逐笔放行", List.of()));
         assertThat(approved.status()).isEqualTo("approved");
         assertThat(approved.approvedBy()).isEqualTo(SessionIssuer.MASTER_USER_ID);
         assertThat(approved.reasonCode()).isEqualTo("master_override");
+    }
+
+    /** 第 1223 条 1223-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：最高权限本人提的当场批准，审批人记本人。 */
+    @Test
+    void masterOwnRequestIsApprovedOnTheSpot() {
+        asMaster();
+        TicketRefundRecord refund = refundService.requestRefund(request("r1223-mo", "master_override", entityId, instA));
+        assertThat(refund.status()).isEqualTo("approved");
+        assertThat(refund.approvedBy()).isEqualTo(SessionIssuer.MASTER_USER_ID);
+        assertThat(refund.approvedAt()).isNotNull();
+    }
+
+    private static void asMaster() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME, SessionIssuer.MASTER_ACCOUNT_TYPE,
+                        null, null, "active"), "token", List.of()));
     }
 
     /** 最高权限逐笔放行不解除已开始核销后的退款禁止。 */

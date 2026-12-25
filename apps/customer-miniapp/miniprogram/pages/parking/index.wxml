@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.03 -->
+<!-- 文件版本：V0.04 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>停车缴费需要先登录</view>
@@ -44,7 +44,7 @@
       <view>应缴：<text id="due">{{quote.dueText}}</text></view>
     </view>
     <button wx:if="{{quote && quote.payable && !payment}}" id="pay" type="primary" disabled="{{busy}}" bindtap="pay">{{quote.payLabel}}</button>
-    <view wx:elif="{{quote && !payment}}" class="hint">当前无需缴费</view>
+    <view wx:elif="{{quote && !payment}}" class="hint">{{quote.noPayText}}</view>
     <view wx:if="{{unavailable}}" id="parking-unavailable" class="alert warn">{{unavailableText}}</view>
     <view wx:if="{{awaiting}}" class="alert info">
       尚未确认收款，支付完成后点下方按钮确认

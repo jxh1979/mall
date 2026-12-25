@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.amusement.AmusementBusinessDayService.Window;
 import com.complex.platform.amusement.AmusementEntitlementGateway.Consumption;
@@ -119,7 +119,8 @@ public class TicketAmusementAdmissionService {
                 ApiException.notFound("ENTITLEMENT_NOT_FOUND","权益不存在"));
         if(found.parentTicketId()!=null) {
             var parent=repository.findTicketInstanceById(found.parentTicketId()).orElse(null);
-            if(parent!=null && parent.firstSessionKey()==null && repository.boughtTogether(parent))
+            // 凑票一律按次序锁同单各张：首张入场要写、最后一张冲正要放开整单的场次键（第 1240 条），只锁自己那张会互等。
+            if(parent!=null && repository.boughtTogether(parent))
                 jdbc.queryForList("SELECT id FROM ticket_instances WHERE order_id=? ORDER BY seq_in_order,id FOR UPDATE",String.class,parent.orderId());
             else if(jdbc.queryForList("SELECT id FROM ticket_instances WHERE id=? FOR UPDATE",String.class,
                     found.parentTicketId()).isEmpty())
@@ -141,7 +142,7 @@ public class TicketAmusementAdmissionService {
         var first=jdbc.query("""
             SELECT a.complex_id,a.business_start_at,a.business_end_at
               FROM entitlement_business_day_activations a JOIN issued_entitlements e ON e.id=a.entitlement_id
-             WHERE e.parent_ticket_id=? ORDER BY a.first_activated_at,a.id LIMIT 1
+             WHERE e.parent_ticket_id=? AND a.status='active' ORDER BY a.first_activated_at,a.id LIMIT 1
             """,(rs,n)->new Window(rs.getString(1),null,null,rs.getTimestamp(2).toInstant(),
                     rs.getTimestamp(3).toInstant()),parent.id());
         if(!first.isEmpty() && (!window.complexId().equals(first.getFirst().complexId())

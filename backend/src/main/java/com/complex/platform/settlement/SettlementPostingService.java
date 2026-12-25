@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.ArApItemRecord;
@@ -208,7 +208,7 @@ public class SettlementPostingService {
     /**
      * 第十八批 AI 段 214-R1、214-R2：本单各业态份额行要挂的组合通票往来（source_id＝结算单 id「|」业态，追收再加「|rcv」、到期未核销加「|ue」）：
      * 域间份额正挂应付、负挂应收；餐饮零售行按内部结算价应直付额（娱乐平台公司代城市项目公司直付商户，BSM:749）正挂应收、负挂应付；追收同规则另挂；
-     * 到期未核销归属挂应付。酒吧行这几列恒 0，不挂。
+     * 到期未核销归属正挂应付、负挂应收（第 1240 条：上月已结付的份额后来又被用掉）。酒吧行这几列恒 0，不挂。
      * 第十八批 DT 段第 504 条 504-R2、第 525 条 525-R1（ENUM:32；ENUM:195「未指定的不得开通任何结算与分账」；BSM:755「不得轧差」；追-83「差额跟正款走」）：
      * 「其他」行按商户档案主管公司挂，source_id 再拼「|主管公司」；娱乐平台公司按内部结算价直付商户的额由主管公司还（代付回收，同餐饮零售）；主管公司就是
      * 娱乐平台公司（attributedEntityId）的不挂，不出现自己对自己的往来；没有主管公司的整单 409。
@@ -231,10 +231,7 @@ public class SettlementPostingService {
             signed(row, share.recoveryNetCent(), "payable", key + "|rcv", entity, SOURCE_PASS_DOMAIN_SHARE, "settle-pds-");
             signed(row, city ? share.recoveryInternalSettledCent() : 0L, "receivable", key + "|rcv", entity,
                     SOURCE_PASS_DOMAIN_DIRECT_SETTLEMENT, "settle-pdd-");
-            if (share.unverifiedNetCent() > 0L) {
-                row.add(new SharePosting("payable", key + "|ue", entity, share.unverifiedNetCent(), SOURCE_PASS_UNVERIFIED_ATTRIBUTION,
-                        "settle-pua-"));
-            }
+            signed(row, share.unverifiedNetCent(), "payable", key + "|ue", entity, SOURCE_PASS_UNVERIFIED_ATTRIBUTION, "settle-pua-");
             if (!row.isEmpty() && entity == null) {
                 throw com.complex.platform.common.api.ApiException.conflict("SETTLEMENT_DOMAIN_ENTITY_MISSING",
                         "结算单某业态份额的归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司，「其他」须有商户档案主管公司），不能过账");

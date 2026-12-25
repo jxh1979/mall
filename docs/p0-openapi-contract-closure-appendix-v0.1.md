@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.15
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.16
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1575 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1577 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3150 | 人工事件矩阵正文未覆盖 3101 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1575 | 人工任务映射正文未逐项覆盖 1569 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 969 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3154 | 人工事件矩阵正文未覆盖 3105 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1577 | 人工任务映射正文未逐项覆盖 1571 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 971 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -457,8 +457,8 @@
 | `ticket.price_variant.view` | staff-token | merchant | 1 | listTicketPriceRules | 已在权限矩阵正文出现 |
 | `ticket.product.manage` | staff-token | platform, project | 14 | updateTicketQrRefreshConfig, updateTicketPaymentLimit, createTicketType, configureTicketTypeMinGiftCups, bindTicketTypeEntitlement, publishTicketType, withdrawTicketTypeRuleVersion, requestTicketRefundableEnable, updateTicketTypeSaleSettings, archiveTicketType, unarchiveTicketType, requestDeleteTicketType ... | 已在权限矩阵正文出现 |
 | `ticket.product.view` | staff-token | merchant, platform, project, self | 10 | getTicketQrRefreshConfig, getTicketPaymentLimit, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
-| `ticket.refund.approve` | staff-token | project-order | 5 | confirmTicketRefundPayout, createTicketRefundPaymentConfirmation, approveTicketRefund, approveTicketSafetyEvent, rejectTicketRefund | 已在权限矩阵正文出现 |
-| `ticket.refund.request` | staff-token | project-order | 2 | requestTicketRefund, requestTicketSafetyEvent | 已在权限矩阵正文出现 |
+| `ticket.refund.approve` | staff-token | project-order | 6 | confirmTicketRefundPayout, createTicketRefundPaymentConfirmation, approveTicketRefund, approveTicketSafetyEvent, rejectTicketSafetyEvent, rejectTicketRefund | 已在权限矩阵正文出现 |
+| `ticket.refund.request` | staff-token | project-order | 3 | requestTicketRefund, requestTicketSafetyEvent, withdrawTicketSafetyEvent | 已在权限矩阵正文出现 |
 | `ticket.refund.view` | staff-token | -, project-order | 3 | listTicketRefunds, listTicketSafetyEvents, listTicketRefundLines | OpenAPI 补充，以本附录为准 |
 | `ticket.reward.config.manage` | staff-token | project-merchant | 2 | submitTicketRewardConfig, publishTicketRewardConfig | OpenAPI 补充，以本附录为准 |
 | `ticket.reward.config.view` | staff-token | project-merchant | 1 | listTicketRewardConfigs | OpenAPI 补充，以本附录为准 |
@@ -3503,10 +3503,14 @@
 | `ticket_refund.viewed` | success | `listTicketRefunds` | `GET` | `/api/v1/ticketing/refunds` | TIC-票务权益 | `ticket.refund.view` | 接口级事件，以本附录为准 |
 | `ticket_safety_event.approve_failed` | failure | `approveTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/approve` | TIC-票务权益 | `ticket.refund.approve` | 接口级事件，以本附录为准 |
 | `ticket_safety_event.approved` | success | `approveTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/approve` | TIC-票务权益 | `ticket.refund.approve` | 接口级事件，以本附录为准 |
+| `ticket_safety_event.reject_failed` | failure | `rejectTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/reject` | TIC-票务权益 | `ticket.refund.approve` | 接口级事件，以本附录为准 |
+| `ticket_safety_event.rejected` | success | `rejectTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/reject` | TIC-票务权益 | `ticket.refund.approve` | 接口级事件，以本附录为准 |
 | `ticket_safety_event.request_failed` | failure | `requestTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events` | TIC-票务权益 | `ticket.refund.request` | 接口级事件，以本附录为准 |
 | `ticket_safety_event.requested` | success | `requestTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events` | TIC-票务权益 | `ticket.refund.request` | 接口级事件，以本附录为准 |
 | `ticket_safety_event.view_failed` | failure | `listTicketSafetyEvents` | `GET` | `/api/v1/ticketing/safety-events` | TIC-票务权益 | `ticket.refund.view` | 接口级事件，以本附录为准 |
 | `ticket_safety_event.viewed` | success | `listTicketSafetyEvents` | `GET` | `/api/v1/ticketing/safety-events` | TIC-票务权益 | `ticket.refund.view` | 接口级事件，以本附录为准 |
+| `ticket_safety_event.withdraw_failed` | failure | `withdrawTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/withdraw` | TIC-票务权益 | `ticket.refund.request` | 接口级事件，以本附录为准 |
+| `ticket_safety_event.withdrawn` | success | `withdrawTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/withdraw` | TIC-票务权益 | `ticket.refund.request` | 接口级事件，以本附录为准 |
 | `ticket_transfer.claim_failed` | failure | `claimCustomerTicketTransfer` | `POST` | `/api/v1/customer/ticket-transfers/{transfer_id}/claim` | CUS/TIC-客人购票 | `not_applicable` | 接口级事件，以本附录为准 |
 | `ticket_transfer.claimed` | success | `claimCustomerTicketTransfer` | `POST` | `/api/v1/customer/ticket-transfers/{transfer_id}/claim` | CUS/TIC-客人购票 | `not_applicable` | 接口级事件，以本附录为准 |
 | `ticket_transfer.create_failed` | failure | `initiateCustomerTicketTransfer` | `POST` | `/api/v1/customer/ticket-transfers` | CUS/TIC-客人购票 | `not_applicable` | 接口级事件，以本附录为准 |
@@ -5195,6 +5199,7 @@
 | TIC-票务权益 | `publishTicketType` | `POST` | `/api/v1/ticketing/ticket-types/{id}/publish` | 发布票种 | `ticket.product.manage` | `ticket_price.published` / `ticket_price.publish_failed` | web | operation 级补充 |
 | TIC-票务权益 | `raiseTicketVerificationAnomaly` | `POST` | `/api/v1/ticketing/verifications/{id}/anomaly` | 核销提起异常复核 | `verification.execute` | `ticket.verification_anomaly_raised` / `ticket.verification_anomaly_raise_failed` | web | operation 级补充 |
 | TIC-票务权益 | `rejectTicketRefund` | `POST` | `/api/v1/ticketing/refunds/{refund_id}/reject` | 退款驳回 | `ticket.refund.approve` | `ticket_refund.rejected` / `ticket_refund.reject_failed` | web | operation 级补充 |
+| TIC-票务权益 | `rejectTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/reject` | 驳回通票安全事件 | `ticket.refund.approve` | `ticket_safety_event.rejected` / `ticket_safety_event.reject_failed` | web | operation 级补充 |
 | TIC-票务权益 | `requestDeleteEntitlementTemplate` | `POST` | `/api/v1/ticketing/entitlement-templates/{id}/delete-request` | 发起权益模板删除申请 | `ticket.entitlement.manage` | `ticket_entitlement_template.delete_requested` / `ticket_entitlement_template.delete_request_failed` | web | operation 级补充 |
 | TIC-票务权益 | `requestDeleteTicketPriceRule` | `POST` | `/api/v1/ticketing/price-rules/{id}/delete-request` | 发起价格规则删除申请 | `ticket.price_variant.manage` | `ticket_price_variant.delete_requested` / `ticket_price_variant.delete_request_failed` | web | operation 级补充 |
 | TIC-票务权益 | `requestDeleteTicketType` | `POST` | `/api/v1/ticketing/ticket-types/{id}/delete-request` | 发起票种删除申请 | `ticket.product.manage` | `ticket_product.delete_requested` / `ticket_product.delete_request_failed` | web | operation 级补充 |
@@ -5214,6 +5219,7 @@
 | TIC-票务权益 | `updateTicketQrRefreshConfig` | `PUT` | `/api/v1/ticketing/qr-refresh-config` | 改全场统一动态码刷新间隔 | `ticket.product.manage` | `ticket.qr_refresh_config.updated` / `ticket.qr_refresh_config.update_failed` | web | operation 级补充 |
 | TIC-票务权益 | `updateTicketTypePricing` | `PUT` | `/api/v1/ticketing/ticket-types/{id}/pricing` | 改票种售价／折扣（凑整误差闸） | `ticket.product.manage` | `ticket_product.pricing_changed` / `ticket_product.pricing_change_failed` | web | operation 级补充 |
 | TIC-票务权益 | `updateTicketTypeSaleSettings` | `PUT` | `/api/v1/ticketing/ticket-types/{id}/sale-settings` | 修改票种售卖设置（暂停售卖、开售与停售时间） | `ticket.product.manage` | `ticket_product.sale_settings_changed` / `ticket_product.sale_settings_change_failed` | web | operation 级补充 |
+| TIC-票务权益 | `withdrawTicketSafetyEvent` | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/withdraw` | 撤回通票安全事件 | `ticket.refund.request` | `ticket_safety_event.withdrawn` / `ticket_safety_event.withdraw_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | TIC-票务权益 | `withdrawTicketTypeRuleVersion` | `POST` | `/api/v1/ticketing/ticket-types/{id}/rule-versions/withdraw` | 撤回票种规则草稿版或待审提交（未挂酒吧的票） | `ticket.product.manage` | `ticket_type.rule_version.withdrawn` / `ticket_type.rule_version.withdraw_failed` | web | operation 级补充 |
 
 ## 6. OpenAPI 示例覆盖执行口径

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -115,7 +115,8 @@ class CustomerTicketChannelLinkJdbcIntegrationTests {
 
     /**
      * 第 1138 条 1138-R7（操作员 2026-12-25「场次结束没来的作废」；ENUM:41「已作废」；BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单两张，第 1 张用过、
-     * 第 2 张只有首场次键——场次没结束两张都是有效；场次结束后第 2 张显示作废、第 1 张不变；双人票没来的那一人份同样，库里状态都不改。修前一直是有效，断言即红。
+     * 第 2 张只有首场次键——场次没结束两张都是有效；场次结束后第 2 张显示作废、第 1 张是两次票还能再来；双人票没来的那一人份同样作废，来过的那一份只能同一场次用完
+     * （第 1239 条；BSM:778），剩下的也作废；库里状态都不改。
      */
     @Test
     void noShowTicketOfEndedSharedSessionShowsForfeited() throws Exception {
@@ -137,7 +138,7 @@ class CustomerTicketChannelLinkJdbcIntegrationTests {
             assertThat(ticketStatus(absent)).isEqualTo("active");
             jdbc.update("UPDATE ticket_instances SET first_session_key = ? WHERE order_id = ?", past, order);
             assertThat(ticketStatus(absent)).isEqualTo("forfeited");
-            assertThat(ticketStatus(came)).isEqualTo("active");
+            assertThat(ticketStatus(came)).isEqualTo(order.equals(pair) ? "active" : "forfeited");
             assertThat(jdbc.queryForObject("SELECT status FROM issued_entitlements WHERE id = ?", String.class, absent)).isEqualTo("active");
         }
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -104,21 +104,21 @@ public class TicketExpiryReminderService {
         }
     }
 
-    /** 本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（客人会话由控制器校验）；1138-R7：没来而场次已结束的不提醒，办过延期的照常提醒。 */
+    /** 本人持有、未核销、到期时刻落在 [现在, 现在＋该票所属项目的提前小时数] 内的票（客人会话由控制器校验）；1138-R7、第 1239 条：只能在首场次用而场次已结束的不提醒，办过延期的、第三方合作券照常提醒。 */
     public List<Reminder> remindersFor(String customerId) {
         Instant now = Instant.now();
         Map<String, Integer> hoursByProject = new HashMap<>();
         List<Reminder> out = new ArrayList<>();
         for (TicketSlotHolderRecord holder : repository.listSlotHoldersByHolder(customerId)) {
             List<IssuedEntitlementRecord> entitlements = repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex());
-            if (entitlements.stream().allMatch(e -> e.usedTimes() == 0)
-                    && repository.findTicketInstanceById(holder.parentTicketId()).filter(TicketInstanceRecord::sameSessionBound).isPresent()
-                    && repository.findFirstSession(holder.parentTicketId()).filter(session -> session.endedAt(now)).isPresent()
-                    && !TicketFaultExtensions.freeOfFirstSession(faultExtensions, holder.parentTicketId(), holder.slotIndex())) {
-                continue;
-            }
+            TicketInstanceRecord ended = repository.findFirstSession(holder.parentTicketId()).filter(session -> session.endedAt(now))
+                    .flatMap(session -> repository.findTicketInstanceById(holder.parentTicketId())).orElse(null);
             for (IssuedEntitlementRecord e : entitlements) {
                 if (e.usedTimes() > 0 || !"active".equals(e.status()) || e.validTo() == null || !e.validTo().isAfter(now)) {
+                    continue;
+                }
+                if (ended != null && TicketFaultExtensions.boundToFirstSession(faultExtensions, repository, ended, e)
+                        && repository.findPartnerVoucherConfig(e.entitlementTemplateId()).isEmpty()) {
                     continue;
                 }
                 String project = repository.findTicketOrderById(e.orderId()).map(TicketOrderRecord::projectId).orElse(null);

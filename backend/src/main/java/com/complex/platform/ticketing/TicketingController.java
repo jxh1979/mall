@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -551,6 +551,28 @@ public class TicketingController {
         authorizationService.requirePermission("ticket.refund.approve");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.approveTicketSafetyEvent(safetyEventId, request));
+    }
+
+    /** 批准前驳回（PGM:528）：批准资格同上，reason 必填。 */
+    @PostMapping("/ticketing/safety-events/{safety_event_id}/reject")
+    public ApiResponse<TicketSafetyEventRecord> rejectTicketSafetyEvent(
+            @PathVariable("safety_event_id") String safetyEventId,
+            @RequestBody @jakarta.validation.Valid StatusChangeRequest request
+    ) {
+        authorizationService.requirePermission("ticket.refund.approve");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(service.rejectTicketSafetyEvent(safetyEventId, request));
+    }
+
+    /** 批准前由登记人本人撤回（PGM:528）。 */
+    @PostMapping("/ticketing/safety-events/{safety_event_id}/withdraw")
+    public ApiResponse<TicketSafetyEventRecord> withdrawTicketSafetyEvent(
+            @PathVariable("safety_event_id") String safetyEventId,
+            @RequestBody @jakarta.validation.Valid StatusChangeRequest request
+    ) {
+        authorizationService.requirePermission("ticket.refund.request");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(service.withdrawTicketSafetyEvent(safetyEventId, request));
     }
 
     @GetMapping("/ticketing/safety-events")

@@ -4,6 +4,8 @@ import { AdminPageHeader } from "../components/AdminPageHeader";
 import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { useCan } from "../security/Can";
 import type { AdminPageProps, GovernanceProjectRow } from "../types";
+import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
+import { VARIANT_LABELS } from "./TicketingPoliciesPage";
 
 // 批6 渠道映射维护：第三方渠道（美团/大众点评/抖音…）的「商品→本地票种」「门店→本地商户」两张翻译表。
 // 票种映射：渠道团购卖出的通票回流时按它落成本地哪种票（未配置 → 回流拒收，票出不来）。
@@ -49,6 +51,14 @@ type StoreMapRow = {
   updatedAt?: string;
 };
 
+type TicketTypeOption = { id: string; ticketName: string; deleteStatus: string };
+
+type PriceRuleOption = Parameters<typeof priceModeValue>[0] & { id: string; ticketTypeId: string; variantType: string; deleteStatus: string };
+
+function priceRuleLabel(rule: PriceRuleOption): string {
+  return `${VARIANT_LABELS[rule.variantType] ?? rule.variantType} · ${priceModeLabel(rule.priceMode)} ${priceModeValue(rule)}`;
+}
+
 function nextKey(prefix: string) {
   return `${prefix}-${Date.now()}`;
 }
@@ -59,6 +69,11 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
   const [ticketMaps, setTicketMaps] = React.useState<TicketMapRow[]>([]);
   const [storeMaps, setStoreMaps] = React.useState<StoreMapRow[]>([]);
   const [projects, setProjects] = React.useState<GovernanceProjectRow[]>([]);
+  // 第 1196 条：票种、价格规则从列表选；没有查看权限或没取到时为空，照旧手填编号，配错由后端登记时拦。
+  const canViewTicketTypes = useCan(effectivePermissions, ["ticket.product.view"]);
+  const canViewPriceRules = useCan(effectivePermissions, ["ticket.price_variant.view"]);
+  const [ticketTypes, setTicketTypes] = React.useState<TicketTypeOption[] | null>(null);
+  const [priceRules, setPriceRules] = React.useState<PriceRuleOption[] | null>(null);
   const [formError, setFormError] = React.useState("");
   const [busy, setBusy] = React.useState("");
 
@@ -73,17 +88,26 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
 
   const { loading, error, reload } = useAdminResource(
     async () => {
-      const [tickets, stores, projectRows] = await Promise.all([
+      const [tickets, stores, projectRows, typeRows, ruleRows] = await Promise.all([
         api.get<TicketMapRow[]>(TICKET_MAP_ENDPOINT),
         api.get<StoreMapRow[]>(STORE_MAP_ENDPOINT),
         loadSecondaryIfPermitted(canViewProjects, () => api.get<GovernanceProjectRow[]>("/api/v1/platform/projects"), [] as GovernanceProjectRow[]),
+        loadSecondaryIfPermitted(canViewTicketTypes, () => api.get<TicketTypeOption[] | null>("/api/v1/ticketing/ticket-types"), null),
+        loadSecondaryIfPermitted(canViewPriceRules, () => api.get<PriceRuleOption[] | null>("/api/v1/ticketing/price-rules"), null),
       ]);
       setTicketMaps(tickets ?? []);
       setStoreMaps(stores ?? []);
       setProjects(projectRows.data ?? []);
+      setTicketTypes(typeRows.data);
+      setPriceRules(ruleRows.data);
     },
     { onError: setGlobalError, fallbackMessage: "渠道映射读取失败" },
   );
+
+  function priceRuleName(id?: string | null): string {
+    const rule = priceRules?.find((item) => item.id === id);
+    return rule ? priceRuleLabel(rule) : id ?? "门市价";
+  }
 
   async function runAction(action: string, request: Record<string, unknown>, call: () => Promise<unknown>) {
     setBusy(action);
@@ -181,18 +205,46 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
             onChange={(event) => setTicketForm({ ...ticketForm, externalProductId: event.target.value })}
             data-testid="ticket-map-product"
           />
-          <input
-            placeholder="本地票种编号"
-            value={ticketForm.ticketTypeId}
-            onChange={(event) => setTicketForm({ ...ticketForm, ticketTypeId: event.target.value })}
-            data-testid="ticket-map-ticket-type"
-          />
-          <input
-            placeholder="价格规则编号（选填=渠道团购价）"
-            value={ticketForm.priceRuleId}
-            onChange={(event) => setTicketForm({ ...ticketForm, priceRuleId: event.target.value })}
-            data-testid="ticket-map-price-rule"
-          />
+          {ticketTypes ? (
+            <select
+              aria-label="本地票种"
+              value={ticketForm.ticketTypeId}
+              onChange={(event) => setTicketForm({ ...ticketForm, ticketTypeId: event.target.value, priceRuleId: "" })}
+              data-testid="ticket-map-ticket-type"
+            >
+              <option value="">请选择本地票种</option>
+              {ticketTypes.filter((row) => row.deleteStatus === "none").map((row) => (
+                <option key={row.id} value={row.id}>{row.ticketName}</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              placeholder="本地票种编号"
+              value={ticketForm.ticketTypeId}
+              onChange={(event) => setTicketForm({ ...ticketForm, ticketTypeId: event.target.value, priceRuleId: priceRules ? "" : ticketForm.priceRuleId })}
+              data-testid="ticket-map-ticket-type"
+            />
+          )}
+          {priceRules ? (
+            <select
+              aria-label="价格规则"
+              value={ticketForm.priceRuleId}
+              onChange={(event) => setTicketForm({ ...ticketForm, priceRuleId: event.target.value })}
+              data-testid="ticket-map-price-rule"
+            >
+              <option value="">门市价（不指定价格规则）</option>
+              {priceRules.filter((row) => row.ticketTypeId === ticketForm.ticketTypeId.trim() && row.deleteStatus === "none").map((row) => (
+                <option key={row.id} value={row.id}>{priceRuleLabel(row)}</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              placeholder="价格规则编号（选填=渠道团购价）"
+              value={ticketForm.priceRuleId}
+              onChange={(event) => setTicketForm({ ...ticketForm, priceRuleId: event.target.value })}
+              data-testid="ticket-map-price-rule"
+            />
+          )}
           <button
             type="button"
             disabled={!canManage || busy !== ""}
@@ -224,8 +276,8 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
                   <td>{channelLabel(row.channel)}</td>
                   <td>{row.providerCode}</td>
                   <td>{row.externalProductId}</td>
-                  <td>{row.ticketTypeId}</td>
-                  <td>{row.priceRuleId ?? "门市价"}</td>
+                  <td>{ticketTypes?.find((item) => item.id === row.ticketTypeId)?.ticketName ?? row.ticketTypeId}</td>
+                  <td>{priceRuleName(row.priceRuleId)}</td>
                   <td>{row.status === "active" ? "生效" : "已停用"}</td>
                   <td>
                     {row.status === "active" ? (

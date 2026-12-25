@@ -1,7 +1,8 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
+import com.complex.platform.common.api.ApiException;
 import com.complex.platform.finance.dto.PaymentIntentRequest;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketPaymentIntentRecord;
@@ -39,9 +40,20 @@ public class TicketingChannelTicketIssueAdapter implements ChannelTicketIssuePor
     private com.complex.platform.finance.FinanceService financeService;
     @org.springframework.beans.factory.annotation.Autowired
     private com.complex.platform.ticketing.TicketCustomerPaidAt customerPaidAt;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.ticketing.TicketingRepository tickets;
 
     public TicketingChannelTicketIssueAdapter(TicketingService ticketingService) {
         this.ticketingService = ticketingService;
+    }
+
+    @Override
+    public void requireMappable(String ticketTypeId, String priceRuleId) {
+        tickets.findTicketTypeById(ticketTypeId)
+                .orElseThrow(() -> ApiException.notFound("TICKET_TYPE_NOT_FOUND", "票种不存在或已被删除"));
+        if (priceRuleId != null) {
+            orderService.requireSellablePriceRule(ticketTypeId, priceRuleId);
+        }
     }
 
     @Override

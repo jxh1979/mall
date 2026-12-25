@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.common.api.ApiException;
 
@@ -784,6 +784,12 @@ public class TicketingService {
             locationGuard.check("confirmTicketOrderPayment",
                     () -> repository.findTicketOrderById(orderId).map(TicketOrderRecord::projectId).orElse(null));
         }
+        // 第 1258 条（PGM:659「所有业务数据默认按项目隔离」）：不挂商户的收款员只办够得着的综合体的单；放在幂等之前，重发也核。
+        if (authorizationService != null && authorizationService.currentMerchantIdQuietly().isEmpty()
+                && repository.findTicketOrderById(orderId).filter(order -> !authorizationService.canReachProject(
+                        authorizationService.currentActor(), order.projectId(), "finance.payment.register")).isPresent()) {
+            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH);
+        }
         return confirmTicketOrderPayment(orderId, request);
     }
 
@@ -1101,8 +1107,8 @@ public class TicketingService {
 
     /**
      * AUD-077 我的票(持有人视角):holder=me 的全部 slot(自购未转+受赠),含转赠中("transferring")标记。
-     * 第 1138 条 1138-R7（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：只能同场次入场而没来的人份，场次结束后给客人返回 forfeited；库里不改——
-     * BSM:809「转赠动作本身不因此被阻止」。
+     * 第 1138 条 1138-R7、第 1239 条（BSM:800「场次结束时仍未核销的权益即行终结」）：只能在首场次用而没用完的，场次结束后给客人返回 forfeited；库里不改——
+     * BSM:809「转赠动作本身不因此被阻止」。第三方合作券由第三方核销，不看我们的场次，照旧。
      */
     public List<CustomerTicketResponse> listCustomerHeldTickets(String customerId) {
         String me = operations.requireText(customerId, "customer_id");
@@ -1115,12 +1121,13 @@ public class TicketingService {
             String transferState = repository.existsPendingTransferForSlot(holder.parentTicketId(), holder.slotIndex())
                     ? "transferring" : null;
             List<IssuedEntitlementRecord> entitlements = repository.listIssuedEntitlementsByParentSlot(holder.parentTicketId(), holder.slotIndex());
-            boolean missed = parent != null && parent.sameSessionBound() && entitlements.stream().allMatch(e -> e.usedTimes() == 0)
-                    && repository.findFirstSession(parent.id()).filter(session -> session.endedAt(java.time.Instant.now())).isPresent()
-                    && !TicketFaultExtensions.freeOfFirstSession(faultExtensions, parent.id(), holder.slotIndex());
+            boolean sessionOver = parent != null
+                    && repository.findFirstSession(parent.id()).filter(session -> session.endedAt(java.time.Instant.now())).isPresent();
             for (IssuedEntitlementRecord e : entitlements) {
-                out.add(CustomerTicketResponse.ofWithTransfer(e, ticketName, ticketNo, transferState,
-                        missed && "active".equals(e.status()) ? "forfeited" : e.status()));
+                boolean over = sessionOver && "active".equals(e.status()) && e.remainingTimes() > 0
+                        && TicketFaultExtensions.boundToFirstSession(faultExtensions, repository, parent, e)
+                        && repository.findPartnerVoucherConfig(e.entitlementTemplateId()).isEmpty();
+                out.add(CustomerTicketResponse.ofWithTransfer(e, ticketName, ticketNo, transferState, over ? "forfeited" : e.status()));
             }
         }
         return faultArrivals == null ? out : faultArrivals.mark(out);
@@ -1223,7 +1230,13 @@ public class TicketingService {
                 request,
                 TicketRefundRecord.class,
                 TicketingWriteOperation.REQUEST_TICKET_REFUND,
-                () -> refundService.requestRefund(request)
+                () -> {
+                    TicketRefundRecord refund = refundService.requestRefund(request);
+                    if (isMaster()) { // 1223-R1：最高权限本人提的当场批准，另留一条批准痕（同 249-R4）；额度内自助的不是批准，不留
+                        operations.recordSuccess(TicketingWriteOperation.APPROVE_TICKET_REFUND, refund.id());
+                    }
+                    return refund;
+                }
         );
     }
 
@@ -1259,14 +1272,14 @@ public class TicketingService {
     @com.complex.platform.gate.GuardedAction(capability = "ticket.refund.request")
     @Transactional
     public TicketSafetyEventRecord requestTicketSafetyEvent(com.complex.platform.ticketing.dto.TicketSafetyEventRequest request) {
-        return operations.executeWrite(
-                "requestTicketSafetyEvent",
-                request == null ? null : request.idempotencyKey(),
-                request,
-                TicketSafetyEventRecord.class,
-                TicketingWriteOperation.REQUEST_TICKET_SAFETY_EVENT,
-                () -> safetyExceptionService.request(request)
-        );
+        return operations.executeWrite("requestTicketSafetyEvent", request == null ? null : request.idempotencyKey(), request,
+                TicketSafetyEventRecord.class, TicketingWriteOperation.REQUEST_TICKET_SAFETY_EVENT, () -> {
+                    TicketSafetyEventRecord event = safetyExceptionService.request(request);
+                    if ("approved".equals(event.status())) { // 1223-R2：最高权限本人登记的当场批准，另留一条批准痕（同 249-R4）
+                        operations.recordSuccess(TicketingWriteOperation.APPROVE_TICKET_SAFETY_EVENT, event.id());
+                    }
+                    return event;
+                });
     }
 
     /** TK-05-R2/R3 批准通票安全事件：非多次通票退该人份票款（已核销也退），多次通票恢复本次 1 次完整补偿使用机会。 */
@@ -1274,14 +1287,24 @@ public class TicketingService {
     @Transactional
     public TicketSafetyEventRecord approveTicketSafetyEvent(String eventId, StatusChangeRequest request) {
         String id = operations.requireText(eventId, "safety_event_id");
-        return operations.executeWrite(
-                "approveTicketSafetyEvent:" + id,
-                request == null ? null : request.idempotencyKey(),
-                request,
-                TicketSafetyEventRecord.class,
-                TicketingWriteOperation.APPROVE_TICKET_SAFETY_EVENT,
-                () -> safetyExceptionService.approve(id, request)
-        );
+        return operations.executeWrite("approveTicketSafetyEvent:" + id, request == null ? null : request.idempotencyKey(), request,
+                TicketSafetyEventRecord.class, TicketingWriteOperation.APPROVE_TICKET_SAFETY_EVENT, () -> safetyExceptionService.approve(id, request));
+    }
+
+    @com.complex.platform.gate.GuardedAction(capability = "ticket.refund.approve")
+    @Transactional
+    public TicketSafetyEventRecord rejectTicketSafetyEvent(String eventId, StatusChangeRequest request) {
+        String id = operations.requireText(eventId, "safety_event_id");
+        return operations.executeWrite("rejectTicketSafetyEvent:" + id, request == null ? null : request.idempotencyKey(), request,
+                TicketSafetyEventRecord.class, TicketingWriteOperation.REJECT_TICKET_SAFETY_EVENT, () -> safetyExceptionService.reject(id, request));
+    }
+
+    @com.complex.platform.gate.GuardedAction(capability = "ticket.refund.request")
+    @Transactional
+    public TicketSafetyEventRecord withdrawTicketSafetyEvent(String eventId, StatusChangeRequest request) {
+        String id = operations.requireText(eventId, "safety_event_id");
+        return operations.executeWrite("withdrawTicketSafetyEvent:" + id, request == null ? null : request.idempotencyKey(), request,
+                TicketSafetyEventRecord.class, TicketingWriteOperation.WITHDRAW_TICKET_SAFETY_EVENT, () -> safetyExceptionService.withdraw(id, request));
     }
 
     /** TK-05 通票安全事件台账（待批准在前）；权限 ticket.refund.view。 */

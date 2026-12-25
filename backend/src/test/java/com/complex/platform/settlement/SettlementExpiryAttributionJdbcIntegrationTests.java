@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -56,6 +56,7 @@ class SettlementExpiryAttributionJdbcIntegrationTests {
     @Autowired private TicketingService ticketingService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private RouteFeeShares routeFeeShares;
+    @Autowired private JdbcSettlementBillRepository bills;
 
     private final String k = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
 
@@ -513,6 +514,224 @@ class SettlementExpiryAttributionJdbcIntegrationTests {
         expiryJob.expireUnverified(close.plusSeconds(3600));
         assertThat(one(drink)).containsEntry("unverified_category", "session_ended");
         assertThat(((Timestamp) one(drink).get("business_at")).toInstant()).isEqualTo(close);
+    }
+
+    // ─── 第 1239 条：入过场的单次票，没用完的份额按首场次结束入账 ─────────────
+
+    /**
+     * ENUM:48「已完成检票环节（刷码核销成功）、但权益未在该场次内核销的，按场次终结制作为未核销份额进入分账减除」；BSM:800「场次结束时仍未核销的权益即行终结」：
+     * 388.00 元单次通票 7-20 入场、餐饮 50.00 元没吃、票面 8-18 才到期——7-20 营业日过完（7-21 10:00）即记 5000 分、业务时刻＝该营业日闭店（7 月），之后不再记。
+     * 改前要等 8-18、记 8 月，断言即红。同样的两次票剩余次数还能再来（BSM:780），照旧等票面到期。
+     */
+    @Test
+    void singleVisitUnusedDiningShareSettlesAtItsSession() {
+        String p = project("sv");
+        entity("svc", "project_company", p);
+        String meal = visitedPass("one", p, 1);
+        String again = visitedPass("two", p, 2);
+
+        expiryJob.expireUnverified(DAY_OVER.minusSeconds(3600));
+        assertThat(rows(meal)).as("营业日没过完，客人可能还在酒吧里").isEmpty();
+        expiryJob.expireUnverified(DAY_OVER);
+        expiryJob.expireUnverified(DAY_OVER.plusSeconds(86_400));
+        assertThat(one(meal)).containsEntry("unverified_category", "session_ended").containsEntry("unverified_amount_cent", 5000L);
+        assertThat(bookedAt(meal)).isEqualTo(CLOSE);
+        assertThat(rows(again)).as("两次票").isEmpty();
+
+        expiryJob.expireUnverified(VALID_TO.plusSeconds(86_400));
+        assertThat(rows(meal)).hasSize(1);
+        assertThat(rows(again)).isNotEmpty().allMatch(row -> VALID_TO.equals(((Timestamp) row.get("business_at")).toInstant()));
+    }
+
+    /** 安全事件（BSM:804）等批准时先不落：批准退款后这笔冲不回来。驳回的（1223 NEW1-R1）下一轮照落，退了的不落。 */
+    @Test
+    void pendingSafetyEventHoldsTheLeftoverShare() {
+        String p = project("svs");
+        entity("svsc", "project_company", p);
+        String kept = visitedPass("kept", p, 1);
+        String refunded = visitedPass("back", p, 1);
+        for (String meal : List.of(kept, refunded)) {
+            jdbc.update("INSERT INTO ticket_safety_events (id, project_id, order_id, parent_ticket_id, slot_index, reason, situation, responsible_entity_id, outcome,"
+                    + " status, requested_by, requested_at) SELECT 'tse_' || id, ?, order_id, parent_ticket_id, slot_index, '身体不适', '场内突发情况', 'be_ent_platform',"
+                    + " 'refund', 'pending', 'usr_sv', now() FROM issued_entitlements WHERE id = ?", p, meal);
+        }
+        expiryJob.expireUnverified(DAY_OVER);
+        assertThat(rows(kept)).as("等批准").isEmpty();
+        assertThat(rows(refunded)).as("等批准").isEmpty();
+
+        jdbc.update("UPDATE ticket_safety_events SET status = 'rejected', closed_by = 'usr_night', closed_at = now(), close_reason = '登记错了客人' WHERE id = ?", "tse_" + kept);
+        jdbc.update("UPDATE ticket_safety_events SET status = 'approved' WHERE id = ?", "tse_" + refunded);
+        jdbc.update("UPDATE issued_entitlements SET status = 'refunded' WHERE id = ?", refunded);
+        expiryJob.expireUnverified(DAY_OVER.plusSeconds(86_400));
+        assertThat(bookedAt(kept)).isEqualTo(CLOSE);
+        assertThat(rows(refunded)).isEmpty();
+    }
+
+    /** 办过故障延期的人份、第三方合作券、补偿补发的权益都不受那一场约束，照旧等票面到期。 */
+    @Test
+    void extendedShareAndPartnerVoucherWaitForValidTo() {
+        String p = project("svx");
+        entity("svxc", "project_company", p);
+        String extended = visitedPass("ext", p, 1);
+        String partner = visitedPass("pv", p, 1);
+        String reissued = visitedPass("cmp", p, 1);
+        Timestamp day = Timestamp.from(CLOSE.minusSeconds(9 * 3600));
+        String fault = "pwf23_" + k;
+        jdbc.update("INSERT INTO amusement_park_wide_faults (id, project_id, status, reason, initiated_by, initiated_role, initiated_at, lifted_at)"
+                + " VALUES (?, ?, 'lifted', '供电故障', 'seed_sv', 'amusement_head', ?, ?)", fault, p, day, day);
+        jdbc.update("INSERT INTO amusement_fault_compensation_batches (id, fault_id, project_id, status, reason, bearer_company_id, validity_days, window_from,"
+                + " window_to, event_type) VALUES (?, ?, ?, 'issued', '到场登记', 'be_amusement', 365, ?, ?, 'arrival_registration')", "afcb23_" + k, fault, p, day, day);
+        jdbc.update("INSERT INTO amusement_fault_compensation_items (id, batch_id, fault_id, project_id, entitlement_id, parent_ticket_id, slot_index, kind, status,"
+                + " created_at) SELECT ?, ?, ?, ?, id, parent_ticket_id, slot_index, 'extend', 'issued', ? FROM issued_entitlements WHERE id = ?",
+                "afci23_" + k, "afcb23_" + k, fault, p, day, extended);
+        jdbc.update("INSERT INTO partner_voucher_configs (entitlement_template_id, settlement_mode, partner_kind, partner_id)"
+                + " SELECT entitlement_template_id, 'free_marketing', 'merchant', merchant_id FROM issued_entitlements WHERE id = ?", partner);
+        jdbc.update("UPDATE issued_entitlements SET compensation_item_id = ? WHERE id = ?", "afci23_" + k, reissued);
+
+        expiryJob.expireUnverified(DAY_OVER.plusSeconds(86_400));
+        assertThat(List.of(rows(extended), rows(partner), rows(reissued))).allMatch(List::isEmpty);
+        expiryJob.expireUnverified(VALID_TO.plusSeconds(86_400));
+        assertThat(List.of(bookedAt(extended), bookedAt(partner), bookedAt(reissued))).containsOnly(VALID_TO);
+    }
+
+    /**
+     * BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」：当晚吃过、过了那个营业日才冲正的餐饮，7 月平台单还没结付就记 7 月；结付了就记作业那个月，
+     * 7 月的合计不再变。改前一律记 7 月，那 50.00 元没有哪张单会付，断言即红。
+     */
+    @Test
+    void shareFreedAfterTheVisitMonthIsPaidOutLandsInTheRunMonth() {
+        String p = project("late");
+        entity("latec", "project_company", p);
+        String before = visitedPass("before", p, 1);
+        String after = visitedPass("after", p, 1);
+        jdbc.update("UPDATE issued_entitlements SET used_times = 1 WHERE id IN (?, ?)", before, after);
+        expiryJob.expireUnverified(DAY_OVER);
+        assertThat(rows(before)).as("都吃过了").isEmpty();
+
+        jdbc.update("UPDATE issued_entitlements SET used_times = 0 WHERE id = ?", before);
+        expiryJob.expireUnverified(DAY_OVER.plusSeconds(86_400));
+        assertThat(bookedAt(before)).as("7 月还没结付").isEqualTo(CLOSE);
+
+        paidOutJuly();
+        jdbc.update("UPDATE issued_entitlements SET used_times = 0 WHERE id = ?", after);
+        expiryJob.expireUnverified(AUGUST_RUN);
+        assertThat(bookedAt(after)).as("7 月已结付").isEqualTo(AUGUST_RUN);
+        assertThat(List.of(catering(p, 7), catering(p, 8))).as("7 月不变，8 月付").containsExactly(5000L, 5000L);
+    }
+
+    /**
+     * 第 1240 条：份额入过账以后用掉的份数又变了，下一轮只补差额，原来那笔不改，客人用掉的与没用的合起来始终是 50.00 元。甲：两份吃了一份、25.00 元已入账，吃过的那份事后冲正，
+     * 再补 25.00 元（改前没人记）；乙：一份没吃、50.00 元已入账，误刷冲正后换天来吃掉，冲回 50.00 元（改前两边各记一遍）；丙：冲正后一直没来，还是那 50.00 元。
+     * 第三方渠道费 10%、通路费 0.60 元按同样的比例一起补、一起冲。
+     */
+    @Test
+    void bookedShareFollowsWhatWasFinallyUsed() {
+        String p = project("fix");
+        entity("fixc", "project_company", p);
+        channelFee(p, "meituan", 1000, null);
+        String half = visitedPass("half", p, 1, "meituan");
+        String back = visitedPass("back", p, 1, "meituan");
+        String gone = visitedPass("gone", p, 1, "meituan");
+        jdbc.update("UPDATE issued_entitlements SET total_times = 2, used_times = 1 WHERE id = ?", half);
+        for (String tag : List.of("half", "back", "gone")) {
+            routeFee(new Tk(tag + "_" + k, "o23_" + tag + "_" + k, null, null, null, VALID_TO), 10_000, 60);
+        }
+        expiryJob.expireUnverified(DAY_OVER);
+        assertThat(List.of(booked(half), booked(back), booked(gone))).containsExactly("2500|250|15", "5000|500|30", "5000|500|30");
+
+        jdbc.update("UPDATE issued_entitlements SET used_times = 0 WHERE id = ?", half);
+        jdbc.update("UPDATE issued_entitlements SET used_times = 1 WHERE id = ?", back);
+        jdbc.update("UPDATE issued_entitlements SET used_times = 0 WHERE parent_ticket_id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?)", gone);
+        jdbc.update("UPDATE ticket_instances SET first_session_key = NULL WHERE id = (SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?)", gone);
+        for (Instant run : List.of(DAY_OVER.plusSeconds(86_400), DAY_OVER.plusSeconds(2 * 86_400), VALID_TO.plusSeconds(86_400))) {
+            expiryJob.expireUnverified(run);
+        }
+        assertThat(List.of(booked(half), booked(back), booked(gone))).containsExactly("5000|500|30", "0|0|0", "5000|500|30");
+        assertThat(List.of(rows(half).size(), rows(back).size(), rows(gone).size())).as("差额只补一次").containsExactly(2, 2, 1);
+        assertThat(rows(back)).as("7 月还没结付，冲回也记 7 月").allMatch(row -> CLOSE.equals(((Timestamp) row.get("business_at")).toInstant()));
+
+        paidOutJuly();
+        jdbc.update("UPDATE issued_entitlements SET used_times = 0 WHERE id = ?", back);
+        expiryJob.expireUnverified(AUGUST_RUN);
+        assertThat(booked(back)).as("又冲正了").isEqualTo("5000|500|30");
+        assertThat(rows(back)).as("7 月已结付，记作业那个月").anyMatch(row -> AUGUST_RUN.equals(((Timestamp) row.get("business_at")).toInstant()));
+    }
+
+    /**
+     * 第 1240 条：已固化进池的酒吧份额，入过场的由月结在池里处理，这里票面到期前什么都不记。误刷冲正后客人一直没来，票面到期按「从未完成检票环节」记 40.00 元；
+     * 改前入场次日先落一条 0 元的，冲正后这 40.00 元再没人记，断言即红。没冲正的到期只留 0 元一条，再跑也不补：那 40.00 元池里已经处理过。
+     */
+    @Test
+    void pooledBarShareIsStillBookedWhenTheMistakenScanIsReversed() {
+        String p = project("pool");
+        entity("poolc", "project_company", p);
+        String drink = pooledDrink("pool", p);
+        String stayed = pooledDrink("stay", p);
+        String parent = jdbc.queryForObject("SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?", String.class, drink);
+
+        expiryJob.expireUnverified(DAY_OVER);
+        assertThat(rows(drink)).as("票面到期前不记").isEmpty();
+        jdbc.update("UPDATE issued_entitlements SET used_times = 0 WHERE parent_ticket_id = ?", parent);
+        jdbc.update("UPDATE ticket_instances SET first_session_key = NULL WHERE id = ?", parent);
+        expiryJob.expireUnverified(VALID_TO.plusSeconds(86_400));
+        expiryJob.expireUnverified(VALID_TO.plusSeconds(2 * 86_400));
+        assertThat(one(drink)).containsEntry("unverified_category", "never_checked_in").containsEntry("unverified_amount_cent", 4000L);
+        assertThat(one(stayed)).containsEntry("unverified_category", "session_ended").containsEntry("unverified_amount_cent", 0L);
+    }
+
+    /** 同样入过场的单次通票，另有一杯已固化进池的酒水 40.00 元没喝。 */
+    private String pooledDrink(String tag, String project) {
+        String parent = jdbc.queryForObject("SELECT parent_ticket_id FROM issued_entitlements WHERE id = ?", String.class, visitedPass(tag, project, 1));
+        String key = tag + "_" + k;
+        String bar = merchant("bar", "bar");
+        com.complex.platform.support.PassPoolFixtures.snapshot(jdbc, parent, project, 4000, bar);
+        return ent(new Tk(key, "o23_" + key, parent, "tt23_" + key, "et23_" + key, VALID_TO), "drink", 1, "drink", 1, 0, 4000, bar);
+    }
+
+    /** 8-05 02:30 那次作业。 */
+    private static final Instant AUGUST_RUN = LocalDate.of(2012, 8, 5).atTime(2, 30).atZone(com.complex.platform.common.LocalZone.ID).toInstant();
+
+    /** 7 月平台单已结付。 */
+    private void paidOutJuly() {
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, NULL, DATE '2012-07-01', DATE '2012-07-31', 'settled')",
+                "sb23_" + k);
+    }
+
+    /** 月结按业态汇总的 2012 年某月到期未核销净额，餐饮那行。 */
+    private long catering(String project, int month) {
+        LocalDate first = LocalDate.of(2012, month, 1);
+        return bills.aggregateUnverifiedNetByFormat(project, first.atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant(),
+                first.plusMonths(1).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant()).getOrDefault("catering", 0L);
+    }
+
+    /** 这份权益已入账的未核销额、销售渠道费、通路费合计。 */
+    private String booked(String ent) {
+        return jdbc.queryForObject("SELECT SUM(unverified_amount_cent) || '|' || SUM(channel_fee_cent) || '|' || SUM(route_fee_cent) FROM settlement_transactions"
+                + " WHERE entitlement_id = ? AND transaction_type = 'unverified_expired'", String.class, ent);
+    }
+
+    private static final LocalDate VISIT = LocalDate.of(2012, 7, 20);
+    /** 出厂营业日：次日 07:00 闭店、10:00 换日。 */
+    private static final Instant CLOSE = VISIT.plusDays(1).atTime(7, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant();
+    private static final Instant DAY_OVER = CLOSE.plusSeconds(3 * 3600);
+    private static final Instant VALID_TO = LocalDate.of(2012, 8, 18).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant();
+
+    /** 388.00 元单人通票：7-20 用过一次入场（共 visits 次），餐饮份额 50.00 元没用；返回餐饮那条。 */
+    private String visitedPass(String tag, String project, int visits) {
+        return visitedPass(tag, project, visits, "web");
+    }
+
+    private String visitedPass(String tag, String project, int visits, String channel) {
+        Tk t = ticket(tag, project, channel, 1, VALID_TO);
+        String entry = ent(t, "in", 1, "entry", visits, 1, 33_800, merchant("bar", "bar"));
+        entered(entry, project, merchant("bar", "bar"), CLOSE.minusSeconds(9 * 3600));
+        jdbc.update("UPDATE ticket_instances SET first_used_at = ?, first_session_key = ? WHERE id = ?", Timestamp.from(CLOSE.minusSeconds(9 * 3600)),
+                VISIT.toString(), t.parent());
+        return ent(t, "meal", 1, "dining", visits, 0, 5000, merchant("meal", "catering"));
+    }
+
+    private Instant bookedAt(String ent) {
+        return ((Timestamp) one(ent).get("business_at")).toInstant();
     }
 
     // ─── 夹具 ────────────────────────────────────────────────────────────────

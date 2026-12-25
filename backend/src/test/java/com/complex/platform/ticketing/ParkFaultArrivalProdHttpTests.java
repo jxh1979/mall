@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -319,6 +319,26 @@ class ParkFaultArrivalProdHttpTests {
         assertThat(f.expired(transactions, expiryJob, ride)).isEmpty();
         f.rewind(340);
         assertThat(f.expired(transactions, expiryJob, ride)).containsExactly(Map.entry(ride, f.validTo(ride)));
+    }
+
+    /** ⑯ 第 1259 条：故障跨到第二天，甲第二天才进楼、乙还没来，两人延期的游乐都不提前归集，我的票照旧可用。 */
+    @Test
+    void overnightFaultLeavesExtendedRidesUsableAndUnbooked() throws Exception {
+        String a = f.customer();
+        String b = f.customer();
+        String ticket = f.ticket(a, b);
+        String entry = f.right(ticket, 1, "entry", null, 1, "per_use");
+        String rideA = f.wheel(ticket, 1);
+        String rideB = f.wheel(ticket, 2);
+        String fault = f.fault();
+        f.register(a, ticket);
+        f.register(b, ticket);
+        f.rewind(1);
+        assertThat(f.admit(entry, a)).isEqualTo("success");
+        f.lift(fault);
+        f.rewind(3);
+        assertThat(List.of(f.myTicket(a, rideA).path("status").asText(), f.myTicket(b, rideB).path("status").asText())).containsOnly("active");
+        assertThat(f.expired(transactions, expiryJob, rideA, rideB)).isEmpty();
     }
 
     // ───────── 登记之后 ─────────

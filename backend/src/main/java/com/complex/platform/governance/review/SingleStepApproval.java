@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.util.Arrays;
 import java.util.List;
@@ -28,7 +28,7 @@ public enum SingleStepApproval {
     TICKET_SAFETY("ticketing.safety_exception_approve", "通票安全例外审批", true, Side.PLATFORM, "ticket.refund.approve", "出票与核销追踪", """
             SELECT e.id, NULL::text, '', e.project_id, NULL::text, e.requested_by, concat_ws('；', '订单 ' || o.order_no, e.reason), e.requested_at
               FROM ticket_safety_events e JOIN ticket_orders o ON o.id = e.order_id WHERE e.status = 'pending'""",
-            Trait.NIGHT_DUTY, Trait.APPROVE_ONLY),
+            Trait.NIGHT_DUTY),
 
     BAR_ITEM_VOID("bar.order_item.void_decide", "退菜退酒审批", true, Side.MERCHANT, "bar.order_item.void_decide", "订单/出品/账单", """
             SELECT v.id, NULL::text, '', NULL::text, v.merchant_id, v.requested_by_user_id,

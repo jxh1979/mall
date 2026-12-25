@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -130,6 +130,19 @@ class ParkingPaymentJdbcIntegrationTests {
         lookup("粤A12345").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fee_cent").value(due / 2))
                 .andExpect(jsonPath("$.data.due_cent").value(due / 2));
+    }
+
+    /** 第 1260 条（BSM:1438「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：停车系统标为月租的，查费 0 元、不能下单，有抵免券也不耗。改前应缴 5.00 元。 */
+    @Test
+    void monthlyVehicleOwesNoTemporaryFee() throws Exception {
+        jdbc.update("UPDATE parking_sessions SET vehicle_kind='monthly' WHERE id=?", session);
+        lookup("粤A12345").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fee_cent").value(0))
+                .andExpect(jsonPath("$.data.due_cent").value(0));
+        String voucher = f.voucher("pk_cus_" + f.suffix, "purchase");
+        pay("k6_" + f.suffix).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PARKING_NO_FEE_DUE"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM parking_payments WHERE session_id=?", Integer.class, session)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM voucher_instances WHERE id=?", String.class, voucher)).isEqualTo("issued");
     }
 
     @Test

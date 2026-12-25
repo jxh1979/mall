@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.AmusementEntryRequest;
@@ -579,8 +579,8 @@ public class TicketVerificationService {
     /**
      * AUD-066 多人票同场次核销守卫（用户口径）：同一父票的各人份额必须在同一场次内核销——
      * 同场次内不同人可不同时间分别入场（不要求同一时刻），但不能跨场次/日期。
-     * 无父票（存量/直发手造）不约束；单人票只约束几张凑够人数按多人票价买的（第 1138 条 1138-R4；操作员 2026-12-25「这几张必须同一场次用完」）：
-     * 同伴已入场而自己没入场的，以及自己入过场、票面只入场一次的（剩下的别家酒吧入场也不能换场次）；多次票之后的次数不约束。
+     * 无父票（存量/直发手造）不约束；单人票入过场、票面只入场一次的，剩下的（如别家酒吧入场）也不能换场次（第 1239 条；BSM:800），多次票之后的次数不约束；
+     * 几张凑够人数按多人票价买的，同伴已入场而自己没入场的同样约束（第 1138 条 1138-R4；操作员 2026-12-25「这几张必须同一场次用完」）。
      * 补偿补发与故障当天到场登记延期的人份，不受登记那天及以前开过的场次约束（第 1238 条；BSM:800 末句）。
      * 场次键：优先取 venue 当前 open 场次；无场次配置的票取订单综合体营业日（第十八批 AH 段 238-R1：BSM:800 跨夜场次不按自然日切分）。
      * ponytail：读父票首场次键→比对（读在消费前，写用 COALESCE 写一次）；并发极端下可能双放行两场次，
@@ -595,14 +595,12 @@ public class TicketVerificationService {
         if (parent == null || parent.firstSessionKey() == null || parent.firstSessionKey().equals(sessionKeyFor(entitlement, now))) {
             return;
         }
-        if ((parent.sameSessionBound() || (entitlement.compensationItemId() == null
-                && repository.maxEntryTotalTimes(parentId, entitlement.slotIndex()) == 1 && repository.boughtTogether(parent)))
-                && !TicketFaultExtensions.freeOfFirstSession(faultExtensions, entitlement)) {
+        if (TicketFaultExtensions.boundToFirstSession(faultExtensions, repository, parent, entitlement)) {
             throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN", CROSS_SESSION_MESSAGE);
         }
     }
 
-    static final String CROSS_SESSION_MESSAGE = "多人票各人份、凑够人数按多人票价买的几张票，必须在同一场次内核销，不能跨场次/日期";
+    static final String CROSS_SESSION_MESSAGE = "这张票只能在第一次入场的那个场次内用完，多人票各人份、凑够人数按多人票价买的几张也须在同一场次，不能跨场次/日期";
 
     /**
      * AUD-066 场次键：venue 当前 open 场次 id；无场次配置取订单综合体营业日（无订单按出厂口径）。第十八批 AH 段 238-R1（BSM:800「一个场次＝一次开门到关门；
@@ -761,7 +759,7 @@ public class TicketVerificationService {
             throw ApiException.conflict("ENTITLEMENT_EXPIRED", "该权益已过期");
         }
         // AUD-066 多人票同场次核销守卫（用户口径）：同一父票的各人份额必须在同一场次内核销——
-        // 同场次内不同人可不同时间分别入场，但不能跨场次/日期。单人票/无父票不约束。
+        // 同场次内不同人可不同时间分别入场，但不能跨场次/日期；单次票入过场后剩下的同样（第 1239 条）。无父票不约束。
         enforceMultiPersonSameSession(entitlement, now);
         // 148-R1：赠饮须这家酒吧本营业日内已核同票同人份的入场；165-R1：本营业日内只能核本场一份。置于人脸与扣次之前，被拒不扣次、不发赠饮与结算事件。
         if (GIFT_DRINK_ENTITLEMENT_TYPE.equals(entitlement.entitlementType())) {

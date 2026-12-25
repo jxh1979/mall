@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.ticketing.VerificationReversedEvent;
@@ -65,7 +65,7 @@ public class SettlementReversedConsumer {
             return; // 原正向结算事实缺失（direct 出票无快照/事件曾丢失）→ 无正向可冲，净额已正确。
         }
 
-        Instant businessAt = reversalBusinessAt(original.projectId(), original.businessAt());
+        Instant businessAt = reversalBusinessAt(original.projectId(), original.businessAt(), Instant.now());
 
         transactionRepository.insertImmutableFact(new SettlementTransactionRecord(
                 "st_vr_" + reversalId,
@@ -136,7 +136,7 @@ public class SettlementReversedConsumer {
                     -original.verifiedAmountCent(), -original.verifiedAmountCent(), 0L,
                     original.beneficiaryType(), original.merchantId(), original.projectId(), STATUS_DRAFT,
                     original.entitlementValidTo(), original.exclusiveMerchantId(),
-                    reversalBusinessAt(original.projectId(), original.businessAt()),
+                    reversalBusinessAt(original.projectId(), original.businessAt(), Instant.now()),
                     -original.discountAmountCent(), -original.compServiceFeeCent(), original.compServiceFeeConfigId(),
                     original.beneficiaryEntityId(), original.parentTicketId(), -original.giftCostCent(), original.giftCostConfigId(),
                     -original.routeFeeCent(), negate(original.domainShareCent())));
@@ -151,12 +151,12 @@ public class SettlementReversedConsumer {
      * 原核销所属月已过账 → 红冲落当月(now)；否则落原月(原核销时刻)由该月重算净掉。
      * FS-021-R2：生产月结出的是平台单（project_id 为空、覆盖全部项目），交易行却带核销项目——项目单与平台单任一已过账即算已过账。
      * 第十八批 X 段 189-R1（BSM:1682「全系统的钱账统一按「营业日」归集」）：原月按营业日定、与月结月窗同口径——项目单按原行项目的营业日，
-     * 平台单按唯一启用综合体的营业日（没有或不止一个时出厂），各查各的单。
+     * 平台单按唯一启用综合体的营业日（没有或不止一个时出厂），各查各的单。到期归集（{@link SettlementExpiryJob}）晚于原月过账才落的份额同此。
      */
-    private Instant reversalBusinessAt(String projectId, Instant originalBusinessAt) {
+    public Instant reversalBusinessAt(String projectId, Instant originalBusinessAt, Instant now) {
         boolean posted = (projectId != null && posted(projectId, projectId, originalBusinessAt))
                 || posted(null, businessDays.soleProject(), originalBusinessAt);
-        return posted ? Instant.now() : originalBusinessAt;
+        return posted ? now : originalBusinessAt;
     }
 
     /** billProjectId 为空＝平台单；原月＝dayProject 综合体营业日下 at 所在营业日的月。 */
