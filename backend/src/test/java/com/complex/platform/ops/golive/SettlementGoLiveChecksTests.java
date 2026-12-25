@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -203,7 +203,8 @@ class SettlementGoLiveChecksTests {
 
         assertThat(missing("tax_and_invoice")).containsExactly(NO_RENT_OWNER, NO_SUPPLY_OWNER, "「长沙项目公司」还没有这些税率：平台通票 / 门票综合服务费（增值税、文化事业建设费、附加税）、"
                         + "通票可分配池分账（增值税、文化事业建设费、附加税）、非散台服务费（增值税、文化事业建设费、附加税）、"
-                        + "订台低消 / 二次消费 / 额外酒水（增值税、文化事业建设费、附加税）、停车费（增值税、文化事业建设费、附加税）、人员报酬拨付（增值税、文化事业建设费、附加税）、全部收入（企业所得税）",
+                        + "订台低消 / 二次消费 / 额外酒水（增值税、文化事业建设费、附加税）、停车费（增值税、文化事业建设费、附加税）、"
+                        + "放弃的储值卡余额（增值税、文化事业建设费、附加税）、人员报酬拨付（增值税、文化事业建设费、附加税）、全部收入（企业所得税）",
                 "内部价券结算还没有已生效的开票规则", "游乐域内结算还没有已生效的开票规则");
 
         attribute("venue_rent", company);
@@ -227,6 +228,22 @@ class SettlementGoLiveChecksTests {
                 + "'b200',now(),now() - interval '3 minutes')", "b200_nat_" + s, company);
         assertThat(missing("tax_and_invoice")).containsExactly(
                 "「长沙项目公司」还没有这些税率：停车费（增值税）、积分发行费（增值税、文化事业建设费、附加税）");
+    }
+
+    /** 第 1110 条（BSM:1246 经销货款「计入销售主体自身收入」；ENUM:201）：有在册经销合同的销售公司要配经销货款的税率，没有合同或合同已终止的不要。 */
+    @Test
+    void sellingToDealersNeedsItsTaxRates() {
+        jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive'");
+        TaxRateFixture.platformDefaults(jdbc);
+        jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive' WHERE income_type = 'dealer_goods'");
+        assertThat(rateLines()).isEmpty();
+        jdbc.update("INSERT INTO dealers(id, project_id, dealer_name, status) VALUES (?, ?, '经销商', 'approved')", "b200_dl_" + s, project);
+        jdbc.update("INSERT INTO warehouses(id, project_id, warehouse_type, name, status) VALUES (?, ?, 'main', '中心仓', 'active')", "b200_wh_" + s, project);
+        jdbc.update("INSERT INTO dealer_contracts(id, dealer_id, contract_no, sales_entity_id, central_warehouse_id, valid_from, valid_to)"
+                + " VALUES (?, ?, ?, ?, ?, DATE '2026-01-01', DATE '2099-12-31')", "b200_dc_" + s, "b200_dl_" + s, "b200_dc_" + s, company, "b200_wh_" + s);
+        assertThat(rateLines()).containsExactly("「长沙项目公司」还没有这些税率：经销货款（增值税、文化事业建设费、附加税）");
+        jdbc.update("UPDATE dealer_contracts SET status = 'terminated' WHERE id = ?", "b200_dc_" + s);
+        assertThat(rateLines()).isEmpty();
     }
 
     /** 1100-R3：按业务算税同一先后（先看本公司自己的，再看平台默认）找到实际会用的那一版，逐家公司列。 */

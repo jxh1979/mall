@@ -1,6 +1,12 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
+
+import com.complex.platform.common.money.MoneyRounding;
+import com.complex.platform.settlement.ConfigVersionAt;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
 
 /**
  * 第十八批 FY 段 511-R11（BSM:749「通路费由收款的一方承担，计入其成本」）：应收应付台账上的收款逐笔判由哪家收。酒吧费用台账
@@ -12,19 +18,87 @@ public final class ArApRouteFeeSources {
     }
 
     /**
+     * 第 1113 条：门票以外的一笔第三方支付收款。merchantId 有值＝该酒吧收，否则 entityId 那家公司收；refundedCent 是已退成的退款占到的最高位置（先登记的
+     * 后退成也不会多算）；收款那一刻没配费率的 configId 为空、feeBps 为 0。
+     */
+    public record FeeReceipt(String id, String docName, String docNo, String merchantId, String entityId, String projectId, Instant paidAt, long cent,
+                          long refundedCent, String configId, int feeBps) {
+        public long netCent() {
+            return cent - refundedCent;
+        }
+
+        /** 按某费率算的手续费：全额的减已退部分的。 */
+        public long feeCent(int bps) {
+            return MoneyRounding.bpsOf(cent, bps) - MoneyRounding.bpsOf(refundedCent, bps);
+        }
+    }
+
+    /**
+     * 1113-R1 列单：source（各列同 {@link #ROWS}）里该通路、[:lo, :hi) 收的款各一行，带已退到的位置与收款那一刻的费率，没配费率的也出行。
+     * 刷储值卡的不列（追-91）。
+     */
+    public static String receipts(String source, String project) {
+        return "SELECT r.*, f.id cfg, f.fee_bps FROM (SELECT x.*, COALESCE(MAX(x.high_cent) FILTER (WHERE x.sign < 0)"
+                + " OVER (PARTITION BY x.receipt_id), 0) refunded_cent FROM (" + source + ") x"
+                + " WHERE x.channel = :channel AND x.channel <> 'stored_value' AND x.paid_at >= :lo AND x.paid_at < :hi) r"
+                + " LEFT JOIN LATERAL (" + ConfigVersionAt.routeFeeAt(project, "r.channel", "r.paid_at") + ") f ON TRUE"
+                + " WHERE r.sign = 1 ORDER BY r.paid_at, r.receipt_id";
+    }
+
+    public static FeeReceipt receipt(ResultSet rs, String merchantId, String entityId, String projectId, long refundedCent) throws SQLException {
+        return new FeeReceipt(rs.getString("receipt_id"), FinanceService.sourceTypeLabel(rs.getString("doc")), rs.getString("doc_no"), merchantId, entityId,
+                projectId, rs.getTimestamp("paid_at").toInstant(), rs.getLong("receipt_cent"), refundedCent, rs.getString("cfg"), rs.getInt("fee_bps"));
+    }
+
+    /**
+     * 1113-R3、1113-R4：source 里被追溯过的收款（落执行那一刻）与它的退款（落退成那一刻）在 [:from, :to) 的行，配 {@link #retroCent} 取金额。
+     */
+    public static String retro(String source) {
+        String at = "CASE WHEN x.sign > 0 THEN d.executed_at ELSE x.counted_at END";
+        return "SELECT x.*, d.application_id, d.delta_cent, d.base_cent FROM (" + source + ") x JOIN ticket_retro_deltas d"
+                + " ON d.component = 'route_fee' AND d.target_type = 'receipt' AND d.target_id = x.receipt_id"
+                + " WHERE " + at + " >= :from AND " + at + " < :to";
+    }
+
+    /** {@link #retro} 一行的金额：收款行是追溯差额，退款行是它按比例冲回的部分。 */
+    public static long retroCent(ResultSet rs) throws SQLException {
+        return rs.getInt("sign") > 0 ? rs.getLong("delta_cent") : retroReversal(rs.getLong("delta_cent"), rs.getLong("base_cent"),
+                rs.getLong("receipt_cent"), rs.getLong("low_cent"), rs.getLong("high_cent"));
+    }
+
+    /**
+     * 1113-R5（BSM:749「退款时，退掉部分的通路费一并冲回」）：退款占这笔收款从头数的 [low, high) 一段，追溯差额按它占执行时净额 base 的比例冲回；
+     * 执行前已退掉的那段本来就没进差额，算出来是 0。几次退完正好冲光。
+     */
+    public static long retroReversal(long deltaCent, long baseCent, long receiptCent, long lowCent, long highCent) {
+        long before = receiptCent - baseCent;
+        return MoneyRounding.prorate(deltaCent, Math.max(0L, lowCent - before), baseCent)
+                - MoneyRounding.prorate(deltaCent, Math.max(0L, highCent - before), baseCent);
+    }
+
+    /** 收款现在只剩净额 net 时，执行时按 base 写下的差额已冲回多少。 */
+    public static long retroReversed(long deltaCent, long baseCent, long netCent) {
+        return retroReversal(deltaCent, baseCent, baseCent, 0L, baseCent - netCent);
+    }
+
+    /**
      * 每行一笔收款（sign 1）或它的一次原路退款（sign −1）。手续费＝sign×（high_cent 的手续费−low_cent 的手续费），费率取 paid_at 那一刻、按 counted_at 归月；
      * 退款的 low_cent 是之前已退合计，几次退完正好冲完原来那笔。不挑收付方式：押金抵扣、分红抵扣、现金没有费率，关联不到就不出行。
      *
      * <p>bar_id 不为空＝该酒吧收。为空＝公司收：entity_id 有值即那家；否则按 stream（收入流）在 project_id 的收入归属；两个都空归该项目的城市项目公司。</p>
+     *
+     * <p>第 1113 条：receipt_id、receipt_cent 是原收款的编号与全额，它的退款行带同一对值；doc 是单据名（中文或往来来源码）。</p>
      */
     public static final String ROWS = """
             SELECT got.merchant_id bar_id, o.entity_id, o.stream, COALESCE(i.project_id, shop.project_id) project_id,
-                   c.channel, c.paid_at, c.counted_at, c.sign, c.low_cent, c.high_cent
+                   c.channel, c.paid_at, c.counted_at, c.sign, c.low_cent, c.high_cent,
+                   c.receipt_id, c.receipt_cent, COALESCE(i.display_label, i.source_type) doc, i.item_no doc_no
               FROM (SELECT ar_ap_item_id, payment_method channel, payment_time paid_at, payment_time counted_at, 1 sign,
-                           0::bigint low_cent, amount_cent high_cent
+                           0::bigint low_cent, amount_cent high_cent, id receipt_id, amount_cent receipt_cent
                       FROM ar_ap_payments
                     UNION ALL
-                    SELECT p.ar_ap_item_id, p.payment_method, p.payment_time, r.succeeded_at, -1, done.cent, done.cent + r.refund_amount_cent
+                    SELECT p.ar_ap_item_id, p.payment_method, p.payment_time, r.succeeded_at, -1, done.cent, done.cent + r.refund_amount_cent,
+                           p.id, p.amount_cent
                       FROM finance_refunds r JOIN ar_ap_payments p ON p.id = r.target_id
                       CROSS JOIN LATERAL (SELECT COALESCE(sum(e.refund_amount_cent), 0)::bigint cent FROM finance_refunds e
                                            WHERE e.source_type = 'ar_ap_payment' AND e.status = 'success' AND e.target_id = r.target_id

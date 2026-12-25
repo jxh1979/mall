@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -338,7 +338,8 @@ class RouteFeeExpenseProdHttpTests {
         String line = jdbc.queryForObject("SELECT id FROM merchant_expense_entries WHERE merchant_id = ? AND source = 'auto_route_fee'", String.class, bar);
         assertThat(mockMvc.perform(post("/api/v1/finance/merchant-expenses/" + line + "/reverse").with(finance).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", "rfe-rev-" + s, "note", "改按银行对账单手工记"))))
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("EXPENSE_REVERSAL_NOT_ALLOWED", "系统按收款和费率自动记");
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("EXPENSE_REVERSAL_NOT_ALLOWED", "系统按收款和费率自动记",
+                        "请对该费率版本提交追溯申请，批准执行后系统自动补记差额");
         send("/api/v1/finance/merchant-expenses", Map.of("idempotency_key", "rfe-man-" + s, "merchant_id", bar, "period", OCT, "expense_type", "other",
                 "amount_cent", -100, "note", "费率录错，按银行对账单另记差额"));
         sync(OCT);
@@ -797,21 +798,12 @@ class RouteFeeExpenseProdHttpTests {
         return "rfe_ap_" + id;
     }
 
-    /** 主管驳回退品：追回调整挂对本店的应收（同 BarOrderService 驳回时的落库），返回应收单编号。 */
+    /** 主管驳回退品：同一账单记一条追回，键＝原退款的键＋「:void_reject」，挂对本店的应收；返回应收单编号。一笔退品可以分到几张账单，撤单行只记着其中一条退款，认驳回不靠它。 */
     private String rejectReturn(String bill, String refundId, long cent, String at) {
         String bar = jdbc.queryForObject("SELECT merchant_id FROM bar_bills WHERE id = ?", String.class, bill);
-        String order = jdbc.queryForObject("SELECT order_id FROM bar_bills WHERE id = ?", String.class, bill);
         String n = ++seq + "_" + s;
-        jdbc.update("INSERT INTO bar_products(id,bar_id,merchant_id,product_name,product_type,price_cent,status,created_at,updated_at)"
-                + " VALUES(?,?,?,'果盘','snack',10000,'active',now(),now())", "rfe_p_" + n, bar, bar);
-        jdbc.update("INSERT INTO bar_order_items(id,order_id,product_id,product_name,quantity,unit_price_cent,amount_cent,delivery_status,created_at,updated_at)"
-                + " VALUES(?,?,?,'果盘',1,?,?,'delivered',now(),now())", "rfe_i_" + n, order, "rfe_p_" + n, cent, cent);
-        jdbc.update("INSERT INTO bar_order_item_voids(id,order_item_id,order_id,bar_id,merchant_id,void_type,quantity,amount_cent,was_delivered,bill_id,"
-                + "bill_adjustment_id,reason,requested_by_user_id,status,reviewed_by_user_id,reviewed_at,idempotency_key,created_at)"
-                + " VALUES(?,?,?,?,?,'return',1,?,true,?,?,'客人退品','usr_rfe_w','rejected','usr_rfe_m',?,?,?)", "rfe_v_" + n, "rfe_i_" + n, order, bar, bar,
-                cent, bill, refundId, at(at), "rfe-void-" + n, at(at));
         arItem("rfe_ow_" + n, "receivable", bar, "refund", n, cent, 0, NOV);
-        adjustment(n, bill, "refund_reversal", cent, "rfe-void-" + n + ":void_reject", "rfe_ow_" + n, at);
+        adjustment(n, bill, "refund_reversal", cent, "rfe-refund-" + refundId + ":void_reject", "rfe_ow_" + n, at);
         return "rfe_ow_" + n;
     }
 

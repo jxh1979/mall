@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -663,6 +663,10 @@ public class SettlementConfigWriteService {
             throw ApiException.badRequest("VALIDATION_FAILED",
                     "受益方类型必须为以下之一：" + RevenueStreamAttributionRepository.BENEFICIARY_KINDS);
         }
+        // 1114-R2（看-6「保存和复核两处都拦」）：归「各商户自己」等于没有归属公司。
+        if ("per_merchant".equals(kind) && !RevenueStreamAttributionRepository.PER_MERCHANT_STREAMS.contains(stream)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "这类收入只能归某一家公司");
+        }
         // 归「各商户自己」的收入流(订台低消/二次消费/额外酒水、非散台服务费)没有单一收款主体,主体列必须留空。
         String entityId = "entity".equals(kind) ? requireText(req.managementEntityId(), "management_entity_id") : null;
         String scopeKey = defaultScope(req.projectId()) + "|" + stream;
@@ -852,6 +856,9 @@ public class SettlementConfigWriteService {
                     operatingParamsService.activateRevenueAttributionRuleDraft(draftId, actorId, auth.isMasterAuthority(auth.currentActor()));
             case "revenue_stream_attribution" -> {
                 requireDifferentActor(attributionRepository.draftUpdatedBy(draftId), actorId);
+                if (attributionRepository.draftLacksCompany(draftId)) {
+                    throw ApiException.badRequest("VALIDATION_FAILED", "这类收入只能归某一家公司");
+                }
                 requireActivated(attributionRepository.activateDraft(draftId, actorId, now));
                 auditActivated("revenue_stream_attribution", draftId);
             }
@@ -933,6 +940,10 @@ public class SettlementConfigWriteService {
             case "revenue_stream_attribution" -> {
                 table = "revenue_stream_attribution";
                 requireDifferentActor(attributionRepository.activeUpdatedBy(targetId), actorId);
+                // 1114-R1（看-6「你应该设想是如何不出现」）：换公司走改归属加复核，旧行与新行同一事务替换。
+                if (attributionRepository.leavesRevenueUnattributed(targetId)) {
+                    throw ApiException.conflict("REVENUE_ATTRIBUTION_REQUIRED", "下线后这类收入没有归属公司，要换公司请直接改归属");
+                }
                 rows = attributionRepository.softDelete(targetId, reason, actorId, now);
             }
             // V340:提成费率的商户级特例条目可下线(回落项目/全局默认);全局默认种子受守卫保护。

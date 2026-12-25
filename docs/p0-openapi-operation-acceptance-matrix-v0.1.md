@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.99
+# P0 OpenAPI Operation 验收矩阵 V2.00
 
 ## 1. 文档定位
 
@@ -801,7 +801,7 @@
 | finance | `GET` | `/api/v1/finance/merchant-expenses/dispatch-costs` | `listMerchantExpenseDispatchCosts` | 派驻人员非报酬费用逐人统计（酒吧承担） | `-` | `finance.merchant_expense.view` | `staff-token` | `merchant` | web | 否 | `merchant_expense.dispatch_costs_viewed` | `merchant_expense.dispatch_costs_view_failed` |
 | finance | `GET` | `/api/v1/finance/merchant-expenses/dispatch-options` | `listMerchantExpenseDispatchOptions` | 录入「其他」费用时可选的派驻人员 | `-` | `finance.merchant_expense.manage` | `staff-token` | `merchant` | web | 否 | `merchant_expense.dispatch_options_viewed` | `merchant_expense.dispatch_options_view_failed` |
 | finance | `POST` | `/api/v1/finance/merchant-expenses/{id}/reverse` | `reverseMerchantExpenseEntry` | 红字冲销费用台账行（负金额新行，不改历史行，理由必填） | `MerchantExpenseReversalRequest` | `finance.merchant_expense.manage` | `staff-token` | `merchant` | web | 是 | `merchant_expense.reversed` | `merchant_expense.reverse_failed` |
-| finance | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | `syncMerchantExpenseAuto` | 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费到费用台账（按期幂等可重跑） | `MerchantExpenseSyncRequest` | `finance.merchant_expense.manage` | `staff-token` | `platform` | web | 是 | `merchant_expense.auto_synced` | `merchant_expense.auto_sync_failed` |
+| finance | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | `syncMerchantExpenseAuto` | 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费/停车抵免券成本到费用台账（按期幂等可重跑） | `MerchantExpenseSyncRequest` | `finance.merchant_expense.manage` | `staff-token` | `platform` | web | 是 | `merchant_expense.auto_synced` | `merchant_expense.auto_sync_failed` |
 | finance | `GET` | `/api/v1/finance/refund-authority/limits` | `listRefundAuthorityLimits` | 查询退款自助额度配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | finance | `POST` | `/api/v1/finance/refund-authority/limits` | `upsertRefundAuthorityLimit` | 提交退款自助额度（草案） | `RefundAuthorityLimitRequest` | `refund.authority.manage` | `staff-token` | `project` | web | 是 | `refund_authority.changed` | `refund_authority.change_failed` |
 | finance | `GET` | `/api/v1/finance/refund-authority/rules` | `listRefundAutoRules` | 查询退款自动放行规则配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |

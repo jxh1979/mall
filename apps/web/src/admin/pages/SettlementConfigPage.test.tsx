@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -281,6 +281,35 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
       expect.objectContaining({ feeLayer: "route", channel: "wechat", feeBps: 60, fixedAmountCent: null, minFeeValue: 40, maxFeeValue: 80,
         idempotencyKey: expect.any(String), effectiveFrom: "2026-12-01" }),
     ));
+  });
+
+  // 1114-R2（BSM:1719～1724；ENUM:230）：只有订台低消、非散台服务费归各酒吧商户，其余收入都有一家公司。
+  it("「改」收入流归因：场地租金只能选某个经营主体，订台低消才能选各商户自己；换收入流时收款方类型复位", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    const get = vi.fn().mockImplementation((path: string) => Promise.resolve(path === "/api/v1/platform/business-entities"
+      ? [{ id: "be_1", entityName: "城市项目公司", status: "active" }] : OVERVIEW_NO_DRAFT));
+    renderPage(makeApi(get, post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-revenue_stream_attribution")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-revenue_stream_attribution"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-beneficiaryKind")).not.toBeNull());
+    const kind = () => screen.getByTestId("settlement-config-field-beneficiaryKind") as HTMLSelectElement;
+    const kinds = () => Array.from(kind().options).map((option) => option.textContent);
+    const pick = (stream: string) => fireEvent.change(screen.getByTestId("settlement-config-field-revenueStream"), { target: { value: stream } });
+
+    pick("venue_rent");
+    expect(kinds()).toEqual(["某个经营主体"]);
+    pick("table_dining");
+    expect(kinds()).toEqual(["某个经营主体", "各商户自己"]);
+    fireEvent.change(kind(), { target: { value: "per_merchant" } });
+    pick("venue_rent");
+    expect(kinds()).toEqual(["某个经营主体"]);
+
+    await waitFor(() => expect(screen.getByTestId("settlement-config-field-managementEntityId").textContent).toContain("城市项目公司"));
+    fireEvent.change(screen.getByTestId("settlement-config-field-managementEntityId"), { target: { value: "be_1" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/revenue-stream-attribution",
+      expect.objectContaining({ revenueStream: "venue_rent", beneficiaryKind: "entity", managementEntityId: "be_1" })));
   });
 
   // 511-R8（BSM:749「不得减免」）：费率填 0 等于免收。

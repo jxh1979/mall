@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -215,6 +215,35 @@ describe("追溯申请详情（E1-R17）", () => {
 
   // 收尾复核 F14（2026-12-02 E1-Q3 所选「最多按系统算的分：这份最多分系统数，多出来的留在收款公司」；E1-R21 三「对『executed 且有未分登记』的申请
   // 即触发补分」）：登记多于系统数、已分足时不出「执行」。
+  // 第十八批 GF 段第 1113 条（BSM:749「……由收款的一方承担，计入其成本」；RF-Q3「游乐公司等自收那部分不等登记」）：门票以外的收款各自担手续费，不等对方结清。
+  it("支付通路费只列了门票以外的收款：写单据中文名与通路费原→新，差额归各收款方自己、不产生补退，不出对方结清", async () => {
+    stubFetch(route(retroApp({
+      config_type: "channel_fee", fee_label: "支付通路费", version_label: "微信 0.38%", status: "executed", executed_at: "2026-11-20T08:00:00Z",
+      parties: [{ bucket: "self", party_type: "merchant", party_id: "bar_9", party_name: "天台酒吧", money_kind: "receipt_fee", pay_cent: 220, collect_cent: 0,
+        has_open_dispute: false }],
+      items: [retroItem({ document_type: "route_fee_receipt", document_id: "settle_1", document_label: "天台酒吧 · 酒吧账单 · B001 · 微信付 1,000.00 元",
+        original_label: "0.60%（第 1 版）", original_amount_cent: 99400, retro_amount_cent: 99620, impact_cent: 220, original_fee_cent: 600, retro_fee_cent: 380,
+        self_only: true, destination: "计入 2026 年 11 月费用台账" })],
+      by_original: [{ original_label: "0.60%（第 1 版）", item_count: 1, pay_cent: 220, collect_cent: 0 }],
+      daily_closes: [{ daily_close_id: "dc_1", scope_type: "bar", scope_id: "bar_9", scope_name: "天台酒吧", business_date: "2026-08-15", doc_count: 1,
+        pay_cent: 220, collect_cent: 0, text: "" }],
+    })));
+    renderRetroPanel({ focus: "scra_9" });
+    await waitFor(() => expect(screen.queryByTestId("retro-item-scra_9-settle_1")).not.toBeNull());
+    const row = screen.getByTestId("retro-item-scra_9-settle_1").textContent ?? "";
+    expect(row).toContain("门票以外的收款 天台酒吧 · 酒吧账单 · B001");
+    expect(row).toContain("通路费 6.00→3.80");
+    expect(row).toContain("自收，不产生补退");
+    const self = screen.getByTestId("retro-parties-self").textContent ?? "";
+    expect(self).toContain("归各收款方自己的，不产生补退");
+    expect(self).toContain("门票以外收款的手续费");
+    // 自收的不产生补退：按影响正负分列的两张小表写「少补」「多退」，不写成要付出去的「补」
+    expect(screen.getByTestId("retro-by-original").querySelector("thead")?.textContent).toBe("原来按笔数少补多退");
+    expect(screen.getByTestId("retro-daily-closes").querySelector("thead")?.textContent).toBe("受影响的日结营业日笔数少补多退");
+    expect(screen.queryByTestId("retro-counterparty")).toBeNull();
+    expect(screen.queryByTestId("retro-split-bill-note")).toBeNull();
+  });
+
   it("登记多于系统数、已分足：不显示执行；登记了还没分的才显示", async () => {
     const cp = (registered: number, allocated: number) => ({
       directions: [{ direction: "refund", direction_label: "对方退回", system_cent: 660000, registered_cent: registered, allocated_cent: allocated,

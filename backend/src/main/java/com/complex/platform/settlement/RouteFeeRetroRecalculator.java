@@ -1,13 +1,19 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.money.MoneyRounding;
+import com.complex.platform.finance.ArApRouteFeeSources;
+import com.complex.platform.finance.ArApRouteFeeSources.FeeReceipt;
+import com.complex.platform.finance.EntityIncomeService;
 import com.complex.platform.finance.FinanceService;
 import com.complex.platform.finance.PaymentConfirmationService;
+import com.complex.platform.merchantexpense.RouteFeeExpenseRepository;
+import com.complex.platform.settlement.JdbcSettlementConfigRetroRepository.ItemRow;
+import com.complex.platform.settlement.JdbcSettlementConfigRetroRepository.RetroHead;
 import com.complex.platform.ticketing.TicketCustomerPaidAt;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -35,12 +41,19 @@ import org.springframework.stereotype.Component;
  * 自收的标出（追-84）。执行时付款写差额、已分摊各份按整单重摊写差额、到期进池份按当初同一套逐份重算（追-76、追-85、追-86、追-88），原单一分不动（裁决 82）；
  * 归到各家由 {@link TicketRetroEngine} 按执行当月分账单列（追-45、追-77、追-81、追-82、追-84）。要等对方结清（追-94；2026-12-02 RF-Q1 录错、漏配可登记 0 元），
  * 按登记数等比例分、补来再补（2026-12-02 E1-Q1、E1-Q3、RF-Q3）。
+ *
+ * <p>第 1113 条（BSM:521「逐笔留痕」；BSM:749「门票与储值卡充值以外……由收款的一方承担，计入其成本……退掉部分的通路费一并冲回」）：门票以外的第三方支付收款也逐笔
+ * 列单，取数与费用台账、公司渠道费同一段。差额归收款方自己，不产生补退、不进分账单：酒吧收的由费用台账归集、公司收的进手续费成本，都记执行当月；钱不是娱乐平台公司收的
+ * 不等对方结清、取全额（RF-Q3）。</p>
  */
 @Component
 public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalculator {
 
     static final String CONFIG_TYPE = "channel_fee";
     static final String DOCUMENT_TYPE = "ticket_payment_route_fee";
+    static final String RECEIPT_TYPE = "route_fee_receipt";
+    static final String RECEIPT_MONEY = "receipt_fee";
+    private static final String RECEIPT = "receipt";
     static final String COMPONENT = "route_fee";
     static final String FEE_LABEL = "支付通路费";
 
@@ -53,11 +66,15 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
     private final TicketRetroDeltas deltas;
     private final TicketRetroEngine engine;
     private final TicketDistributionSettlementService settlement;
+    private final EntityIncomeService incomes;
+    private final RouteFeeExpenseRepository barFees;
+    private final RevenueStreamAttributionRepository attribution;
 
     public RouteFeeRetroRecalculator(NamedParameterJdbcTemplate jdbc, JdbcTemplate plain, BusinessDayResolver businessDays,
                                      FinanceService financeService, JdbcSettlementConfigRetroRepository repository,
                                      JdbcPassPoolRepository passPools, TicketRetroDeltas deltas, TicketRetroEngine engine,
-                                     TicketDistributionSettlementService settlement) {
+                                     TicketDistributionSettlementService settlement, EntityIncomeService incomes,
+                                     RouteFeeExpenseRepository barFees, RevenueStreamAttributionRepository attribution) {
         this.jdbc = jdbc;
         this.plain = plain;
         this.businessDays = businessDays;
@@ -67,6 +84,9 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
         this.deltas = deltas;
         this.engine = engine;
         this.settlement = settlement;
+        this.incomes = incomes;
+        this.barFees = barFees;
+        this.attribution = attribution;
     }
 
     @Override
@@ -150,13 +170,38 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
             String bar = rs.getString("bar_id");
             String label = (bar != null ? text.merchant(bar) : text.project(projectId)) + " · 票款 · 订单 " + rs.getString("order_no") + " · "
                     + channelName(rs.getString("payment_channel")) + "付 " + RetroText.money(amount);
-            String originalLabel = cfg == null ? "原来没配费率"
-                    : rate(cfg.feeBps()) + "（" + versionText(cfg.versionNo()) + (retried ? "，追溯过" : "") + "）";
+            String originalLabel = originalLabel(cfg, retried);
             boolean own = rs.getBoolean("own");
             out.add(new RetroDocument(DOCUMENT_TYPE, paymentId, label, day, projectId, bar, null, "project", projectId, gov, originalLabel,
                     net - originalFee, net - retroFee, originalFee, retroFee, own || rs.getBoolean("expired_own"), own, List.of()));
         });
+        receiptDocuments(scope, v, applied, configs, text, out);
         return out;
+    }
+
+    /** 1113-R1：门票以外的收款各一行，按扣掉已退的净额算；追溯过的原费按上次执行后的数。 */
+    private void receiptDocuments(RetroScope scope, RouteVersion v, int applied, Map<String, ConfigRow> configs, RetroText text, List<RetroDocument> out) {
+        List<FeeReceipt> receipts = receipts(v.channel(), scope.projectIds(), scope.from(), scope.to());
+        Map<String, List<ReceiptDelta>> earlier = receiptDeltas(receipts.stream().map(FeeReceipt::id).toList(), scope.applicationId(), false);
+        Map<String, String> governing = repository.governingConfigs(RECEIPT_TYPE, scope.applicationId());
+        Map<String, java.util.Optional<String>> platforms = new HashMap<>();
+        for (FeeReceipt r : receipts) {
+            LocalDate day = businessDays.businessDate(r.projectId(), r.merchantId(), r.paidAt());
+            String gov = governing.getOrDefault(r.id(), r.configId());
+            ConfigRow cfg = gov == null ? null : configs.computeIfAbsent(gov, this::config);
+            if (r.netCent() == 0L || !scope.covers(day, r.paidAt()) || (cfg != null && cfg.projectId() != null ? 1 : 0) > applied) {
+                continue;
+            }
+            long originalFee = r.feeCent(r.feeBps()) + remaining(earlier.get(r.id()), r.netCent());
+            long retroFee = r.feeCent(v.feeBps());
+            boolean bar = r.merchantId() != null;
+            boolean others = bar || !r.entityId().equals(platforms.computeIfAbsent(r.projectId(),
+                    p -> java.util.Optional.ofNullable(attribution.resolveManagementEntity(p, "all_pass_ticket"))).orElse(null));
+            out.add(new RetroDocument(RECEIPT_TYPE, r.id(), (bar ? text.merchant(r.merchantId()) : text.entity(r.entityId())) + " · " + r.docName() + " · "
+                    + r.docNo() + " · " + channelName(v.channel()) + "付 " + RetroText.money(r.cent()), day, r.projectId(), r.merchantId(), null,
+                    bar ? "bar" : "project", bar ? r.merchantId() : r.projectId(), gov, originalLabel(cfg, governing.containsKey(r.id())),
+                    r.netCent() - originalFee, r.netCent() - retroFee, originalFee, retroFee, true, others, List.of()));
+        }
     }
 
     /** 每个出现过的营业日、该综合体及其下全部单位（追-74、追-75；没单的日子不查，追-19）。 */
@@ -215,6 +260,9 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
     /** 一笔票款：锁本单、取锁后读现行费，写本轮付款差额（目标 − 本申请此前已写）。 */
     @Override
     public String apply(RetroExecution exec, RetroDocument doc) {
+        if (RECEIPT_TYPE.equals(doc.documentType())) {
+            return applyReceipt(exec, doc);
+        }
         String paymentId = doc.documentId();
         Map<String, Object> pay = jdbc.queryForMap("SELECT order_id, project_id, amount_cent FROM ticket_payment_route_fees WHERE payment_intent_id = :p",
                 new MapSqlParameterSource("p", paymentId));
@@ -225,12 +273,8 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
         jdbc.update("INSERT INTO ticket_order_channel_fees (order_id, project_id) VALUES (:o, :p) ON CONFLICT (order_id) DO NOTHING", keys);
         jdbc.queryForList("SELECT order_id FROM ticket_order_channel_fees WHERE order_id = :o FOR UPDATE", keys, String.class);
         String ref = "trf_" + Hashing.idempotencyCode(exec.applicationId() + "|" + paymentId);
-        if (exec.round() > 1 && Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM ticket_retro_deltas d WHERE d.component = 'route_fee' AND d.target_type = 'payment' AND d.target_id = :pid
-                                  AND d.application_id <> :app
-                                  AND d.executed_at > (SELECT MIN(x.executed_at) FROM ticket_retro_deltas x WHERE x.application_id = :app))
-                """, keys, Boolean.class))) {
-            return ref; // 后执行的为准（追-2）
+        if (exec.round() > 1 && overtaken(exec.applicationId(), "payment", paymentId)) {
+            return ref;
         }
         Map<String, Object> fees = jdbc.queryForMap("""
                 SELECT f.fee_cent + COALESCE((SELECT SUM(d.delta_cent) FROM ticket_retro_deltas d
@@ -249,7 +293,32 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
         return ref;
     }
 
-    /** 已分摊各份按整单重摊、到期进池份逐份重算，再按家汇总（E1-RF4 二、三、四）。 */
+    /** 本申请首轮之后别的申请又追过这一笔：后执行的为准（追-2）。 */
+    private boolean overtaken(String applicationId, String targetType, String targetId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ticket_retro_deltas d WHERE d.component = 'route_fee' AND d.target_type = :type AND d.target_id = :target
+                                  AND d.application_id <> :app
+                                  AND d.executed_at > (SELECT MIN(x.executed_at) FROM ticket_retro_deltas x WHERE x.application_id = :app))
+                """, new MapSqlParameterSource().addValue("app", applicationId).addValue("type", targetType).addValue("target", targetId), Boolean.class));
+    }
+
+    /**
+     * 1113-R2：门票以外的一笔收款只写它自己那行差额（目标 − 本申请此前写的、还没被退款冲掉的），记下此刻净额供以后退款按比例冲回。
+     * 补分轮只补娱乐平台公司自己收的，别家的首轮已取全额。
+     */
+    private String applyReceipt(RetroExecution exec, RetroDocument doc) {
+        String id = doc.documentId();
+        String ref = "trf_" + Hashing.idempotencyCode(exec.applicationId() + "|" + id);
+        if (exec.round() > 1 && (doc.collectedByOthers() || overtaken(exec.applicationId(), RECEIPT, id))) {
+            return ref;
+        }
+        long net = doc.currentAmountCent() + doc.originalFeeCent();
+        List<ReceiptDelta> own = receiptDeltas(List.of(id), exec.applicationId(), true).get(id);
+        deltas.insert(exec, COMPONENT, RECEIPT, id, id, doc, -exec.targets().getOrDefault(id, doc.impactCent()) - remaining(own, net), net);
+        return ref;
+    }
+
+    /** 已分摊各份按整单重摊、到期进池份逐份重算，再按家汇总（E1-RF4 二、三、四）；门票以外的差额归各收款方自己（1113-R2）。 */
     @Override
     public void afterApply(RetroExecution exec, List<RetroDocument> docs) {
         Map<String, RetroDocument> byId = new HashMap<>();
@@ -288,8 +357,37 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
             }
             expiredShares(exec, pools, firstDoc);
         }
-        engine.collect(exec, settlement::figures, engine.touchedMonths(exec.applicationId(), exec.round(), exec.executedAt().plusNanos(1_000L)),
-                pendingByBar(exec, docs));
+        engine.collect(ticketsOnly(exec, docs), settlement::figures,
+                engine.touchedMonths(exec.applicationId(), exec.round(), exec.executedAt().plusNanos(1_000L)), pendingByBar(exec, docs));
+        receiptParties(exec);
+    }
+
+    /** 「客人还没入场、先挂着的」是票款目标减去已落到各家的，门票以外的目标与此前已写的都不算进去。 */
+    private RetroExecution ticketsOnly(RetroExecution exec, List<RetroDocument> docs) {
+        Map<String, Long> targets = new LinkedHashMap<>(exec.targets());
+        docs.stream().filter(d -> RECEIPT_TYPE.equals(d.documentType())).forEach(d -> targets.remove(d.documentId()));
+        long prior = repository.parties(exec.applicationId(), "executed").stream().filter(p -> RECEIPT_MONEY.equals(p.moneyKind()))
+                .mapToLong(p -> p.payCent() - p.collectCent()).sum();
+        return new RetroExecution(exec.applicationId(), exec.scope(), exec.feeLabel(), exec.executedAt(), exec.preview(), exec.executionDay(),
+                exec.executionMonth(), exec.round(), exec.counterparty(), targets, exec.priorTargetCent() - prior, exec.parties());
+    }
+
+    private void receiptParties(RetroExecution exec) {
+        Map<String, Long> written = new LinkedHashMap<>();
+        jdbc.query("SELECT target_id, delta_cent FROM ticket_retro_deltas WHERE application_id = :app AND round_no = :round AND component = 'route_fee'"
+                + " AND target_type = 'receipt'", new MapSqlParameterSource().addValue("app", exec.applicationId()).addValue("round", exec.round()), rs -> {
+            written.put(rs.getString(1), rs.getLong(2));
+        });
+        if (written.isEmpty()) {
+            return;
+        }
+        RetroScope scope = exec.scope();
+        for (FeeReceipt r : receipts(find(scope.version().configId()).channel(), scope.projectIds(), scope.from(), scope.to())) {
+            if (written.containsKey(r.id())) {
+                boolean bar = r.merchantId() != null;
+                exec.parties().add("self", bar ? "merchant" : "entity", bar ? r.merchantId() : r.entityId(), RECEIPT_MONEY, -written.get(r.id()));
+            }
+        }
     }
 
     /**
@@ -298,7 +396,7 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
      */
     private Map<String, Long> pendingByBar(RetroExecution exec, List<RetroDocument> docs) {
         Map<String, Long> out = new TreeMap<>();
-        docs.stream().filter(d -> d.merchantId() != null)
+        docs.stream().filter(d -> d.merchantId() != null && DOCUMENT_TYPE.equals(d.documentType()))
                 .forEach(d -> out.merge(d.merchantId(), exec.targets().getOrDefault(d.documentId(), 0L), Long::sum));
         MapSqlParameterSource app = new MapSqlParameterSource("app", exec.applicationId());
         jdbc.query("""
@@ -387,15 +485,94 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
                         MoneyRounding.prorate(impact, b, base0), null));
             }
         });
+        reversedReceipts(applicationId, out);
+        return out;
+    }
+
+    /** 1113-R5：门票以外的收款自最近一轮执行以后又退掉（或反结作废）的部分，按比例冲回的差额。 */
+    private void reversedReceipts(String applicationId, Map<String, RetroReversed> out) {
+        Map<String, ItemRow> items = receiptItems(applicationId);
+        if (items.isEmpty()) {
+            return;
+        }
+        RetroHead head = repository.find(applicationId);
+        Map<String, Long> nets = new HashMap<>();
+        receipts(find(head.configId()).channel(), Set.copyOf(head.projectIds()), head.retroFrom(), head.retroTo())
+                .forEach(r -> nets.put(r.id(), r.netCent()));
+        receiptDeltas(items.keySet(), applicationId, true).forEach((id, rows) -> {
+            ItemRow item = items.get(id);
+            long reversed = remaining(rows, nets.getOrDefault(id, 0L)) - remaining(rows, item.originalAmountCent() + item.originalFeeCent());
+            if (reversed != 0L) {
+                out.put(id, new RetroReversed(reversed, 0L, null));
+            }
+        });
+    }
+
+    /** 1113-R2 去向：酒吧的看费用台账实际挂在哪个月，公司的记执行当月手续费成本。 */
+    @Override
+    public Map<String, String> destinations(String applicationId) {
+        Map<String, ItemRow> items = receiptItems(applicationId);
+        if (items.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, YearMonth> booked = barFees.retroMonths(applicationId);
+        String company = "计入 " + RetroText.month(YearMonth.from(businessDays.businessDate(businessDays.soleProject(), null,
+                repository.find(applicationId).executedAt()))) + "手续费成本";
+        Map<String, String> out = new LinkedHashMap<>();
+        items.forEach((id, item) -> out.put(id, item.merchantId() == null ? company
+                : booked.containsKey(item.merchantId()) ? "计入 " + RetroText.month(booked.get(item.merchantId())) + "费用台账"
+                : "等费用台账自动挂接，计入执行当月；执行当月已关账的计入后面第一个没关账的月份"));
         return out;
     }
 
     @Override
     public String settledNote(String applicationId, LocalDate executedOn) {
-        return "（差额列入 " + RetroText.month(YearMonth.from(executedOn)) + "分账单，按付账日收付）";
+        String tickets = "差额列入 " + RetroText.month(YearMonth.from(executedOn)) + "分账单，按付账日收付";
+        String receipts = "门票以外收款的手续费差额计入各收款方自己的费用，不产生收付";
+        List<String> types = jdbc.queryForList("SELECT DISTINCT document_type FROM settlement_config_retro_items WHERE application_id = :app"
+                + " AND phase = 'executed' AND impact_cent <> 0", new MapSqlParameterSource("app", applicationId), String.class);
+        return "（" + (!types.contains(RECEIPT_TYPE) ? tickets : types.size() == 1 ? receipts : tickets + "；" + receipts) + "）";
     }
 
     // ================= 内部 =================
+
+    /** 门票以外、该通路的第三方支付收款：酒吧收的与公司收的，同费用台账、公司渠道费的取数。时间窗两头放宽，起止由范围判。 */
+    private List<FeeReceipt> receipts(String channel, Set<String> projects, LocalDate from, LocalDate to) {
+        Instant lo = from.minusDays(1).atStartOfDay(LocalZone.ID).toInstant();
+        Instant hi = to.plusDays(2).atStartOfDay(LocalZone.ID).toInstant();
+        List<FeeReceipt> out = new ArrayList<>(barFees.receipts(channel, projects, lo, hi));
+        out.addAll(incomes.receipts(channel, projects, lo, hi));
+        return out;
+    }
+
+    private record ReceiptDelta(long deltaCent, long baseCent) {
+    }
+
+    /** 这些收款已写的追溯差额（收款编号 → 逐行）：own 为真只取本申请的，否则只取别的申请的。 */
+    private Map<String, List<ReceiptDelta>> receiptDeltas(java.util.Collection<String> receiptIds, String applicationId, boolean own) {
+        Map<String, List<ReceiptDelta>> out = new HashMap<>();
+        if (!receiptIds.isEmpty()) {
+            jdbc.query("SELECT target_id, delta_cent, base_cent FROM ticket_retro_deltas WHERE component = 'route_fee'"
+                    + " AND target_type = 'receipt' AND target_id IN (:ids) AND (application_id IS NOT DISTINCT FROM :app) = :own",
+                    new MapSqlParameterSource("ids", receiptIds).addValue("app", applicationId, java.sql.Types.VARCHAR).addValue("own", own), rs -> {
+                        out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(new ReceiptDelta(rs.getLong(2), rs.getLong(3)));
+                    });
+        }
+        return out;
+    }
+
+    /** 收款只剩净额 net 时，这几行差额还剩多少。 */
+    private static long remaining(List<ReceiptDelta> rows, long net) {
+        return rows == null ? 0L : rows.stream().mapToLong(d -> d.deltaCent() + ArApRouteFeeSources.retroReversed(d.deltaCent(), d.baseCent(), net)).sum();
+    }
+
+    /** 本申请执行过、有影响的门票以外收款。 */
+    private Map<String, ItemRow> receiptItems(String applicationId) {
+        Map<String, ItemRow> out = new LinkedHashMap<>();
+        repository.items(applicationId, "executed").stream().filter(i -> RECEIPT_TYPE.equals(i.documentType()) && i.impactCent() != 0L)
+                .forEach(i -> out.put(i.documentId(), i));
+        return out;
+    }
 
     /** 一份分摊记账：本份按整单费 fee、实付 paid 分得的数（累计额差分，与 {@link RouteFeeShares#shareOf} 同式）。 */
     private record Part(String targetType, String targetId, String orderId, long part, long partTo) {
@@ -417,7 +594,7 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
 
     private static Set<String> changed(List<RetroDocument> docs) {
         Set<String> out = new TreeSet<>();
-        docs.stream().filter(d -> d.impactCent() != 0L).forEach(d -> out.add(d.documentId()));
+        docs.stream().filter(d -> d.impactCent() != 0L && DOCUMENT_TYPE.equals(d.documentType())).forEach(d -> out.add(d.documentId()));
         return out;
     }
 
@@ -444,6 +621,11 @@ public class RouteFeeRetroRecalculator implements SettlementConfigRetroRecalcula
     /** 通路费率写成两位小数的百分比：60→「0.60%」、38→「0.38%」（E1-RF3 原费率与版本摘要）。 */
     private static String rate(int bps) {
         return java.math.BigDecimal.valueOf(bps, 2).toPlainString() + "%";
+    }
+
+    /** 「0.60%（第 1 版）」；追溯过的写它现在按的那版。 */
+    private static String originalLabel(ConfigRow cfg, boolean retried) {
+        return cfg == null ? "原来没配费率" : rate(cfg.feeBps()) + "（" + versionText(cfg.versionNo()) + (retried ? "，追溯过" : "") + "）";
     }
 
     private static String versionText(Integer versionNo) {

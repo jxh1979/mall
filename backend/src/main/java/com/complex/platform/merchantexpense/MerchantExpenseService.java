@@ -39,7 +39,7 @@ public class MerchantExpenseService {
     private static final Set<String> EXPENSE_TYPES = Set.of(
             "rent_allocation", "energy", "property_fee", "labor", "amortization", "other");
     private static final Set<String> SOURCES = Set.of(
-            "auto_energy", "auto_property", "auto_rent", "auto_payroll", "auto_route_fee", "manual");
+            "auto_energy", "auto_property", "auto_rent", "auto_payroll", "auto_route_fee", "auto_parking", "manual");
     /** 785-R1（BSM「派驻人员的成本与报酬」逐一点名）：专用服装、专属培训、专用物料、其他。 */
     private static final Set<String> DISPATCH_COST_KINDS = Set.of("uniform", "training", "supplies", "other");
     private static final Pattern PERIOD_PATTERN = Pattern.compile("^\\d{4}-(0[1-9]|1[0-2])$");
@@ -259,7 +259,7 @@ public class MerchantExpenseService {
         }
         if ("auto_route_fee".equals(original.source())) {
             throw ApiException.conflict("EXPENSE_REVERSAL_NOT_ALLOWED",
-                    "这笔手续费由系统按收款和费率自动记，不能冲销；费率录错的，请另记一笔差额并写明原因");
+                    "这笔手续费由系统按收款和费率自动记，不能冲销；费率录错的，请对该费率版本提交追溯申请，批准执行后系统自动补记差额");
         }
 
         String reversalId = "mex_r_" + original.id();
@@ -280,7 +280,7 @@ public class MerchantExpenseService {
      * 响应附金额漂移报告（上游改账后台账净额与上游不一致的清单；处置 SOP=红字冲销旧行+手工录入修正额）。
      * 上游出账本身是手动触发（能耗结算/物业费出账），故此处用手动触发端点而非 @Scheduled 空跑。
      * 第十八批 AC 段第 210 条 210-R1（BSM:1801「连接工资单月结，拿到这期的人工成本」）：另挂工资单月结人工成本与派驻、营销人员提成拨付
-     * （来源 auto_payroll，见 {@link MerchantExpenseRepository#attachPayrollLabor}）。
+     * （来源 auto_payroll，见 {@link MerchantExpenseRepository#attachPayrollLabor}）。第 1112 条：另挂停车抵免券月结成本（来源 auto_parking）。
      */
     @Transactional
     public MerchantExpenseSyncResultRecord syncAuto(MerchantExpenseSyncRequest request) {
@@ -307,10 +307,11 @@ public class MerchantExpenseService {
                     int propertyInserted = repository.attachPropertyFees(period, operator, now);
                     int contractPropertyInserted = repository.attachContractPropertyFees(period, operator, now);
                     int rentInserted = repository.attachContractRent(period, operator, now);
+                    int parkingInserted = repository.attachParkingCredit(period, operator, now);
                     int payrollInserted = repository.attachPayrollLabor(period, operator, now);
                     int routeFeeInserted = routeFees == null ? 0 : routeFees.attach(period, operator, now);
                     return new MerchantExpenseSyncResultRecord(period, energyInserted, propertyInserted,
-                            contractPropertyInserted, rentInserted, payrollInserted, routeFeeInserted, repository.listAutoDrift(period),
+                            contractPropertyInserted, rentInserted, payrollInserted, routeFeeInserted, parkingInserted, repository.listAutoDrift(period),
                             repository.listLockedMerchants(period));
                 },
                 MerchantExpenseService::businessId,

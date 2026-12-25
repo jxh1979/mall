@@ -47,6 +47,9 @@ public interface MerchantExpenseRepository {
     /** 租金自动挂接：ar_ap_items receivable 且 source_type ∈ (contract_rent, turnover_rent)，按 accounting_period 归期。 */
     int attachContractRent(String period, String operatorUserId, Instant now);
 
+    /** 第 1112 条：停车抵免券成本自动挂接：ar_ap_items(source_type='parking_credit_cost', 应收) 按期汇入 other；返回新计入行数。 */
+    int attachParkingCredit(String period, String operatorUserId, Instant now);
+
     /**
      * 人工成本自动挂接（210-R1）：该月已定格、发放主体就是酒吧经营主体的本店员工工资单（税前应发去掉小费与服务费），
      * 与派驻、营销人员提成拨付应付（作废冲回应收取负）按期汇入 labor；返回新计入行数。

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -326,6 +326,32 @@ class EntityTaxJdbcIntegrationTests {
         rate("etd-sr-" + s, entity, "staff_remuneration", "vat", true, 600, "2026-03-01").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.income_type").value("staff_remuneration"))
                 .andExpect(jsonPath("$.data.status").value("pending_review"));
+    }
+
+    /** 第 1110 条（ENUM:201「每个主体 × 每类收入 × 每种税」）：经销货款单独一类，没配税率时申报被拦、写明缺哪一项，配好 13% 后按到账 10000 元计税。 */
+    @Test
+    void dealerGoodsNeedTheirOwnRateBeforeDeclaring() throws Exception {
+        jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive' WHERE income_type = 'dealer_goods'");
+        rate("etd-dg-" + s, entity, "dealer_goods", "vat", true, 1300, "2026-03-01").andExpect(status().isOk());
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, DATE '2031-05-01', DATE '2031-05-31',"
+                + " 'confirmed')", "sb_etd_dg_" + s, "etd_prjdg_" + s);
+        jdbc.update("INSERT INTO dealers(id, project_id, dealer_name, status) VALUES (?, ?, '经销商', 'approved')", "dl_etd_" + s, project);
+        jdbc.update("INSERT INTO warehouses(id, project_id, warehouse_type, name, status) VALUES (?, ?, 'main', '中心仓', 'active')", "wh_etd_" + s, project);
+        jdbc.update("INSERT INTO dealer_contracts(id, dealer_id, contract_no, sales_entity_id, central_warehouse_id, valid_from, valid_to)"
+                + " VALUES (?, ?, ?, ?, ?, DATE '2031-01-01', DATE '2031-12-31')", "dc_etd_" + s, "dl_etd_" + s, "dc_etd_" + s, entity, "wh_etd_" + s);
+        jdbc.update("INSERT INTO dealer_orders(id, order_no, dealer_id, dealer_contract_id, sales_entity_id, central_warehouse_id, status, total_amount_cent)"
+                + " VALUES (?, ?, ?, ?, ?, ?, 'completed', 1000000)", "do_etd_" + s, "do_etd_" + s, "dl_etd_" + s, "dc_etd_" + s, entity, "wh_etd_" + s);
+        jdbc.update("INSERT INTO dealer_order_payments(id, order_id, method, amount_cent, received_at, status)"
+                + " VALUES (?, ?, 'bank_transfer', 1000000, TIMESTAMPTZ '2031-05-10 14:00:00+08', 'verified')", "dop_etd_" + s, "do_etd_" + s);
+
+        assertThat(declareFor(entity, "etd-dg1-" + s, "vat", "2031-05", "2031-05", 0).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("ENTITY_TAX_RATE_NOT_CONFIGURED")).andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("2031-05 经销货款 增值税");
+        taxRate(entity, "dealer_goods", "vat", 1300);
+        declareFor(entity, "etd-dg2-" + s, "vat", "2031-05", "2031-05", 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.calculation_basis[0].income_type").value("dealer_goods"))
+                .andExpect(jsonPath("$.data.calculation_basis[0].income_cent").value(1_000_000))
+                .andExpect(jsonPath("$.data.system_calculated_amount_cent").value(115_044));
     }
 
     /**
@@ -670,6 +696,8 @@ class EntityTaxJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.calculation_basis[0].tax_amount_cent").value(10_000_000))
                 .andExpect(jsonPath("$.data.calculation_basis[0].profit.revenue_cent").value(40_000_000))
                 .andExpect(jsonPath("$.data.calculation_basis[0].profit.profit_cent").value(40_000_000))
+                // 1114-R3：还没指定归属的收入只在利润查询里提示，不进申报依据。
+                .andExpect(jsonPath("$.data.calculation_basis[0].profit.unattributed_revenues").doesNotExist())
                 .andExpect(jsonPath("$.data.aligned_amount_cent").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         String review = JsonPath.read(body, "$.data.review_id");

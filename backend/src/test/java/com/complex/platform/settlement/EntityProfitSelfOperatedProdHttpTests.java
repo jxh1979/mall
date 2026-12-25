@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -675,6 +675,41 @@ class EntityProfitSelfOperatedProdHttpTests {
     }
 
     /**
+     * 第 1111 条（BSM:1761「跨月退款和调整在当期生成冲正」）：上月收租金 15000 元、车位月租 600 元，本月收租金 10000 元，本月退成上月租金 1000 元、
+     * 车位月租 100 元。本月租金收入 9000 元、停车 −100 元，上月不变；只申请没退成的 500 元不减；渠道费照旧只按原费率冲回。
+     */
+    @Test
+    void refundedRentAndMonthlyParkingCutTheMonthTheyAreRefunded() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String city = cityCompany(f);
+        attribute(f, city, "venue_rent");
+        String lease = f.merchant("lease", "bar");
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        YearMonth m1 = m0.plusMonths(1);
+        routeFeeSince(f, "pos", 50, at(m0.minusMonths(1).atDay(1), 12));
+        String rent = collectedRent(f, lease, m0, 1_500_000L, "pos", at(m0.atDay(10), 15));
+        String parking = collected(f, "contract_parking_monthly", lease, m0, 60_000L, "pos", at(m0.atDay(10), 15));
+        collectedRent(f, lease, m1, 1_000_000L, "bank_transfer", at(m1.atDay(3), 15));
+        refunded(f, "ar_ap_payment", rent, 100_000L, at(m1.atDay(5), 15));
+        refunded(f, "ar_ap_payment", parking, 10_000L, at(m1.atDay(5), 15));
+        jdbc.update("UPDATE finance_refunds SET status = 'processing', succeeded_at = NULL WHERE id = ?",
+                refunded(f, "ar_ap_payment", rent, 50_000L, at(m1.atDay(5), 15)));
+        settlement.settleMonth(f.project, m0);
+        confirmed(f, m1);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode before = profit(viewer, city, m0);
+        JsonNode after = profit(viewer, city, m1);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(amount(before.path("revenue_items"), "income_type", "rent")).as("上月租金不变").isEqualTo(1_500_000L);
+            soft.assertThat(amount(before.path("revenue_items"), "income_type", "parking")).as("上月车位月租不变").isEqualTo(60_000L);
+            soft.assertThat(amount(after.path("revenue_items"), "income_type", "rent")).as("本月收 10000 退 1000").isEqualTo(900_000L);
+            soft.assertThat(amount(after.path("revenue_items"), "income_type", "parking")).as("本月退车位月租 100").isEqualTo(-10_000L);
+            soft.assertThat(amount(after, "channel_fee")).as("退款的手续费早已按原费率冲回").isEqualTo(-550L);
+        });
+    }
+
+    /**
      * 511-R1：租赁酒吧上月聚合支付收 500 元（费率 0.60%）、付合同租金刷卡 10000 元。财务自动挂接后，酒吧经营主体其他费用 3 元、利润同额减少；
      * 付出去的租金不给酒吧记手续费。
      */
@@ -708,6 +743,7 @@ class EntityProfitSelfOperatedProdHttpTests {
      * 第十八批 FY 段 511-R3：城市项目公司上月自己收的每一笔第三方支付都有手续费：物业费微信 3000 元 1140、能耗费聚合支付 1000 元 600、车位月租刷卡 600 元 300、
      * 押金刷卡 3000 元 1500、App 停车微信 20 元 8、停车系统自收 30 元没写通路按聚合支付 18，合计 3566 分；停车系统回报的平台已收那笔与现金不记。
      * 单一酒吧门票综合服务费应收聚合支付 800 元 480 分归服务费归属主体。
+     * 第 1109 条（BSM:1446「停车费收入归城市项目公司」）：停车收入＝车位月租 600＋App 20＋停车系统自收 30、50，合计 700 元；它回报的平台已收 20 元不重复计。
      */
     @Test
     void companyBearsTheFeeOfEveryCollectionItReceives() throws Exception {
@@ -733,7 +769,9 @@ class EntityProfitSelfOperatedProdHttpTests {
         settlement.settleMonth(f.project, m0);
         RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
                 "finance.entity_tax.view");
-        assertThat(amount(profit(viewer, city, m0), "channel_fee")).isEqualTo(3_566L);
+        JsonNode month = profit(viewer, city, m0);
+        assertThat(amount(month, "channel_fee")).isEqualTo(3_566L);
+        assertThat(amount(month.path("revenue_items"), "income_type", "parking")).as("停车系统自收的 30、50 元也是停车收入").isEqualTo(70_000L);
         assertThat(amount(profit(viewer, feeCo, m0), "channel_fee")).as("服务费归服务费归属主体").isEqualTo(480L);
     }
 
@@ -797,6 +835,8 @@ class EntityProfitSelfOperatedProdHttpTests {
 
     /**
      * 511-R3 经销线上支付由订单销售主体收：上月 5000 元按聚合支付 0.60% 记 3000 分，对公转账不记，应收台账里同一笔不重复；本月退 1000 元按原到账时刻费率冲回 600 分。
+     * 第 1110 条（BSM:1246「经销货款……计入销售主体自身收入」）：两笔到账都是经销货款，上月 10000 元、利润 9970 元，本月 −1000 元、利润 −994 元。待核验的 800 元不算；
+     * 取消后迟到的 300 元同月退成，净额 0；其中多付的 200 元转去抵另一张订单，不再算一次。销售公司名下有酒吧时照样计。
      */
     @Test
     void dealerOnlinePaymentFeeFollowsTheSellingCompany() throws Exception {
@@ -825,12 +865,36 @@ class EntityProfitSelfOperatedProdHttpTests {
         String refund = refunded(f, "dealer_order_refund", "dor_eps_" + f.s, 100_000L, at(m0.plusMonths(1).atDay(5), 15));
         jdbc.update("INSERT INTO dealer_order_refunds(id, order_id, payment_id, amount_cent, status, finance_refund_id) VALUES (?, ?, ?, 100000, 'refunded', ?)",
                 "dor_eps_" + f.s, order, online, refund);
+        String dealerPayment = "INSERT INTO dealer_order_payments(id, order_id, method, amount_cent, received_at, status) VALUES (?, ?, 'platform_online', ?, ?, ?)";
+        jdbc.update(dealerPayment, online + "_c", order, 80_000L, Timestamp.from(at(m0.atDay(11), 15)), "pending_verification");
+        jdbc.update(dealerPayment, online + "_d", order, 30_000L, Timestamp.from(at(m0.atDay(12), 15)), "verified");
+        jdbc.update("INSERT INTO dealer_order_refunds(id, order_id, payment_id, amount_cent, status, finance_refund_id) VALUES (?, ?, ?, 30000, 'refunded', ?)",
+                "dor_eps_d_" + f.s, order, online + "_d", refunded(f, "dealer_order_refund", "dor_eps_d_" + f.s, 30_000L, at(m0.atDay(13), 15)));
+        jdbc.update("INSERT INTO dealer_orders(id, order_no, dealer_id, dealer_contract_id, sales_entity_id, central_warehouse_id, status, total_amount_cent,"
+                + " paid_amount_cent) VALUES (?, ?, ?, ?, ?, ?, 'completed', 20000, 20000)", order + "_2", order + "_2", dealer, contract, seller, warehouse);
+        jdbc.update("INSERT INTO dealer_order_overpayments(id, order_id, dealer_id, sales_entity_id, payment_id, amount_cent, status)"
+                + " VALUES (?, ?, ?, ?, ?, 20000, 'offset_applied')", "dov_eps_" + f.s, order, dealer, seller, online + "_b");
+        jdbc.update("INSERT INTO dealer_order_overpayment_allocations(id, overpayment_id, usage, amount_cent, target_order_id, confirmation_attachment_ids,"
+                + " confirmed_by, confirmed_at, note) VALUES (?, ?, 'offset_order', 20000, ?, '[\"att_eps\"]', 'usr_eps', ?, '抵另一张订单')", "dova_eps_" + f.s,
+                "dov_eps_" + f.s, order + "_2", Timestamp.from(at(m0.atDay(14), 15)));
         settlement.settleMonth(f.project, m0);
         confirmed(f, m0.plusMonths(1));
         RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
                 "finance.entity_tax.view");
-        assertThat(amount(profit(viewer, seller, m0), "channel_fee")).isEqualTo(3_000L);
-        assertThat(amount(profit(viewer, seller, m0.plusMonths(1)), "channel_fee")).as("退款月按原费率冲回").isEqualTo(-600L);
+        JsonNode paid = profit(viewer, seller, m0);
+        JsonNode returned = profit(viewer, seller, m0.plusMonths(1));
+        assertThat(amount(paid, "channel_fee")).isEqualTo(3_000L);
+        assertThat(amount(returned, "channel_fee")).as("退款月按原费率冲回").isEqualTo(-600L);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(amount(paid.path("revenue_items"), "income_type", "dealer_goods")).as("线上、对公各 5000 元").isEqualTo(1_000_000L);
+            soft.assertThat(paid.path("profit_cent").asLong()).isEqualTo(997_000L);
+            soft.assertThat(amount(returned.path("revenue_items"), "income_type", "dealer_goods")).as("减在退成那个月").isEqualTo(-100_000L);
+            soft.assertThat(returned.path("profit_cent").asLong()).isEqualTo(-99_400L);
+        });
+        jdbc.update("UPDATE merchants SET business_entity_id = ?, cooperation_form = 'lease' WHERE id = ?", seller, f.merchant("lease", "bar"));
+        JsonNode barOwner = profit(viewer, seller, m0);
+        assertThat(barOwner.path("basis").asText()).isEqualTo("dividend");
+        assertThat(amount(barOwner.path("revenue_items"), "income_type", "dealer_goods")).as("名下有酒吧的公司照样计").isEqualTo(1_000_000L);
     }
 
     /** 511-R3 名下有酒吧的公司自己收别家租金：渠道费照记 50 元，不含那家酒吧账单的手续费（那笔在它的费用台账）。 */

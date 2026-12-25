@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -252,7 +252,8 @@ class SalesChannelFeeRetro395Tests {
     @Test
     void secondRetroStartsFromTheRetroedFee() throws Exception {
         String o = twoTickets(at(d.minusDays(5), 14));
-        executed(v2, d.minusDays(10), 0L, 160L);
+        // 单里只有游乐自己收的款，不用登记对方结清（2026-12-02 RF-Q3「游乐公司等自收那部分不等登记」；第 1113 条）。
+        f.execute(master(), submitted(master(), v2, d.minusDays(10))).andExpect(status().isOk());
         jdbc.update("UPDATE channel_fee_configs SET status = 'inactive' WHERE id = ?", v2);
         String v3 = sf.sales(f.project, "meituan", 500, null, 3, "active", d.plusDays(1));
 

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -19,6 +19,8 @@ import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import com.complex.platform.settlement.JdbcSettlementInvoiceRepository;
+import com.complex.platform.settlement.RevenueStreamAttributionRepository;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
@@ -80,12 +82,14 @@ public class EntityTaxService {
     static final String RATE = "entity_tax_rate";
     /** 233-R2 ENUM:201「每类收入」（同前端 KEY_VALUE_LABELS.income_type，开票清单页同码同名）：V223 种子各类＋goods 供货货款、parking 停车费、retail 零售
      * （BSM:1722、1723 分行列出；组合通票业态份额餐饮、零售分列）；all 只用于企业所得税。
-     * 第十八批 BU 段 374-R4：加 staff_remuneration 人员报酬拨付（派驻提成与酒吧报酬拨付开票行的税率；ENUM:201、BSM:1760），不进主体收入汇总。 */
+     * 第十八批 BU 段 374-R4：加 staff_remuneration 人员报酬拨付（派驻提成与酒吧报酬拨付开票行的税率；ENUM:201、BSM:1760），不进主体收入汇总。
+     * 第 1110、1118 条：加 dealer_goods 经销货款（BSM:1246）、card_waiver 放弃的储值卡余额（BSM:863）。 */
     public static final Map<String, String> INCOME_LABELS = Map.ofEntries(Map.entry("ticket", "平台通票 / 门票综合服务费"),
             Map.entry("spv_service", "通票可分配池分账"), Map.entry("nonstd_service", "非散台服务费"),
             Map.entry("catering", "订台低消 / 二次消费 / 额外酒水"), Map.entry("retail", "零售"), Map.entry("game", "游乐收入"),
             Map.entry("show", "演出票"), Map.entry("rent", "商业租赁 / 市集摊位"), Map.entry("parking", "停车费"),
             Map.entry("points_issuance", "积分发行费"), Map.entry("goods", "供货货款"),
+            Map.entry("dealer_goods", "经销货款"), Map.entry("card_waiver", "放弃的储值卡余额"),
             Map.entry("staff_remuneration", "人员报酬拨付"), Map.entry("all", "全部收入"));
     /** 第十八批 DN 段第 695 条 695-R1（PGM:302「其计算精度、舍入方式……一律按照……专业财税、开票系统要求执行」）：税率版本的舍入方式闭集（V859 CHECK 同集）。 */
     public static final Map<String, String> ROUNDING_LABELS = Map.of("HALF_UP", "四舍五入", "DOWN", "直接舍去", "UP", "见分进一");
@@ -131,10 +135,11 @@ public class EntityTaxService {
     private final JdbcSettlementInvoiceRepository rates;
     private final EntityIncomeService incomes;
     private final EntityProfitService profits;
+    private final RevenueStreamAttributionRepository attributions;
 
     public EntityTaxService(JdbcTemplate jdbc, AccessRepository access, AuthorizationService auth, SupervisorReviewService reviews,
             AuditedOperationExecutor operations, EvidenceAttachmentValidator attachments, ObjectMapper json, JdbcSettlementInvoiceRepository rates,
-            EntityIncomeService incomes, EntityProfitService profits) {
+            EntityIncomeService incomes, EntityProfitService profits, RevenueStreamAttributionRepository attributions) {
         this.jdbc = jdbc;
         this.access = access;
         this.auth = auth;
@@ -145,6 +150,7 @@ public class EntityTaxService {
         this.rates = rates;
         this.incomes = incomes;
         this.profits = profits;
+        this.attributions = attributions;
     }
 
     /** 列表：按经营主体、所属月（所属期覆盖该月）、税种、状态筛选，分页。平台口径（商户账号拒）。 */
@@ -299,8 +305,15 @@ public class EntityTaxService {
                 }, saved -> ((EntityTaxDeclaration.Adjustment) saved).id(), Map.of());
     }
 
+    /**
+     * 利润查询的响应：利润原样平铺，另列在用综合体里还没指定归哪家公司、因而没算进任何公司的收入（1114-R3；规矩 112）。
+     * 不放进 Profit：那份会随企业所得税申报的计算依据落库。
+     */
+    public record ProfitView(@JsonUnwrapped EntityProfitService.Profit profit, List<RevenueStreamAttributionRepository.Unattributed> unattributedRevenues) {
+    }
+
     /** 233-R6 主体所属期收入、成本与利润（三个参数必填）。平台口径（商户账号拒）；收入或分账未定 409。 */
-    public EntityProfitService.Profit profit(String entityId, String startMonth, String endMonth) {
+    public ProfitView profit(String entityId, String startMonth, String endMonth) {
         return operations.readSingle(AuditedOperation.of("entity_tax.profit_viewed", "entity_tax.profit_view_failed", VIEW, TYPE), () -> {
             auth.requirePermission(VIEW);
             auth.requirePlatformScope();
@@ -308,7 +321,8 @@ public class EntityTaxService {
             String start = requireMonth(startMonth, "start_month");
             String end = requireMonth(endMonth, "end_month");
             if (end.compareTo(start) < 0) throw invalid("截止月份不能早于起始月份");
-            return profits.profit(entity, YearMonth.parse(start), YearMonth.parse(end));
+            var profit = profits.profit(entity, YearMonth.parse(start), YearMonth.parse(end));
+            return new ProfitView(profit, "platform".equals(profit.basis()) ? attributions.listUnattributed() : List.of());
         }, result -> entityId);
     }
 

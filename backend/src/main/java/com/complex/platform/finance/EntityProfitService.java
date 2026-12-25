@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -103,9 +103,10 @@ public class EntityProfitService {
         }
         Map<String, Long> cost = new LinkedHashMap<>();
         Map<String, String> notes = new LinkedHashMap<>();
+        Map<String, Set<String>> retroMonths = new LinkedHashMap<>(); // 追溯成本项 → 所属原月（年-月）
         List<Map<String, Object>> bars = incomes.bars(entityId);
         if (bars.isEmpty()) {
-            platformCost(entityId, start, end, months, cost, notes);
+            platformCost(entityId, start, end, months, cost, notes, retroMonths);
         } else {
             for (Map<String, Object> bar : bars) barCost((String) bar.get("id"), start.atDay(1), end.atEndOfMonth(), months, cost);
             // 第 889 条：原公司仍经营原单那家酒吧的，新公司扣回、补发的提成已进那家的人工（mex_afp_、mex_arr_）；店已不在本公司名下的在这里补上。
@@ -129,7 +130,15 @@ public class EntityProfitService {
         // 第十八批 FY 段 511-R3：本公司全部第三方支付收款的通路费（BSM:749）。
         for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
             cost.merge("channel_fee", incomes.routeFeeCent(entityId, m), Math::addExact);
+            // 1113-R4：门票以外收款的手续费追溯差额记执行当月，与票款的追溯行并成一项。
+            EntityIncomeService.RouteFeeRetro retro = incomes.routeFeeRetro(entityId, m);
+            cost.merge("channel_fee_retro", retro.cent(), Math::addExact);
+            if (!retro.months().isEmpty()) {
+                retroMonths.computeIfAbsent("channel_fee_retro", k -> new TreeSet<>()).addAll(retro.months());
+            }
         }
+        retroMonths.forEach((type, originals) -> notes.put(type, "所属 " + String.join("、", originals.stream()
+                .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m))).toList())));
         List<RevenueItem> revenueItems = revenue.entrySet().stream().filter(e -> e.getValue() != 0)
                 .map(e -> new RevenueItem(e.getKey(), e.getValue(), note(revenueNotes.get(e.getKey()), revenueStores.get(e.getKey())))).toList();
         List<CostItem> costItems = cost.entrySet().stream().filter(e -> e.getValue() != 0)
@@ -140,7 +149,8 @@ public class EntityProfitService {
     }
 
     /** 平台主体按第十八批裁决 60 原文：作为付款方的内部结算应付＋作为发放主体的工资单税前应发。 */
-    private void platformCost(String entityId, YearMonth start, YearMonth end, List<String> months, Map<String, Long> cost, Map<String, String> notes) {
+    private void platformCost(String entityId, YearMonth start, YearMonth end, List<String> months, Map<String, Long> cost, Map<String, String> notes,
+                              Map<String, Set<String>> retroMonths) {
         LocalDate first = start.atDay(1);
         LocalDate lastBill = end.atDay(1);
         LocalDate last = end.atEndOfMonth();
@@ -177,8 +187,8 @@ public class EntityProfitService {
                 + " AND i.merchant_id NOT IN (" + EntityIncomeService.SELF_OPERATED_IDS + ")", first, lastBill, entityId, entityId));
         // 第十八批 DH 段第 395 条 E1-R11（追-28、追-61）：已确认分账单上的追溯行另成两项、写所属原月——池分账追溯（付给酒吧的，计通票归属主体）与
         //   渠道费追溯（行的受益主体＝本主体的 cost_channel）。不另加超池贴补成本：贴补本来就藏在业态份额余数与池分账之差里。
-        retroCost("pool_distribution_retro", "pooled", entityId, first, lastBill, cost, notes);
-        retroCost("channel_fee_retro", "cost_channel", entityId, first, lastBill, cost, notes);
+        retroCost("pool_distribution_retro", "pooled", entityId, first, lastBill, cost, retroMonths);
+        retroCost("channel_fee_retro", "cost_channel", entityId, first, lastBill, cost, retroMonths);
         // ③专属直付按内部结算价应直付额（V606 列注释「为负由归属主体承担」）与④渠道费（通路费与销售渠道费，BSM:749、DEC-R3-2026-08-04-08）。
         jdbc.query("SELECT COALESCE(SUM(s.internal_settled_cent + s.recovery_internal_settled_cent), 0) AS exclusive,"
                         + " COALESCE(SUM(s.channel_fee_cent + s.route_fee_cent), 0) AS channel FROM settlement_bill_format_shares s" + BILLS
@@ -381,9 +391,9 @@ public class EntityProfitService {
         }
     }
 
-    /** 已确认分账单上本主体某类追溯行合计，另成一项，note 写所属原月。 */
+    /** 已确认分账单上本主体某类追溯行合计，另成一项，所属原月收进 retroMonths。 */
     private void retroCost(String costType, String kind, String entityId, LocalDate first, LocalDate lastBill, Map<String, Long> cost,
-                           Map<String, String> notes) {
+                           Map<String, Set<String>> retroMonths) {
         // 第十八批 DQ 段第 716 条 716-R2（JDQ2-02）：付给本主体自营店的追溯行不计（收入侧同样不计）。
         String filter = " FROM settlement_bill_retro_lines rl JOIN settlement_bills b ON b.id = rl.bill_id WHERE b.status IN ('confirmed', 'settled')"
                 + " AND b.period_start BETWEEN ? AND ? AND rl.kind = ? AND rl.entity_id = ?"
@@ -393,10 +403,9 @@ public class EntityProfitService {
             return;
         }
         cost.merge(costType, amount, Math::addExact);
-        List<String> months = jdbc.queryForList("SELECT DISTINCT to_char(mo.original_month, 'YYYY-MM') FROM settlement_bill_retro_line_months mo"
-                + " WHERE mo.line_id IN (SELECT rl.id" + filter + ") ORDER BY 1", String.class, first, lastBill, kind, entityId, entityId);
-        notes.put(costType, "所属 " + String.join("、", months.stream()
-                .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m))).toList()));
+        retroMonths.computeIfAbsent(costType, k -> new TreeSet<>()).addAll(jdbc.queryForList("SELECT to_char(mo.original_month, 'YYYY-MM')"
+                + " FROM settlement_bill_retro_line_months mo WHERE mo.line_id IN (SELECT rl.id" + filter + ")", String.class, first, lastBill, kind,
+                entityId, entityId));
     }
 
     private long sum(String sql, Object... args) {

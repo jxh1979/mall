@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -321,7 +321,8 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
 
   // 第十八批 BU 段 374-R4（ENUM:201「每个主体 × 每类收入 × 每种税（增值税/文化事业建设费/附加税）后台各自配」；BSM:1760「税率、税目、发票对象和红冲流程
   // 由系统按有效规则配置」）：派驻提成与酒吧报酬拨付进开票清单后，税率版本的收入类型可选「人员报酬拨付」。
-  it("税率版本的收入类型可选人员报酬拨付", async () => {
+  // 第 1110、1118 条（BSM:1246、863）：经销货款、放弃的储值卡余额也各配各的税率。
+  it("税率版本的收入类型可选人员报酬拨付、经销货款、放弃的储值卡余额", async () => {
     renderPage();
     await waitFor(() => expect(screen.queryByTestId("entity-tax-tab-rates")).not.toBeNull());
     await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
@@ -329,6 +330,7 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     await waitFor(() => expect(screen.queryByTestId("entity-tax-rate-row-stc_2")).not.toBeNull());
     fireEvent.click(screen.getByTestId("entity-tax-rate-open"));
     await waitFor(() => expect(screen.getByTestId("entity-tax-rate-income").textContent).toContain("人员报酬拨付"));
+    expect(screen.getByTestId("entity-tax-rate-income").textContent).toContain("经销货款放弃的储值卡余额");
   });
 
   // 第十八批 AR 段第 233 条 233-R5（BSM:1760「税费金额分三个阶段分别保存、互不覆盖」「申报金额高于系统计算金额的生成补提调整单、低于的生成冲回调整单。
@@ -395,6 +397,33 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     }
     expect(table).not.toMatch(/ticket|pool_distribution|channel_fee|payroll/);
     expect(screen.getByTestId("entity-tax-profit-basis").textContent).toContain("平台主体");
+  });
+
+  // 1114-R3（规矩 112「没配就不能过；上线前必须全部配齐」）：没指定归哪家公司的收入没算进任何公司，在金额上方写明是哪个综合体的哪一类。
+  it("主体收入成本利润写明哪些收入还没指定归哪家公司，都配好了就不提示", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let missing = [{ project_id: "prj_a", project_name: "甲综合体", revenue_stream: "venue_rent" },
+      { project_id: "prj_a", project_name: "甲综合体", revenue_stream: "supply_goods" },
+      { project_id: "prj_b", project_name: "乙综合体", revenue_stream: "supply_goods" }];
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/finance/entity-taxes/profits")
+      ? Promise.resolve(text({ ...PROFIT, unattributed_revenues: missing })) : base(input, init));
+    fireEvent.click(screen.getByTestId("entity-tax-tab-profits"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-entity").textContent).toContain("甲酒吧公司"));
+    fireEvent.change(screen.getByTestId("entity-tax-profit-entity"), { target: { value: "be_1" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-start"), { target: { value: "2026-01" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-end"), { target: { value: "2026-01" } });
+
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-profit-unattributed")?.textContent).toBe(
+      "以下收入还没指定归哪家公司，没有算进任何公司：甲综合体 场地租金 / 商业租金、向商户供货的货款；乙综合体 向商户供货的货款"));
+
+    missing = [];
+    fireEvent.change(screen.getByTestId("entity-tax-profit-end"), { target: { value: "2026-02" } });
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-profit-unattributed")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-total").textContent).toContain("7,500.00"));
+    expect(screen.queryByTestId("entity-tax-profit-unattributed")).toBeNull();
   });
 
   // 第十八批 BR 段第 357 条 357-R4（第十八批裁决 60「成本＝该主体在平台内作为付款方的内部结算应付」）：游乐公司的游乐域内结算应付成本分项显中文。

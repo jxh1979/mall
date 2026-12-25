@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -62,7 +62,7 @@ public class EntityTaxController {
     }
 
     @GetMapping("/profits")
-    public ApiResponse<EntityProfitService.Profit> profit(
+    public ApiResponse<EntityTaxService.ProfitView> profit(
             @RequestParam(value = "business_entity_id", required = false) String businessEntityId,
             @RequestParam(value = "start_month", required = false) String startMonth,
             @RequestParam(value = "end_month", required = false) String endMonth) {

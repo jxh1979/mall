@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -252,7 +252,7 @@ public class SettlementConfigRetroService {
                     if (!master) {
                         throw ApiException.forbidden("MASTER_AUTHORITY_REQUIRED", "最高权限本人提交的追溯申请只能由最高权限本人执行");
                     }
-                    if (r.needsCounterpartySettlement() && !registered) {
+                    if (!registered && awaitsCounterparty(locked, r)) {
                         throw RetroGates.counterpartyRequired();
                     }
                     executeRound(locked, r, actor.id(), idem);
@@ -285,8 +285,9 @@ public class SettlementConfigRetroService {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求体不能为空");
         }
         String idem = requireText(request.idempotencyKey(), "idempotency_key");
-        if (!r.needsCounterpartySettlement()) {
-            throw ApiException.conflict("RETRO_COUNTERPARTY_SETTLEMENT_NOT_NEEDED", "这类追溯不用等对方结清");
+        if (!awaitsCounterparty(current, r)) {
+            throw ApiException.conflict("RETRO_COUNTERPARTY_SETTLEMENT_NOT_NEEDED", r.needsCounterpartySettlement()
+                    ? "这份申请里都是各收款方自己收的款，不用等对方结清" : "这类追溯不用等对方结清");
         }
         boolean atRate = Boolean.TRUE.equals(request.alreadyAtRate());
         long refunded = request.refundedCent() == null ? 0L : request.refundedCent();
@@ -367,7 +368,8 @@ public class SettlementConfigRetroService {
     }
 
     /**
-     * 最高权限审批结果回写（核对象、动作、持久化状态与申请上的审批单号）：驳回退回申请人（追-7）；批准时要等对方结清而还没登记的停在 approved，
+     * 最高权限审批结果回写（核对象、动作、持久化状态与申请上的审批单号）：驳回退回申请人（追-7）；批准时要等对方结清而还没登记的停在 approved
+     * （申请里全是各收款方自己收的款不用等，第 1113 条），
      * 否则立即执行，闸在锁后跑，不过则 409、整个批准事务回滚、复核单仍待审（裁决 82、追-94）。
      */
     @EventListener
@@ -401,11 +403,17 @@ public class SettlementConfigRetroService {
         repository.event(application.id(), "approved", actor, null, null, null);
         audit.recordSuccess("settlement.config.retro_application.approved", MANAGE, TABLE, application.id(), null, null,
                 Map.of("review_id", decision.reviewId()));
-        if (r.needsCounterpartySettlement() && repository.counterparty(application.id()).isEmpty()) {
+        if (awaitsCounterparty(application, r) && repository.counterparty(application.id()).isEmpty()) {
             repository.setStatus(application.id(), "approved", Instant.now());
             return;
         }
         executeRound(application, r, actor, null);
+    }
+
+    /** 按执行时明细判，还没执行的按提交时明细判。 */
+    private boolean awaitsCounterparty(RetroHead head, SettlementConfigRetroRecalculator r) {
+        return RetroGates.awaitsCounterparty(r, repository.items(head.id(), head.executedAt() == null ? "submitted" : "executed"),
+                JdbcSettlementConfigRetroRepository.ItemRow::impactCent, JdbcSettlementConfigRetroRepository.ItemRow::collectedByOthers);
     }
 
     // ================= 核心 =================
@@ -501,7 +509,7 @@ public class SettlementConfigRetroService {
         repository.replaceDays(head.id(), days(head.id(), docs));
         Instant at = result.exec().executedAt();
         repository.markExecuted(head.id(), impact, count, docs.size() - count, at);
-        long increment = result.exec().targets().values().stream().mapToLong(Long::longValue).sum() - prior;
+        long increment = result.parties().rows().values().stream().mapToLong(sums -> sums[0] - sums[1]).sum(); // 本轮实际写出的，自收的补分轮不写
         repository.event(head.id(), round == 1 ? "executed" : "topped_up", actorId, null, round == 1 ? impact : increment, count);
         audit.recordSuccess(round == 1 ? "settlement.config.retro_application.executed" : "settlement.config.retro_application.topped_up",
                 MANAGE, TABLE, head.id(), null, idem, Map.of("config_id", head.configId(), "item_count", count, "executed_impact_cent", impact,

@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -1032,7 +1032,17 @@ class JdbcDividendRepository implements DividendRepository {
                    AND CASE WHEN p.voided_at IS NULL THEN e.id IS NULL
                             ELSE e.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries r
                                                                    WHERE r.source_ref IN ('arap_void_' || p.id, e.id)) END
-                 ORDER BY p.period
+                UNION
+                SELECT i.accounting_period FROM ar_ap_items i
+                 WHERE i.merchant_id = :merchant_id AND i.accounting_period IN (:months) AND i.direction = 'receivable'
+                   AND i.source_type = 'parking_credit_cost' AND i.amount_cent <> 0
+                   AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries e WHERE e.merchant_id = i.merchant_id AND e.source_ref = i.id)
+                UNION
+                SELECT to_char(v.cost_month, 'YYYY-MM') FROM parking_vouchers v
+                 WHERE v.project_id IN (SELECT project_id FROM merchants WHERE id = :merchant_id) AND v.bar_id = :merchant_id
+                   AND to_char(v.cost_month, 'YYYY-MM') IN (:months)
+                   AND v.used_session_id IS NOT NULL AND v.settled_at IS NULL
+                 ORDER BY 1
                 """, new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("months", months), String.class);
     }
 

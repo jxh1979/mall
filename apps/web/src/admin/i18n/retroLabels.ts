@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 第十八批 DH 段第 395 条 E1-R17（PGM:287「界面全中文（所有终端零英文）」；追-12、追-66「单据、渠道也写看得懂的名字」）：追溯申请各闭集的中文名，
 // 一处维护、页面不再各写一份；与后端 OpenAPI 枚举、RetroText 码表逐值对照见 SettlementConfigRetroApplicationContractTests.retroLabelsCoverEveryClosedSet。
 export const RETRO_CONFIG_TYPE_LABELS: Record<string, string> = {
@@ -29,7 +29,7 @@ export const RETRO_REASON_LABELS: Record<string, string> = {
 // 追-45：每家每公司分三块。
 export const RETRO_BUCKET_LABELS: Record<string, string> = {
   paid: "付给各家各公司的",
-  self: "归娱乐平台公司自己的",
+  self: "归各收款方自己的，不产生补退",
   pending: "客人还没入场、先挂着的",
 };
 
@@ -46,6 +46,7 @@ export const RETRO_MONEY_KIND_LABELS: Record<string, string> = {
   voucher: "客人拿券领的",
   commission: "提成",
   dispatch: "派驻、营销人员提成拨付",
+  receipt_fee: "门票以外收款的手续费",
   incentive_subsidy: "超池补贴（娱乐平台公司出）",
 };
 
@@ -71,6 +72,7 @@ export const RETRO_DOCUMENT_TYPE_LABELS: Record<string, string> = {
   bar_commission_calculation: "卡座提成计提",
   pass_pool_snapshot: "通票（可分配池）",
   ticket_payment_route_fee: "票款",
+  route_fee_receipt: "门票以外的收款",
   ticket_order: "第三方平台订单",
   single_bar_service_fee_month: "单店门票服务费计费月",
   pass_pool_service_fee: "通票（服务费）",
@@ -87,6 +89,7 @@ export const RETRO_FEE_NAMES: Record<string, string> = {
   bar_commission_calculation: "提成",
   pass_pool_snapshot: "预估成本",
   ticket_payment_route_fee: "通路费",
+  route_fee_receipt: "通路费",
   ticket_order: "佣金",
   single_bar_service_fee_month: "服务费",
   pass_pool_service_fee: "服务费",

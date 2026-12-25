@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -303,7 +303,7 @@ class SalesChannelFeeRetroDeltasJdbcTests {
         assertThat(facts.stream().mapToLong(sf::channelFee).sum()).isEqualTo(99L);
         settleOldMonths();
 
-        String app = executed(v2, OLD_DAY, 0L, 100L);
+        String app = executed(v2, OLD_DAY, 0L, 0L);
 
         Map<String, Long> d = sf.deltas(app);
         assertThat(d.values()).containsExactlyInAnyOrder(33L, 33L, 34L);
@@ -323,7 +323,7 @@ class SalesChannelFeeRetroDeltasJdbcTests {
         String later = expiredFact(second, o, t, OLD.plusSeconds(86_400L * 30), 0L);
         settleOldMonths();
 
-        String app = executed(v2, OLD_DAY, 0L, 60L);
+        String app = executed(v2, OLD_DAY, 0L, 0L);
 
         assertThat(sf.deltas(app)).containsExactlyInAnyOrderEntriesOf(Map.of("settlement_fact|" + first, 60L)).doesNotContainKey("settlement_fact|" + later);
     }
@@ -460,7 +460,9 @@ class SalesChannelFeeRetroDeltasJdbcTests {
     /** 最高权限提交、财务登记对方退回 refunded／补付 paid、最高权限执行。返回申请编号。 */
     private String executed(String config, LocalDate from, long refunded, long paid) throws Exception {
         String app = f.read(f.submit(master(), config, from).andExpect(status().isOk())).path("data").path("id").asText();
-        f.register(app, refunded, paid).andExpect(status().isOk());
+        if (refunded + paid > 0L) { // 单里只有游乐自己收的款，不用登记对方结清（2026-12-02 RF-Q3「游乐公司等自收那部分不等登记」；第 1113 条）
+            f.register(app, refunded, paid).andExpect(status().isOk());
+        }
         f.execute(master(), app).andExpect(status().isOk());
         assertThat(f.appStatus(app)).isEqualTo("executed");
         return app;

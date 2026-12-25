@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -10,6 +10,7 @@ import { useAdminAction } from "../hooks/useAdminAction";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
 import { PermissionButton } from "../security/Can";
 import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
+import { REVENUE_STREAM_OPTIONS } from "./SettlementConfigPage";
 import type { PagedResult } from "../client/adminClient";
 import type { AdminPageProps, BusinessEntityRow } from "../types";
 
@@ -36,6 +37,9 @@ type Profit = {
   profitCent: number;
   basis: string;
 };
+// 1114-R3：利润查询另带还没指定归哪家公司的收入（申报的计算依据里没有）。
+type Unattributed = { projectId: string; projectName: string; revenueStream: string };
+type ProfitView = Profit & { unattributedRevenues?: Unattributed[] };
 type Basis = {
   month: string; incomeType: string; incomeCent: number; rateBps: number; taxAmountCent: number; vatAmountCent?: number | null; profit?: Profit | null;
 };
@@ -123,6 +127,10 @@ const PROFIT_BASIS_TEXT: Record<string, string> = {
   dividend: "酒吧与引进参股的游乐项目经营主体：沿用持股分红税前口径，利润＝收入−销货成本−费用。",
 };
 
+const unattributedText = (rows: Unattributed[]) => [...new Map(rows.map((r) => [r.projectId, r.projectName]))]
+  .map(([id, name]) => `${name} ${rows.filter((r) => r.projectId === id)
+    .map((r) => REVENUE_STREAM_OPTIONS.find(([v]) => v === r.revenueStream)?.[1] ?? r.revenueStream).join("、")}`).join("；");
+
 function yuan(cent: number): string {
   return new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cent / 100);
 }
@@ -166,7 +174,7 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
   const [rateOpen, setRateOpen] = React.useState(false);
   const [rateForm, setRateForm] = React.useState(EMPTY_RATE_FORM);
   const [profitQuery, setProfitQuery] = React.useState({ businessEntityId: "", startMonth: "", endMonth: "" });
-  const [profit, setProfit] = React.useState<Profit | null>(null);
+  const [profit, setProfit] = React.useState<ProfitView | null>(null);
 
   // 经营主体下拉（读不到不阻断列表：列表行自带主体名）。
   React.useEffect(() => {
@@ -210,7 +218,7 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
     if (tab !== "profits" || !profitReady) return;
     let live = true;
     const params = new URLSearchParams({ business_entity_id: profitQuery.businessEntityId, start_month: profitQuery.startMonth, end_month: profitQuery.endMonth });
-    api.get<Profit>(`/api/v1/finance/entity-taxes/profits?${params.toString()}`)
+    api.get<ProfitView>(`/api/v1/finance/entity-taxes/profits?${params.toString()}`)
       .then((result) => { if (live) setProfit(result); })
       .catch((error: unknown) => { if (live) setGlobalError(error instanceof Error ? error.message : "主体收入成本利润读取失败"); });
     return () => { live = false; };
@@ -400,6 +408,9 @@ export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGloba
           {profit ? (
             <>
               <p data-testid="entity-tax-profit-basis">{PROFIT_BASIS_TEXT[profit.basis] ?? profit.basis}</p>
+              {profit.unattributedRevenues?.length ? (
+                <p role="alert" data-testid="entity-tax-profit-unattributed">以下收入还没指定归哪家公司，没有算进任何公司：{unattributedText(profit.unattributedRevenues)}</p>
+              ) : null}
               <div className="admin-table-scroll">
                 <table className="admin-table" data-testid="entity-tax-profit-table">
                   <thead><tr><th>项目</th><th>金额（元）</th></tr></thead>
