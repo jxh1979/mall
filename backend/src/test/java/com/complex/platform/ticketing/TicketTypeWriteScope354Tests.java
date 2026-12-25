@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -46,10 +46,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * BSM:749「零元免费权益不参与域间分配」。
  *
  * <p>第 615 条依据：看-40（2026-12-01）操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；
- * 规矩 56（JDL-20「整张代办到上架」）、规矩 57（JDL-23「两类都算」）、规矩 58（JDL-29「只许娱乐平台公司」）；JDL-24（规矩 36）预先变灰读定价范围。
+ * 规矩 56（JDL-20「整张代办到上架」）、规矩 57（JDL-23「两类都算」）、规矩 118（酒吧票价由老板改，取代规矩 58）；JDL-24（规矩 36）预先变灰读定价范围。
  *
  * <p>真实接口与授权链（蛇形键、后台 Web 终端）；不开测试事务，@AfterEach 按本例数据清理。收入归属用 V355 平台默认（酒吧通票归娱乐平台公司、游乐票归游乐公司），
- * 人员所属公司取账号机构。酒吧甲当日生效分红方案的主理人是 clerkA；酒吧乙没有生效方案。
+ * 人员所属公司取账号机构。酒吧甲当日生效分红方案的主理人是 clerkA；酒吧乙没有生效方案，也没指定老板账号。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/complex_test",
@@ -80,7 +80,7 @@ class TicketTypeWriteScope354Tests {
     private RequestPostProcessor clerkA2;
     /** 酒吧甲的商户账号，只持票种查看码。 */
     private RequestPostProcessor viewerA;
-    /** 酒吧乙的商户账号（酒吧乙没有生效分红方案）。 */
+    /** 酒吧乙的商户账号（酒吧乙没有生效分红方案，也没指定老板账号）。 */
     private RequestPostProcessor clerkB;
     /** 派驻在酒吧甲期内的娱乐平台公司人员。 */
     private RequestPostProcessor dispatched;
@@ -355,9 +355,9 @@ class TicketTypeWriteScope354Tests {
         archive(ent, other).andExpect(status().isOk());
     }
 
-    /** 规矩 58（JDL-29「只许娱乐平台公司」）：酒吧乙没有生效的分红方案，店里的人新建、改价、派生价、动态价都 403，只许娱乐平台公司的人办。 */
+    /** 规矩 118：酒吧乙没有生效的分红方案、也没指定老板账号，店员新建、改价、派生价、动态价都 403，娱乐平台公司的人能办。 */
     @Test
-    void barWithoutDividendPlanIsPricedOnlyByEntertainmentCompany58() throws Exception {
+    void barWithoutAnOwnerIsPricedOnlyByEntertainmentCompany118() throws Exception {
         String theirs = singleBarTicket("n1", barB);
         denied(create(clerkB, "n2", barB));
         denied(reprice(clerkB, theirs, 5000, "n1b"));
@@ -370,7 +370,7 @@ class TicketTypeWriteScope354Tests {
     }
 
     /**
-     * JDL-24（规矩 36）：读定价范围与定价闸同一判断——主理人得本店；娱乐平台公司的人得其域主管的各酒吧；派驻人员、本店非主理人员工、没有生效方案的酒吧的店员、
+     * JDL-24（规矩 36）：读定价范围与定价闸同一判断——主理人得本店；娱乐平台公司的人得其域主管的各酒吧；派驻人员、本店非主理人员工、没有老板的酒吧的店员、
      * 游乐公司人员都不含甲乙两店；平台管理员与最高权限为全部酒吧。
      */
     @Test

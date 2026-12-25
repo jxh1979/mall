@@ -1,9 +1,9 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // 票与订单：第三方渠道未接入置灰、不展示样例（BSM「渠道未接入前相关入口置灰、不展示伪造数据」）；我的票按父票聚合、补偿标注与使用记录
 // （BSM「查看我的订单、我的票、我的权益和使用记录；「我的票」显示补偿标注及对应人份或次份的实际补偿有效期」）；
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
-import { fire, flush, freshModules, installWx, mount, ok, q, text } from "./helpers.js";
+import { fail, fire, flush, freshModules, installWx, mount, ok, q, text } from "./helpers.js";
 
 const TOKEN = { customer_token: "tok-1" };
 const ticket = (over) => ({
@@ -87,6 +87,55 @@ test("compensationTagAndUsageRecordsShown", async () => {
   expect(requests.some((r) => r.key === "GET /api/v1/customer/tickets/b1/usages")).toBe(true);
   expect(text(q(page, "#usages"))).toContain("核销成功");
   expect(text(q(page, "#usages"))).toContain("蓝调酒吧");
+});
+
+// 第 1214 条（ENUM:148「故障当天本人到场、在手机上完成现场登记的持票客人（登记时系统核对手机定位在综合体范围内）」）。
+const OFFER = "今天游乐园全园故障，到现场登记可延期";
+const ARRIVAL = "POST /api/v1/customer/my-tickets/P1/fault-arrival";
+const openTicket = ticket({ id: "a1", parent_ticket_id: "P1", slot_index: 1, entitlement_type: "amusement_pass", fault_arrival_open: true });
+
+test("faultArrivalRegistersWithLocationAndShowsExtension", async () => {
+  let rows = [openTicket];
+  const { wx, requests } = installWx({ ...ROUTES, "GET /api/v1/customer/my-tickets": () => ok(rows),
+    [ARRIVAL]: () => {
+      rows = [{ ...openTicket, fault_arrival_open: false, compensation_kind: "extend", valid_to: "2027-12-25T12:00:00" }];
+      return ok({ parent_ticket_id: "P1", shares: [{ slot_index: 1, valid_to: "2027-12-25T12:00:00" }] });
+    } }, TOKEN);
+  wx.getLocation = vi.fn((o) => o.success({ latitude: 30.1, longitude: 120.2 }));
+  const page = mount("pages/orders/index");
+  await flush();
+  expect(text(q(page, "#group-P1"))).toContain(OFFER);
+  expect(wx.getLocation).not.toHaveBeenCalled();
+  fire(page, ["#fault-arrival-P1"], "tap");
+  await flush();
+  expect(wx.getLocation.mock.calls[0][0].type).toBe("wgs84");
+  expect(requests.find((r) => r.key === ARRIVAL).body).toMatchObject({ latitude: 30.1, longitude: 120.2 });
+  expect(text(q(page, "#group-P1"))).toContain("延期（第1人） · 有效期至 2027年12月25日");
+  expect(text(q(page, "#group-P1"))).not.toContain(OFFER);
+});
+
+test("faultArrivalWithoutLocationSendsNothing", async () => {
+  const { wx, requests } = installWx({ ...ROUTES, "GET /api/v1/customer/my-tickets": ok([openTicket]) }, TOKEN);
+  wx.getLocation = vi.fn((o) => o.fail({ errMsg: "getLocation:fail auth deny" }));
+  const page = mount("pages/orders/index");
+  await flush();
+  fire(page, ["#fault-arrival-P1"], "tap");
+  await flush();
+  expect(text(q(page, "#group-P1"))).toContain("没有取到手机定位，请打开定位权限后再登记");
+  expect(requests.some((r) => r.key === ARRIVAL)).toBe(false);
+});
+
+test("faultArrivalRefusalShownInServerWords", async () => {
+  const { wx } = installWx({ ...ROUTES, "GET /api/v1/customer/my-tickets": ok([openTicket, ticket({ id: "b1", parent_ticket_id: "P2" })]),
+    [ARRIVAL]: fail(403, "CUSTOMER_LOCATION_OUT_OF_RANGE", "您现在不在综合体范围内，请到现场后再登记") }, TOKEN);
+  wx.getLocation = vi.fn((o) => o.success({ latitude: 31, longitude: 121 }));
+  const page = mount("pages/orders/index");
+  await flush();
+  expect(q(page, "#group-P2")).not.toBeNull();
+  expect(q(page, "#fault-arrival-P2")).toBeNull();
+  fire(page, ["#fault-arrival-P1"], "tap");
+  await flush();
+  expect(text(q(page, "#group-P1"))).toContain("您现在不在综合体范围内，请到现场后再登记");
 });
 
 test("ticketQrOpensDynamicCode", async () => {

@@ -1,4 +1,4 @@
-// 文件版本：V1.26
+// 文件版本：V1.27
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3389,6 +3389,12 @@ export const FIELD_LABELS: Record<string, string> = {
   radius_meters: "授权半径（米）",
   min_radius_meters: "半径下限（米）",
   max_radius_meters: "半径上限（米）",
+  // 第 1214 条：全园故障当天到场登记延期（同后端 FieldLabels.java）。
+  latitude: "纬度",
+  longitude: "经度",
+  fault_arrival_open: "可到场登记延期",
+  shares: "人份",
+  slot_indexes: "人份序号",
   // 第 1100 条：影响钱和业务判断的参数的上下限（同后端 FieldLabels.java）；费用、层级的单位跟着所在那一项走。
   min_rate_per_square_meter_cent: "每平方米单价下限",
   max_rate_per_square_meter_cent: "每平方米单价上限",

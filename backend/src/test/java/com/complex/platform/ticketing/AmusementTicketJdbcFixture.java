@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.amusement.*;
 import com.complex.platform.governance.review.SupervisorReviewService;
@@ -20,6 +20,13 @@ final class AmusementTicketJdbcFixture {
     static Data seed(JdbcTemplate jdbc,AmusementRepository repository,
             AmusementSessionLifecycleService lifecycle,AmusementBusinessDayService days,
             SupervisorReviewService reviews,int uses,String window,int capacity) {
+        return seed(jdbc,repository,lifecycle,days,reviews,uses,window,capacity,"Asia/Shanghai",Instant.now().minusSeconds(14*86400));
+    }
+
+    /** 综合体时区与营业日配置生效时刻由用例定（第 1214、1238 条要把用例跑在当地下午）。 */
+    static Data seed(JdbcTemplate jdbc,AmusementRepository repository,
+            AmusementSessionLifecycleService lifecycle,AmusementBusinessDayService days,
+            SupervisorReviewService reviews,int uses,String window,int capacity,String zone,Instant effectiveAt) {
         String k=UUID.randomUUID().toString().replace("-","").substring(0,14);
         String project="ajf_project_"+k,session="ajf_session_"+k,safety="ajf_safety_"+k;
         String device="ajf_device_"+k,point="ajf_point_"+k;
@@ -42,7 +49,7 @@ final class AmusementTicketJdbcFixture {
             ""","ajf_inspect_"+k,project,safety);
         String complex=AmusementBusinessDayTestFixture.complex(jdbc);
         AmusementBusinessDayTestFixture.bind(jdbc,project,complex);
-        AmusementBusinessDayTestFixture.approve(jdbc,days,reviews,complex,"Asia/Shanghai",10,Instant.now().minusSeconds(14*86400));
+        AmusementBusinessDayTestFixture.approve(jdbc,days,reviews,complex,zone,10,effectiveAt);
         jdbc.update("""
             INSERT INTO amusement_sessions(id,project_id,start_time,end_time,capacity,used_capacity,status,created_at,updated_at)
             VALUES(?,?,now()-interval '1 hour',now()+interval '1 hour',?,0,'open',now(),now())

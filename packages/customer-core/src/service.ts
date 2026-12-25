@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 // 客人端业务服务层（三端共用）：封装客人用到的真实端点（客人接口 customer 前缀等），接口以 docs/openapi/openapi-p0.yaml 为准。
 // 请求经注入的 CustomerApi 发出（各端自带 transport），本文件不依赖浏览器。
 
@@ -546,6 +546,12 @@ export class CustomerService {
   // AUD-077 门票转赠
   listMyTickets(): Promise<CustomerTicket[]> {
     return this.api.get<CustomerTicket[]>("/api/v1/customer/my-tickets");
+  }
+
+  /** 第 1214 条：全园故障当天到场登记，这张票里本人的人份延期；定位（WGS-84 十进制度）只用来核对在不在综合体范围内。 */
+  registerFaultArrival(parentTicketId: string, location: { latitude: number; longitude: number }):
+    Promise<{ parentTicketId: string; shares: { slotIndex: number; validTo: string | null }[] }> {
+    return this.api.post(`/api/v1/customer/my-tickets/${encodeURIComponent(parentTicketId)}/fault-arrival`, location);
   }
 
   initiateTicketTransfer(req: {

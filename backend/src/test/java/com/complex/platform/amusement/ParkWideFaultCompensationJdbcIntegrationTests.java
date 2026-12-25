@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * CG-08b 全园故障补偿通票（ENUM「全园故障与补偿通票」）：补偿对象快照（只取故障时已入场核销且本场次受影响的人份；
- * 2026-10-21 操作员裁决补充第 3 条「没来的一律不延期」：故障期间未入场的有效未核票不建延期项）、
+ * 没入园的客人不进这种批次，当天到场登记延期见 ticketing.ParkFaultArrivalProdHttpTests）、
  * 仍在原票下另补一次完整票面权益（TK-10：按票面绑定份数与单次份次数）、同一故障同一人份只补一次、批量发放前双岗位确认、
  * 补偿有效期参数（出厂默认一年，上下限须同时配置）、补偿机会用一次即用尽且履约锁定到补偿记录。
  * FS-012：补偿新增实际履约逐笔记录并锁定履约时目录生效价与版本、按承担主体对实际提供方形成补偿应付、不进普通结算事实与赠饮应付、
@@ -196,8 +196,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
 
     /**
      * 快照：已入场核销人份 → 另补完整票面；过期票、非游乐权益不进；同一故障只补一次；双岗位确认。
-     * TK-09（2026-10-21 操作员裁决补充第 3 条「没来的一律不延期」，ENUM L148「故障发生时持有效未核票不作为保留资格或延期的理由」）：
-     * 故障期间未入场、持有效未核票的人份（B）不进补偿、原票照原有效期使用。
+     * ENUM L148「没有登记的不延期，原票仍按原有效期使用」：没入场、也没到场登记的人份（B）不进补偿，原票照原有效期使用。
      */
     @Test
     void snapshotThenSecondRoleConfirmIssuesCompensationOnce() {
@@ -213,7 +212,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
                 "SELECT entitlement_id, kind, status, original_session_id, original_entry_verification_id, share_count"
                         + " FROM amusement_fault_compensation_items WHERE batch_id = ? ORDER BY kind", batch.id());
         assertThat(pending).extracting(r -> r.get("entitlement_id") + ":" + r.get("kind"))
-                .as("没来的一律不延期：只补故障时已入场的人份")
+                .as("只补故障时已入场的人份")
                 .containsExactly(verifiedEntitlementId + ":full_reissue");
         Map<String, Object> reissue = pending.stream().filter(r -> "full_reissue".equals(r.get("kind"))).findFirst().orElseThrow();
         assertThat(reissue.get("original_session_id")).isEqualTo(sessionId);
@@ -241,7 +240,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
         Instant validUntil = issued.validUntil();
         assertThat(validUntil).isCloseTo(Instant.now().plus(365, ChronoUnit.DAYS), within(1, ChronoUnit.HOURS));
 
-        // B：原票照原有效期使用，不延期、不增加次数。
+        // B：没登记，原票照原有效期使用，不增加次数。
         Map<String, Object> b = jdbcTemplate.queryForMap("SELECT total_times, used_times, valid_to FROM issued_entitlements WHERE id = ?",
                 unverifiedEntitlementId);
         assertThat(b.get("total_times")).isEqualTo(1);

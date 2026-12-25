@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { describe, expect, it } from "vitest";
 import { apiErrorFromResponse, formatApiErrorDetail } from "./apiError";
 
@@ -54,6 +54,17 @@ describe("apiError translate — 字段级报错", () => {
     expect(err.message).toContain("超出合同经营范围");
     expect(err.message).toContain("烈酒");
     expect(err.message).not.toMatch(/[A-Za-z_]{4,}/);
+  });
+
+  // 第 1214 条：客人故障当天到场登记被拒，原因原样给客人看。
+  it("到场登记被拒的原因原样显示，不套「无权」「操作冲突」", () => {
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "CUSTOMER_LOCATION_REQUIRED", message: "没有取到手机定位，请打开定位权限后再登记" }))
+      .toBe("没有取到手机定位，请打开定位权限后再登记");
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "CUSTOMER_LOCATION_OUT_OF_RANGE", message: "您现在不在综合体范围内，请到现场后再登记" }))
+      .toBe("您现在不在综合体范围内，请到现场后再登记");
+    expect(msgFor(409, { code: "STATE_CONFLICT", detail_code: "PARK_FAULT_ARRIVAL_RANGE_MISSING", message: "本综合体还没设置定位范围，暂时不能登记，请找现场工作人员" }))
+      .toBe("本综合体还没设置定位范围，暂时不能登记，请找现场工作人员");
+    expect(msgFor(409, { code: "STATE_CONFLICT", detail_code: "PARK_FAULT_ARRIVAL_NOT_ELIGIBLE", message: "今天已经入园，不用登记" })).toBe("今天已经入园，不用登记");
   });
 
   it("409 STATE_CONFLICT → 操作冲突（区别于读取失败）", () => {

@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { Alert, Button, Card, Empty, List, Modal, Space, Spin, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import type {
   TicketUsage,
 } from "@complex/customer-core";
 import { formatBusinessStatus } from "@complex/customer-core";
+import { platform } from "../platform";
 
 const { Text } = Typography;
 
@@ -37,6 +38,8 @@ export function MyOrdersPage({ service }: { service: CustomerService }): React.R
   const [qrTicketId, setQrTicketId] = useState<string | null>(null);
   const [usages, setUsages] = useState<{ ticket: CustomerTicket; rows: TicketUsage[] | null; error: string | null } | null>(null);
 
+  const [arrival, setArrival] = useState<{ ticketId: string; error: string | null } | null>(null);
+
   const loadTickets = useCallback(() => {
     setTicketsError(null);
     return service.listMyTickets()
@@ -58,6 +61,20 @@ export function MyOrdersPage({ service }: { service: CustomerService }): React.R
       active = false;
     };
   }, [service, loadTickets]);
+
+  // 第 1214 条（ENUM:148）：全园故障当天到场登记，票就延期。点了才取定位，取不到不发请求。
+  const registerArrival = async (ticketId: string) => {
+    setArrival({ ticketId, error: null });
+    const here = await platform.currentPosition();
+    if (!here) return setArrival({ ticketId, error: "没有取到手机定位，请打开定位权限后再登记" });
+    try {
+      await service.registerFaultArrival(ticketId, here);
+      await loadTickets();
+      setArrival(null);
+    } catch (err) {
+      setArrival({ ticketId, error: err instanceof Error ? err.message : "登记失败，请稍后再试" });
+    }
+  };
 
   const openUsages = async (ticket: CustomerTicket) => {
     setUsages({ ticket, rows: null, error: null });
@@ -94,6 +111,10 @@ export function MyOrdersPage({ service }: { service: CustomerService }): React.R
           }
           const head = members[0] ?? all[0];
           if (!head) return null;
+          // 第 1214 条：登记延期的仍是原票行，每个人份标一次。
+          const extended = members.filter((m, i) => m.compensationKind === "extend"
+            && members.findIndex((n) => n.compensationKind === "extend" && n.slotIndex === m.slotIndex) === i);
+          const arrivalTicket = members.find((m) => m.faultArrivalOpen)?.parentTicketId;
           const remaining = members.reduce((sum, m) => sum + m.remainingTimes, 0);
           const total = members.reduce((sum, m) => sum + m.totalTimes, 0);
           const ticketButtons = (m: CustomerTicket, label: string) => (
@@ -122,6 +143,19 @@ export function MyOrdersPage({ service }: { service: CustomerService }): React.R
                       剩余 {remaining}/{total} 次
                       {head.validTo ? ` · 有效期至 ${day(head.validTo)}` : ""}
                     </Text>
+                    {extended.map((m) => (
+                      <Tag color="orange" key={m.id} data-testid="ticket-extension-tag">
+                        延期（第{m.slotIndex ?? 1}人）{m.validTo ? ` · 有效期至 ${day(m.validTo)}` : ""}
+                      </Tag>
+                    ))}
+                    {arrivalTicket ? (
+                      <Space wrap>
+                        <Text>今天游乐园全园故障，到现场登记可延期</Text>
+                        <Button size="small" loading={arrival?.ticketId === arrivalTicket && !arrival.error}
+                          onClick={() => void registerArrival(arrivalTicket)} data-testid="ticket-fault-arrival-register">到场登记</Button>
+                      </Space>
+                    ) : null}
+                    {arrival?.error && arrival.ticketId === head.parentTicketId ? <Alert type="error" message={arrival.error} /> : null}
                     <Space wrap>
                       {members.map((m, idx) => ticketButtons(m, members.length > 1 ? `第${m.slotIndex ?? idx + 1}人 出示二维码` : "出示二维码"))}
                     </Space>

@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -56,7 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 class GoLiveProdHttpTests {
 
     private static final String BASE = "/api/v1/ops/go-live";
-    private static final int ITEMS = 45;
+    private static final int ITEMS = 46;
     private static final String VIEW = "ops.production_readiness.view";
     private static final String MANAGE = "ops.production_readiness.manage";
 
@@ -92,7 +92,7 @@ class GoLiveProdHttpTests {
         master = web.master();
     }
 
-    /** 名单 45 项、六类照 BSM:1970 的先后；没填的人工项都算没完成。 */
+    /** 名单 46 项、六类照 BSM:1970 的先后；没填的人工项都算没完成。 */
     @Test
     void listsEveryItemInTheSixCategories() throws Exception {
         JsonNode view = view(keeper);

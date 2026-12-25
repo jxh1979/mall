@@ -1,13 +1,13 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 第 1058 条 1058-R1：上线流程的名单，照 BSM「上线前必须指定的工作」六类原文拆成 45 项，先后即页面先后。写死在代码里，不建名单表。
+ * 第 1058 条 1058-R1：上线流程的名单，照 BSM「上线前必须指定的工作」六类原文拆成 46 项，先后即页面先后。写死在代码里，不建名单表。
  * 自动项由 {@link GoLiveChecks} 的同键检查核对；人工项的 need 是没填时写给负责人看的「还差什么」。
  */
 final class GoLiveCatalog {
@@ -35,6 +35,8 @@ final class GoLiveCatalog {
                     "最高权限本人授首批，各部门负责人报名单", "ADM-ACC-003"),
             manual(PEOPLE, "shop_owners", "每家店的店长、当班经理和财务负责人", "写明每家店的店长、当班经理和财务负责人各是谁", "在本页填写",
                     "各平台公司负责人提名"),
+            auto(PEOPLE, "bar_owner_accounts", "酒吧的老板账号", "「组织与商户档案」商户档案的「老板账号」：自营店填指定的门店负责人，租赁店填承租老板",
+                    "娱乐平台公司提名，平台管理员录入", "ADM-GOV-002"),
             manual(PEOPLE, "project_owner", "综合体的项目负责人", "写明项目负责人的姓名和账号", "在本页填写", "各平台公司负责人提名"),
             auto(PEOPLE, "approval_lines", "各条审批线的起点人", "「组织层级与审批线」填财务、税务、法务、业务、运营五条线的起点人",
                     "各部门负责人定人，平台管理员录入", "ADM-ACC-004"),

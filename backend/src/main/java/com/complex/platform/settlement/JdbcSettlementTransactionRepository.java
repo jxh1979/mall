@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.sql.Timestamp;
@@ -368,6 +368,9 @@ public class JdbcSettlementTransactionRepository {
                              m.supervising_company_id,
                              o.project_id, o.sales_channel,
                              (ti.num_people > 1 OR ti.first_used_at IS NULL) AS same_session, ti.first_session_key,
+                             (SELECT MAX(x.created_at) FROM amusement_fault_compensation_items x
+                               WHERE x.parent_ticket_id = e.parent_ticket_id AND x.slot_index = e.slot_index
+                                 AND x.kind = 'extend' AND x.status <> 'cancelled') AS extended_at,
                              (COALESCE(m.merchant_type, 'bar') = 'bar' AND e.exclusive_merchant_id IS NULL
                               AND EXISTS (SELECT 1 FROM pass_pool_snapshots pps WHERE pps.ticket_instance_id = e.parent_ticket_id))
                                  AS pooled_at_sale
@@ -447,7 +450,8 @@ public class JdbcSettlementTransactionRepository {
                         java.util.Arrays.stream((Timestamp[]) rs.getArray("ticket_entry_ats").getArray()).map(Timestamp::toInstant).toList(),
                         rs.getString("sales_fee_config_id") == null ? JdbcSettlementBillRepository.NO_SALES_FEE
                                 : new JdbcSettlementBillRepository.ChannelFeeConfig(rs.getString("sales_fee_config_id"),
-                                        rs.getInt("sales_fee_bps"), (Long) rs.getObject("sales_fixed_amount_cent"))));
+                                        rs.getInt("sales_fee_bps"), (Long) rs.getObject("sales_fixed_amount_cent")),
+                        rs.getTimestamp("extended_at") == null ? null : rs.getTimestamp("extended_at").toInstant()));
     }
 
     /** FS-023-R1：该项目唯一有效的城市项目公司（ENUM L49「餐饮域与零售域 → 城市项目公司」）；0 或多家返回全部供调用方阻断。 */
@@ -667,7 +671,9 @@ public class JdbcSettlementTransactionRepository {
             // 18AH 复核修复:同父票各人份仍有效的入场类核销时刻(按整张票判本场,与 ticketCheckedInThisSession 同口径)。
             java.util.List<Instant> ticketEntryAts,
             // 第十八批第 3 条:订单付款时固化的销售渠道费配置(官方渠道/存量订单=不扣)。
-            JdbcSettlementBillRepository.ChannelFeeConfig salesFee
+            JdbcSettlementBillRepository.ChannelFeeConfig salesFee,
+            // 第 1238 条:该人份最近一次故障到场登记延期的时刻(没办过为 null)。
+            Instant extendedAt
     ) {
     }
 

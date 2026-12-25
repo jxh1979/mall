@@ -1,9 +1,9 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 票与订单（BSM「查看我的订单、我的票、我的权益和使用记录；「我的票」显示补偿标注及对应人份或次份的实际补偿有效期」；
 // BSM「第三方团购（美团/大众点评/抖音）购买的票按渠道来源在“我的订单/我的票”统一展示……渠道未接入前相关入口置灰、不展示伪造数据」）：
 // - 我的订单：来源、支付与出票状态；未付清的订单在此继续组合支付（components/order-payment）；渠道未接入的入口置灰并注明。
 // - 我的票＝本人当前持有的票（含转赠领取来的），按父票聚合，每人份出示动态码（components/dynamic-code）、看使用记录；补偿行单列标注与补偿有效期；
-//   转赠待领取不冻结、照常出码（BSM「发起转赠后不冻结该权益」）。
+//   转赠待领取不冻结、照常出码（BSM「发起转赠后不冻结该权益」）。全园故障当天能登记的票给「到场登记」，登记后标延期（第 1214 条）。
 // - 2026-10-25 操作员更正「即使注销，门票是不可以退的，除非碰上特殊安全情况」：客人端不设退票入口，安全例外与票种规则允许的退款由员工在后台办理。
 const api = require('../../lib/api')
 const core = require('../../core/index')
@@ -30,6 +30,8 @@ function groupTickets(tickets) {
     const head = members[0] || all[0]
     const remaining = members.reduce((sum, m) => sum + m.remainingTimes, 0)
     const total = members.reduce((sum, m) => sum + m.totalTimes, 0)
+    // 登记延期的仍是原票行，每个人份标一次。
+    const extended = new Map(members.filter((m) => m.compensationKind === 'extend').map((m) => [m.slotIndex || 1, m.validTo]))
     const button = (m, label) => ({ id: m.id, label, active: m.status === 'active', name: m.ticketName || '门票' })
     return {
       key,
@@ -40,6 +42,8 @@ function groupTickets(tickets) {
       numPeople: head.numPeople,
       transferring: members.some((m) => m.transferState === 'transferring'),
       remainText: `剩余 ${remaining}/${total} 次${head.validTo ? ` · 有效期至 ${dateText(head.validTo)}` : ''}`,
+      arrivalOpen: members.some((m) => m.faultArrivalOpen),
+      extensions: [...extended].map(([slot, validTo]) => `延期（第${slot}人）${validTo ? ` · 有效期至 ${dateText(validTo)}` : ''}`),
       members: members.map((m, i) => button(m, members.length > 1 ? `第${m.slotIndex || i + 1}人 出示二维码` : '出示二维码')),
       compensations: [...compensations.entries()].map(([k, rows]) => ({
         key: k,
@@ -64,7 +68,7 @@ function orderView(order) {
 Component({
   data: {
     loggedIn: false, paused: false, loading: true, error: '', ticketsError: '', orders: [], shownOrders: [], channels: [], channelFilter: '',
-    groups: [], showTransfer: true, qrTicketId: '', usages: null,
+    groups: [], showTransfer: true, qrTicketId: '', usages: null, arrival: {},
   },
   methods: {
     onShow() {
@@ -95,6 +99,23 @@ Component({
           this.setData({ groups: groupTickets(this.tickets) })
         })
         .catch((err) => this.setData({ ticketsError: err.message || '我的票加载失败' }))
+    },
+    // 第 1214 条（ENUM:148）：点了才取定位，取不到不发请求；后端拒绝原话显示。
+    async registerArrival(e) {
+      const id = e.currentTarget.dataset.id
+      if (this.data.arrival.busy) return
+      this.setData({ arrival: { id, busy: true, error: '' } })
+      const here = await new Promise((resolve) => wx.getLocation({ type: 'wgs84', success: resolve, fail: () => resolve(null) }))
+      let error = here ? '' : '没有取到手机定位，请打开定位权限后再登记'
+      if (here) {
+        try {
+          await api.service('ticketing').registerFaultArrival(id, { latitude: here.latitude, longitude: here.longitude })
+          await this.loadTickets()
+        } catch (err) {
+          error = err.message || '登记失败，请稍后再试'
+        }
+      }
+      this.setData({ arrival: { id, busy: false, error } })
     },
     setOrders(orders) {
       const filter = this.data.channelFilter

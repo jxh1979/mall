@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.85
+// 文件版本：V0.86
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
@@ -1534,6 +1534,13 @@ public class FinanceService implements TerminationSettlementPort {
         // 第十八批 EI 段第 741 条 741-R4：订台定金显式带综合体的只有财务处置冻结定金，调用方已核过可触及综合体；不挂商户的平台侧财务也能办。
         // 第 1105 条：服务点单取消同理，取消入口已按服务单核过；派驻的点单员、不挂店的综合体运营也能取消。
         boolean scopeChecked = internalRequester != null || "service_order".equals(source) || "bar_deposit_rejection".equals(source) && project != null;
+        // 第 1237 条（BSM:859「确因出票失败的款项自动原路退回」）：不挂商户的收款员给已关闭的门票订单登记收款，按订单综合体核；挂商户的照旧只办本店。
+        if (!scopeChecked && "ticket_payment_rejection".equals(source) && project != null && authorizationService.currentMerchantIdQuietly().isEmpty()) {
+            if (!authorizationService.canReachProject(authorizationService.currentActor(), project, "finance.payment.register")) {
+                throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", AuthorizationService.PROJECT_OUT_OF_REACH);
+            }
+            scopeChecked = true;
+        }
         if (!scopeChecked) checkMerchantOwnership(merchantId);
         String id = "refund_rejected_" + stableToken(source, target);
         repository.lockRefundSource(id);

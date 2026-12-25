@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.05
+# P0 OpenAPI Operation 验收矩阵 V2.06
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1567 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1568 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1100,6 +1100,7 @@
 | bar | `GET` | `/api/v1/bar/catalog/images/{name}` | `getBarCatalogImage` | 回读酒吧商品/套餐图片 | `-` | `bar.product.view` | `staff-token` | `project` | tablet, kiosk | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `POST` | `/api/v1/ticketing/refunds/{refund_id}/reject` | `rejectTicketRefund` | 退款驳回 | `StatusChangeRequest` | `ticket.refund.approve` | `staff-token` | `project-order` | web | 是 | `ticket_refund.rejected` | `ticket_refund.reject_failed` |
 | customer | `GET` | `/api/v1/customer/my-tickets` | `listMyTickets` | 我的票(持有人视角:自购未转+受赠,含转赠中标记) | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `customer.my_tickets_viewed` | `customer.my_tickets_view_failed` |
+| customer | `POST` | `/api/v1/customer/my-tickets/{parent_ticket_id}/fault-arrival` | `registerTicketFaultArrival` | 全园故障当天到场登记，没用的票延期 | `object` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 是 | `amusement.fault_compensation.arrival_registered` | `amusement.fault_compensation.arrival_register_failed` |
 | customer | `GET` | `/api/v1/customer/my-saved-bottles` | `listMyCustomerSavedBottles` | 我的存酒（本人名下全部存酒与到期日，跨店汇总，每条标明所属酒吧） | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `customer.my_saved_bottles_viewed` | `customer.my_saved_bottles_view_failed` |
 | customer | `GET` | `/api/v1/customer/saved-bottles/{saved_bottle_id}/pickup-code` | `getCustomerSavedBottlePickupCode` | 官方动态取酒码（按当前持有人签发，窗口=全场统一刷新间隔，转让后原持有人码作废） | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `bar.saved_bottle.pickup_code_issued` | `bar.saved_bottle.pickup_code_issue_failed` |
 | customer | `POST` | `/api/v1/customer/saved-bottles/{saved_bottle_id}/renewal-code` | `requestCustomerSavedBottleRenewalCode` | 客人本人转存发码（只对当前持有人本人，发到本人手机） | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `bar.saved_bottle.verification_code_requested` | `bar.saved_bottle.verification_code_request_failed` |

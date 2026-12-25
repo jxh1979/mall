@@ -40,5 +40,9 @@
       { "pagePath": "pages/me/index", "text": "我的" }
     ]
   },
+  "permission": {
+    "scope.userLocation": { "desc": "用于全园故障当天到场登记，核对您在综合体范围内" }
+  },
+  "requiredPrivateInfos": ["getLocation"],
   "style": "v2"
 }

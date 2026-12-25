@@ -1,15 +1,14 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.trimToNull;
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
-import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
-import com.complex.platform.dividend.DividendRepository;
-import java.time.LocalDate;
+import com.complex.platform.governance.MerchantOwnerAccounts;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -35,10 +34,11 @@ import org.springframework.stereotype.Component;
  *
  * <p>300-R1（第十八批裁决 74）：域内票的票种规则由对应域主管公司的人审批，审批人资格同此处取法。
  *
- * <p>第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」）：
- * 单一酒吧门票动票价——新建票种、改价、新建派生价，派生价的存档、取消存档、申请删除，新建与发布动态价（规矩 57）——只许本店主理人（该酒吧当日生效分红方案的主理人）
- * 与娱乐平台公司的人（没有商户号即不在派驻期、所属公司是该酒吧的域主管公司）；派驻人员、本店非主理人员工、别店账号一律不行；没有生效分红方案的酒吧只剩娱乐平台公司的人
- * （规矩 58）。单一酒吧门票其余写入口（上架、存档、取消存档、申请删除、配权益、售卖设置、最低赠酒、申请可退、撤回规则版本）对娱乐平台公司的人放行（规矩 56），
+ * <p>第十八批 DL 段第 615 条、第 1215 条（BSM:791、ENUM:32「票价由该酒吧的老板改动：有主理人的为主理人；租赁经营的为承租老板，由其自行定价，平台不干预；
+ * 完全自营的，由娱乐平台公司指定的自营门店负责人改动。除租赁经营的以外，娱乐平台公司也可以改动，并可以从新建一直代办到上架」；规矩 118，取代规矩 58）：
+ * 单一酒吧门票动票价——新建票种、改价、新建派生价，派生价的存档、取消存档、申请删除，新建与发布动态价（规矩 57）——只许本店老板（{@link MerchantOwnerAccounts}）
+ * 与租赁店以外的娱乐平台公司的人（没有商户号即不在派驻期、所属公司是该酒吧的域主管公司）；派驻人员、本店其他员工、别店账号一律不行。单一酒吧门票其余写入口
+ * （上架、存档、取消存档、申请删除、配权益、售卖设置、最低赠酒、申请可退、撤回规则版本）本店人员能办，没有商户号的人与定价同一判断（规矩 56），
  * 配权益只能配该酒吧提供的模板。JDL-24（规矩 36）：{@link #pricingScope()} 供页面预先变灰，与定价闸同一判断。
  *
  * <p>第十八批 EN 段：581-R1 {@link #pricingScope()} 一并带出可选的综合体；762-R1 没指定主管公司的「其他」商户不能进票；764-R1 域主管公司按票种所属综合体取，
@@ -52,15 +52,15 @@ public class TicketTypeWriteScope {
     private final AuthorizationService auth;
     private final TicketingRepository repository;
     private final TicketDomainCompanyPort port;
-    private final DividendRepository dividends;
+    private final MerchantOwnerAccounts owners;
     private final JdbcTemplate jdbc;
 
     public TicketTypeWriteScope(AuthorizationService auth, TicketingRepository repository, TicketDomainCompanyPort port,
-            DividendRepository dividends, JdbcTemplate jdbc) {
+            MerchantOwnerAccounts owners, JdbcTemplate jdbc) {
         this.auth = auth;
         this.repository = repository;
         this.port = port;
-        this.dividends = dividends;
+        this.owners = owners;
         this.jdbc = jdbc;
     }
 
@@ -87,7 +87,7 @@ public class TicketTypeWriteScope {
         check(ticketTypeId, true, trimToNull(templateId));
     }
 
-    /** 第 615 条、规矩 57：改价、新建派生价、新建动态价。单一酒吧门票只许本店主理人与娱乐平台公司的人；通票同 {@link #requireWrite}。 */
+    /** 第 615 条、规矩 57：改价、新建派生价、新建动态价。单一酒吧门票按 {@link #canPrice}；通票同 {@link #requireWrite}。 */
     public void requirePricing(String ticketTypeId) {
         String id = trimToNull(ticketTypeId);
         if (id == null || unrestricted()) {
@@ -113,7 +113,7 @@ public class TicketTypeWriteScope {
 
     /**
      * JDL-24（规矩 36「系统事先知道必被拒的先变灰并写明该走哪条路」）：当前账号能给哪些酒吧的单一酒吧门票定价，与定价闸同一判断，无副作用。
-     * 平台管理员、最高权限为全部酒吧；定不出域主管公司的酒吧（定价闸会报 409）按不能定价列。
+     * 平台管理员、最高权限为全部酒吧；定不出域主管公司的酒吧（定价闸会报 409）按不能定价列；已存档的酒吧同样判，名下的票仍可存档、恢复。
      * 581-R1：projects 为建票可选的综合体——没有商户号的给全部在用综合体，商户账号（含派驻期内人员）只给本店经营的、bar_ids 只含本店（BSM:707）。
      */
     public PricingScope pricingScope() {
@@ -122,8 +122,7 @@ public class TicketTypeWriteScope {
         }
         String own = auth.currentMerchantIdQuietly().orElse(null);
         // ponytail: 逐家酒吧判一次（每家三四次查询），酒吧多到成为负担时改成批量取主理人与域主管公司
-        return new PricingScope(false, jdbc.queryForList("SELECT id FROM merchants WHERE merchant_type = 'bar' AND archived_at IS NULL"
-                + " AND delete_status <> 'approved' ORDER BY id", String.class).stream().filter(bar -> {
+        return new PricingScope(false, jdbc.queryForList("SELECT id FROM merchants WHERE merchant_type = 'bar' ORDER BY id", String.class).stream().filter(bar -> {
                     try {
                         return canPrice(bar);
                     } catch (ApiException unresolved) {
@@ -226,8 +225,8 @@ public class TicketTypeWriteScope {
             return;
         }
         if (bar != null) {
-            // 规矩 56：娱乐平台公司的人可整张代办单一酒吧门票；配权益只能配该酒吧提供的模板（提供方取 COALESCE(merchant_id, exclusive_merchant_id)）。
-            if (!barCompanyStaff(bar)) {
+            // 规矩 56、118：租赁店以外娱乐平台公司的人可整张代办，没有商户号的主理人办自己的店；配权益只能配该酒吧提供的模板（提供方取 COALESCE(merchant_id, exclusive_merchant_id)）。
+            if (!canPrice(bar)) {
                 throw barOnly();
             }
             if (templateId != null && repository.findEntitlementTemplateById(templateId).filter(template -> !bar.equals(provider(template))).isPresent()) {
@@ -266,15 +265,15 @@ public class TicketTypeWriteScope {
 
     private void requireBarPricing(String bar) {
         if (!canPrice(bar)) {
-            throw ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理");
+            throw ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票的票价由本店老板改：有主理人的是主理人，租赁的是承租老板，自营的是指定的门店负责人；"
+                    + "租赁店以外，娱乐平台公司也可以改");
         }
     }
 
-    /** 第 615 条：该酒吧当日生效分红方案的主理人（第十批裁决 10），或娱乐平台公司的人；没有生效方案的酒吧只剩后者（规矩 58）。 */
+    /** 第 1215 条：本店老板，或租赁店以外的娱乐平台公司的人。 */
     private boolean canPrice(String bar) {
-        String me = auth.currentActor().id();
-        return dividends.findPlanInForce(bar, LocalDate.now(LocalZone.ID)).filter(plan -> me.equals(plan.principalUserId())).isPresent()
-                || barCompanyStaff(bar);
+        return owners.isOwnerOf(auth.currentActor().id(), bar, Instant.now()) || barCompanyStaff(bar)
+                && jdbc.queryForList("SELECT 1 FROM merchants WHERE id = ? AND cooperation_form = 'lease'", Integer.class, bar).isEmpty();
     }
 
     /** 第 615 条、规矩 56：娱乐平台公司的人——没有商户号（不在派驻期），所属公司是该酒吧的域主管公司。 */
@@ -301,6 +300,6 @@ public class TicketTypeWriteScope {
     }
 
     private static ApiException barOnly() {
-        return ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票只能由本店或娱乐平台公司的人员办理");
+        return ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票由本店办理；租赁店以外，娱乐平台公司也可以办理");
     }
 }

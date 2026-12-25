@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1044,6 +1044,8 @@ describe("商户档案指定老板账号", () => {
     await waitFor(() => expect(screen.queryByTestId("merchant-owner-panel")).not.toBeNull());
     const panel = screen.getByTestId("merchant-owner-panel");
     expect(panel.textContent).toContain("有生效主理人时不能在此覆盖");
+    // 1215-R2（BSM:791「完全自营的，由娱乐平台公司指定的自营门店负责人改动」）。
+    expect(panel.textContent).toContain("自营店填娱乐平台公司指定的门店负责人，租赁店填承租老板；这个账号能改本店门票价格。");
     expect(panel.textContent).not.toContain("未挂店主理人");
     expect(panel.textContent).toContain("本店员工");
   });

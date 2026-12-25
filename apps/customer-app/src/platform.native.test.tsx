@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 原生壳（Android 客人 App）里的原生能力适配：令牌只进系统安全存储（Android Keystore 加密），扫码只交出码内原文、
 // 系统分享只带深链、支付页交系统浏览器、照片／视频可拍可选、语音现场录成 wav、切后台清动态码、深链与返回键走系统事件。
 // Capacitor 插件在 jsdom 里没有原生实现，这里用替身记录调用与派发系统事件。
@@ -251,6 +251,15 @@ describe("platform（Android 原生壳）", () => {
     getUserMedia.mockRejectedValueOnce(new DOMException("Permission denied", "NotAllowedError"));
     expect(await recorder.startRecording!()).toBeNull();
     vi.unstubAllGlobals();
+  });
+
+  it("currentPositionFromSystemOrNull：到场登记取系统定位（WGS-84 十进制度）；未允许或取不到返回空", async () => {
+    const getCurrentPosition = vi.fn((done: (position: unknown) => void) => done({ coords: { latitude: 30.1, longitude: 120.2, accuracy: 12 } }));
+    Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition } });
+    expect(await platform.currentPosition?.()).toEqual({ latitude: 30.1, longitude: 120.2 });
+    Object.defineProperty(navigator, "geolocation", { configurable: true,
+      value: { getCurrentPosition: (_done: unknown, failed: (error: unknown) => void) => failed({ code: 1, message: "denied" }) } });
+    expect(await platform.currentPosition()).toBeNull();
   });
 
   it("pauseClearsDynamicCodeAndResumeRefetchesFirst：切到后台（系统 pause 事件）即清掉动态码，回前台先取新码再显示", async () => {

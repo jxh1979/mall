@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -72,6 +72,10 @@ public class TicketRefundService {
     // 字段注入；手工构造未注入时确认拨付一律 409 PAYMENT_CONFIRMATION_REQUIRED（fail-closed）。
     @org.springframework.beans.factory.annotation.Autowired
     com.complex.platform.finance.PaymentConfirmationService paymentConfirmations;
+
+    // 第 1238 条：故障当天到场登记延期的票不受原场次终结限制。字段注入免改构造点；未注入照旧判。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketFaultExtensions faultExtensions;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketRefundService(
@@ -545,9 +549,11 @@ public class TicketRefundService {
         return out;
     }
 
-    /** 第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单按多人票价凑的同伴已入场、自己没来，那个场次已结束。 */
+    /** 第 1138 条 1138-R5（BSM:807「同票已开启的那个场次一经结束即永无法入场」）：同单按多人票价凑的同伴已入场、自己没来，那个场次已结束；整张票各人份都办了延期的不算（第 1238 条）。 */
     private boolean boundSessionEnded(TicketInstanceRecord ti) {
-        return repository.findFirstSession(ti.id()).filter(session -> session.endedAt(Instant.now())).isPresent();
+        return repository.findFirstSession(ti.id()).filter(session -> session.endedAt(Instant.now())).isPresent()
+                && !java.util.stream.IntStream.rangeClosed(1, Math.max(1, ti.numPeople()))
+                        .allMatch(slot -> TicketFaultExtensions.freeOfFirstSession(faultExtensions, ti.id(), slot));
     }
 
     /** 父票实例是否「完全未核销且 active」：状态 active、未首用、所在场次没结束、其全部权益 used=0 且 active。无权益=不可退。 */

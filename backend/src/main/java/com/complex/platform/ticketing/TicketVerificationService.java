@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.AmusementEntryRequest;
@@ -105,6 +105,10 @@ public class TicketVerificationService {
     // 未注入（内存单测）照旧比权益上的提供方。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementTemplateProjectGuard amusementTemplateProjects;
+
+    // 第 1238 条：全园故障补偿行、办过到场登记延期的人份不受同票首场次约束。字段注入免改构造点；未注入（内存单测）照旧判。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketFaultExtensions faultExtensions;
 
     // CG-05 核销记录状态闭集（ENUM「核销记录状态」：成功、拒绝（规则不允许）、失败（设备或网络原因）、已冲正、异常）。
     // 落记录的非成功结果按 result_reason 归类：规则不允许 → rejected；设备 / 网络 / 凭证技术原因 → failed。
@@ -576,7 +580,8 @@ public class TicketVerificationService {
      * AUD-066 多人票同场次核销守卫（用户口径）：同一父票的各人份额必须在同一场次内核销——
      * 同场次内不同人可不同时间分别入场（不要求同一时刻），但不能跨场次/日期。
      * 无父票（存量/直发手造）不约束；单人票只约束几张凑够人数按多人票价买的（第 1138 条 1138-R4；操作员 2026-12-25「这几张必须同一场次用完」）：
-     * 同伴已入场而自己没入场的，以及自己入过场、票面只入场一次的（剩下的别家酒吧入场也不能换场次）；多次票之后的次数与补偿补发不约束。
+     * 同伴已入场而自己没入场的，以及自己入过场、票面只入场一次的（剩下的别家酒吧入场也不能换场次）；多次票之后的次数不约束。
+     * 补偿补发与故障当天到场登记延期的人份，不受登记那天及以前开过的场次约束（第 1238 条；BSM:800 末句）。
      * 场次键：优先取 venue 当前 open 场次；无场次配置的票取订单综合体营业日（第十八批 AH 段 238-R1：BSM:800 跨夜场次不按自然日切分）。
      * ponytail：读父票首场次键→比对（读在消费前，写用 COALESCE 写一次）；并发极端下可能双放行两场次，
      *   频度极低、可接受上限；若需强一致改为父票行加锁。
@@ -590,8 +595,9 @@ public class TicketVerificationService {
         if (parent == null || parent.firstSessionKey() == null || parent.firstSessionKey().equals(sessionKeyFor(entitlement, now))) {
             return;
         }
-        if (parent.sameSessionBound() || (entitlement.compensationItemId() == null
-                && repository.maxEntryTotalTimes(parentId, entitlement.slotIndex()) == 1 && repository.boughtTogether(parent))) {
+        if ((parent.sameSessionBound() || (entitlement.compensationItemId() == null
+                && repository.maxEntryTotalTimes(parentId, entitlement.slotIndex()) == 1 && repository.boughtTogether(parent)))
+                && !TicketFaultExtensions.freeOfFirstSession(faultExtensions, entitlement)) {
             throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN", CROSS_SESSION_MESSAGE);
         }
     }
@@ -616,7 +622,13 @@ public class TicketVerificationService {
         // AUD 复核 P2-6：原子抢占父票首场次键——CAS 命中 0 行=同父票已被别的场次抢占（多人票各人份额并发首刷跨场次），
         // 抛错回滚本次消费（本方法在 TicketingService.createVerification 的 @Transactional 事务内，回滚 atomicUseEntitlement）。
         // 与 enforceMultiPersonSameSession 的读检查构成「读快拒 + 写原子闸」双闸，封死并发窗口。
-        if (repository.markTicketInstanceFirstUse(parentId, sessionKeyFor(entitlement, now), now) == 0) {
+        int marked = repository.markTicketInstanceFirstUse(parentId, sessionKeyFor(entitlement, now), now);
+        if (marked == 0 && TicketFaultExtensions.freeOfFirstSession(faultExtensions, entitlement)) {
+            // 第 1238 条：首次使用时刻照记，首场次键不改写。
+            marked = repository.markTicketInstanceFirstUse(parentId,
+                    repository.findTicketInstanceById(parentId).map(TicketInstanceRecord::firstSessionKey).orElse(null), now);
+        }
+        if (marked == 0) {
             throw ApiException.conflict("MULTI_PERSON_CROSS_SESSION_FORBIDDEN", CROSS_SESSION_MESSAGE);
         }
     }
@@ -757,7 +769,7 @@ public class TicketVerificationService {
         }
         // 第十八批 X 段 197-R1：票内餐饮、零售券（专属直付）须本场已检票、本场只能核一份。置于人脸与扣次之前，被拒不扣次、不发结算事件。
         if (entitlement.exclusiveMerchantId() != null) {
-            requireSessionCheckedIn(entitlement, now, "餐饮、零售券");
+            requireSessionCheckedIn(entitlement, now, "餐饮、零售券", true);
         }
         // 第十八批 X 段 196-R1：入园与酒吧入场资格本场已入过场 → 放行不扣次（落 success/session_reentry），不落结算价、
         // 不发积分与结算事件、不留脸不比对（§G-1 同场次重复进出不校验同一性）；首入照旧落到下方扣一次。
@@ -1309,11 +1321,11 @@ public class TicketVerificationService {
      * 场次内核销」「该窗口内票面附带的各项权益（酒水、各酒吧入场等）按完整一份配足、完整可用，但仅限当场消耗……后续场次的附带权益也不得提前到当前场次使用。」；
      * BSM:780「其中『当天』『每天』一律按营业日计算……按综合体分别配置」）：票内餐饮、零售券（专属直付）须同票同人份在本场（订单综合体本营业日，
      * 无订单取出厂起点）已有入场类核销成功（已冲正的不算；同 SettlementExpiryJob 有入场的营业日口径）；「一份」同 165-R1（总次数 ÷ 入场次数、
-     * 至少 1，补偿补发行取它的全部次数），本场该券核销成功已达一份即拒绝。label＝报错里的权益称谓（第十八批 AH 段 219-R1 游乐共用）。
+     * 至少 1，补偿补发行取它的全部次数），本场该券核销成功已达一份即拒绝。label＝报错里的权益称谓（第十八批 AH 段 219-R1 游乐共用）；checkInFirst＝要不要先检票。
      */
-    private void requireSessionCheckedIn(IssuedEntitlementRecord entitlement, Instant now, String label) {
+    private void requireSessionCheckedIn(IssuedEntitlementRecord entitlement, Instant now, String label, boolean checkInFirst) {
         Instant since = sessionStart(entitlement, now);
-        if (!repository.hasVerifiedEntrySince(entitlement.parentTicketId(), entitlement.slotIndex(), since)) {
+        if (checkInFirst && !repository.hasVerifiedEntrySince(entitlement.parentTicketId(), entitlement.slotIndex(), since)) {
             throw ApiException.conflict("ENTITLEMENT_SESSION_NOT_CHECKED_IN", "须先完成本场次检票入场，才能核销票内的" + label);
         }
         int share = entitlement.totalTimes();
@@ -1330,13 +1342,14 @@ public class TicketVerificationService {
      * 第十八批 AH 段第 219 条 219-R1（BSM:800「该票所含的各项权益（各酒吧入场、酒水赠饮、游乐、餐饮券、零售券等），只能在完成检票环节所在的那一个场次内核销」
      * 「后续场次的附带权益也不得提前到当前场次使用」；ENUM:46「该窗口内附带权益按完整一份配足、仅限当场消耗」）：票内游乐同 197-R1 餐饮——本场已检票、
      * 本场只能用一份（总次数 ÷ 同人份入场次数）。无父票或同人份没有检票类权益（纯游乐票，首次游乐即开场次）不加闸。游乐消费回调扣次前调用。
+     * 第 1238 条：故障当天到场登记延期的游乐，检票类权益已用掉或已过期的不用再检票，本场一份照旧核。
      */
     void requireAmusementSessionShare(IssuedEntitlementRecord entitlement, Instant now) {
         if (entitlement.parentTicketId() == null
                 || repository.maxEntryTotalTimes(entitlement.parentTicketId(), entitlement.slotIndex()) == 0) {
             return;
         }
-        requireSessionCheckedIn(entitlement, now, "游乐");
+        requireSessionCheckedIn(entitlement, now, "游乐", faultExtensions == null || !faultExtensions.skipsCheckIn(entitlement, now));
     }
 
     /** 订单锁定的综合体；无订单为 null（按出厂营业日）。 */

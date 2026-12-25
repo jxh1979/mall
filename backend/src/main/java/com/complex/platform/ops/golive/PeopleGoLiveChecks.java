@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.api.ApiException;
@@ -8,6 +8,7 @@ import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.governance.MerchantOwnerAccounts;
 import com.complex.platform.ops.golive.PermissionHolders.Holding;
 import com.complex.platform.ticketing.TicketDomainCompanyPort;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -96,6 +97,7 @@ class PeopleGoLiveChecks implements GoLiveChecks {
                 "positions_accounts", this::positionsAccounts,
                 "direct_superiors", this::directSuperiors,
                 "approval_permissions", this::approvalPermissions,
+                "bar_owner_accounts", this::barOwnerAccounts,
                 "approval_lines", this::approvalLines,
                 "hr_owners", this::hrOwners,
                 "master_key_profile", this::masterKeyProfile);
@@ -212,6 +214,17 @@ class PeopleGoLiveChecks implements GoLiveChecks {
             Map<String, String> names = holders.permissionNames(unheld);
             missing.add(sentence + unheld.stream().map(code -> "「" + names.get(code) + "」").collect(Collectors.joining("、")));
         }
+    }
+
+    /** 1215-R2（BSM:791、PGM:528）：没有主理人分红的三种酒吧，票价由档案里的老板账号改；其余合作方式由 SettlementGoLiveChecks 的分红方案一项查。 */
+    private List<String> barOwnerAccounts(String projectId) {
+        Instant now = Instant.now();
+        return jdbc.query("SELECT m.id, m.merchant_name, m.owner_user_id FROM merchants m LEFT JOIN access_users u ON u.id = m.owner_user_id"
+                + " AND u.merchant_id = m.id AND " + EMPLOYED + " WHERE " + SiteGoLiveChecks.OPEN_BAR
+                + " AND m.cooperation_form IN ('self_operated', 'lease', 'managed_operation') AND u.id IS NULL ORDER BY m.merchant_name",
+                (rs, n) -> new String[] {rs.getString("id"), "「" + rs.getString("merchant_name") + "」" + (rs.getString("owner_user_id") == null
+                        ? "还没有指定老板账号" : "的老板账号已停用或离职，或者不挂在本店")}, projectId, projectId).stream()
+                .filter(bar -> owners.principal(bar[0], now).isEmpty()).map(bar -> bar[1]).toList();
     }
 
     /** 同 EntityTaxService.submitReview：起点人在用，且经岗位持有审批权限。 */

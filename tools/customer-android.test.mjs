@@ -1,7 +1,7 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 客人 Android App 工程断言（ROOT-03-R12；PGM「受控的十一类终端：客人手机应用……」「界面全中文（所有终端零英文）」）：
 // - 原生壳只加载本地打包的页面资源、原生桥不打插件参数日志；
-// - 调试包包名 com.complex.customer.dev、中文名「综合体客人端（开发）」；深链 https://<客人链接主机>/c/…；不申请定位与存储读写；
+// - 调试包包名 com.complex.customer.dev、中文名「综合体客人端（开发）」；深链 https://<客人链接主机>/c/…；定位只用于到场登记、不申请存储读写；
 // - 投诉语音在 App 内现场录（BSM「支持文字留言、照片、视频与语音」）：申请录音（网页录音由原生壳转成系统麦克风权限框）；
 // - 手机上显示的版本号与请求头 X-Client-Version（按版本关停用，PGM「版本/设备」开关）同一个值：package.json 的 version；
 // - 调试包只多信任 160 自签证书，发行包只认系统证书、不许 http；
@@ -41,14 +41,17 @@ describe("客人 Android App 工程", () => {
     assert.doesNotMatch(gradle, /com\.complex\.terminal/);
   });
 
-  test("manifestPermissionsAndDeepLink：只申请联网、相机（扫码、拍照录像）与录音（投诉语音），深链只认 https 与 /c/，主机由构建注入", () => {
+  test("manifestPermissionsAndDeepLink：只申请联网、相机（扫码、拍照录像）、录音（投诉语音）与前台定位（故障当天到场登记），深链只认 https 与 /c/，主机由构建注入", () => {
     const manifest = read("app/src/main/AndroidManifest.xml");
     assert.match(manifest, /android\.permission\.INTERNET/);
     assert.match(manifest, /android\.permission\.CAMERA/);
     // 网页录音的权限请求由原生壳转成这两项系统权限（Capacitor BridgeWebChromeClient），少一项即拒绝录音。
     assert.match(manifest, /android\.permission\.RECORD_AUDIO/);
     assert.match(manifest, /android\.permission\.MODIFY_AUDIO_SETTINGS/);
-    assert.doesNotMatch(manifest, /ACCESS_(FINE|COARSE)_LOCATION|READ_EXTERNAL_STORAGE|READ_MEDIA_/);
+    // 第 1214 条：网页定位由原生壳转成系统定位权限；Android 12 起要精确定位须两项一起申请。
+    assert.match(manifest, /android\.permission\.ACCESS_COARSE_LOCATION/);
+    assert.match(manifest, /android\.permission\.ACCESS_FINE_LOCATION/);
+    assert.doesNotMatch(manifest, /ACCESS_BACKGROUND_LOCATION|READ_EXTERNAL_STORAGE|READ_MEDIA_/);
     assert.match(manifest, /android:networkSecurityConfig="@xml\/network_security_config"/);
     assert.match(manifest, /<intent-filter android:autoVerify="true">/);
     assert.match(manifest, /<data android:scheme="https" android:host="\$\{customerLinkHost\}" android:pathPrefix="\/c\/" \/>/);
