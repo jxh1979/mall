@@ -12,7 +12,7 @@ import { formatBusinessStatus } from "../i18n/statusLabels";
 import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import { FormModal } from "../components/FormModal";
-import { PermissionButton } from "../security/Can";
+import { Can, PermissionButton } from "../security/Can";
 
 type MerchantRow = MerchantAdmissionRow & { projectId?: string | null };
 type SpaceTypeRow = { typeCode: string; typeName: string; status?: string };
@@ -34,6 +34,9 @@ function formatSpaceStatus(code: string | null | undefined) {
   return code ? SPACE_STATUS_LABELS[code] ?? "未识别状态" : "—";
 }
 
+const PROJECT_MANAGE = ["governance.project.manage"];
+const EMPTY_PROJECT_FORM = { name: "", ownerPerson: "", address: "", businessScope: "" };
+
 // 第十八批 BL 段第 388 条 388-R2（PGM:469「维护楼层、区域、点位、商铺、卡座、吧台位……」；PGM:470「记录空间面积、用途、状态、负责人和所属商户。」）：
 // 空间点位新建与修改表单。修改时不改所属项目；状态改为不可用即停用；空串不发。
 const SPACE_MANAGE = ["governance.space.manage"];
@@ -47,7 +50,7 @@ const SPACE_TEXT_KEYS: Array<Exclude<keyof SpaceForm, "projectId" | "areaSquareM
 const TEXT = {
   title: "集团/综合体拓扑",
   description: "展示集团、综合体、商户、项目和空间点位之间的治理关系，作为权限、合同、结算和运营责任归属的入口。",
-  boundary: "集团、综合体、商户、项目和空间点位必须用同一套拓扑口径承接权限、合同、结算和审计；本页不做主体变更，空间点位在本页新建与修改。",
+  boundary: "集团、综合体、商户、项目和空间点位必须用同一套拓扑口径承接权限、合同、结算和审计；本页不做主体变更，综合体在本页新建，空间点位在本页新建与修改。",
   loadFailed: "治理拓扑读取失败",
   focusClear: "清除筛选，返回全部",
 };
@@ -118,6 +121,11 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
   const [spaceSaving, setSpaceSaving] = React.useState(false);
   const [spaceFormError, setSpaceFormError] = React.useState("");
   const [owners, setOwners] = React.useState<AccessUserRow[]>([]);
+  // PGM:442「建立综合体项目档案。」、PGM:443「记录项目状态、负责人、地址和经营范围。」：新建综合体弹窗。
+  const [projectOpen, setProjectOpen] = React.useState(false);
+  const [projectForm, setProjectForm] = React.useState(EMPTY_PROJECT_FORM);
+  const [projectSaving, setProjectSaving] = React.useState(false);
+  const [projectFormError, setProjectFormError] = React.useState("");
 
   React.useEffect(() => {
     const onPopState = () => setKpiFocus(readKpiFocusFromUrl());
@@ -252,6 +260,23 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
     }
   }
 
+  async function submitProject() {
+    setProjectSaving(true);
+    setProjectFormError("");
+    try {
+      await api.post("/api/v1/platform/projects", {
+        name: projectForm.name.trim(), venueType: "complex", ownerPerson: projectForm.ownerPerson.trim() || undefined,
+        address: projectForm.address.trim() || undefined, businessScope: projectForm.businessScope.trim() || undefined,
+      });
+      setProjectOpen(false);
+      void projectRows.reload();
+    } catch (actionError) {
+      setProjectFormError(actionError instanceof Error ? actionError.message : "综合体新建失败");
+    } finally {
+      setProjectSaving(false);
+    }
+  }
+
   // 修改时下拉另含该空间当前的类型、负责人与所属商户（类型已存档、商户不在列表的照原值保留，后端只核改了的）。
   const editingSpace = spaceEdit?.editing ?? null;
   const spaceTypeOptions = spaceTypes.filter((type) => type.status === "active" || type.typeCode === editingSpace?.spaceType);
@@ -299,6 +324,23 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
     </>
   );
 
+  const projectsSection = (
+    <>
+      <div className="admin-section-title">综合体</div>
+      <div className="admin-table-scroll">
+        <table className="admin-table" data-testid="governance-topology-projects-table">
+          <thead><tr><th>名称</th><th>状态</th><th>负责人</th><th>地址</th><th>经营范围</th></tr></thead>
+          <tbody>{projects.map((project) => (
+            <tr key={project.id} data-testid={`governance-project-row-${project.id}`}>
+              <td>{display(project.name)}</td><td>{project.status ? PROJECT_STATUS_LABELS[project.status] ?? "未识别状态" : "—"}</td><td>{display(project.ownerPerson)}</td><td>{display(project.address)}</td><td>{display(project.businessScope)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <TablePager testid="governance-projects-pager" page={projectRows.page} pageCount={projectRows.pageCount} total={projectRows.total} onPrev={projectRows.prev} onNext={projectRows.next} />
+      </div>
+    </>
+  );
+
   const spacesSection = (
     <>
       <div className="admin-section-title">空间点位 <PermissionButton permissionsState={effectivePermissions} permissions={SPACE_MANAGE} data-testid="governance-space-create-open" onClick={() => openSpaceForm(null)}>＋ 新建空间点位</PermissionButton></div>
@@ -321,6 +363,11 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
   return (
     <section data-testid="governance-topology-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
+      <Can permissionsState={effectivePermissions} permissions={PROJECT_MANAGE}>
+        <div className="admin-form-row">
+          <button type="button" data-testid="governance-project-create-open" onClick={() => { setProjectFormError(""); setProjectForm(EMPTY_PROJECT_FORM); setProjectOpen(true); }}>＋ 新建综合体</button>
+        </div>
+      </Can>
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         {entityRows.total === 0 && merchantRows.total === 0 && projectRows.total === 0 && spaceRows.total === 0 ? (
           <div className="admin-state admin-empty" data-testid="governance-topology-empty">暂无治理拓扑数据</div>
@@ -343,12 +390,30 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
 
             <div className="admin-muted-action" data-testid="governance-topology-boundary">{TEXT.boundary}</div>
 
+            {projectsSection}
             {topologySection}
             {spacesSection}
           </>
         )}
       </AdminDataState>
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
+      <FormModal
+        open={projectOpen}
+        title="新建综合体"
+        description="建好后不能修改，请核对。"
+        testId="governance-project-form"
+        submitTestId="governance-project-submit"
+        submitting={projectSaving}
+        error={projectFormError || undefined}
+        validate={() => (projectForm.name.trim() ? null : "请填写综合体名称。")}
+        onSubmit={() => void submitProject()}
+        onClose={() => setProjectOpen(false)}
+      >
+        <label>综合体名称<input data-testid="governance-project-form-name" maxLength={120} value={projectForm.name} onChange={(event) => setProjectForm({ ...projectForm, name: event.target.value })} /></label>
+        <label>负责人（选填）<input data-testid="governance-project-form-owner" maxLength={120} value={projectForm.ownerPerson} onChange={(event) => setProjectForm({ ...projectForm, ownerPerson: event.target.value })} /></label>
+        <label>地址（选填）<input data-testid="governance-project-form-address" value={projectForm.address} onChange={(event) => setProjectForm({ ...projectForm, address: event.target.value })} /></label>
+        <label>经营范围（选填）<input data-testid="governance-project-form-scope" value={projectForm.businessScope} onChange={(event) => setProjectForm({ ...projectForm, businessScope: event.target.value })} /></label>
+      </FormModal>
       <FormModal
         open={spaceEdit !== null}
         title={editingSpace ? "修改空间点位" : "新建空间点位"}

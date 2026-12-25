@@ -1547,6 +1547,9 @@ export type GovernanceProjectRow = {
   floor?: string;
   capacity?: number;
   status?: string;
+  ownerPerson?: string;
+  address?: string;
+  businessScope?: string;
 };
 
 export type GovernanceSpaceRow = {
