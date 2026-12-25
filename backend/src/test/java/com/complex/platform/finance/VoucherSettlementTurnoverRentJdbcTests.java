@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -73,13 +73,13 @@ class VoucherSettlementTurnoverRentJdbcTests {
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         cashier = staffs.staff("usr_vst_cashier_" + s, "staff", project, catering, "customer.voucher.redeem");
         admin = staffs.staff("usr_vst_admin_" + s, "platform_admin", project, null,
-                "finance.payment.register", "finance.turnover_rent.bill", "ticket.entitlement.manage", "verification.execute",
+                "finance.payment.register", "ticket.entitlement.manage", "verification.execute",
                 "finance.ar_ap.manage");
     }
 
     /**
      * ① 主管公司出资的店内实物券（内部结算价 3000）由餐厅店员核销 → 挂 partner_voucher 应付；未付讫时不计 → 财务 7 月付讫 →
-     * 平台管理员出 7 月抽成账单：3000 × 10% = 300；8 月不计。
+     * 合同页出 7 月抽成账单：3000 × 10% = 300；8 月不计。
      */
     @Test
     void paidInternalPriceVoucherSettlementIsBilledAsTurnoverRent() throws Exception {
@@ -111,11 +111,8 @@ class VoucherSettlementTurnoverRentJdbcTests {
 
         pay(payable, 3000, "2026-07-15T06:00:00Z").andExpect(status().isOk());
 
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("idempotency_key", "vst-bill-" + s, "rule_id", rule,
-                                "period_start", "2026-07-01", "period_end", "2026-07-31", "due_date", "2026-08-10"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amount_cent").value(300));
+        contract(contract, catering);
+        periodBills(contract, "2026-07").andExpect(status().isOk()).andExpect(jsonPath("$.data[0].amount_cent").value(300));
         assertThat(finance.computePeriodTurnoverRent(catering, contract, "2026-08")).isZero();
     }
 
@@ -198,16 +195,15 @@ class VoucherSettlementTurnoverRentJdbcTests {
 
     /**
      * 第十八批 BR 段第 357 条 357-R5（ENUM:257「未计收服务费的商户（餐饮、零售等），其通票或券核销划归本商户并已完成结算的部分计入。」；PGM:430「纯游乐业务
-     * 不向娱乐平台公司支付门票综合服务费。」）：游乐商户 7 月付讫的游乐域内结算应付 3000 计入，同来源追收应收 7 月收回 1000 相抵；平台管理员出 7 月抽成账单：
+     * 不向娱乐平台公司支付门票综合服务费。」）：游乐商户 7 月付讫的游乐域内结算应付 3000 计入，同来源追收应收 7 月收回 1000 相抵；合同页出 7 月抽成账单：
      * (3000−1000) × 10% = 200。修复前不计：账单金额断言红。
      */
     @Test
     void paidAmusementDomainSettlementIsBilledAsTurnoverRentNetOfRecovery() throws Exception {
         String amusement = "vst_amu_" + s;
         String amusementContract = "vst_amu_contract_" + s;
-        String amusementRule = "vst_amu_rule_" + s;
         merchant(amusement, "券结算游乐商户", "amusement");
-        rule(amusementRule, amusementContract, amusement);
+        rule("vst_amu_rule_" + s, amusementContract, amusement);
         Instant july = Instant.parse("2026-07-12T06:00:00Z");
         payable("ads", amusement, "amusement_domain_settlement", 3000, july);
         String recovery = "vst_ar_ads_" + s;
@@ -217,11 +213,8 @@ class VoucherSettlementTurnoverRentJdbcTests {
         jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at)"
                 + " VALUES(?,?,1000,'bank_transfer',?,now())", "vst_pay_ar_ads_" + s, recovery, Timestamp.from(july));
 
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("idempotency_key", "vst-amu-bill-" + s, "rule_id", amusementRule,
-                                "period_start", "2026-07-01", "period_end", "2026-07-31", "due_date", "2026-08-10"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amount_cent").value(200));
+        contract(amusementContract, amusement);
+        periodBills(amusementContract, "2026-07").andExpect(status().isOk()).andExpect(jsonPath("$.data[0].amount_cent").value(200));
     }
 
     // ---------- 第十八批 DH 段第 395 条 E1P-R8（追-180） ----------
@@ -396,7 +389,168 @@ class VoucherSettlementTurnoverRentJdbcTests {
         assertThat(reversals(bar)).isEmpty();
     }
 
+    // ---------- 第 1221 条（ENUM:257「餐饮、零售商户因费率追溯补得的差额，按执行当月的档位计入抽成；追溯退回的，按原账期的档位冲回」） ----------
+
+    /**
+     * 7 月券结算 12,000 元，7 月执行补差 600 元、没付，7 月账就是 1,060；补差 8 月才付，8 月只按自己的 3,000 元收 240；9 月向店家收回这 600 元，按 7 月的
+     * 10% 冲 60，9 月自己的 1,000 元照收 80。改前 7 月 1,000、8 月 288、9 月冲 48。
+     */
+    @Test
+    void topUpCountsInTheMonthItIsExecuted() throws Exception {
+        contract(contract, catering);
+        tiers(rule);
+        voucherPaid(1_200_000, JUL);
+        String topUp = retroItem("t", "payable", "partner_voucher", 60_000, null, JUL.plusSeconds(86_400 * 10));
+        periodBills(contract, "2026-07").andExpect(status().isOk());
+        paid(topUp, "t", 60_000, AUG);
+        voucherPaid(300_000, AUG);
+        periodBills(contract, "2026-08").andExpect(status().isOk());
+        String receipt = paid(retroItem("tr", "receivable", "partner_voucher", 60_000, topUp, SEP), "tr", 60_000, SEP);
+        voucherPaid(100_000, SEP);
+        periodBills(contract, "2026-09").andExpect(status().isOk());
+
+        assertThat(rents("2026-07", "2026-08", "2026-09")).containsExactly(106_000L, 24_000L, 8_000L);
+        assertThat(reversals(catering)).containsOnly(entry(receipt + "|" + topUp, 6_000L));
+    }
+
+    /** 补差 7 月执行、7 月又收回：两头抵掉，7 月只按另外的 12,000 元收 1,000，不出冲正。改前只减不加，940。 */
+    @Test
+    void topUpTakenBackInTheSameMonthNetsToZero() throws Exception {
+        contract(contract, catering);
+        tiers(rule);
+        voucherPaid(1_200_000, JUL);
+        String topUp = retroItem("t", "payable", "partner_voucher", 60_000, null, JUL.plusSeconds(86_400 * 10));
+        paid(retroItem("tr", "receivable", "partner_voucher", 60_000, topUp, JUL.plusSeconds(86_400 * 12)), "tr", 60_000, JUL.plusSeconds(86_400 * 15));
+
+        periodBills(contract, "2026-07").andExpect(status().isOk());
+        assertThat(rents("2026-07")).containsExactly(100_000L);
+        assertThat(reversals(catering)).isEmpty();
+    }
+
+    /**
+     * 7 月的账出完了，8 月才执行补差 600 元：7 月账单不变，8 月收 48。9 月付在补录过的重述行上，不再算一遍；9 月付还店家的 100 元（先追收、后冲回，不是补差）
+     * 照旧按付款月收 8。
+     */
+    @Test
+    void topUpExecutedLaterLeavesTheBilledMonthAlone() throws Exception {
+        contract(contract, catering);
+        tiers(rule);
+        voucherPaid(1_200_000, JUL);
+        periodBills(contract, "2026-07").andExpect(status().isOk());
+        String topUp = retroItem("t", "payable", "partner_voucher", 60_000, null, AUG);
+        periodBills(contract, "2026-08").andExpect(status().isOk());
+        paid(LockedBackfillFixture.restate(jdbc, topUp, 60_000), "t", 60_000, SEP);
+        String collected = retroItem("c", "receivable", "partner_voucher", 10_000, null, AUG);
+        paid(retroItem("cr", "payable", "partner_voucher", 10_000, collected, SEP), "cr", 10_000, SEP);
+        periodBills(contract, "2026-09").andExpect(status().isOk());
+
+        assertThat(rents("2026-07", "2026-08", "2026-09")).containsExactly(100_000L, 4_800L, 800L);
+        assertThat(finance.computePeriodTurnoverRent(catering, contract, "2026-07")).isEqualTo(100_000L);
+    }
+
+    /** 补偿补差 600 元 7 月执行、没付，8 月分两次各撤销 300：按 7 月的 10% 各冲 30，8 月自己的 1,000 元照收 80。改前补差与撤销都看不见。 */
+    @Test
+    void cancelledUnpaidTopUpIsReversedAtTheExecutionMonthTier() throws Exception {
+        contract(contract, catering);
+        tiers(rule);
+        voucherPaid(1_200_000, JUL);
+        String topUp = retroItem("c", "payable", "compensation_fulfillment", 60_000, null, JUL.plusSeconds(86_400 * 10));
+        periodBills(contract, "2026-07").andExpect(status().isOk());
+        String first = cancel(topUp, "c1", 30_000, AUG);
+        String second = cancel(first.replace("arap_rtx_", "arap_rtc_"), "c2", 0, AUG.plusSeconds(86_400));
+        voucherPaid(100_000, AUG);
+        periodBills(contract, "2026-08").andExpect(status().isOk());
+
+        assertThat(rents("2026-07", "2026-08")).containsExactly(106_000L, 8_000L);
+        assertThat(reversals(catering)).containsOnly(entry(first, 3_000L), entry(second, 3_000L));
+    }
+
+    /** 补偿补差 600 元 7 月执行，8 月付了 400，9 月撤销：没付的 200 冲 20，付过的 400 收回来冲 40，合计正好是 7 月收的 60。 */
+    @Test
+    void partlyPaidTopUpIsReversedOnce() throws Exception {
+        contract(contract, catering);
+        tiers(rule);
+        voucherPaid(1_200_000, JUL);
+        String topUp = retroItem("c", "payable", "compensation_fulfillment", 60_000, null, JUL.plusSeconds(86_400 * 10));
+        periodBills(contract, "2026-07").andExpect(status().isOk());
+        paid(topUp, "c", 40_000, AUG);
+        voucherPaid(100_000, AUG);
+        periodBills(contract, "2026-08").andExpect(status().isOk());
+        String cancelled = cancel(topUp, "c1", 40_000, SEP);
+        String receipt = paid(retroItem("cr", "receivable", "compensation_fulfillment_recovery", 40_000, topUp, SEP), "cr", 40_000, SEP);
+        periodBills(contract, "2026-09").andExpect(status().isOk());
+
+        assertThat(rents("2026-07", "2026-08")).containsExactly(106_000L, 8_000L);
+        assertThat(reversals(catering)).containsOnly(entry(cancelled, 2_000L), entry(receipt + "|" + topUp, 4_000L));
+    }
+
+    /** 7 月按保底 2,000 元计租：8 月撤销 7 月执行的补差不冲，只留记录。 */
+    @Test
+    void cancelledTopUpOfAMinimumMonthIsOnlyRecorded() throws Exception {
+        contract(contract, catering);
+        tiers(rule);
+        jdbc.update("UPDATE turnover_rent_rules SET min_amount_cent = 200000 WHERE id = ?", rule);
+        String topUp = retroItem("c", "payable", "compensation_fulfillment", 60_000, null, JUL);
+        periodBills(contract, "2026-07").andExpect(status().isOk());
+        String cancelled = cancel(topUp, "c1", 0, AUG);
+        periodBills(contract, "2026-08").andExpect(status().isOk());
+
+        assertThat(rents("2026-07", "2026-08")).containsExactly(200_000L, 200_000L);
+        assertThat(reversals(catering)).isEmpty();
+        assertThat(jdbc.queryForList("SELECT business_id FROM audit_events WHERE event_name = 'finance.turnover_rent.reversal_skipped'"
+                + " AND metadata->>'merchant_id' = ?", String.class, catering)).containsExactly(cancelled);
+    }
+
     // ---------- helpers ----------
+
+    /** 餐厅的一笔券结算，at 付讫。 */
+    private void voucherPaid(long cent, Instant at) {
+        String tag = "v" + at.getEpochSecond();
+        paid(item(tag, "payable", catering, "partner_voucher", cent), tag, cent, at);
+    }
+
+    private List<Long> rents(String... periods) {
+        return java.util.Arrays.stream(periods).map(period -> rentBill(contract, period)).toList();
+    }
+
+    /** 追溯挂给餐厅的一条往来（与 RetroLedger 写入同形），at 登记：reverses 为空是差额行，非空是对它的冲回行。返回编号。 */
+    private String retroItem(String tag, String direction, String sourceType, long cent, String reverses, Instant at) {
+        String id = item(tag, direction, catering, sourceType, cent);
+        jdbc.update("INSERT INTO settlement_config_retro_ledger (ar_ap_item_id, application_id, entry, base_side, reverses_item_id, money_kind,"
+                + " original_months, created_at) VALUES (?, ?, ?, ?, ?, 'voucher', '{2026-06}', ?)", id, retroApplication(tag + "_" + s),
+                reverses == null ? "adjust" : "reversal", "payable".equals(direction) == (reverses == null) ? "pay" : "collect", reverses,
+                Timestamp.from(at));
+        return id;
+    }
+
+    /** 撤销没付的补差（与 InternalPriceRetroPosting.cancelCompensation 写入同形）：at 整条冲掉，还剩 rest 的重述一条。返回冲正行编号。 */
+    private String cancel(String current, String tag, long rest, Instant at) {
+        String code = tag + "_" + s;
+        jdbc.update("""
+                INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, unpaid_amount_cent, due_date,
+                    status, created_at, updated_at, origin_item_id)
+                SELECT v.id, v.id, a.direction, a.counterparty_id, a.source_type, a.source_id, v.cent, v.cent, a.due_date, v.state, now(), now(), a.id
+                  FROM ar_ap_items a
+                 CROSS JOIN LATERAL (VALUES ('arap_rtx_' || ?, -a.amount_cent, 'reversed'),
+                                            ('arap_rtc_' || ?, CAST(? AS bigint), 'pending_payment')) v(id, cent, state)
+                 WHERE a.id = ? AND v.cent <> 0
+                """, code, code, rest, current);
+        jdbc.update("""
+                INSERT INTO settlement_config_retro_ledger (ar_ap_item_id, application_id, entry, base_side, money_kind, original_months, created_at)
+                SELECT i.id, l.application_id, l.entry, l.base_side, l.money_kind, l.original_months, ?
+                  FROM ar_ap_items i JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = i.origin_item_id WHERE i.origin_item_id = ?
+                """, Timestamp.from(at), current);
+        return "arap_rtx_" + code;
+    }
+
+    /** 一份已执行的内部结算价追溯申请。返回编号。 */
+    private String retroApplication(String n) {
+        String app = "scra_vst_" + n;
+        jdbc.update("INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status, submitted_by,"
+                + " reason_category, fee_label) VALUES (?, 'internal_price_item', ?, DATE '2026-07-01', DATE '2026-07-31', '内部结算价谈定晚',"
+                + " 'executed', 'tester', 'late_contract', '内部结算价')", app, "ipc_vst_" + n);
+        return app;
+    }
 
     /**
      * 第十八批 DH 段第 395 条 SVC-R12（追-129「酒吧商户的门票票款不进营业额抽成，不管收没收过服务费、追没追溯」）：酒吧门票分账 1000 已付讫、服务费月账单
@@ -533,10 +687,7 @@ class VoucherSettlementTurnoverRentJdbcTests {
      */
     private String voucherRetroCollect(String tag, String merchantId, String originItem, long amount, long collect) {
         String n = tag + "_" + s;
-        String app = "scra_vst_" + n;
-        jdbc.update("INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status, submitted_by,"
-                + " reason_category, fee_label) VALUES (?, 'internal_price_item', ?, DATE '2026-07-01', DATE '2026-07-31', '内部结算价谈定晚',"
-                + " 'executed', 'tester', 'late_contract', '内部结算价')", app, "ipc_vst_" + n);
+        String app = retroApplication(n);
         jdbc.update("INSERT INTO voucher_definitions (id, name, voucher_kind, redeem_method, settlement_mode, merchant_id, face_value_cent,"
                 + " internal_price_cent, catalog_item_code, status) VALUES (?, ?, 'merchant_discount', 'in_store_staff', 'internal_price', ?, ?, ?, ?,"
                 + " 'active')", "vd_vst_" + n, "追溯券" + n, merchantId, amount, amount, "k_vst_" + n);

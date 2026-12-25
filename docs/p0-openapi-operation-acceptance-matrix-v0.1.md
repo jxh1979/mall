@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.02
+# P0 OpenAPI Operation 验收矩阵 V2.03
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1568 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1567 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -651,7 +651,6 @@
 | evidence | `POST` | `/api/v1/evidence/risk-alerts/{alert_id}/dismiss` | `dismissRiskAlert` | 忽略关闭风险预警 | `object` | `risk_alert.dismiss` | `staff-token` | `project` | web, mobile_admin | 是 | `exception.dismissed` | `exception.dismiss_failed` |
 | finance | `POST` | `/api/v1/finance/deposits/actions` | `recordDepositAction` | 押金台账动作（收取/退还/抵扣/没收） | `object` | `finance.deposit.manage` | `staff-token` | `platform` | web | 是 | `finance.deposit.action_recorded` | `finance.deposit.action_failed` |
 | finance | `POST` | `/api/v1/finance/inventory-variances/post` | `postInventoryVariance` | 库存差异复核入账为 AR/AP | `object` | `finance.inventory_variance.post` | `staff-token` | `project-merchant` | web | 是 | `finance.inventory_variance.posted` | `finance.inventory_variance.post_failed` |
-| finance | `POST` | `/api/v1/finance/turnover-rent/bills` | `billTurnoverRent` | 营业额抽成计费生成应收 | `object` | `finance.turnover_rent.bill` | `staff-token` | `platform` | web | 是 | `finance.turnover_rent.billed` | `finance.turnover_rent.bill_failed` |
 | finance | `POST` | `/api/v1/finance/turnover-rent/rules` | `createTurnoverRentRule` | 新建营业额抽成规则草案 | `object` | `finance.turnover_rent.bill` | `staff-token` | `project-merchant` | web | 是 | `finance_turnover_rent_rule.created` | `finance_turnover_rent_rule.create_failed` |
 | integration | `GET` | `/api/v1/integration/reconciliation/batches` | `listIntegrationReconciliationBatches` | 查询对账批次列表 | `-` | `integration.reconciliation.view` | `staff-token` | `project` | web | 否 | `integration.reconciliation_batch.viewed` | `integration.reconciliation_batch.view_failed` |
 | integration | `POST` | `/api/v1/integration/reconciliation/batches` | `createIntegrationReconciliationBatch` | 创建对账批次 | `object` | `integration.reconciliation.manage` | `staff-token` | `platform` | web | 是 | `integration.reconciliation_batch.created` | `integration.reconciliation_batch.create_failed` |

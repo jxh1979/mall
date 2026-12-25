@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
  * BSM:1111「挂起订单在结清前不计入……营业额抽成基数……结清后按实际结清金额计入，归属结清所在营业日」；
  * ENUM:257「营业额抽成账单在该账期的薪资月结完成、该账期月结定格时确定的服务费应发数与扣留数定数之后出账，账单一次出准，不使用预估数」；
  * BSM:1682「酒吧仍按每家酒吧配置」）：酒吧商户的平台内酒吧收入（整单已确认商品实收＋月结扣留−已退成商品分项）进营业额抽成基数，
- * 按该酒吧营业日窗取数；服务费未月结时出账 409 BAR_REVENUE_PENDING。后台网页收银开班、下单、出账、结账与平台管理员出抽成账单
+ * 按该酒吧营业日窗取数；服务费未月结时出账 409 BAR_REVENUE_PENDING。后台网页收银开班、下单、出账、结账与合同页出抽成账单
  * 按真实请求形状（蛇形键）走真实入口与真实授权链。138-R4：酒吧商户已完成的服务点单（点舞）全额进营业额抽成基数，按下单时点归期，
  * 点单员下单、确认收款、完成、取消走服务点单真实入口。
  * 第十八批 U 段第 155 条 155-R1（ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回，不按冲正发生当期的档位与费率重算，
@@ -76,7 +76,6 @@ class BarPlatformTurnoverRentJdbcTests {
     private String table;
     private String cashierId;
     private RequestPostProcessor cashier;
-    private RequestPostProcessor admin;
     private RequestPostProcessor contractBiller;
     private String product;
 
@@ -112,7 +111,6 @@ class BarPlatformTurnoverRentJdbcTests {
                 VALUES (?, ?, ?, '酒吧平台内营业额抽成规则', 1000, 0, DATE '2020-01-01', NULL, 'active', FALSE)
                 """, rule, contract, bar);
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
-        admin = staffs.staff("usr_bpt_admin_" + s, "platform_admin", project, null, "finance.turnover_rent.bill");
         // 155-R1：合同工作台「排租金AR」的后台财务账号。
         contractBiller = staffs.staff("usr_bpt_fin_" + s, "staff", project, null, "finance.ar_ap.manage");
         // 后台网页收银员：开班、建商品、下单出账、结账。
@@ -133,7 +131,7 @@ class BarPlatformTurnoverRentJdbcTests {
                 .content(json.writeValueAsString(body))).andExpect(status().isOk())).path("id").asText();
     }
 
-    /** ① 网页收银开班、吧台位下单 2 瓶（10000）、出账、现金结清 → 平台管理员出该营业日所在月抽成账单：10000 × 10% = 1000。 */
+    /** ① 网页收银开班、吧台位下单 2 瓶（10000）、出账、现金结清 → 合同页出该营业日所在月抽成账单：10000 × 10% = 1000。 */
     @Test
     void webCashierSettledBarBillIsBilledAsTurnoverRent() throws Exception {
         mockMvc.perform(post("/api/v1/bar/shifts/open").with(cashier).contentType(MediaType.APPLICATION_JSON)
@@ -145,14 +143,10 @@ class BarPlatformTurnoverRentJdbcTests {
         YearMonth month = barMonth(Instant.now());
         // 第十八批 V 段 159-R4：抽成出账要求账期内营业日的订单与核销、退款与冲正已标记为最终（本用例不测该闸，整段标齐）。
         markRangeFinal(jdbc, "bar", bar, month.atDay(1), month.atEndOfMonth());
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("idempotency_key", "bpt-bill-" + s, "rule_id", rule,
-                                "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                                "due_date", month.atEndOfMonth().plusDays(10).toString()))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amount_cent").value(1000));
-        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'turnover_rent' AND source_id = ?",
-                Long.class, rule)).isEqualTo(1000L);
+        contract("turnover_only", 0);
+        periodBills(month.toString()).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].amount_cent").value(1000));
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'contract_rent' AND counterparty_id = ?",
+                Long.class, bar)).isEqualTo(1000L);
     }
 
     /**
@@ -189,40 +183,31 @@ class BarPlatformTurnoverRentJdbcTests {
                 + " VALUES(?,?,?,?,?,?,DATE '2026-07-15','service_fee',2000,20000,?,'[]'::jsonb,?)", "bpt_fee_" + s, fee, session(bar, seat),
                 seat, project, bar, "bpt_fee_event_" + s, fee);
 
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("idempotency_key", "bpt-pending-" + s, "rule_id", rule,
-                                "period_start", "2026-07-01", "period_end", "2026-07-31", "due_date", "2026-08-10"))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("BAR_REVENUE_PENDING"));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type = 'turnover_rent' AND source_id = ?",
-                Integer.class, rule)).isZero();
+        contract("turnover_only", 0);
+        periodBills("2026-07").andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("BAR_REVENUE_PENDING"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type = 'contract_rent' AND counterparty_id = ?",
+                Integer.class, bar)).isZero();
     }
 
     /**
-     * ④（155-R1）7 月结清 10000 的账单在 8 月退成商品 4000：平台管理员先出 7 月（10000 × 10% = 1000，逐笔快照该账单 10% 段 10000、非按保底），
+     * ④（155-R1）7 月结清 10000 的账单在 8 月退成商品 4000：先出 7 月（10000 × 10% = 1000，逐笔快照该账单 10% 段 10000、非按保底），
      * 再出 8 月（8 月结清 10000 → 1000，不扣这 4000），另挂一笔营业额抽成冲正应付 400 归 8 月；7 月应收不变（ENUM:257「不回改历史月份」）。
-     * 同一规则只挂一笔 turnover_rent 应收，8 月起换一版同费率规则。
      */
     @Test
     void completedGoodsRefundIsReversedAtTheOriginalRateInTheRefundMonth() throws Exception {
         String refunded = seededBill("july", bar, table, 10_000, 0, 0, 6_000, 10_000, "settled", JULY);
         seededBill("august", bar, table, 10_000, 0, 0, 10_000, 10_000, "settled", Instant.parse("2026-08-10T06:00:00Z"));
         String refund = refund(refunded, 4_000, AUGUST);
-        jdbc.update("""
-                INSERT INTO turnover_rent_rules
-                    (id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, effective_from, effective_to, status, is_draft)
-                VALUES (?, ?, ?, '酒吧平台内营业额抽成规则（8 月起）', 1000, 0, DATE '2026-08-01', NULL, 'active', FALSE)
-                """, rule + "_aug", contract, bar);
+        contract("turnover_only", 0);
 
-        billTurnoverRent(rule, YearMonth.of(2026, 7)).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1000));
+        periodBills("2026-07").andExpect(status().isOk()).andExpect(jsonPath("$.data[0].amount_cent").value(1000));
         assertSnapshot(refunded, "[{\"rate_bps\":1000,\"amount_cent\":10000}]", false);
-        billTurnoverRent(rule + "_aug", YearMonth.of(2026, 8)).andExpect(status().isOk()).andExpect(jsonPath("$.data.amount_cent").value(1000));
+        periodBills("2026-08").andExpect(status().isOk()).andExpect(jsonPath("$.data[0].amount_cent").value(1000));
 
         assertThat(jdbc.queryForList("SELECT amount_cent, accounting_period, source_id, merchant_id FROM ar_ap_items"
                 + " WHERE source_type = 'turnover_rent_reversal' AND counterparty_id = ?", bar))
                 .containsExactly(Map.of("amount_cent", 400L, "accounting_period", "2026-08", "source_id", refund, "merchant_id", bar));
-        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'turnover_rent' AND source_id = ?",
-                Long.class, rule)).isEqualTo(1000L);
+        assertThat(rentBill("2026-07")).isEqualTo(1000L);
     }
 
     /**
@@ -562,14 +547,6 @@ class BarPlatformTurnoverRentJdbcTests {
     private static final Instant JULY = Instant.parse("2026-07-15T06:00:00Z");
     private static final Instant AUGUST = Instant.parse("2026-08-12T06:00:00Z");
     private int refunds;
-
-    /** 平台管理员按月出抽成账单（本文件 ① 的真实形状）。 */
-    private ResultActions billTurnoverRent(String ruleId, YearMonth month) throws Exception {
-        return mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("idempotency_key", "bpt-bill-" + month + "-" + s, "rule_id", ruleId,
-                        "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                        "due_date", month.atEndOfMonth().plusDays(10).toString()))));
-    }
 
     /** 155-R1：本酒吧合同（id 即抽成规则所挂合同），收租方式 mode、月租 baseRent，2026 全年生效。 */
     private void contract(String mode, long baseRent) {

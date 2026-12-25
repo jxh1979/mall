@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -87,7 +87,7 @@ class FinanceServiceTests {
                         TURNOVER_DUE.minusDays(10), TURNOVER_DUE, TURNOVER_DUE, "pay_days_1", "route_1", 5));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "merchantPayDays", payDays);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "reversalCap", new TurnoverRentReversalCap(
-                mock(org.springframework.jdbc.core.JdbcTemplate.class), mock(com.complex.platform.contract.ContractRepository.class)));
+                mock(org.springframework.jdbc.core.JdbcTemplate.class)));
         // 第十八批 AM 段第 241 条 241-R1：付款确认出款闸的桩——requireApproved 不抛，hasApproved 默认 false（用例按需自设）。
         service.paymentConfirmations = mock(PaymentConfirmationService.class);
         // 第十八批 AV 段 305-R1：业务单号平台侧归属的桩（Mockito 对 Optional 默认返回空＝平台侧查不到，不核批次范围）。
@@ -1602,61 +1602,14 @@ class FinanceServiceTests {
 
     // ─── P1#14 营业额抽成计费引擎 ─────────────────────────────────────────────
 
+    /** 扣率 5%、保底 10000、封顶 80000：营业额 100 万抽 50000，10 万只有 5000、按保底 10000，500 万有 250000、按封顶 80000。 */
     @Test
     void turnoverRentClampsBetweenFloorAndCap() {
-        // 扣率 5%（500 bps），保底 10000，封顶 80000。
         financeRepository.seedTurnoverRule("rule_1", "merchant_1", 500, 10000L, 80000L);
-        // 回流营业额 1,000,000 → 5% = 50000，落在 [10000, 80000] → 50000。
-        financeRepository.reflowTurnoverByMerchant.put("merchant_1", 1000000L);
-
-        ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-1", "note", List.of(), "rule_1",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
-
-        assertThat(item.sourceType()).isEqualTo("turnover_rent");
-        assertThat(item.direction()).isEqualTo("receivable");
-        assertThat(item.amountCent()).isEqualTo(50000L);
-        assertThat(item.dueDate()).as("到期日按项目已批排期").isEqualTo(TURNOVER_DUE);
-    }
-
-    @Test
-    void turnoverRentStampsAccountingPeriodWithPeriodStartMonth() {
-        // V299：营业额抽成应收落 accounting_period=期间起始月（YearMonth 打戳）——
-        // 租金自动挂接（费用台账→分红基数）按 accounting_period 归期，缺戳=漏挂=分红基数虚高。
-        financeRepository.seedTurnoverRule("rule_period", "merchant_1", 500, 10000L, 80000L);
-        financeRepository.reflowTurnoverByMerchant.put("merchant_1", 1000000L);
-
-        ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-period", "note", List.of(), "rule_period",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
-
-        assertThat(item.accountingPeriod()).isEqualTo("2026-06");
-    }
-
-    @Test
-    void turnoverRentAppliesFloorWhenComputedBelowMinimum() {
-        financeRepository.seedTurnoverRule("rule_floor", "merchant_1", 500, 10000L, 80000L);
-        // 营业额 100,000 → 5% = 5000 < 保底 10000 → clamp 到 10000。
-        financeRepository.reflowTurnoverByMerchant.put("merchant_1", 100000L);
-
-        ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-floor", "note", List.of(), "rule_floor",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
-
-        assertThat(item.amountCent()).isEqualTo(10000L);
-    }
-
-    @Test
-    void turnoverRentAppliesCapWhenComputedAboveMaximum() {
-        financeRepository.seedTurnoverRule("rule_cap", "merchant_1", 500, 10000L, 80000L);
-        // 营业额 5,000,000 → 5% = 250000 > 封顶 80000 → clamp 到 80000。
-        financeRepository.reflowTurnoverByMerchant.put("merchant_1", 5000000L);
-
-        ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-cap", "note", List.of(), "rule_cap",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
-
-        assertThat(item.amountCent()).isEqualTo(80000L);
+        Map.of(1_000_000L, 50_000L, 100_000L, 10_000L, 5_000_000L, 80_000L).forEach((turnover, rent) -> {
+            financeRepository.reflowTurnoverByMerchant.put("merchant_1", turnover);
+            assertThat(service.computePeriodTurnoverRent("merchant_1", "ct_rule_1", "2026-06")).as("营业额 " + turnover).isEqualTo(rent);
+        });
     }
 
     // ─── P0-E（v7 审计）抽成规则草案闸 ────────────────────────────────────────
@@ -1668,52 +1621,19 @@ class FinanceServiceTests {
                 List.of(new com.complex.platform.finance.dto.TurnoverRentRuleRequest.TierInput(null, 500)), null, null, null);
     }
 
+    /** 建规则只落草案、不得计费；配置中心复核转正后才算得出：1,000,000 × 5% = 50000，高于保底 10000。 */
     @Test
-    void p0eTurnoverRentRuleLandsAsDraftAndCannotBeBilledBeforeActivation() {
+    void p0eTurnoverRentRuleLandsAsDraftAndBillsOnlyAfterActivation() {
         TurnoverRentRuleRecord rule = service.createTurnoverRentRule(turnoverRuleRequest("trr-p0e-draft"));
-
-        // 建规则只落草案（不进结算）。
-        assertThat(financeRepository.isTurnoverRentRuleDraft(rule.id())).isTrue();
-
-        financeRepository.reflowTurnoverByMerchant.put("merchant_1", 1000000L);
-        // 草案规则不得计费 —— 单人改动不经转正绝不生效。
-        assertThatThrownBy(() -> service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-p0e-draft", "note", List.of(), rule.id(),
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"))))
-                .isInstanceOf(ApiException.class)
-                .extracting("code")
-                .isEqualTo("TURNOVER_RENT_RULE_NOT_ACTIVATED");
-    }
-
-    @Test
-    void p0eTurnoverRentRuleBillsOnlyAfterActivation() {
-        TurnoverRentRuleRecord rule = service.createTurnoverRentRule(turnoverRuleRequest("trr-p0e-activated"));
         financeRepository.reflowTurnoverByMerchant.put("merchant_1", 1000000L);
 
-        // 复核转正后（配置中心 activateDraft），同一规则才可计费：1,000,000 × 5% = 50000，高于保底 10000。
-        financeRepository.activateTurnoverRule(rule.id());
-        ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-p0e-activated", "note", List.of(), rule.id(),
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31")));
-
-        assertThat(item.sourceType()).isEqualTo("turnover_rent");
-        assertThat(item.amountCent()).isEqualTo(50000L);
-    }
-
-    @Test
-    void p0eArchivedTurnoverRentRuleCannotBeBilled() {
-        // 软删（下线）后的规则不得计费。
-        financeRepository.turnoverRentRules.put("rule_archived", new TurnoverRentRuleRecord(
-                "rule_archived", "ct_p0e", "merchant_1", "已下线规则", 500, 10000L, null,
-                LocalDate.parse("2026-01-01"), null, "inactive", Instant.now()));
-        financeRepository.reflowTurnoverByMerchant.put("merchant_1", 1000000L);
-
-        assertThatThrownBy(() -> service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
-                "bill-p0e-archived", "note", List.of(), "rule_archived",
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"))))
+        assertThatThrownBy(() -> service.computePeriodTurnoverRent("merchant_1", "ct_p0e", "2026-08"))
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("TURNOVER_RENT_RULE_PERIOD_UNRESOLVED");
+
+        financeRepository.activateTurnoverRule(rule.id());
+        assertThat(service.computePeriodTurnoverRent("merchant_1", "ct_p0e", "2026-08")).isEqualTo(50000L);
     }
 
     // ─── P1#14 保证金四动作台账 ───────────────────────────────────────────────
@@ -2580,13 +2500,8 @@ class FinanceServiceTests {
         private final Map<String, Long> reflowTurnoverByMerchant = new LinkedHashMap<>();
         private final List<DepositLedgerRecord> depositLedger = new ArrayList<>();
 
-        // P0-E：抽成规则草案闸——落草案的规则 id 记在这里，isTurnoverRentRuleDraft 据此判定（对齐真库 is_draft 列）。
+        // P0-E：抽成规则草案闸——落草案的规则 id 记在这里，按期取规则时排除（对齐真库 is_draft 列）。
         private final java.util.Set<String> draftTurnoverRuleIds = new java.util.LinkedHashSet<>();
-
-        @Override
-        public Optional<TurnoverRentRuleRecord> findTurnoverRentRuleById(String id) {
-            return Optional.ofNullable(turnoverRentRules.get(id));
-        }
 
         @Override
         public List<TurnoverRentRuleRecord> findTurnoverRentRulesForPeriod(
@@ -2611,11 +2526,6 @@ class FinanceServiceTests {
             turnoverRentRules.put(rule.id(), rule);
             draftTurnoverRuleIds.add(rule.id());
             return rule;
-        }
-
-        @Override
-        public boolean isTurnoverRentRuleDraft(String id) {
-            return draftTurnoverRuleIds.contains(id);
         }
 
         /** 测试用：模拟配置中心复核转正（草案翻生效）。 */
@@ -2717,7 +2627,7 @@ class FinanceServiceTests {
 
         void seedTurnoverRule(String id, String merchantId, int rateBps, Long minAmountCent, Long maxAmountCent) {
             turnoverRentRules.put(id, new TurnoverRentRuleRecord(
-                    id, null, merchantId, "rule " + id, rateBps, minAmountCent, maxAmountCent,
+                    id, "ct_" + id, merchantId, "rule " + id, rateBps, minAmountCent, maxAmountCent,
                     LocalDate.parse("2026-01-01"), null, "active", Instant.now()));
         }
     }

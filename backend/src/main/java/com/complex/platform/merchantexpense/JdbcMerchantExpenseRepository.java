@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -279,7 +279,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
      * 租金自动挂接（2026-07-18 拍板：租金计入费用台账、分红基数默认扣减）。
      * 覆盖全部租金出账路径：contract_rent（合同租金，单期 billRentPeriod 与整租期批量预排两路都经
      * ContractService.genFeeBill → insertRentBill，accounting_period=期间）+ turnover_rent（营业额抽成租金，
-     * FinanceService.billTurnoverRent，V299 起 accounting_period=期间起始月；历史行无期间标记不挂接）。
+     * 历史行无期间标记不挂接）。
      * expense_type 同归 rent_allocation；id 前缀 mex_arn_（8+64≤120）；(source,source_ref) 部分唯一索引幂等；
      * 漂移报告 listAutoDrift 按 id 前缀走 ar_ap_items 分支，自动覆盖本源。
      * 第十八批 U 段第 155 条 155-R2（BSM:1692「台账只追加、更正走红字冲销，不回改历史」）：营业额抽成冲正应付

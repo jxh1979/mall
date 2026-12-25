@@ -1,29 +1,17 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import static org.mockito.Mockito.mock;
-
-import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
-import com.complex.platform.common.idempotency.IdempotencyService;
-import com.complex.platform.evidence.AuditEventService;
-import com.complex.platform.evidence.AuditedOperationExecutor;
-import com.complex.platform.finance.dto.TurnoverRentBillRequest;
-import com.complex.platform.support.InMemoryAuditEventRepository;
-import com.complex.platform.support.InMemoryIdempotencyRepository;
 import com.complex.platform.support.TestSecurityActors;
-import com.complex.platform.settlement.InternalPayDayService;
 import com.complex.platform.settlement.SettlementConfigWriteService;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository;
 import com.complex.platform.settlement.SettlementConfigWriteRequests.ArchiveRequest;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.List;
 import java.time.LocalDate;
 import java.time.Instant;
 import org.springframework.dao.DataAccessException;
@@ -32,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
@@ -45,12 +32,9 @@ class FinanceHistoricalRentIntegrationTests {
 
     @Autowired private FinanceService service;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private JdbcFinanceRepository repository;
     @Autowired private SettlementConfigWriteService writeService;
     @Autowired private JdbcSettlementConfigWriteRepository writeRepository;
     @Autowired private BusinessDayResolver businessDays;
-    @Autowired private InternalPayDayService payDays;
-    @Autowired private TurnoverRentReversalCap reversalCap;
 
     @AfterEach
     void clearActor() {
@@ -108,31 +92,6 @@ class FinanceHistoricalRentIntegrationTests {
                 "rent_history_merchant", "rent_history_contract", "2026-08"))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("TURNOVER_RENT_RULE_PERIOD_UNRESOLVED");
-    }
-
-    @Test
-    void manualRuleIdCannotBillBeforeItsEffectiveDate() {
-        rule("rent_history_future", "2026-09-01", null, "active", false, null, 20000);
-
-        assertThatThrownBy(() -> manualService().billTurnoverRent(request("rent_history_future", "manual_future")))
-                .isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("TURNOVER_RENT_RULE_PERIOD_UNRESOLVED");
-    }
-
-    @Test
-    void manualBillingCanUseReplacedRuleForItsHistoricalMonth() {
-        rule("rent_history_old", "2026-01-01", null, "inactive", false, null, 10000);
-        rule("rent_history_new", "2026-09-01", null, "active", false, null, 20000);
-        MerchantFeeScheduleFixture.seed(jdbc, "proj_1");
-        jdbc.update("""
-                INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,effective_date,expiry_date,
-                            lifecycle_status,project_id,rent_terms,created_at,updated_at)
-                VALUES('rent_history_contract','rent_history_merchant','subj','subj',DATE '2026-01-01',DATE '2027-12-31','effective',
-                       'proj_1','{}'::jsonb,now(),now())
-                """);
-
-        assertThat(manualService().billTurnoverRent(request("rent_history_old", "manual_history")).amountCent())
-                .isEqualTo(10000);
     }
 
     @Test
@@ -281,22 +240,6 @@ class FinanceHistoricalRentIntegrationTests {
                 """, merchant, landed, landed);
         assertThat(service.computePeriodTurnoverRent(merchant, "rent_bd_contract", "2026-07")).isEqualTo(10_000L);
         assertThat(service.computePeriodTurnoverRent(merchant, "rent_bd_contract", "2026-08")).isZero();
-    }
-
-    private FinanceService manualService() {
-        AuditEventService audit = new AuditEventService(new InMemoryAuditEventRepository());
-        AuditedOperationExecutor operations = new AuditedOperationExecutor(
-                new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()), audit);
-        FinanceService manual = new FinanceService(repository, operations, audit, mock(AuthorizationService.class),
-                new BusinessDayResolver());
-        ReflectionTestUtils.setField(manual, "merchantPayDays", payDays);
-        ReflectionTestUtils.setField(manual, "reversalCap", reversalCap);
-        return manual;
-    }
-
-    private TurnoverRentBillRequest request(String ruleId, String key) {
-        return new TurnoverRentBillRequest(key, "期间回归", List.of(), ruleId,
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"));
     }
 
     private void rule(String id, String from, String to, String status, boolean draft,

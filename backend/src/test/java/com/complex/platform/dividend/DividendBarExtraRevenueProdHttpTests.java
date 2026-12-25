@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -151,14 +151,14 @@ class DividendBarExtraRevenueProdHttpTests {
         barStaff = web.staff("usr_dbx_bar_" + s, "staff", project, bar, "bar.reservation.cancel", "bar.reservation.manage",
                 "bar.reservation.view", "verification.execute");
         finance = web.staff("usr_dbx_fin_" + s, "staff", project, null, "finance.dividend.manage", "finance.dividend.view",
-                "finance.entity_tax.view", "finance.merchant_expense.manage", "service.order.create");
+                "finance.entity_tax.view", "finance.merchant_expense.manage", "service.order.create", "finance.ar_ap.manage");
         // 通路费只认本综合体这一版（聚合支付 0.60%），别的用例留下的全局费率本用例里停用。
         jdbc.update("UPDATE channel_fee_configs SET status = 'inactive', updated_at = TIMESTAMPTZ '2020-01-01 00:00:00+08'"
                 + " WHERE fee_layer = 'route' AND project_id IS NULL AND status = 'active'");
         jdbc.update("INSERT INTO channel_fee_configs (id, project_id, fee_layer, channel, fee_bps, status, is_draft, updated_at)"
                 + " VALUES (?, ?, 'route', 'aggregate_pay', 60, 'active', FALSE, TIMESTAMPTZ '2026-01-01 00:00:00+08')", "dbx_agg_" + s, project);
-        // 平台管理员：出抽成账单（同 BarForfeitedDepositTurnoverRentJdbcTests）、冲正核销（同 BarGiftPourStandardLossJdbcIntegrationTests）。
-        platformAdmin = web.staff("usr_dbx_adm_" + s, "platform_admin", project, null, "finance.turnover_rent.bill", "ticket.verify.reverse");
+        // 平台管理员：冲正核销（同 BarGiftPourStandardLossJdbcIntegrationTests）。
+        platformAdmin = web.staff("usr_dbx_adm_" + s, "platform_admin", project, null, "ticket.verify.reverse");
     }
 
     /**
@@ -186,11 +186,7 @@ class DividendBarExtraRevenueProdHttpTests {
         List<String> barLines = lines(statement, "revenue_bar");
         List<String> ticketLines = lines(statement, "revenue_ticket");
         JsonNode profit = profit(month);
-        long rent = json.readTree(mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(platformAdmin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("idempotency_key", "dbx-bill-" + s, "rule_id", rule,
-                                "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                                "due_date", month.atEndOfMonth().plusDays(10).toString()))))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/data/amount_cent").asLong();
+        long rent = rent(month);
 
         SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(barLines).as("分红酒吧域另起一行没收的订台定金").anyMatch(l -> l.startsWith(DEPOSIT + "|没收的订台定金"));
@@ -404,8 +400,7 @@ class DividendBarExtraRevenueProdHttpTests {
         JsonNode november = statement(nov);
         long octoberProfit = profit(OCT).path("profit_cent").asLong();
         long novemberProfit = profit(nov).path("profit_cent").asLong();
-        long rent = send(platformAdmin, "/api/v1/finance/turnover-rent/bills", Map.of("rule_id", rule, "period_start", OCT.atDay(1).toString(),
-                "period_end", OCT.atEndOfMonth().toString(), "due_date", nov.atDay(10).toString())).path("amount_cent").asLong();
+        long rent = rent(OCT);
         SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(lines(october, "revenue_dealer")).as("10 月经销货款另起一行").anyMatch(l -> l.startsWith("500000|经销货款"));
             soft.assertThat(lines(october, "expense_other")).as("10 月经销线上收款的通路费").anyMatch(l -> l.startsWith("-3000|本公司直接收款的通路费"));
@@ -420,6 +415,16 @@ class DividendBarExtraRevenueProdHttpTests {
     }
 
     // ---------- 夹具 ----------
+
+    /** 财务在合同页出本吧该月营业额抽成账单，返回应收额。 */
+    private long rent(YearMonth month) throws Exception {
+        jdbc.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                    lifecycle_status, project_id, rent_terms, created_at, updated_at)
+                VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, ?::jsonb, now(), now())""",
+                "dbx_contract_" + s, bar, "dbx_subj_" + s, "dbx_subj_" + s, project, "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
+        return send(finance, "/api/v1/contracts/dbx_contract_" + s + "/period-bills", Map.of("period", month.toString())).at("/0/amount_cent").asLong();
+    }
 
     /** 酒吧公司作销售主体的一张经销订单：10 月 12 日线上到账 5000 元已核实，11 月 5 日退成 1000 元。 */
     private void dealerSaleAndRefund() {

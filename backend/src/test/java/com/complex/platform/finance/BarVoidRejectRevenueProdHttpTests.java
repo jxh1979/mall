@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -108,7 +108,6 @@ class BarVoidRejectRevenueProdHttpTests {
     private RequestPostProcessor applicant;
     private RequestPostProcessor reviewer;
     private RequestPostProcessor finance;
-    private RequestPostProcessor platformAdmin;
     private int otp;
 
     private com.complex.platform.support.AdmissionReviewFixture admission;
@@ -165,8 +164,6 @@ class BarVoidRejectRevenueProdHttpTests {
         reviewer = web.staff("usr_bvr_rev_" + s, "staff", project, bar, "bar.order_item.void_decide");
         finance = web.staff("usr_bvr_fin_" + s, "staff", project, null, "finance.dividend.manage", "finance.dividend.view",
                 "finance.entity_tax.view", "finance.ar_ap.manage");
-        // 平台管理员出抽成账单（同 BarPlatformTurnoverRentJdbcTests、DividendBarExtraRevenueProdHttpTests）。
-        platformAdmin = web.staff("usr_bvr_adm_" + s, "platform_admin", project, null, "finance.turnover_rent.bill");
     }
 
     /**
@@ -432,11 +429,10 @@ class BarVoidRejectRevenueProdHttpTests {
         return out;
     }
 
-    /** 平台管理员出本吧该月营业额抽成账单（真实请求），返回应收额。 */
+    /** 只出一个月的：建合同再出该月营业额抽成账单，返回账单额。 */
     private long rent(YearMonth month) throws Exception {
-        return call(post("/api/v1/finance/turnover-rent/bills").with(platformAdmin), Map.of("idempotency_key", "bvr-rent-" + month + "-" + s,
-                "rule_id", rule, "period_start", month.atDay(1).toString(), "period_end", month.atEndOfMonth().toString(),
-                "due_date", month.atEndOfMonth().plusDays(10).toString())).path("amount_cent").asLong();
+        contract();
+        return periodRent(month);
     }
 
     /** 本吧合同（id 即抽成规则所挂合同）：只按营业额抽成收租、月租 0，长期生效。 */

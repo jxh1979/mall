@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.43
+// 文件版本：V0.44
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1955,14 +1955,6 @@ class JdbcFinanceRepository implements FinanceRepository {
     }
 
     @Override
-    public boolean isTurnoverRentRuleDraft(String id) {
-        Boolean draft = jdbcTemplate.query(
-                "SELECT is_draft FROM turnover_rent_rules WHERE id = :id",
-                Map.of("id", id), rs -> rs.next() ? rs.getBoolean(1) : null);
-        return Boolean.TRUE.equals(draft);
-    }
-
-    @Override
     public TurnoverRentRuleRecord saveTurnoverRentRule(TurnoverRentRuleRecord rule) {
         jdbcTemplate.update("""
                 INSERT INTO turnover_rent_rules (
@@ -2156,20 +2148,51 @@ class JdbcFinanceRepository implements FinanceRepository {
         // 第十八批 BR 段 357-R5（ENUM:257 同句）：游乐域内结算应付的实际付款计入、其跨月撤销追收应收的实际收回相抵。
         // 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档（现在别的追收都按当月冲，改就一起改）」）：本句只取应付那半；追收的实际收回
         // （两类追收、游乐跨月追收、内部结算价追溯的追收与冲回，含券的追收）由 VoucherRecoveryRows 逐笔对回原付款，对不上的照旧取负相抵。
+        // 第 1221 条（ENUM:257「餐饮、零售商户因费率追溯补得的差额，按执行当月的档位计入抽成；追溯退回的，按原账期的档位冲回」）：补差（top_up）按执行时刻
+        // 整条计入、不看付没付，它和逐级回指它的行上的付款不再计；没付就撤销的（InternalPriceRetroPosting 的 arap_rtx_ 冲正行，还剩的另有同后缀
+        // arap_rtc_ 重述行）没有收款，按撤掉的数冲执行时计入的那条。
         List<TurnoverSourceRow> rows = new java.util.ArrayList<>(jdbcTemplate.query("""
-                SELECT p.id, p.amount_cent, p.payment_time
+                WITH RECURSIVE top_up(id, amount_cent, root_id, root_at) AS (
+                    SELECT i.id, i.amount_cent, i.id, l.created_at
+                      FROM settlement_config_retro_ledger l
+                      JOIN ar_ap_items i ON i.id = l.ar_ap_item_id
+                     WHERE l.entry = 'adjust'
+                       AND i.origin_item_id IS NULL
+                       AND i.direction = 'payable'
+                       AND i.source_type IN (:source_types)
+                       AND i.counterparty_id = :merchant_id
+                    UNION ALL
+                    SELECT i.id, i.amount_cent, t.root_id, t.root_at FROM ar_ap_items i JOIN top_up t ON i.origin_item_id = t.id)
+                SELECT 'voucher_settlement' AS kind, p.id, p.amount_cent, p.payment_time AS at, NULL AS origin_id, NULL::timestamptz AS origin_at
                   FROM ar_ap_payments p
                   JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
                  WHERE i.direction = 'payable'
-                   AND i.source_type IN ('partner_voucher', 'ticket_distribution', 'compensation_fulfillment', 'amusement_domain_settlement')
+                   AND i.source_type IN (:source_types)
                    AND i.counterparty_id = :merchant_id
+                   AND i.id NOT IN (SELECT id FROM top_up)
                    AND p.payment_time >= :from_inclusive
                    AND p.payment_time < :to_exclusive
+                UNION ALL
+                SELECT 'voucher_settlement', id, amount_cent, root_at, NULL, NULL
+                  FROM top_up
+                 WHERE id = root_id
+                   AND root_at >= :from_inclusive
+                   AND root_at < :to_exclusive
+                UNION ALL
+                SELECT 'voucher_recovery', x.id, x.amount_cent + COALESCE(rest.amount_cent, 0), l.created_at, x.root_id, x.root_at
+                  FROM top_up x
+                  JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = x.id
+                  LEFT JOIN ar_ap_items rest ON rest.id = 'arap_rtc_' || substr(x.id, 10)
+                 WHERE left(x.id, 9) = 'arap_rtx_'
+                   AND l.created_at >= :from_inclusive
+                   AND l.created_at < :to_exclusive
                 """, new MapSqlParameterSource()
+                .addValue("source_types", List.of("partner_voucher", "ticket_distribution", "compensation_fulfillment", "amusement_domain_settlement"))
                 .addValue("merchant_id", merchantId)
                 .addValue("from_inclusive", timestampWithTimeZone(fromInclusive))
-                .addValue("to_exclusive", timestampWithTimeZone(toExclusive)), (rs, n) -> new TurnoverSourceRow("voucher_settlement",
-                rs.getString("id"), rs.getTimestamp("payment_time").toInstant(), null, rs.getLong("amount_cent"), null, null)));
+                .addValue("to_exclusive", timestampWithTimeZone(toExclusive)), (rs, n) -> new TurnoverSourceRow(rs.getString("kind"),
+                rs.getString("id"), rs.getTimestamp("at").toInstant(), null, rs.getLong("amount_cent"), rs.getString("origin_id"),
+                nullableInstant(rs, "origin_at"))));
         rows.addAll(VoucherRecoveryRows.list(jdbcTemplate, merchantId, fromInclusive, toExclusive));
         return rows;
     }

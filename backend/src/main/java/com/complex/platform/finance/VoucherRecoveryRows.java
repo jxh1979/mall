@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -21,7 +21,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
  * 按（原应付份额 × 该笔付款占比）拆成整分，每份一行 kind=voucher_recovery（id＝收款编号|原付款编号，金额取负，originId、originAt＝原付款编号与付款时刻）；
  * 找不到原付款的（原单还没付）照旧在收回当月减（kind=voucher_settlement 负额）。
  *
- * <p>五种追收：①追溯冲回（追溯台账 entry=reversal：被冲的那条差额行，全额）；②追溯追收（entry=adjust：按已执行的负影响逐笔找原应付——积分券、营销券取核销记录的往来，
+ * <p>五种追收：①追溯冲回（追溯台账 entry=reversal：被冲的那条差额行，全额；补差按执行时刻计入，冲的就是它自己、不找它的付款，第 1221 条）；②追溯追收（entry=adjust：按已执行的负影响逐笔找原应付——积分券、营销券取核销记录的往来，
  * 补偿取原补偿应付，游乐取该结算行的往来，指定店套餐取原月结算单同店专属直付明细的往来）；③月结撤销追收（按原月结算单拆分的金额，对原单同店专属直付明细）；
  * ④补偿已付追收（冲正行回指的原应付，全额）；⑤游乐跨月追收（撤销行对同一核销的 settled 行）。原应付另含回指它的重述行上的付款。
  */
@@ -166,7 +166,7 @@ final class VoucherRecoveryRows {
              ORDER BY item, origin
             """;
 
-    /** 原应付（含逐级回指它的重述行）上的各笔付款。 */
+    /** 原应付（含逐级回指它的重述行）上的各笔付款；原应付是追溯补差的，就是它自己。 */
     private static final String PAYMENTS = """
             WITH RECURSIVE line(id, origin) AS (
                 SELECT id, id FROM ar_ap_items WHERE id IN (:origins)
@@ -175,6 +175,12 @@ final class VoucherRecoveryRows {
             SELECT line.origin, p.id, p.amount_cent, p.payment_time
               FROM line
               JOIN ar_ap_payments p ON p.ar_ap_item_id = line.id
-             ORDER BY p.payment_time, p.id
+             WHERE line.origin NOT IN (SELECT ar_ap_item_id FROM settlement_config_retro_ledger WHERE ar_ap_item_id IN (:origins) AND entry = 'adjust')
+            UNION ALL
+            SELECT i.id, i.id, i.amount_cent, l.created_at
+              FROM settlement_config_retro_ledger l
+              JOIN ar_ap_items i ON i.id = l.ar_ap_item_id
+             WHERE l.ar_ap_item_id IN (:origins) AND l.entry = 'adjust'
+             ORDER BY payment_time, id
             """;
 }

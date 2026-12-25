@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>夹具随测试事务回滚：综合体与酒吧 B 都建档 2026-06-01；B 有营业额抽成合同（turnover_only，规则 10%）与固定租金合同（fixed_only，月租 100000），
  * 2026-08-10 结清整单 10000。B 的 8 月日结除 08-20 外五类全标；08-20 的日结经真实生成、标记接口（蛇形键）由持 finance.daily_close.lock、
- * 负责范围覆盖该综合体的财务 BP 生成并标除「当日退款与冲正记录」外四类。合同工作台「排租金AR」与平台管理员出抽成账单都按前端蛇形键走真实入口与授权链。</p>
+ * 负责范围覆盖该综合体的财务 BP 生成并标除「当日退款与冲正记录」外四类。合同工作台「排租金AR」按前端蛇形键走真实入口与授权链。</p>
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -70,7 +70,7 @@ class TurnoverRentFinalSnapshotGateJdbcTests {
         String barName = "抽成闸酒吧" + s;
         bar(bar, barName, Instant.parse("2026-05-31T16:00:00Z"));
         String turnoverContract = contract("trg_ct_" + s, bar, "turnover_only", 0);
-        String rule = rule(turnoverContract, bar);
+        rule(turnoverContract, bar);
         String fixedContract = contract("trg_cf_" + s, bar, "fixed_only", 100_000);
         seededBill("b", bar, 10_000, Instant.parse("2026-08-10T06:00:00Z"));
 
@@ -100,18 +100,8 @@ class TurnoverRentFinalSnapshotGateJdbcTests {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ar_ap_items WHERE source_type = 'turnover_rent_reversal' AND counterparty_id = ?",
                 Integer.class, bar)).isZero();
 
-        RequestPostProcessor admin = staffs.staff("usr_trg_admin_" + s, "platform_admin", project, null, "finance.turnover_rent.bill");
-        String billKey = "trg-bill-" + s;
-        mockMvc.perform(post("/api/v1/finance/turnover-rent/bills").with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"idempotency_key\":\"" + billKey + "\",\"rule_id\":\"" + rule + "\",\"period_start\":\"2026-08-01\","
-                                + "\"period_end\":\"2026-08-31\",\"due_date\":\"2026-09-10\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("TURNOVER_DATA_NOT_FINAL"))
-                .andExpect(jsonPath("$.message").value(notFinal));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ar_ap_items WHERE source_type = 'turnover_rent' AND source_id = ?",
-                Integer.class, rule)).isZero();
-        assertThat(jdbc.queryForList("SELECT metadata->>'error_code' FROM audit_events WHERE event_name = 'finance.turnover_rent.bill_failed'"
-                + " AND event_result = 'failure' AND idempotency_key = ?", String.class, billKey)).containsExactly("TURNOVER_DATA_NOT_FINAL");
+        assertThat(jdbc.queryForList("SELECT metadata->>'error_code' FROM audit_events WHERE event_name = 'contract.period_bill_failed'"
+                + " AND event_result = 'failure' AND business_id = ?", String.class, turnoverContract)).containsExactly("TURNOVER_DATA_NOT_FINAL");
 
         // 固定租金合同不取营业额，不受本闸影响。
         periodBills(contractBiller, fixedContract, "2026-08").andExpect(status().isOk());

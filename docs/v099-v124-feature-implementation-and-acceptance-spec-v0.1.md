@@ -36,7 +36,7 @@ OpenAPI 端点的权限码以 **`x-permission`** 扩展字段落在每个 operat
 | 10 | MDM 门控 + 设备生命周期 | V107 | ✅ `markTerminalDevice*`/`handleMdmViolation` | ✅ `terminal.device.*`/`mdm.violation.handled` | repair/lost/found/scrapped/blocked |
 | 11 | 库存差异→AR/AP | V108 | ✅ `postInventoryVariance` | ✅ `finance.inventory_variance.post` | source_type=inventory_difference |
 | 12 | 第三方回流渠道语义 | V109 | ✅ `runChannelAutoReconciliation` | ✅ `integration.channel_reconciliation.*` | channel/external_channel_order_id |
-| 13 | 综合体计费 + CAM true-up | V110/V121 | ✅ `billTurnoverRent`/`recordDepositAction`/`allocateCam`/`trueUpCam` | ✅ `finance.{turnover_rent,deposit,cam}*` | refund_direction |
+| 13 | 综合体计费 + CAM true-up | V110/V121 | ✅ `generateContractPeriodBills`/`generateContractRentBill`（原 `billTurnoverRent` 已删，第 1243 条）/`recordDepositAction`/`allocateCam`/`trueUpCam` | ✅ `finance.{turnover_rent,deposit,cam}*` | refund_direction |
 | 14 | 终端 capability 补全 + 拒绝留痕 | V111 | ✅ `listCapabilitySwitches`/`updateCapabilitySwitch` | ✅ `terminal.switch.*` | D5 10 端权威码 |
 | 15 | 工单 SLA 自动升级 | V120 | 无独立端点（定时任务） | ✅ `merchant_service.work_order.escalated` | sla_breached→escalated |
 | 16 | 检修供应商 FK | V116/V123 | 无独立端点（数据约束） | n/a | NOT VALID→VALIDATE |
@@ -403,19 +403,19 @@ OpenAPI 端点的权限码以 **`x-permission`** 扩展字段落在每个 operat
 - `ar_ap_items.source_type` 增 turnover_rent/cam/deposit（服务层枚举）。
 
 **API/operationId**（grep openapi）：
-- `billTurnoverRent` POST `/api/v1/finance/turnover-rent/bills`（perm `finance.turnover_rent.bill`）
+- ~~`billTurnoverRent` POST `/api/v1/finance/turnover-rent/bills`~~（已由第十八批 GM 段第 1243 条删除，营业额抽成改从合同页 `generateContractPeriodBills`、`generateContractRentBill` 出账）
 - `recordDepositAction` POST `/api/v1/finance/deposits/actions`（perm `finance.deposit.manage`）
 - `allocateCam` POST `/api/v1/finance/cam/allocations`（perm `finance.cam.allocate`）
 - `trueUpCam` POST `/api/v1/finance/cam/trueups`（perm `finance.cam.trueup`）
 
-**事件**（grep 真实常量）：`finance.turnover_rent.bill`/`finance.turnover_rent_bill`、`finance.deposit_action`、`finance.cam.allocate`/`finance.cam_allocate`、`finance.cam.trueup`/`finance.cam_trueup`。
+**事件**（grep 真实常量）：`finance.deposit_action`、`finance.cam.allocate`/`finance.cam_allocate`、`finance.cam.trueup`/`finance.cam_trueup`。
 
 **权限点**（V110/V121 seed）：`finance.turnover_rent.bill`、`finance.deposit.manage`、`finance.cam.allocate`、`finance.cam.trueup`（均 finance, high, requires_approval=TRUE）。
 
 **资金闭环**：营业额抽成（回流营业额来自 integration_order_syncs，只读）→ clamp 保底/封顶 → 应收；押金四动作 + 运行余额；CAM 权重预收 → 年度 true-up 逐户差额（>0 补收应收 / <0 退还应付 / =0 不生成台账），生成 source_type=cam 的 ar_ap_items；退款统一 refund_direction 维度。
 
 **G/W/T 验收**：
-- G: 商户配 rate_bps=500、min=10000、max=50000 cent；回流营业额 80000。W: billTurnoverRent。T: 抽成 4000 < min → clamp 至 10000，生成应收 ar_ap_items(source_type=turnover_rent)。
+- G: 商户配 rate_bps=500、min=10000、max=50000 cent；回流营业额 80000。W: 合同页按期出账。T: 抽成 4000 < min → clamp 至 10000，生成应收 ar_ap_items(source_type=contract_rent)。
 - G: 某 settlement_period 已预收 CAM 合计 prepaid，实际 actual。W: trueUpCam。T: 逐户 diff=actual_allocated−prepaid；diff>0 补收应收、diff<0 退还应付、diff=0 不生成台账；cam_allocations.trued_up=true 防重复。
 - G: 一笔退款。W: 创建 finance_refunds 不传 refund_direction。T: 默认 original（CHECK 通过）；传非枚举值被拒。
 
