@@ -344,6 +344,7 @@ describe("新建综合体", () => {
     fireEvent.click(screen.getByTestId("governance-project-submit"));
     await waitFor(() => expect(screen.queryByTestId("governance-topology-summary")?.textContent).toContain("项目1"));
     expect(screen.queryByTestId("governance-project-form")).toBeNull();
+    expect(screen.queryByTestId("governance-project-row-prj_1")?.textContent).toContain("长沙综合体");
     expect(bodies).toEqual([{ url: expect.stringMatching(/\/api\/v1\/platform\/projects$/), name: "长沙综合体", venue_type: "complex", idempotency_key: expect.any(String) }]);
   });
 
@@ -363,6 +364,17 @@ describe("新建综合体", () => {
     renderPage((url) => url.includes("/platform/projects") ? envelope([{ ...PROJECTS[0], venue_type: "complex" }]) : undefined);
     await waitFor(() => expect(screen.queryByTestId("governance-topology-row-m-1-p-1")).toBeTruthy());
     expect(screen.getByTestId("governance-topology-row-m-1-p-1").children[5]?.textContent).toBe("综合体");
+  });
+
+  it("综合体表列出名称、状态、负责人、地址、经营范围，没填的显示横线；还没有商户也列得出", async () => {
+    renderPage((url) => url.includes("/platform/projects") ? envelope([
+      { id: "p-9", name: "长沙综合体", venue_type: "complex", status: "active", owner_person: "王负责", address: "长沙市岳麓区", business_scope: "酒吧、游乐" },
+      { id: "p-8", name: "株洲综合体", venue_type: "complex", status: "active" },
+    ]) : url.includes("/platform/merchants") ? envelope([]) : undefined);
+    await waitFor(() => expect(screen.queryByTestId("governance-project-row-p-9")).toBeTruthy());
+    const cells = (id: string) => [...screen.getByTestId(`governance-project-row-${id}`).children].map((cell) => cell.textContent);
+    expect(cells("p-9")).toEqual(["长沙综合体", "已启用", "王负责", "长沙市岳麓区", "酒吧、游乐"]);
+    expect(cells("p-8")).toEqual(["株洲综合体", "已启用", "-", "-", "-"]);
   });
 
   it("没有新建综合体权限的人看不到按钮", async () => {

@@ -324,6 +324,23 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
     </>
   );
 
+  const projectsSection = (
+    <>
+      <div className="admin-section-title">综合体</div>
+      <div className="admin-table-scroll">
+        <table className="admin-table" data-testid="governance-topology-projects-table">
+          <thead><tr><th>名称</th><th>状态</th><th>负责人</th><th>地址</th><th>经营范围</th></tr></thead>
+          <tbody>{projects.map((project) => (
+            <tr key={project.id} data-testid={`governance-project-row-${project.id}`}>
+              <td>{display(project.name)}</td><td>{project.status ? PROJECT_STATUS_LABELS[project.status] ?? "未识别状态" : "—"}</td><td>{display(project.ownerPerson)}</td><td>{display(project.address)}</td><td>{display(project.businessScope)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <TablePager testid="governance-projects-pager" page={projectRows.page} pageCount={projectRows.pageCount} total={projectRows.total} onPrev={projectRows.prev} onNext={projectRows.next} />
+      </div>
+    </>
+  );
+
   const spacesSection = (
     <>
       <div className="admin-section-title">空间点位 <PermissionButton permissionsState={effectivePermissions} permissions={SPACE_MANAGE} data-testid="governance-space-create-open" onClick={() => openSpaceForm(null)}>＋ 新建空间点位</PermissionButton></div>
@@ -373,6 +390,7 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
 
             <div className="admin-muted-action" data-testid="governance-topology-boundary">{TEXT.boundary}</div>
 
+            {projectsSection}
             {topologySection}
             {spacesSection}
           </>
