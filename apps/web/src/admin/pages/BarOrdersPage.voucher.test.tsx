@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BarOrdersPage } from "./BarOrdersPage";
@@ -28,6 +28,9 @@ describe("酒吧结账带折扣券", () => {
     render(<BarOrdersPage {...props} />);
 
     await waitFor(() => expect(screen.getByTestId("bar-order-select-ord-1")).toBeTruthy());
+    // 第 1122 条（BSM:1070「现场打折与优惠券可同单使用，合并后的客人实付不得低于折扣下限」）：面额用不完的事先写明。
+    await waitFor(() => expect(screen.queryByText(/^折扣券按面值抵扣本次应付/)?.textContent)
+      .toBe("折扣券按面值抵扣本次应付，连同现场打折最多抵到折扣下限（吧台位不设下限），多出部分不找零；多张券请分次结账各带一张。"));
     fireEvent.click(screen.getByTestId("bar-order-select-ord-1"));
     fireEvent.change(screen.getByLabelText("本次付款凭据编号"), { target: { value: "pay-1" } });
     expect(screen.queryByTestId("bar-settle-voucher-code")).toBeTruthy();

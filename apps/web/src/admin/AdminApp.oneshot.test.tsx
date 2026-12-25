@@ -45,7 +45,7 @@ describe("后台换人登录后的请求编号", () => {
     await waitFor(() => expect(screen.getByTestId("admin-shell")).toBeTruthy(), { timeout: 5000 });
     const issue = () => new AdminApi().post("/api/v1/vouchers/instances", { definitionId: "vdef_1", customerId: "customer-9", quantity: 2 });
 
-    await expect(issue()).rejects.toThrow("Failed to fetch");
+    await expect(issue()).rejects.toThrow("网络连接失败，请检查网络后重试");
     fireEvent.click(screen.getByTestId("admin-logout"));
     await waitFor(() => expect(screen.getByTestId("login-view")).toBeTruthy(), { timeout: 5000 });
     fireEvent.change(screen.getByTestId("login-username"), { target: { value: "staff_b" } });
@@ -53,7 +53,7 @@ describe("后台换人登录后的请求编号", () => {
     fireEvent.submit(screen.getByTestId("login-view"));
     await waitFor(() => expect(screen.getByTestId("admin-shell")).toBeTruthy(), { timeout: 5000 });
 
-    await expect(issue()).rejects.toThrow("Failed to fetch");
+    await expect(issue()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(issue()).resolves.toEqual({ quantity: 2 });
     expect(issueKeys[1]).not.toBe(issueKeys[0]);
     // 第二次还能过吗：清过一次之后，B 自己没拿到结果再点，照常沿用 B 的首发编号。
@@ -107,14 +107,14 @@ describe("后台换人登录后的请求编号", () => {
       await waitFor(() => expect(screen.getByTestId("admin-shell")).toBeTruthy(), { timeout: 5000 });
     };
 
-    await expect(issue()).rejects.toThrow("Failed to fetch");
+    await expect(issue()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await logoutAndLoginAgain();
     await expect(issue()).resolves.toEqual({ batch: "batch-1", quantity: 2 });
     expect(issueKeys[1]).toBe(issueKeys[0]);
     await waitFor(() => expect(screen.getByTestId("replayed-notice").textContent).toContain(REPLAYED_NOTICE), { timeout: 5000 });
 
     // 第二次还能过吗：拿到结果后同样内容是新的一次（新编号）；这一次又没拿到结果，再登出、再以同一个人登录，仍沿用这一次的首发编号。
-    await expect(issue()).rejects.toThrow("Failed to fetch");
+    await expect(issue()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await logoutAndLoginAgain();
     await expect(issue()).resolves.toEqual({ batch: "batch-2", quantity: 2 });
     expect(issueKeys[2]).not.toBe(issueKeys[0]);

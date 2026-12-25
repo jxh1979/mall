@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -119,6 +119,15 @@ class SmsCustomerOtpServiceJdbcIntegrationTests {
         }
         assertThat(rows()).singleElement().extracting(row -> row.get("invalidated_at")).isNotNull();
         assertInvalid(() -> inCallerTransaction(() -> otp.verify(phone, code, SCENE)));
+    }
+
+    /** 第 1290 条：只有登录核码错才回 401；付款、一体机绑定、存酒转存时人已登录，回 409，不被前端当成登录失效。 */
+    @Test
+    void onlyTheLoginSceneAnswersUnauthorized() {
+        CustomerOtpVerifier otp = subject();
+        assertThat(java.util.stream.Stream.of(SCENE, "customer.stored_value.consume", "customer.kiosk_bind", "inventory.saved_bottle.renewal")
+                .map(scene -> org.assertj.core.api.Assertions.catchThrowableOfType(ApiException.class, () -> otp.verify(phone, "000000", scene)).status().value()))
+                .containsExactly(401, 409, 409, 409);
     }
 
     @Test

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -108,6 +109,12 @@ class DamageReportClosureProdHttpTests {
                 "evidence.attachment.create", "bar.product.manage", "bar.order.create");
     }
 
+    /** 不回滚的三例会留库：综合体不停用，会被别的用例跑的定时任务扫到。 */
+    @AfterEach
+    void suspendProject() {
+        jdbc.update("UPDATE projects SET status='suspended' WHERE id=?", project);
+    }
+
     /** 采购到货流水（与采购收货写入的行同形）：高低价值只看最近一次实际到货价，出厂阈值 5000 元。 */
     private void arrival(long unitCostCent) {
         repository.saveStockMovement(new StockMovementRecord("movement_" + suffix, "inbound", item, null, shelf, 10,
@@ -133,9 +140,13 @@ class DamageReportClosureProdHttpTests {
     }
 
     private String upload(String name, String mime, String role) throws Exception {
+        return upload(keeper, name, mime, role);
+    }
+
+    private String upload(RequestPostProcessor who, String name, String mime, String role) throws Exception {
         var response = mvc.perform(multipart("/api/v1/evidence/attachments/upload")
                         .file(new MockMultipartFile("file", name, mime, new byte[]{1, 2, 3}))
-                        .param("business_type", "inventory_stock_adjustment").param("attachment_role", role).with(keeper))
+                        .param("business_type", "inventory_stock_adjustment").param("attachment_role", role).with(who))
                 .andExpect(status().isOk()).andReturn().getResponse();
         return json.readTree(response.getContentAsByteArray()).path("data").path("id").asText();
     }
@@ -580,11 +591,32 @@ class DamageReportClosureProdHttpTests {
         assertThat(disposalStatus(id)).isEqualTo("completed");
     }
 
-    /** 最高权限登记的单用落库方式造：他走接口登记现在是 403，等第 568 条放开不挂商户的写入后改成真登记。 */
+    private String registeredBy(RequestPostProcessor who, List<String> photos, List<String> videos) throws Exception {
+        return data(call(who, "inventory/stock-movements/damage", Map.of("from_location_id", shelf, "operator_note", "碰落等损坏：吧台碰落",
+                "items", List.of(Map.of("item_id", item, "quantity", 2)), "photo_attachment_ids", photos, "video_attachment_ids", videos))
+                .andExpect(status().isOk())).path("id").asText();
+    }
+
     private String registeredByMaster() throws Exception {
-        String id = registered(Map.of("quantity", 2), List.of(photo()), List.of(video()));
-        jdbc.update("UPDATE inventory_stock_adjustments SET created_by=? WHERE id=?", MASTER, id);
+        String id = registeredBy(login.master(), List.of(photo()), List.of(video()));
+        assertThat(jdbc.queryForObject("SELECT created_by FROM inventory_stock_adjustments WHERE id=?", String.class, id)).isEqualTo(MASTER);
         return id;
+    }
+
+    /** 第 568 条：不挂商户的库管替本店登记报损、补传照片视频，单子归本店，本店主管看得到、点得开。 */
+    @Test
+    void storekeeperWithoutMerchantRegistersAndSupplementsForTheBar() throws Exception {
+        arrival(1_000L);
+        RequestPostProcessor storekeeper = login.staff("depot_" + suffix, "staff", project, null, "inventory.stock.move", "evidence.attachment.create");
+        String id = registeredBy(storekeeper, List.of(), List.of());
+        String photo = upload(storekeeper, "damage.jpg", "image/jpeg", "photo");
+        evidence(storekeeper, id, List.of(photo), List.of(upload(storekeeper, "damage.mp4", "video/mp4", "video"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.disposal_status").value("awaiting_finance"));
+        var boss = supervisor();
+        grant("supervisor_" + suffix, "evidence.timeline.view");
+        assertThat(firstReport(boss).path("id").asText()).isEqualTo(id);
+        open(boss, photo).andExpect(status().isOk());
+        assertThat(damageMovements()).singleElement().satisfies(row -> assertThat(row).containsEntry("merchant_id", bar));
     }
 
     @Test
@@ -651,6 +683,27 @@ class DamageReportClosureProdHttpTests {
         var finance = finance();
         reports(finance, "").andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
         confirm(finance, id).andExpect(status().isConflict());
+    }
+
+    /** 第 568 条：平台侧替本店报废存酒库房的酒，所传照片不挂商户；这类单子不进报损清单，本店主管批之前照样点得开。 */
+    @Test
+    void photoOfASavedBottleDisposalOpensForTheBar() throws Exception {
+        arrival(1_000L);
+        String saved = warehouse + "_s";
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'saved_bottle','存酒库房','active',?)",
+                saved, project, bar);
+        repository.atomicIncreaseStockBalance(item, saved, 4, "balance_s_" + suffix, bar, saved, project);
+        RequestPostProcessor storekeeper = login.staff("depot_" + suffix, "staff", project, null, "inventory.stock.move", "evidence.attachment.create");
+        String photo = upload(storekeeper, "damage.jpg", "image/jpeg", "photo");
+        call(storekeeper, "inventory/stock-movements/damage", Map.of("from_location_id", saved, "operator_note", "碰落等损坏：瓶身破损",
+                "items", List.of(Map.of("item_id", item, "quantity", 1)), "photo_attachment_ids", List.of(photo))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("pending_review"));
+        var boss = supervisor();
+        grant("supervisor_" + suffix, "evidence.timeline.view");
+        open(boss, photo).andExpect(status().isOk());
+        reports(boss, "").andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        open(login.staff("next_" + suffix, "staff", project, otherBar, "inventory.high_value.review", "evidence.timeline.view"), photo)
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -928,7 +981,7 @@ class DamageReportClosureProdHttpTests {
     }
 
     @Test
-    void supervisorWithoutMerchantCanOnlyVoidAndTheCostGoesBackToTheBar() throws Exception {
+    void supervisorWithoutMerchantCorrectsAndTheCostStaysWithTheBar() throws Exception {
         arrival(1_000L);
         String id = registered(Map.of("quantity", 5), List.of(), List.of());
         String second = registered(Map.of("quantity", 1), List.of(), List.of());
@@ -941,8 +994,45 @@ class DamageReportClosureProdHttpTests {
         assertThat(outboundCost(null, project)).isEqualTo(1_000L);
         assertThat(jdbc.queryForMap(owner, item)).isEqualTo(before);
         assertThat(reversals()).singleElement().satisfies(row -> assertThat(row).containsEntry("merchant_id", bar).containsEntry("project_id", project));
-        correct(partner, second, line(item, "quantity", 2)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("更正后的内容须由本店账号登记，请先整笔作废，再由本店重新登记"));
+        assertThat(firstReport(partner).has("can_replace")).as("更正内容不再分人").isFalse();
+        String next = data(correct(partner, second, line(item, "quantity", 2)).andExpect(status().isOk())).path("replacement").path("id").asText();
+        assertBalance(8, 0);
+        assertThat(outboundCost(bar, null)).isEqualTo(2_000L);
+        assertThat(jdbc.queryForObject("SELECT merchant_id FROM inventory_stock_adjustments WHERE id=?", String.class, next)).isEqualTo(bar);
+    }
+
+    /** 不挂商户、归属另一综合体的员工：own 只到他本综合体，here 经可跨项目角色到这家酒吧所在综合体。 */
+    private RequestPostProcessor roaming(String name, String own, String here) throws Exception {
+        String user = name + "_" + suffix, role = "roam_" + user;
+        var who = login.staff(user, "staff", elsewhere(), null, own);
+        jdbc.update("INSERT INTO roles(id,role_name,description,data_scope,status,created_at) VALUES(?,?,'可跨项目','project','active',now())",
+                role, "可跨项目角色" + System.nanoTime());
+        jdbc.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,?)", role, here);
+        jdbc.update("INSERT INTO role_viewable_projects(role_id,viewable_id) VALUES(?,?)", role, project);
+        jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", user, role);
+        return who;
+    }
+
+    /** 更正连同重登的那一张都按主管复核码的范围办，他手里只到本综合体的库存移动码不拦。 */
+    @Test
+    void correctionReachesAsFarAsTheReviewPermissionDoes() throws Exception {
+        arrival(1_000L);
+        String id = registered(Map.of("quantity", 5), List.of(), List.of());
+        var boss = roaming("roamer", "inventory.stock.move", "inventory.high_value.review");
+        assertThat(firstReport(boss).path("can_correct").asBoolean()).isTrue();
+        correct(boss, id, line(item, "quantity", 3)).andExpect(status().isOk());
+        assertBalance(7, 0);
+    }
+
+    /** 库存调整只认调整码的范围，库存移动码到得了的综合体不算。 */
+    @Test
+    void adjustmentReachesOnlyAsFarAsTheAdjustPermissionDoes() throws Exception {
+        arrival(1_000L);
+        var clerk = roaming("clerk", "inventory.stock.adjust", "inventory.stock.move");
+        call(clerk, "inventory/stock-adjustments", Map.of("adjustment_type", "gain", "reason", "盘盈",
+                "items", List.of(Map.of("item_id", item, "location_id", shelf, "quantity", 1))))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+        assertBalance(10, 0);
     }
 
     @Test

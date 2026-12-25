@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 package com.complex.platform.ticketing;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -174,11 +174,12 @@ class TicketingControllerTests {
     void reverseVerificationRouteUsesReversePermission() throws Exception {
         when(authorizationService.currentActor()).thenReturn(new com.complex.platform.access.AccessActor(
                 "supervisor_1", "supervisor", "staff", null, null, "active"));
-        when(service.reverseVerification(any(String.class),
+        when(service.verificationToReverse("V20260617000009")).thenReturn("ver_1");
+        when(service.reverseVerification(org.mockito.ArgumentMatchers.eq("ver_1"),
                 any(com.complex.platform.ticketing.dto.VerificationReverseRequest.class), any()))
                 .thenReturn(new VerificationResponse("ver_rev_1", "V20260618000001", "reversed", "误核销"));
 
-        mockMvc.perform(post("/api/v1/ticketing/verifications/ver_1/reverse")
+        mockMvc.perform(post("/api/v1/ticketing/verifications/V20260617000009/reverse")
                         .with(user("ops").roles("P0_SMOKE"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

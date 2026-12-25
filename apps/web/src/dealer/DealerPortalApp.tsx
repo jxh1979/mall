@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { DealerDeliveryPanel } from "./DealerDeliveryPanel";
 import { DealerPortalApi, DealerPortalApiError } from "./dealerPortalClient";
@@ -12,7 +12,7 @@ import { DealerPortalApi, DealerPortalApiError } from "./dealerPortalClient";
 type Dealer = { id: string; dealerName?: string; status?: string; portalEnabled?: boolean; legalRepresentative?: string; contactName?: string; contactPhone?: string; reviewNote?: string | null };
 type Contract = { id: string; contractNo?: string; validFrom?: string; validTo?: string; creditTerm?: boolean };
 type Stock = { itemId: string; itemName?: string; spec?: string; unitPriceCent?: number; availability?: string; expectedRestockDate?: string | null };
-type Inquiry = { id: string; itemId?: string; spec?: string; quantity?: number; status?: string; quotedUnitPriceCent?: number | null };
+type Inquiry = { id: string; dealerContractId: string; itemId?: string; spec?: string; quantity?: number; status?: string; quotedPriceCent?: number | null };
 type Order = { id: string; orderNo?: string; status?: string; totalAmountCent?: number; paidAmountCent?: number; firstPaymentRequiredCent?: number; firstPaymentDeadlineAt?: string | null; returnedAmountCent?: number; deliveryAdjustmentCent?: number; firstLegAdjustmentCent?: number; balanceDueAt?: string | null; creditTerm?: boolean; overdue?: boolean };
 type Payment = { id: string; method?: string; amountCent?: number; status?: string; referenceNo?: string | null };
 type Return = { id: string; returnNo?: string; status?: string; reasonType?: string; requestedQuantity?: number; refundCent?: number; refundedCent?: number };
@@ -38,7 +38,7 @@ const INVOICE_STATUS: Record<string, string> = { pending: "待开票", issuing: 
 const CANCELLABLE = ["pending_payment", "payment_verifying", "pending_shipment"];
 
 function money(cent?: number | null) {
-  return cent === undefined || cent === null ? "—" : `¥${(cent / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
+  return cent === undefined || cent === null ? "—" : `¥${(cent / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 function label(map: Record<string, string>, value?: string | null) {
   return value ? (map[value] ?? value) : "—";
@@ -52,7 +52,6 @@ const key = () => `dp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 export default function DealerPortalApp({ api: injected }: { api?: DealerPortalApi } = {}): React.ReactElement {
   const api = React.useMemo(() => injected ?? new DealerPortalApi(), [injected]);
-  const [user, setUser] = React.useState<{ id: string; username: string } | null>(null);
   const [me, setMe] = React.useState<Dealer | null>(null);
   const [restoring, setRestoring] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -89,7 +88,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
   React.useEffect(() => setOpKey(key()), [contractId, inqItem, inqSpec, inqQty, orderLines, order?.id, payMethod, payAmount, payRef, retReason, retLines, cancelReason]);
 
   const signOut = React.useCallback((message?: string) => {
-    setUser(null); setMe(null); setContracts([]); setOrders([]); setOrder(null);
+    setMe(null); setContracts([]); setOrders([]); setOrder(null);
     if (message) setError(message);
   }, []);
 
@@ -98,10 +97,10 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
     let cancelled = false;
     (async () => {
       try {
-        const dealer = await api.get<Dealer>("/api/v1/dealer-portal/me");
-        if (!cancelled && dealer?.status === "approved" && dealer.portalEnabled) { setUser({ id: dealer.id, username: dealer.dealerName ?? "" }); setMe(dealer); }
-      } catch {
-        // 未登录：显示登录页
+        await loadDealer();
+      } catch (e) {
+        // 没登录（401）：显示登录页；别的原因要说出来，不能看着像没有数据。
+        if (!cancelled && !(e instanceof DealerPortalApiError && e.status === 401)) setError(e instanceof Error ? e.message : "操作失败");
       } finally {
         if (!cancelled) setRestoring(false);
       }
@@ -163,8 +162,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
   }
 
   const onLogin = () => run(async () => {
-    const u = await api.login(loginName.trim(), password);
-    setUser({ id: u.id, username: u.username });
+    await api.login(loginName.trim(), password);
     setPassword("");
     await loadDealer();
   });
@@ -177,6 +175,11 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
     await loadDealer();
     return "询价已提交，报价审批通过后可订购";
   });
+  /** 把一行明细带进下单框，编号不用手抄；换了合同就只留这一行，别的合同的明细不混进来。 */
+  function addOrderLine(contract: string, line: string) {
+    setOrderLines((previous) => (contract === contractId && previous ? `${previous}\n${line}` : line));
+    if (contract !== contractId) void run(() => selectContract(contract));
+  }
   const createOrder = () => submit(async () => {
     if (!contractId) throw new Error("请先选择合同");
     const lines = orderLines.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -223,7 +226,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
 
   if (restoring) return <div className="loading-state" data-testid="dealer-portal-restoring">加载经销商门户...</div>;
 
-  if (!user || !me) {
+  if (!me) {
     return (
       <main className="dealer-portal" data-testid="dealer-portal-login">
         <h1>经销商门户</h1>
@@ -266,12 +269,13 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
             </select></label>
             {contractId ? (
               <table className="admin-table" data-testid="stock-table">
-                <thead><tr><th>商品</th><th>规格</th><th>合同价</th><th>库存</th><th>预计交期</th></tr></thead>
+                <thead><tr><th>商品</th><th>规格</th><th>合同价</th><th>库存</th><th>预计交期</th><th>操作</th></tr></thead>
                 <tbody>
                   {stock.map((s) => (
                     <tr key={`${s.itemId}-${s.spec ?? ""}`} data-testid={`stock-row-${s.itemId}`}>
                       <td>{s.itemName ?? s.itemId}</td><td>{s.spec || "—"}</td><td>{money(s.unitPriceCent)}</td>
                       <td data-testid={`stock-availability-${s.itemId}`}>{label(AVAILABILITY, s.availability)}</td><td>{cnDate(s.expectedRestockDate)}</td>
+                      <td><button type="button" onClick={() => addOrderLine(contractId, `${s.itemId},${s.spec ?? ""},1,`)}>按合同价下单</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -282,21 +286,22 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
           <section data-testid="dealer-inquiry-section">
             <h2>询价（未定价商品）</h2>
             <div className="admin-form-grid">
-              <label>商品编号<input data-testid="inquiry-item" value={inqItem} onChange={(e) => setInqItem(e.target.value)} /></label>
+              <label>商品（从库存列表里选；列表里没有的填销售告知的编号）<input data-testid="inquiry-item" list="dealer-stock-items" value={inqItem} onChange={(e) => setInqItem(e.target.value)} /></label>
+              <datalist id="dealer-stock-items">{[...new Map(stock.map((s) => [s.itemId, s.itemName ?? s.itemId]))].map(([id, name]) => <option key={id} value={id} label={name} />)}</datalist>
               <label>规格<input data-testid="inquiry-spec" value={inqSpec} onChange={(e) => setInqSpec(e.target.value)} /></label>
               <label>数量<input data-testid="inquiry-qty" value={inqQty} onChange={(e) => setInqQty(e.target.value)} /></label>
               <button type="button" data-testid="inquiry-submit" disabled={busy} onClick={() => void createInquiry()}>提交询价</button>
             </div>
             <table className="admin-table" data-testid="inquiry-table">
-              <thead><tr><th>商品</th><th>规格</th><th>数量</th><th>状态</th><th>报价</th></tr></thead>
-              <tbody>{inquiries.map((q) => <tr key={q.id}><td>{q.itemId}</td><td>{q.spec || "—"}</td><td>{q.quantity}</td><td data-testid={`inquiry-status-${q.id}`}>{label(INQUIRY_STATUS, q.status)}</td><td>{money(q.quotedUnitPriceCent)}</td></tr>)}</tbody>
+              <thead><tr><th>商品</th><th>规格</th><th>数量</th><th>状态</th><th>报价</th><th>操作</th></tr></thead>
+              <tbody>{inquiries.map((q) => <tr key={q.id}><td>{q.itemId}</td><td>{q.spec || "—"}</td><td>{q.quantity}</td><td data-testid={`inquiry-status-${q.id}`}>{label(INQUIRY_STATUS, q.status)}</td><td>{q.status === "quote_approval" ? "—" : money(q.quotedPriceCent)}</td><td>{q.status === "quoted" ? <button type="button" onClick={() => addOrderLine(q.dealerContractId, `${q.itemId},${q.spec ?? ""},${q.quantity},${q.id}`)}>按此报价下单</button> : null}</td></tr>)}</tbody>
             </table>
           </section>
 
           <section data-testid="dealer-order-section">
             <h2>下单（已定合同价商品，或报价审批通过的询价单）</h2>
             <div className="admin-form-grid">
-              <label>明细（每行：商品编号,规格,数量,询价单编号）<textarea data-testid="order-lines" rows={3} value={orderLines} onChange={(e) => setOrderLines(e.target.value)} /></label>
+              <label>明细（点库存行「按合同价下单」或已报价询价行「按此报价下单」带入，数量可改；每行：商品编号,规格,数量,询价单编号）<textarea data-testid="order-lines" rows={3} value={orderLines} onChange={(e) => setOrderLines(e.target.value)} /></label>
               <button type="button" data-testid="order-submit" disabled={busy} onClick={() => void createOrder()}>提交订单</button>
             </div>
             <table className="admin-table" data-testid="order-table">

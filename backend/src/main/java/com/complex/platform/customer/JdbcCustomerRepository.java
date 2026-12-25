@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1589,7 +1589,7 @@ class JdbcCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    public Optional<CustomerStoredValueTransactionRecord> findStoredValueTransactionByIdForUpdate(String id) {
+    public Optional<CustomerStoredValueTransactionRecord> findStoredValueTransactionById(String id) {
         if (id == null) {
             return Optional.empty();
         }
@@ -1599,7 +1599,6 @@ class JdbcCustomerRepository implements CustomerRepository {
                        bonus_config_version_id
                   FROM customer_stored_value_transactions
                  WHERE id = :id
-                 FOR UPDATE
                 """, Map.of("id", id), this::mapStoredValueTransaction).stream().findFirst();
     }
 

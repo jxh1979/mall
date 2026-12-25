@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // FS-025 存酒转存（延期）（ENUM L120 / BSM L1072）：员工代办转存向当前持有人发码（scene=renew）、按蛇形键提交 /renewals；
 // 待复核的转存由当班营销主管在本页复核（/renewals/{id}/review，decision=approve|reject；驳回须填原因）。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -86,6 +86,7 @@ describe("StoredWinePage 转存（延期）（FS-025）", () => {
     await waitFor(() => expect(screen.queryByTestId("stored-wine-renewal-row-rnw_1")).not.toBeNull());
     expect(screen.getByTestId("stored-wine-renewal-row-rnw_1").textContent).toContain("待营销主管复核");
     fireEvent.click(screen.getByTestId("stored-wine-renewal-review-rnw_1"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("复核人不得是经办人，最高权限除外。"));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/api/v1/inventory/saved-bottles/renewals/rnw_1/review",
       expect.objectContaining({ idempotency_key: expect.any(String), decision: "approve" }),

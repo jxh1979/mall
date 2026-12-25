@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,6 +100,9 @@ class StaffAppFunctionsTests {
                 {"GET", "/api/v1/bar/catalog/images/a.png"},
                 {"POST", "/api/v1/bar/orders"},
                 {"POST", "/api/v1/bar/orders/o1/bill"},
+                // 第 1338 条 1338-R1（BSM:959 按桌结账）：选中有人的桌先列本桌未结清的单。
+                {"GET", "/api/v1/bar/orders"},
+                {"GET", "/api/v1/bar/table-sessions"},
                 // 第十八批 EI 段 739-R5（BSM:1065）：有低消的台位开台与首单一次提交。
                 {"POST", "/api/v1/bar/table-sessions"},
                 {"POST", "/api/v1/bar/bills/b1/pay-intents"},

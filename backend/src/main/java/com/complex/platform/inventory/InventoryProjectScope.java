@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -78,6 +78,23 @@ public class InventoryProjectScope {
         return repository.findStocktakeById(stocktakeId)
                 .flatMap(stocktake -> repository.findWarehouseProjectId(stocktake.warehouseId()))
                 .orElse(null);
+    }
+
+    /**
+     * 各库位（含库房编号本身）所在的综合体，没建档的不在表里。
+     * shortcut: 全量取库房、库位在内存里归综合体；库位上千再改成按编号查。
+     */
+    static Map<String, String> projectByLocation(InventoryRepository repository) {
+        Map<String, String> projects = new HashMap<>();
+        repository.listWarehouses().forEach(warehouse -> projects.put(warehouse.id(), warehouse.projectId()));
+        repository.listWarehouseLocations().forEach(location -> projects.put(location.id(), projects.get(location.warehouseId())));
+        return projects;
+    }
+
+    /** 这个物料所在库位的综合体；没建档的旧库位取库存余额行记的，都没有为空。 */
+    static Optional<String> projectOf(InventoryRepository repository, String itemId, String locationId) {
+        return Optional.ofNullable(projectByLocation(repository).get(locationId))
+                .or(() -> repository.findStockBalanceProjectId(itemId, locationId));
     }
 
     private void require(String merchantId, Supplier<String> project, String... permissionCodes) {

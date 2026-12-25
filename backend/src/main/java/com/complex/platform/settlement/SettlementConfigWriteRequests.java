@@ -1,8 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.19
+// 文件版本：V0.21
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 结算配置中心批1 写入面请求 DTO 族(§2)。JSON 全局 SNAKE_CASE:字段 idempotencyKey ↔ idempotency_key 等。
@@ -88,9 +89,10 @@ public final class SettlementConfigWriteRequests {
      * revenue_stream_attribution:业态收入流 → 收款方。
      * beneficiaryKind 留空视同 {@code entity}(归某个经营主体,managementEntityId 必填);
      * {@code per_merchant}=归产生该笔收入的各商户自己(订台低消/二次消费/额外酒水、非散台服务费),此时不得填主体。
+     * NEW4-R1（BSM:521「必须填写生效起始日期」）：effectiveFrom 必填，不早于当天（按营业日）。
      */
     public record RevenueStreamAttributionRequest(String idempotencyKey, String projectId, String revenueStream,
-                                                  String managementEntityId, String beneficiaryKind) {
+                                                  String managementEntityId, String beneficiaryKind, String effectiveFrom) {
     }
 
     public record CommissionNoticePeriodRequest(String idempotencyKey, String merchantId, Integer noticeDays,
@@ -108,6 +110,14 @@ public final class SettlementConfigWriteRequests {
 
     /** 第 1139 条 1139-R1：某综合体结算规则生效起始日期的可选范围，最早、最晚各距今天多少天（按营业日，两头都含）。 */
     public record EffectiveDateRangeRequest(String idempotencyKey, String projectId, Integer earliestDays, Integer latestDays, String effectiveFrom) {
+    }
+
+    /**
+     * 第 1122 条 1122-R2（BSM:1070）：某综合体的现场打折规则。折数一律是最低付几成的万分比（八折＝8000）；positionFloors 六个岗位全填，键见
+     * {@link com.complex.platform.bar.BarDiscountRules#POSITIONS}。
+     */
+    public record BarDiscountRuleRequest(String idempotencyKey, String projectId, Integer floorBps, Integer minFloorBps, Integer maxFloorBps,
+                                         Map<String, Integer> positionFloors, List<String> reasonCategories, String effectiveFrom) {
     }
 
     /**

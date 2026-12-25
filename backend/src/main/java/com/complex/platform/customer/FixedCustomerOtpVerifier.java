@@ -1,8 +1,7 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
-import com.complex.platform.common.api.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -20,7 +19,7 @@ class FixedCustomerOtpVerifier implements CustomerOtpVerifier {
     @Override
     public void verify(String phone, String smsCode, String scene) {
         if (!expectedCode.equals(smsCode)) {
-            throw ApiException.unauthorized("CUSTOMER_OTP_INVALID", "短信验证码不正确或已过期");
+            throw CustomerOtpVerifier.invalid(scene);
         }
     }
 

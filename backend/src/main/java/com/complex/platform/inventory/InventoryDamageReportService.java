@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -86,7 +86,7 @@ public class InventoryDamageReportService {
             List<String> videoAttachmentIds, Instant createdAt, String createdByLabel, String reviewedByLabel, String confirmedByLabel,
             Instant confirmedAt, String confirmNote, String correctedByLabel, Instant correctedAt, String correctionReason,
             String correctsAdjustmentId, String correctedToId, boolean canAddEvidence, String addEvidenceBlockedReason, boolean canConfirm,
-            String confirmBlockedReason, boolean canCorrect, String correctBlockedReason, boolean canReplace) {
+            String confirmBlockedReason, boolean canCorrect, String correctBlockedReason) {
     }
 
     public record DamageReportCorrectionView(DamageReportView original, DamageReportView replacement) {
@@ -98,7 +98,7 @@ public class InventoryDamageReportService {
     }
 
     /** 当前人：挂的商户（派驻期取派驻酒吧），以及所持各码各自触及的综合体（没有的码不在表里）；一次请求只算一遍。 */
-    private record Me(String id, String merchant, boolean master, boolean platformAdmin, Map<String, ProjectReach> reaches) {
+    private record Me(String id, String merchant, boolean master, boolean outsourced, Map<String, ProjectReach> reaches) {
 
         // 第 644 条四级范围落地后只换这一处。
         boolean covers(String code, Row row) {
@@ -106,14 +106,9 @@ public class InventoryDamageReportService {
             return reach != null && (merchant == null ? reach.covers(row.projectId()) : merchant.equals(row.report().merchantId()));
         }
 
-        /** 补传归属同登记：本店账号，或平台管理员。 */
+        /** 补传归属同登记（第 568 条）：本店账号，或够得着的不挂商户账号；外部人员不能登记，也不能补传。 */
         boolean registers(Row row) {
-            return (reaches.containsKey(MOVE) || reaches.containsKey(ADJUST))
-                    && (merchant == null ? platformAdmin : merchant.equals(row.report().merchantId()));
-        }
-
-        boolean replaces(Row row) {
-            return merchant != null && merchant.equals(row.report().merchantId());
+            return !outsourced && (covers(MOVE, row) || covers(ADJUST, row));
         }
     }
 
@@ -153,14 +148,14 @@ public class InventoryDamageReportService {
             int safeSize = pageSize < 1 ? 50 : Math.min(pageSize, 200);
             MapSqlParameterSource params = new MapSqlParameterSource("status", trimToNull(disposalStatus))
                     .addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);
-            String from = ROWS + visible(me, params) + " AND (CAST(:status AS text) IS NULL OR disposal_status = :status)";
+            String from = ROWS + visible(me, params) + " AND here AND (CAST(:status AS text) IS NULL OR disposal_status = :status)";
             Long total = jdbc.queryForObject("SELECT COUNT(*) " + from, params, Long.class);
             List<Row> rows = jdbc.query("SELECT * " + from + " ORDER BY created_at DESC, id LIMIT :limit OFFSET :offset", params, this::row);
             return new PageResponse<>(views(me, rows), safePage, safeSize, total == null ? 0L : total);
         });
     }
 
-    /** 不挂商户的账号回读附件：引用它的报损单有一张在本人清单里就放行。 */
+    /** 不挂商户的账号回读附件，或本店回读平台侧所传的附件：引用它的库存调整单有一张够得着就放行。 */
     public boolean canViewEvidence(String attachmentId) {
         MapSqlParameterSource params = new MapSqlParameterSource("attachment", attachmentId);
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 " + ROWS + visible(me(), params) + """
@@ -216,11 +211,6 @@ public class InventoryDamageReportService {
                     String reason = requireText(request.reason(), "reason");
                     refuse(row, correctBlocked(me, row));
                     DamageReportRequests.Replacement next = request.replacement();
-                    // 登记把新单与成本记到操作人所挂商户；第 568 条放开不挂商户的写入后去掉这道限制。
-                    if (next != null && !me.replaces(row)) {
-                        throw ApiException.conflict("DAMAGE_REPLACEMENT_MERCHANT_REQUIRED",
-                                "更正后的内容须由本店账号登记，请先整笔作废，再由本店重新登记");
-                    }
                     reverse(me, row.report());
                     jdbc.update("UPDATE inventory_stock_adjustments SET status = 'corrected', corrected_by = :me, corrected_at = now(),"
                             + " correction_reason = :reason WHERE id = :id",
@@ -234,7 +224,7 @@ public class InventoryDamageReportService {
                         line.put("volume_ml", next.volumeMl());
                         StockAdjustmentRecord wrong = row.report();
                         nextId = inventory.createStockAdjustment(new StockAdjustmentRequest(request.idempotencyKey() + ":correct", null, null,
-                                wrong.adjustmentType(), List.of(line), wrong.reason(), null, wrong.photoAttachmentIds(), wrong.videoAttachmentIds())).id();
+                                wrong.adjustmentType(), List.of(line), wrong.reason(), null, wrong.photoAttachmentIds(), wrong.videoAttachmentIds()), REVIEW).id();
                         // 照片视频沿用原单，交这些照片视频和登记原单的人也带过来，更正一次不能让他们变成可以确认。
                         jdbc.update("UPDATE inventory_stock_adjustments SET corrects_adjustment_id = :id,"
                                 + " evidence_added_by = to_jsonb(CAST(:people AS text[])) WHERE id = :next",
@@ -359,11 +349,12 @@ public class InventoryDamageReportService {
                 reaches.put(code, merchant == null ? authorization.projectReach(actor, code) : ProjectReach.ownOnly(null));
             }
         }
-        return new Me(actor.id(), merchant, authorization.isMasterAuthority(actor), authorization.isPlatformAdmin(actor), reaches);
+        return new Me(actor.id(), merchant, authorization.isMasterAuthority(actor), authorization.isOutsourcedVendor(actor), reaches);
     }
 
+    /** 本人够得着的库存调整单；清单另限报损单，回读附件不限（存酒库房处置、盘点差异的照片视频，复核的人也要看）。 */
     private String visible(Me me, MapSqlParameterSource params) {
-        String where = " WHERE here" + AuditDataWindow.andInstant("created_at");
+        String where = " WHERE TRUE" + AuditDataWindow.andInstant("created_at");
         if (me.merchant() != null) {
             params.addValue("merchant", me.merchant());
             return where + " AND merchant_id = :merchant";
@@ -412,7 +403,7 @@ public class InventoryDamageReportService {
                     report.photoAttachmentIds(), report.videoAttachmentIds(), report.createdAt(), label(names, report.createdBy()),
                     label(names, row.reviewedBy()), label(names, row.confirmedBy()), row.confirmedAt(), row.confirmNote(),
                     label(names, row.correctedBy()), row.correctedAt(), row.correctionReason(), row.correctsId(), row.correctedToId(),
-                    evidence == null, evidence, confirm == null, confirm, correct == null, correct, correct == null && me.replaces(row));
+                    evidence == null, evidence, confirm == null, confirm, correct == null, correct);
         }).toList();
     }
 

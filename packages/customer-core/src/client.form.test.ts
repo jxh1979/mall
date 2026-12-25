@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { describe, expect, it, vi } from "vitest";
 
 import { CustomerApi, type CustomerTransport } from "./client";
@@ -15,7 +15,7 @@ describe("CustomerApi.postForm", () => {
     const submit = () => api.postForm<{ workOrderId: string }>("/api/v1/customer/complaints",
       { projectId: "prj-1", title: "灯坏了" }, [{ field: "files", file: photo, fileName: "a.jpg" }]);
 
-    await expect(submit()).rejects.toThrow("网络中断");
+    await expect(submit()).rejects.toThrow("网络连接失败，请检查网络后重试。请先刷新确认是否已办成");
     await expect(submit()).resolves.toEqual({ workOrderId: "wo-1" });
 
     const [first, second] = transport.mock.calls.map(([request]) => request);

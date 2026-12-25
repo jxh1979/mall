@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -373,9 +373,12 @@ class PayrollTaxVersionJdbcIntegrationTests {
     @Test void masterReadsOneCrossProjectTaxOriginalAndCompletesFinalConfirmation() {
         var draft=draftVersion(LocalDate.of(2099,1,1),1000);
         var pending=taxes.submitVersion(draft.id(),submit(draft.id(),PayrollTaxService.VERSION));
-        for(String user:List.of(finance,taxReviewer,legal))approve(pending.reviewId(),user);
         StaffTestActors.master();
         assertThat(reviews.listPending(200).items()).noneMatch(item->pending.reviewId().equals(item.decision().reviewId()));
+        for(String user:List.of(finance,taxReviewer,legal))approve(pending.reviewId(),user);
+        StaffTestActors.master();
+        // 第 1323 条：前面几级批完、轮到最高权限那一步，他的清单里才列出这张；没轮到时照旧不列。
+        assertThat(reviews.listPending(200).items()).anyMatch(item->pending.reviewId().equals(item.decision().reviewId()));
         var original=reviews.readReview(pending.reviewId());
         assertThat(original.reviewStatus()).isEqualTo("pending_review");
         assertThat(original.reason()).contains(draft.category(),draft.calculationBasis());

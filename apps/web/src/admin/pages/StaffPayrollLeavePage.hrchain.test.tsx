@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -147,7 +147,7 @@ describe("StaffPayrollLeavePage 奖惩与申诉被拒时显示报错（209-R1）
     fireEvent.change(screen.getByTestId("appeal-adj-input"), { target: { value: "adj_1" } });
     fireEvent.change(screen.getByTestId("appeal-reason-input"), { target: { value: "当日已报备" } });
     fireEvent.click(screen.getByTestId("appeal-submit"));
-    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("当前账号无权进行此操作"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("只能由被扣罚员工本人提出申诉"));
     expect(setActionResult).not.toHaveBeenCalledWith(expect.objectContaining({ action: "payroll_adjustment_appeal_submitted" }));
     expect((screen.getByTestId("appeal-reason-input") as HTMLInputElement).value).toBe("当日已报备");
   });

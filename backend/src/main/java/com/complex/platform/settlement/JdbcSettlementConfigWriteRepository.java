@@ -1,12 +1,13 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.28
+// 文件版本：V0.30
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -71,7 +72,11 @@ public class JdbcSettlementConfigWriteRepository {
                 List.of("subject_type", "subject_id", "refund_domain", "project_id")),
         MEMBER_LEVEL("customer_member_levels", "member_level", List.of("level_code")),
         CHECK_IN_TIER("customer_check_in_tiers", "check_in_tier", List.of("project_id", "streak_days")),
-        BIRTHDAY_RULE("customer_birthday_rules", "birthday_rule", List.of());
+        BIRTHDAY_RULE("customer_birthday_rules", "birthday_rule", List.of()),
+        // 第 1122 条 1122-R2：现场打折的下限、岗位分档与原因分类，一个综合体一份。
+        BAR_DISCOUNT_RULE("bar_discount_rules", "bar_discount_rule", List.of("project_id")),
+        // NEW4-R1：收入归属，草案由 RevenueStreamAttributionRepository 落。
+        REVENUE_STREAM_ATTRIBUTION("revenue_stream_attribution", "revenue_stream_attribution", List.of("project_id", "revenue_stream"));
 
         private final String table;
         private final String configType;
@@ -103,6 +108,13 @@ public class JdbcSettlementConfigWriteRepository {
             throw ApiException.badRequest("UNKNOWN_CONFIG_TYPE", "未知/不支持转正的配置类型:" + configType);
         }
     }
+
+    /** 1122-R2：草案 d 动了折扣下限或它的上下限——和它起用时要替下的那一版比，还没有自己的规则的一律算动了（出厂那份没有上下限）。 */
+    private static final String DISCOUNT_FLOOR_CHANGED = """
+            NOT EXISTS (SELECT 1 FROM (SELECT v.floor_bps, v.min_floor_bps, v.max_floor_bps FROM bar_discount_rules v
+                          WHERE v.project_id = d.project_id AND NOT v.is_draft AND v.status IN ('active', 'scheduled') AND v.effective_from <= d.effective_from
+                          ORDER BY v.effective_from DESC, v.updated_at DESC LIMIT 1) replaced
+                WHERE (replaced.floor_bps, replaced.min_floor_bps, replaced.max_floor_bps) = (d.floor_bps, d.min_floor_bps, d.max_floor_bps))""";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -569,6 +581,33 @@ public class JdbcSettlementConfigWriteRepository {
                 rs -> rs.next() && rs.getObject(1) != null ? new int[] {rs.getInt(1), rs.getInt(2)} : null);
     }
 
+    /** 第 1122 条 1122-R2：某综合体的现场打折规则落草案槽，返回落地行编号。 */
+    public String upsertBarDiscountRuleDraft(String id, String projectId, int floorBps, int minFloorBps, int maxFloorBps, Map<String, Integer> positionFloors,
+                                             List<String> reasonCategories, LocalDate effectiveFrom, String updatedBy) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO bar_discount_rules
+                    (id, project_id, floor_bps, min_floor_bps, max_floor_bps, store_manager_bps, owner_bps, marketing_head_bps, night_duty_manager_bps,
+                     entertainment_company_head_bps, project_head_or_above_bps, reason_categories, effective_from, updated_by)
+                VALUES (:id, :project_id, :floor, :min, :max, :store_manager, :owner, :marketing_head, :night_duty_manager,
+                        :entertainment_company_head, :project_head_or_above, :reasons, :effective_from, :updated_by)
+                ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), is_draft) WHERE status = 'active' DO UPDATE SET
+                    floor_bps = EXCLUDED.floor_bps, min_floor_bps = EXCLUDED.min_floor_bps, max_floor_bps = EXCLUDED.max_floor_bps,
+                    store_manager_bps = EXCLUDED.store_manager_bps, owner_bps = EXCLUDED.owner_bps, marketing_head_bps = EXCLUDED.marketing_head_bps,
+                    night_duty_manager_bps = EXCLUDED.night_duty_manager_bps, entertainment_company_head_bps = EXCLUDED.entertainment_company_head_bps,
+                    project_head_or_above_bps = EXCLUDED.project_head_or_above_bps, reason_categories = EXCLUDED.reason_categories,
+                    effective_from = EXCLUDED.effective_from, updated_by = EXCLUDED.updated_by, updated_at = now()
+                RETURNING id
+                """, new MapSqlParameterSource(positionFloors).addValue("id", id).addValue("project_id", projectId).addValue("floor", floorBps)
+                .addValue("min", minFloorBps).addValue("max", maxFloorBps).addValue("reasons", reasonCategories.toArray(String[]::new))
+                .addValue("effective_from", effectiveFrom).addValue("updated_by", updatedBy), String.class);
+    }
+
+    /** 1122-R2：这份草案要不要最高权限批。顺带锁住草案行，免得核完到批准之间被起草人改掉下限。 */
+    public boolean discountFloorChanged(String draftId) {
+        return jdbcTemplate.queryForList("SELECT " + DISCOUNT_FLOOR_CHANGED + " FROM bar_discount_rules d WHERE d.id = :id FOR UPDATE",
+                new MapSqlParameterSource("id", draftId), Boolean.class).contains(true);
+    }
+
     /** 第 1135 条 1135-R2：一行配置所属的综合体、商户；两项都空＝全国通用。 */
     public record ConfigScope(String projectId, String merchantId) {
     }
@@ -581,7 +620,6 @@ public class JdbcSettlementConfigWriteRepository {
         String from = switch (configType) {
             case "turnover_rent_rule" -> "c.project_id, CASE WHEN c.project_id IS NULL THEN r.merchant_id END AS merchant_id"
                     + " FROM turnover_rent_rules r LEFT JOIN contracts c ON c.id = r.contract_id WHERE r.id = :id";
-            case "revenue_stream_attribution" -> "project_id, NULL AS merchant_id FROM revenue_stream_attribution WHERE id = :id";
             case "rank_tiers" -> "project_id, NULL AS merchant_id FROM ticket_distribution_rank_tiers WHERE id = :id";
             case "distribution_scheme" -> "project_id, NULL AS merchant_id FROM ticket_distribution_scheme_versions WHERE id = :id";
             case "attribution_rule" -> "NULL AS project_id, merchant_id FROM merchant_revenue_attribution_rules WHERE id = :id";
@@ -886,7 +924,7 @@ public class JdbcSettlementConfigWriteRepository {
                         rs.getInt("rank_to"), rs.getInt("share_bps")));
     }
 
-    // ================= §2 软删(每客单价/固定额条目;归属条目软删在 RevenueStreamAttributionRepository)=================
+    // ================= §2 软删(每客单价/固定额条目)=================
 
     /** merchant-rate 软删铁律:status→inactive + archive_reason(仅 active 行)。返回更新行数。 */
     public int softDeleteMerchantRate(String id, String archiveReason, String updatedBy, Instant now) {
@@ -921,8 +959,9 @@ public class JdbcSettlementConfigWriteRepository {
     /**
      * 全部结算配置表的待复核草案(供 overview 草案队列)。giveaway(废)/settlement_tax(零消费)不入。
      *
-     * <p><b>本方法不按综合体过滤，由唯一调用方逐行过滤</b>（第 1135 条 1135-R8）：{@code SettlementConfigService.overview()} 按
+     * <p><b>本方法不按综合体过滤，由调用方逐行过滤</b>（第 1135 条 1135-R8）：{@code SettlementConfigService.overview()} 按
      * {@link #findConfigScope} 取每份草案所属的综合体，只把全国通用的和本人够得着的给出去；综合体的财务也进得了总览，别的地方要用须同样过滤。
+     * {@code SettlementConfigWriteService.myDrafts()} 只给本人自己提交的（第 1152 条）。
      * 静态扫描器(verify:tenant-isolation)不识别端点级 scope 闸,同 revenue_stream_attribution 的
      * SEC-P2-TENANT-ISOLATION-BATCH1-PLATFORM-READ-001 台账口径;本表族的 scoped 读通道由
      * {@link JdbcCommissionPointsConfigRepository} / {@link JdbcSettlementBillRepository} 的 finder 提供。
@@ -1015,6 +1054,19 @@ public class JdbcSettlementConfigWriteRepository {
                       FROM settlement_effective_date_ranges r JOIN projects p ON p.id = r.project_id
                      WHERE r.is_draft AND r.status = 'active'
                     UNION ALL
+                    SELECT d.id, 'bar_discount_rule',
+                           p.name || ' 现场打折最低 ' || trim_scale(d.floor_bps / 1000.0) || ' 折（可填 ' || trim_scale(d.min_floor_bps / 1000.0) || '～'
+                               || trim_scale(d.max_floor_bps / 1000.0) || ' 折）；店长 ' || trim_scale(d.store_manager_bps / 1000.0)
+                               || ' 折、主理人 ' || trim_scale(d.owner_bps / 1000.0) || ' 折、营销负责人 ' || trim_scale(d.marketing_head_bps / 1000.0)
+                               || ' 折、夜班值班经理 ' || trim_scale(d.night_duty_manager_bps / 1000.0) || ' 折、娱乐平台公司负责人 '
+                               || trim_scale(d.entertainment_company_head_bps / 1000.0) || ' 折、项目负责人及更高层级 '
+                               || trim_scale(d.project_head_or_above_bps / 1000.0) || ' 折；原因分类 ' || array_to_string(d.reason_categories, '、')
+                               || ' 生效起=' || d.effective_from || CASE WHEN\s""" + DISCOUNT_FLOOR_CHANGED + """
+                                THEN '，须最高权限批准' ELSE '' END,
+                           d.updated_at, d.updated_by
+                      FROM bar_discount_rules d JOIN projects p ON p.id = d.project_id
+                     WHERE d.is_draft AND d.status = 'active'
+                    UNION ALL
                     SELECT r.id, 'property_fee_rate',
                            COALESCE(p.name, r.project_id) || ' 物业费单价 每平方米每月 '
                                || (r.rate_per_square_meter_cent / 100.0)::numeric(14, 2) || ' 元（下限 '
@@ -1078,7 +1130,8 @@ public class JdbcSettlementConfigWriteRepository {
                     SELECT id, 'revenue_stream_attribution',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' ' || revenue_stream || ' → '
                            || CASE WHEN beneficiary_kind = 'per_merchant' THEN '各商户自己'
-                                   ELSE COALESCE(management_entity_id, '(未指定主体)') END,
+                                   ELSE COALESCE(management_entity_id, '(未指定主体)') END
+                           || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM revenue_stream_attribution WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL

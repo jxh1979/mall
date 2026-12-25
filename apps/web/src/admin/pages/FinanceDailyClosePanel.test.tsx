@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FinanceDailyClosePanel } from "./FinanceDailyClosePanel";
@@ -507,6 +507,26 @@ describe("日结区块", () => {
     await waitFor(() => expect(screen.queryByTestId("daily-close-adjustments")?.textContent ?? "").toContain("漏记收入"));
     await waitFor(() => expect(screen.queryByTestId("daily-close-backfill-it1")).not.toBeNull());
     expect(screen.queryByTestId("daily-close-adjustment-approve-adj2")).toBeNull();
+  });
+
+  // 第十八批 GZ 段 1325-R1：追溯补付追收读不出来时说明原因，不当成没有；七源汇总照常，也不留上一张日结的行。
+  it("追溯补付追收读取失败：显示原因，不残留上一张的行，七源汇总照常", async () => {
+    const { get } = setup({ rows: STEPS });
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) => {
+      if (url === "/api/v1/finance/daily-closes/d1/retro-adjustments") return [{ applicationId: "app1", feeLabel: "综合服务费", retroFrom: "2026-10-01",
+        retroTo: "2026-10-31", docCount: 1, payCent: 100, collectCent: 0, text: "追溯补付一笔" }] as never;
+      if (url === "/api/v1/finance/daily-closes/d2/retro-adjustments") throw new Error("系统繁忙，请稍后再试");
+      return base(url);
+    });
+    await waitFor(() => expect(screen.queryByTestId("daily-close-open-d1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("daily-close-open-d1"));
+    await waitFor(() => expect(screen.queryByTestId("daily-close-retro-adjustments")?.textContent ?? "").toContain("追溯补付一笔"));
+    await waitFor(() => expect((screen.getByTestId("daily-close-open-d2") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("daily-close-open-d2"));
+    await waitFor(() => expect(document.body.textContent).toContain("系统繁忙，请稍后再试"));
+    expect(screen.queryByTestId("daily-close-retro-adjustments")).toBeNull();
+    expect(screen.getByTestId("daily-close-summary-table").textContent).toContain("订台定金");
   });
 
   it("没有锁定权限不出生成表单与确认、锁定按钮，没有日结查看权限整块不渲染", async () => {

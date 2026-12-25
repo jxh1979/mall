@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -61,6 +61,7 @@ class SettlementConfigRowScopeProdHttpTests {
     private static final String BASE = "/api/v1/settlement/config";
     private static final String PAY_DAYS = "/api/v1/settlement/internal-pay-days/rules";
     private static final String MANAGE = "settlement.config.manage";
+    private static final String BILL = "finance.turnover_rent.bill";
     private static final String NATIONWIDE = "这份配置全国通用，要有全部项目范围的授权";
     private static final String NATIONWIDE_PAY_DAY = "付账日与钱路指派全国通用，要有全部项目范围的授权";
 
@@ -130,7 +131,7 @@ class SettlementConfigRowScopeProdHttpTests {
                 {"/pass-gift-cost", "\"prededuct_mode\": \"by_ticket_amount\", \"ticket_gift_amount_cent\": 300,"
                         + " \"ticket_gift_amount_min_cent\": 0, \"ticket_gift_amount_max_cent\": 5000" + from},
                 {"/rank-tiers", "\"tiers\": [{\"rank_from\": 1, \"rank_to\": 1, \"share_bps\": 10000}]"},
-                {"/revenue-stream-attribution", "\"revenue_stream\": \"table_dining\", \"beneficiary_kind\": \"per_merchant\""},
+                {"/revenue-stream-attribution", "\"revenue_stream\": \"table_dining\", \"beneficiary_kind\": \"per_merchant\"" + from},
                 {"/distribution-scheme", "\"tiers\": [{\"participant_count\": 1, \"rank_no\": 1, \"share_bps\": 10000, \"min_bps\": 9000,"
                         + " \"max_bps\": 10000}], \"first_segment\": []"}};
         for (String[] save : saves) {
@@ -199,11 +200,7 @@ class SettlementConfigRowScopeProdHttpTests {
         data(save(financeA, "/commission-notice-period", null, "\"merchant_id\": \"" + barA + "\", " + notice));
         refusedByProject("每客分账额", () -> save(financeA, "/merchant-rate", null, "\"merchant_id\": \"" + barB + "\", \"per_guest_cent\": 1000"));
 
-        String contract = "crs_ct_" + s;
-        jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,"
-                + " lifecycle_status, project_id, rent_terms, created_at, updated_at)"
-                + " VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, '{}'::jsonb, now(), now())",
-                contract, barB, "crs_subj_" + s, "crs_subj_" + s, b);
+        String contract = contractOfB();
         String rule = "crs_trr_" + s;
         jdbc.update("INSERT INTO turnover_rent_rules (id, contract_id, merchant_id, rule_name, rate_bps, effective_from, status, is_draft, updated_by)"
                 + " VALUES (?, ?, ?, '配置范围抽成', 1000, DATE '2041-01-01', 'active', TRUE, 'crs_drafter')", rule, contract, barB);
@@ -300,6 +297,50 @@ class SettlementConfigRowScopeProdHttpTests {
         data(activate(secondWide, "refund_authority_limit", limit));
     }
 
+    /**
+     * 1152-R1（规矩 48「送审的申请没批的能撤回：申请人自己撤回」）：只有出账权限的人撤得掉自己提交的抽成草案，同权限的同事、够不着乙的撤不了，撤掉的不能再批准；
+     * 收入归因规则的草案由有经营参数权限的人提交，同一判断。修前这两类按 settlement.config.manage 核，起草人自己 403。
+     */
+    @Test
+    void turnoverAndAttributionDraftsAreWithdrawnByTheirDrafter() throws Exception {
+        RequestPostProcessor drafter = web.staff(user("tr1"), "staff", b, null, BILL);
+        String rule = turnoverDraft(drafter);
+        assertRefused("同事撤抽成草案", isolated(() -> withdraw(web.staff(user("tr2"), "staff", b, null, BILL), "turnover_rent_rule", rule)),
+                "DRAFT_DRAFTER_ONLY", null);
+        refusedByProject("够不着乙的撤抽成草案", () -> withdraw(web.staff(user("tr3"), "staff", a, null, BILL), "turnover_rent_rule", rule));
+        data(withdraw(drafter, "turnover_rent_rule", rule));
+        MvcResult late = isolated(() -> activate(secondB, "turnover_rent_rule", rule));
+        assertThat(late.getResponse().getStatus()).isEqualTo(400);
+        assertThat(body(late).path("detail_code").asText()).isEqualTo("DRAFT_NOT_ACTIVATABLE");
+
+        String params = "analytics.operating_params.manage";
+        RequestPostProcessor analyst = web.staff(user("op1"), "staff", b, null, params);
+        String attribution = data(postJson(analyst, "/api/v1/analytics/revenue-attribution-rules", """
+                {"idempotency_key": "%s", "id": "new", "rule_scope": "merchant", "merchant_id": "%s", "revenue_source": "thirdparty",
+                 "attribution_mode": "exclude", "refund_attribution": "net_deduct"}""".formatted(key(), barB))).path("id").asText();
+        assertRefused("同事撤归因草案", isolated(() -> withdraw(web.staff(user("op2"), "staff", b, null, params), "attribution_rule", attribution)),
+                "DRAFT_DRAFTER_ONLY", null);
+        data(withdraw(analyst, "attribution_rule", attribution));
+        assertThat(jdbc.queryForObject("SELECT status FROM merchant_revenue_attribution_rules WHERE id = ?", String.class, attribution))
+                .isEqualTo("inactive");
+    }
+
+    /** 1152-R2（规矩 48）：起草人在提交的页面查得到自己没批的草案，同权限的同事查不到，没有这类提交权限的 403，撤回后不再列出。修前没有这个接口。 */
+    @Test
+    void drafterFindsOwnPendingDraftsUntilTheyAreWithdrawn() throws Exception {
+        RequestPostProcessor drafter = web.staff(user("tr1"), "staff", b, null, BILL);
+        String rule = turnoverDraft(drafter);
+        JsonNode mine = myDrafts(drafter, "turnover_rent_rule");
+        assertThat(mine.findValuesAsText("id")).containsExactly(rule);
+        assertThat(mine.path(0).path("config_group").asText()).isEqualTo("turnover_rent_rule");
+        assertThat(mine.path(0).path("updated_by").asText()).isEqualTo(user("tr1"));
+        assertThat(mine.path(0).path("summary").asText()).contains("规则=配置范围抽成", "第 1 档 10.00%");
+        assertThat(myDrafts(web.staff(user("tr2"), "staff", b, null, BILL), "turnover_rent_rule")).isEmpty();
+        assertRefused("没有出账权限", isolated(() -> requestMyDrafts(financeB, "turnover_rent_rule")), "PERMISSION_DENIED", null);
+        data(withdraw(drafter, "turnover_rent_rule", rule));
+        assertThat(myDrafts(drafter, "turnover_rent_rule")).isEmpty();
+    }
+
     /** ⑧ 最高权限本人提交全国通用的，当场批准。 */
     @Test
     void masterSavesNationwideConfigWithoutAnotherPerson() throws Exception {
@@ -376,6 +417,40 @@ class SettlementConfigRowScopeProdHttpTests {
             JsonNode all = overview(who);
             assertThat(handling(all)).containsEntry(nationwide, true).containsEntry(ofA, true).containsEntry(ofB, true).containsEntry(noticeOfB, true);
             assertThat(all.path("commission_notice_periods").findValuesAsText("merchant_id")).contains(barA, barB);
+        }
+    }
+
+    /**
+     * 1205-R1（BSM:521「都必须能由有权限的运营/财务人员在后台自行配置和调整」；BSM:1710；PGM:659）：总览列出现在每类收入归谁——全平台的都看得到，只有全部项目范围的能办；
+     * 带综合体的只给够得着的。改前总览没有这一项。
+     */
+    @Test
+    void overviewShowsWhoOwnsEachRevenueNow() throws Exception {
+        for (String project : List.of(a, b)) {
+            jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, is_draft,"
+                    + " effective_from, updated_by, updated_at) VALUES (?, ?, 'venue_rent', 'be_proj_changsha', 'entity', 'active', FALSE, DATE '2026-01-01',"
+                    + " ?, now())", "crs_rsa_" + project, project, user("a2"));
+        }
+        String nationwide = jdbc.queryForObject("SELECT id FROM revenue_stream_attribution WHERE project_id IS NULL AND revenue_stream = 'amusement_ticket'"
+                + " AND status = 'active' AND NOT is_draft", String.class);
+        JsonNode mine = overview(financeA).path("revenue_attributions");
+        assertThat(handling(mine)).containsEntry(nationwide, false).containsEntry("crs_rsa_" + a, true).doesNotContainKey("crs_rsa_" + b);
+        assertThat(handling(overview(secondWide).path("revenue_attributions"))).containsEntry(nationwide, true).containsEntry("crs_rsa_" + a, true)
+                .containsEntry("crs_rsa_" + b, true);
+        for (JsonNode row : mine) {
+            if (nationwide.equals(row.path("id").asText())) {
+                assertThat(row.path("project_id").asText("")).as("空＝全平台").isEmpty();
+                assertThat(row.path("management_entity_id").asText()).isEqualTo("be_amusement");
+            } else if (a.equals(row.path("project_id").asText())) {
+                assertThat(row.path("project_name").asText()).isEqualTo("配置范围甲综合体" + s);
+                assertThat(row.path("revenue_stream").asText()).isEqualTo("venue_rent");
+                assertThat(row.path("beneficiary_kind").asText()).isEqualTo("entity");
+                assertThat(row.path("management_entity_name").asText()).isEqualTo(jdbc.queryForObject(
+                        "SELECT entity_name FROM business_entities WHERE id = 'be_proj_changsha'", String.class));
+                assertThat(row.path("status").asText()).isEqualTo("active");
+                assertThat(row.path("effective_from").asText()).isEqualTo("2026-01-01");
+                assertThat(row.path("updated_by").asText()).isEqualTo(user("a2"));
+            }
         }
     }
 
@@ -458,6 +533,32 @@ class SettlementConfigRowScopeProdHttpTests {
                  "max_rate_per_square_meter_cent": 2000, "effective_from": "%s"}""".formatted(key(), b, later)));
         assertThat(saved.path("is_draft").asBoolean()).as("提交后是草案").isTrue();
         return saved.path("id").asText();
+    }
+
+    /** 乙酒吧的一份在用合同，返回编号。 */
+    private String contractOfB() {
+        String contract = "crs_ct_" + s;
+        jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,"
+                + " lifecycle_status, project_id, rent_terms, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, '{}'::jsonb, now(), now())",
+                contract, barB, "crs_subj_" + s, "crs_subj_" + s, b);
+        return contract;
+    }
+
+    /** 从合同页的接口给乙酒吧提交一份抽成规则草案，返回编号。 */
+    private String turnoverDraft(RequestPostProcessor who) throws Exception {
+        return data(postJson(who, "/api/v1/finance/turnover-rent/rules", """
+                {"idempotency_key": "%s", "contract_id": "%s", "merchant_id": "%s", "rule_name": "配置范围抽成", "effective_from": "%s",
+                 "rate_bps_min": 0, "rate_bps_max": 2000, "tiers": [{"upper_bound_cent": null, "rate_bps": 1000}]}"""
+                .formatted(key(), contractOfB(), barB, later))).path("id").asText();
+    }
+
+    private ResultActions requestMyDrafts(RequestPostProcessor who, String type) throws Exception {
+        return mockMvc.perform(get(BASE + "/my-drafts?config_type=" + type).with(who));
+    }
+
+    private JsonNode myDrafts(RequestPostProcessor who, String type) throws Exception {
+        return data(requestMyDrafts(who, type));
     }
 
     /** 某综合体（空＝全国通用）微信通路费的草案编号。 */

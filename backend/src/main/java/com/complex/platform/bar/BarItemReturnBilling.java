@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.bar.BarBillRecords.billAdjustmentSnapshot;
 import static com.complex.platform.bar.BarBillRecords.billSlug;
@@ -9,6 +9,7 @@ import static com.complex.platform.bar.BarBillRecords.billWithAmounts;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -354,11 +355,15 @@ final class BarItemReturnBilling {
                 .sorted(Comparator.comparing((BarBillRecord b) -> !b.id().equals(first)).thenComparing(b -> "settled".equals(b.settlementStatus()))).toList()) {
             long here = Math.min(rest, covered.get(bill.id()));
             long keep = Math.min(retained, here);
-            long refundable = billing.payrollRefunds == null ? bill.payableAmountCent() : billing.payrollRefunds.refundableGoods(bill);
-            long cash = Math.min(here - keep, Math.max(0L, refundable - keep));
+            // 第 1007、1122 条（BSM:1070「部分退品仅退对应明细尚未退回的原实付」）：退多少＝按自己那桌的折后，留到这次为止的先扣；用累计的差算，全退完正好退到实付，没有尾差。
+            BarBillStanding standing = BarBillStanding.of(billing, bill, billing.sourceOf(billing.shares(bill), orderId));
+            long kept = keep + standing.kept();
+            long keptPaid = standing.paidPart(kept);
+            long cash = Math.min(standing.paidPart(kept + here - keep) - keptPaid, Math.max(0L, standing.net() - keptPaid));
             long fee = Math.min(excess, held.getOrDefault(bill.id(), 0L));
             if (fee > 0) {
-                fee = Math.min(fee, Math.max(0L, bill.payableAmountCent() - billing.payrollRefunds.retained(bill.id()) - keep - cash));
+                fee = Math.min(fee, Math.max(0L, bill.payableAmountCent() - BarBillStanding.keptPaid(billing, bill) - keptPaid
+                        + standing.paidPart(standing.kept()) - cash));
             }
             if (here <= 0 && fee <= 0) {
                 continue;
@@ -401,7 +406,7 @@ final class BarItemReturnBilling {
         return released;
     }
 
-    private static long goods(BarBillAdjustmentRecord reduction) {
+    static long goods(BarBillAdjustmentRecord reduction) {
         return cent(reduction, RETURNED_GOODS, reduction.amountCent());
     }
 
@@ -409,9 +414,13 @@ final class BarItemReturnBilling {
         return reductions.stream().mapToLong(reduction -> cent(reduction, SERVICE_FEE, 0L)).sum();
     }
 
-    private static long cent(BarBillAdjustmentRecord reduction, String field, long absent) {
+    static long cent(BarBillAdjustmentRecord reduction, String field, long absent) {
+        return json(reduction).path(field).asLong(absent);
+    }
+
+    static JsonNode json(BarBillAdjustmentRecord reduction) {
         try {
-            return BarBillingService.JSON.readTree(reduction.snapshotJson()).path(field).asLong(absent);
+            return BarBillingService.JSON.readTree(reduction.snapshotJson());
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("bar bill adjustment snapshot is not json: " + reduction.id(), e);
         }

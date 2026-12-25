@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 第十八批 AP 段第 254 条 254-R5（BSM:1073「……须同时满足四项：①由店长发起并经另一名主管复核，普通员工不得单独放酒；……③由该客户对应的营销人员
 // 确认身份与取酒申请；④只允许存酒客户本人到场办理，不允许他人代领。……」）：选中存酒后按瓶列出人工例外取酒申请，按状态只给一个动作
 // （已发起→另一主管复核、已复核→营销确认、营销已确认→本人到场放酒）；发起原因必填、每次发起幂等键不同；放酒须勾本人到场，数量键 quantity。
@@ -124,6 +124,7 @@ describe("StoredWinePage 人工例外取酒（第十八批 AP 段 254-R5）", ()
     await waitPickups(api);
 
     fireEvent.click(screen.getByTestId("stored-wine-manual-pickup-review-mp-1"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("复核人不得是发起人，最高权限除外；"));
     await waitFor(() => expect(postsTo(api, "/api/v1/inventory/saved-bottles/manual-pickups/mp-1/review")).toHaveLength(1));
     expect(postsTo(api, "/api/v1/inventory/saved-bottles/manual-pickups/mp-1/review")[0]?.[1]).toEqual({
       idempotency_key: expect.stringMatching(/^admin-saved-bottle-manual-pickup-review-mp-1-/),

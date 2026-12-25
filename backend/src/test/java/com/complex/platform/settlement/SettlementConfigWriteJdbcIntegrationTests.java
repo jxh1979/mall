@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -478,20 +478,24 @@ class SettlementConfigWriteJdbcIntegrationTests {
     /** revenue_stream Path 2 保值:编辑草案期间,resolveManagementEntity 仍返旧生效归属;转正后才切换。 */
     @Test
     void revenueStreamPath2PreservesEffectiveUntilActivated() {
+        for (String company : List.of("ent_A", "ent_B")) {
+            jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                    + " VALUES (?, ?, 'project_company', 'active', now(), now())", company, "归属写入面城市项目公司" + company);
+        }
         // 建生效归属 ent_A
         writeService.saveRevenueStreamAttribution(
-                new RevenueStreamAttributionRequest("r1", PROJECT, "all_pass_ticket", "ent_A", null), DRAFTER);
-        writeService.activateDraft("revenue_stream_attribution", rsDraftId(), APPROVER);
-        assertThat(attributionRepository.resolveManagementEntity(PROJECT, "all_pass_ticket")).isEqualTo("ent_A");
+                new RevenueStreamAttributionRequest("r1", PROJECT, "venue_rent", "ent_A", null, next), DRAFTER);
+        activate("revenue_stream_attribution", rsDraftId(), APPROVER);
+        assertThat(attributionRepository.resolveManagementEntity(PROJECT, "venue_rent")).isEqualTo("ent_A");
 
         // 编辑为 ent_B(草案);生效仍 ent_A(保值:Path 2 不动生效行)
         writeService.saveRevenueStreamAttribution(
-                new RevenueStreamAttributionRequest("r2", PROJECT, "all_pass_ticket", "ent_B", null), DRAFTER);
-        assertThat(attributionRepository.resolveManagementEntity(PROJECT, "all_pass_ticket")).isEqualTo("ent_A");
+                new RevenueStreamAttributionRequest("r2", PROJECT, "venue_rent", "ent_B", null, next), DRAFTER);
+        assertThat(attributionRepository.resolveManagementEntity(PROJECT, "venue_rent")).isEqualTo("ent_A");
 
         // 转正 → ent_B;旧生效行软替换 inactive
-        writeService.activateDraft("revenue_stream_attribution", rsDraftId(), APPROVER);
-        assertThat(attributionRepository.resolveManagementEntity(PROJECT, "all_pass_ticket")).isEqualTo("ent_B");
+        activate("revenue_stream_attribution", rsDraftId(), APPROVER);
+        assertThat(attributionRepository.resolveManagementEntity(PROJECT, "venue_rent")).isEqualTo("ent_B");
     }
 
     /** merchant-rate / revenue-stream 软删 = status→inactive(不物理删)。 */
@@ -505,9 +509,9 @@ class SettlementConfigWriteJdbcIntegrationTests {
         assertThat(statusOf("ticket_distribution_merchant_rates", mrId)).isEqualTo("inactive");
 
         writeService.saveRevenueStreamAttribution(
-                new RevenueStreamAttributionRequest("rs1", PROJECT, "all_pass_ticket", "ent_scw_it", null), DRAFTER);
+                new RevenueStreamAttributionRequest("rs1", PROJECT, "all_pass_ticket", "be_ent_platform", null, next), DRAFTER);
         String rsId = rsDraftId();
-        writeService.activateDraft("revenue_stream_attribution", rsId, APPROVER);
+        activate("revenue_stream_attribution", rsId, APPROVER);
         writeService.archive("revenue_stream_attribution", rsId, new ArchiveRequest("a2", "归属下线"), DRAFTER);
         assertThat(statusOf("revenue_stream_attribution", rsId)).isEqualTo("inactive");
     }

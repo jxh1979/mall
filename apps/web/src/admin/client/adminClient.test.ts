@@ -156,11 +156,24 @@ describe("AdminApi", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  // 第 1312 条（PGM:287、291）：断网时每一种请求都说中文；写操作另提示先刷新确认，查询、登录、查询类提交不加这一句。
+  it("断网时各种请求都说中文，写操作才提示先刷新确认是否已办成", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const api = new AdminApi();
+    const down = "网络连接失败，请检查网络后重试";
+    const said = (request: Promise<unknown>) => request.then(() => null, (error: Error) => error.message);
+    expect(await Promise.all([api.get("/api/v1/x"), api.getPaged("/api/v1/x"), api.getFile("/api/v1/x/export"),
+      api.post("/api/v1/auth/login", { loginName: "admin" }), api.post("/api/v1/customer-accounts/lookup", { phone: "10000000001" })].map(said)))
+      .toEqual([down, down, down, down, down]);
+    expect(await Promise.all([api.post("/api/v1/x", { a: 1 }), api.delete("/api/v1/x/1"), api.postForm("/api/v1/x", new FormData())].map(said)))
+      .toEqual(Array(3).fill(`${down}。请先刷新确认是否已办成`));
+  });
+
   // 第 864 条：续登录被限速、服务器出错或断网时会话还在，不退回登录页，提示稍后再试，同一笔再提交沿用原编号。
   it.each([
     ["限速 429", () => Promise.resolve(errorResponse(429, { code: "RATE_LIMITED", detail_code: "RATE_LIMITED", message: "请求过于频繁，请稍后再试" })), "请稍后再试"],
     ["服务器 502", () => Promise.resolve(new Response("<html>bad gateway</html>", { status: 502 })), "请稍后重试"],
-    ["断网", () => Promise.reject(new TypeError("Failed to fetch")), "Failed to fetch"],
+    ["断网", () => Promise.reject(new TypeError("Failed to fetch")), "网络连接失败，请检查网络后重试"],
   ])("keeps the session when refresh fails temporarily：%s", async (_name, refresh, message) => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(errorResponse(401, { code: "UNAUTHORIZED", message: "expired" }))
@@ -265,9 +278,9 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const api = new AdminApi();
     const redeem = () => api.post("/api/v1/vouchers/redemptions", { voucherInstanceId: "vi_1", note: "客人到店领取" });
 
-    await expect(redeem()).rejects.toThrow("Failed to fetch");
+    await expect(redeem()).rejects.toThrow("网络连接失败，请检查网络后重试");
     // 第二次还能过吗：连续两次都没拿到结果，第三次仍沿用首发的编号。
-    await expect(redeem()).rejects.toThrow("Failed to fetch");
+    await expect(redeem()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(redeem()).resolves.toEqual({ id: "vrr_vi_1" });
     expect(sentKey(fetchMock, 1)).toBe(sentKey(fetchMock, 0));
     expect(sentKey(fetchMock, 2)).toBe(sentKey(fetchMock, 0));
@@ -325,7 +338,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
         evidenceAttachmentIds: ["att-amusement-safety-approve"],
       });
 
-    await expect(reopen(1000)).rejects.toThrow("Failed to fetch");
+    await expect(reopen(1000)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(reopen(2000)).rejects.toMatchObject({ detailCode: "PERMISSION_DENIED" });
     await expect(reopen(3000)).resolves.toEqual({ id: "si-2", status: "reopen_approved" });
     expect(sentKey(fetchMock, 1)).toBe("amusement-safety-approve-reopen-1000");
@@ -347,7 +360,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const api = new AdminApi();
     const approve = () => api.post("/api/v1/finance/dividends/statements/divs_3/approve", {});
 
-    await expect(approve()).rejects.toThrow("Failed to fetch");
+    await expect(approve()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(approve()).rejects.toMatchObject({ detailCode: "IDEMPOTENCY_CONFLICT" });
     await expect(approve()).resolves.toEqual({ id: "divs_3", status: "approved" });
     expect(sentKey(fetchMock, 1)).toBe(sentKey(fetchMock, 0));
@@ -370,7 +383,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     vi.stubGlobal("fetch", fetchMock);
     const redeem = () => new AdminApi().post("/api/v1/vouchers/redemptions", { voucherInstanceId: "vi_5", note: "客人到店领取" });
 
-    await expect(redeem()).rejects.toThrow("Failed to fetch");
+    await expect(redeem()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(redeem()).rejects.toThrow("登录已过期");
     await expect(redeem()).resolves.toEqual({ id: "vrr_vi_5" });
     expect(String(fetchMock.mock.calls[4]![0])).toContain("/api/v1/auth/refresh");
@@ -479,7 +492,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 第二次还能过吗：再来一轮关（丢响应）→ 开 → 再关，仍然正确。
     for (const round of [0, 3]) {
       lose.push(true);
-      await expect(toggle(false)).rejects.toThrow("Failed to fetch");
+      await expect(toggle(false)).rejects.toThrow("网络连接失败，请检查网络后重试");
       expect(enabled).toBe(false);
       await expect(toggle(true)).resolves.toEqual({ id: "sw-1", enabled: true });
       await expect(toggle(false)).resolves.toEqual({ id: "sw-1", enabled: false });
@@ -520,9 +533,9 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const redeem = (voucherInstanceId: string) => api.post("/api/v1/vouchers/redemptions", { voucherInstanceId, note: "客人到店核销" });
 
     lose.push(true, true);
-    await expect(redeem("vi_31")).rejects.toThrow("Failed to fetch");
+    await expect(redeem("vi_31")).rejects.toThrow("网络连接失败，请检查网络后重试");
     now.mockReturnValue(start + 86_400_000);
-    await expect(redeem("vi_31")).rejects.toThrow("Failed to fetch");
+    await expect(redeem("vi_31")).rejects.toThrow("网络连接失败，请检查网络后重试");
     now.mockReturnValue(start + 2 * 86_400_000);
     await expect(redeem("vi_31")).resolves.toEqual({ id: "vrr_vi_31" });
     expect(sentKey(fetchMock, 1)).toBe(sentKey(fetchMock, 0));
@@ -532,7 +545,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
 
     // 第二次还能过吗：换一张券再走一轮，核销没拿到结果，隔 3 天再提交仍沿用它自己的首发编号。
     lose.push(true);
-    await expect(redeem("vi_32")).rejects.toThrow("Failed to fetch");
+    await expect(redeem("vi_32")).rejects.toThrow("网络连接失败，请检查网络后重试");
     now.mockReturnValue(start + 5 * 86_400_000);
     await expect(redeem("vi_32")).resolves.toEqual({ id: "vrr_vi_32" });
     expect(sentKey(fetchMock, 3)).not.toBe(sentKey(fetchMock, 0));
@@ -569,8 +582,8 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 第二次还能过吗：再来一轮（每轮三笔，上一轮的「再关」已拿到结果）。
     for (const round of [0, 3]) {
       lose.push(true, true);
-      await expect(toggle(false)).rejects.toThrow("Failed to fetch");
-      await expect(toggle(true)).rejects.toThrow("Failed to fetch");
+      await expect(toggle(false)).rejects.toThrow("网络连接失败，请检查网络后重试");
+      await expect(toggle(true)).rejects.toThrow("网络连接失败，请检查网络后重试");
       expect(enabled).toBe(true);
       await expect(toggle(false)).resolves.toEqual({ id: "sw-3", enabled: false });
       expect(enabled).toBe(false);
@@ -590,7 +603,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const api = new AdminApi();
     const toggle = (enabled: boolean) => api.patch("/api/v1/terminals/capability-switches/sw-4", { enabled });
 
-    await expect(toggle(false)).rejects.toThrow("Failed to fetch");
+    await expect(toggle(false)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(toggle(true)).resolves.toEqual({ id: "sw-4", enabled: true });
     await expect(toggle(false)).resolves.toEqual({ id: "sw-4", enabled: false });
     expect(sentKey(fetchMock, 2)).not.toBe(sentKey(fetchMock, 0));
@@ -620,7 +633,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 第二次还能过吗：同样的来回再走一轮（换一张券的内容之前先拿到结果，之后同样内容是新的一批）。
     for (const round of [0, 3]) {
       lose.push(true);
-      await expect(issue()).rejects.toThrow("Failed to fetch");
+      await expect(issue()).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(toggle(round === 0)).resolves.toMatchObject({ id: "sw-2" });
       await expect(issue()).resolves.toEqual({ batch: round === 0 ? 1 : 2 });
       expect(sentKey(fetchMock, round + 2)).toBe(sentKey(fetchMock, round));
@@ -638,7 +651,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const issue = (idempotencyKey: string) =>
       api.post("/api/v1/vouchers/instances", { idempotencyKey, definitionId: "vdef_1", customerId: "customer-9", quantity: 2 });
 
-    await expect(issue("voucher-issue-1000")).rejects.toThrow("Failed to fetch");
+    await expect(issue("voucher-issue-1000")).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(issue("voucher-issue-2000")).resolves.toMatchObject({ quantity: 2 });
     expect(sentKey(fetchMock, 1)).toBe("voucher-issue-1000");
     await expect(issue("voucher-issue-3000")).resolves.toMatchObject({ quantity: 2 });
@@ -654,7 +667,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const api = new AdminApi();
     const issue = (quantity: number) => api.post("/api/v1/vouchers/instances", { definitionId: "vdef_1", customerId: "customer-9", quantity });
 
-    await expect(issue(2)).rejects.toThrow("Failed to fetch");
+    await expect(issue(2)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(issue(3)).resolves.toEqual({ quantity: 3 });
     await expect(issue(2)).resolves.toEqual({ quantity: 2 });
     expect(sentKey(fetchMock, 1)).not.toBe(sentKey(fetchMock, 0));
@@ -671,7 +684,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const scan = (idempotency_key: string) =>
       api.post("/api/v1/compliance/reminders/scan", { idempotency_key, scan_date: null, default_lookahead_days: 30 });
 
-    await expect(scan("crs-1000")).rejects.toThrow("Failed to fetch");
+    await expect(scan("crs-1000")).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(scan("crs-2000")).resolves.toEqual({ generatedCount: 3 });
     expect(sentKey(fetchMock, 1)).toBe(sentKey(fetchMock, 0));
   });
@@ -688,7 +701,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const api = new AdminApi();
     const createBill = () => api.post("/api/v1/bar/orders/ord-1/bill", { operatorNote: "完整后台验收账单" });
 
-    await expect(createBill()).rejects.toThrow("Failed to fetch");
+    await expect(createBill()).rejects.toThrow("网络连接失败，请检查网络后重试");
     const second = createBill();
     const third = createBill();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
@@ -765,7 +778,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(round + 1));
       await expect(createBill()).resolves.toEqual({ billOrder: round === 0 ? 1 : 3 });
       dropFirst(lostResponse());
-      await expect(first).rejects.toThrow("Failed to fetch");
+      await expect(first).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(createBill()).resolves.toEqual({ billOrder: round === 0 ? 2 : 4 });
       expect(sentKey(fetchMock, round + 1)).toBe(sentKey(fetchMock, round));
       expect(sentKey(fetchMock, round + 2)).not.toBe(sentKey(fetchMock, round));
@@ -815,10 +828,10 @@ describe("AdminApi 同一次操作的请求编号", () => {
         releaseFirst();
         await expect(first).rejects.toMatchObject({ detailCode: "RATE_LIMITED" });
         releaseSecond();
-        await expect(second).rejects.toThrow("Failed to fetch");
+        await expect(second).rejects.toThrow("网络连接失败，请检查网络后重试");
       } else {
         releaseSecond();
-        await expect(second).rejects.toThrow("Failed to fetch");
+        await expect(second).rejects.toThrow("网络连接失败，请检查网络后重试");
         releaseFirst();
         await expect(first).rejects.toMatchObject({ detailCode: "RATE_LIMITED" });
       }
@@ -890,7 +903,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 一：第一次没拿到结果 → 反向成功 → 再做一次（每轮四笔）。第二次还能过吗：同样再来一轮。
     for (const round of [0, 4]) {
       lose.push(true);
-      await expect(act()).rejects.toThrow("Failed to fetch");
+      await expect(act()).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(undo()).resolves.toEqual({ applied: false });
       await expect(act()).resolves.toEqual({ applied: true });
       expect(applied).toBe(true);
@@ -900,8 +913,8 @@ describe("AdminApi 同一次操作的请求编号", () => {
     }
     // 二：第一次没拿到结果 → 反向也没拿到结果（服务端已反向）→ 再做一次：须真正执行，不能回放第一次。
     lose.push(true, true);
-    await expect(act()).rejects.toThrow("Failed to fetch");
-    await expect(undo()).rejects.toThrow("Failed to fetch");
+    await expect(act()).rejects.toThrow("网络连接失败，请检查网络后重试");
+    await expect(undo()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(act()).resolves.toEqual({ applied: true });
     expect(applied).toBe(true);
     expect(notices[notices.length - 1]).toBeNull();
@@ -911,7 +924,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 第二次还能过吗：同样再来一轮。
     for (const round of [11, 15]) {
       lose.push(true);
-      await expect(undo()).rejects.toThrow("Failed to fetch");
+      await expect(undo()).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(act()).resolves.toEqual({ applied: true });
       await expect(undo()).resolves.toEqual({ applied: false });
       expect(applied).toBe(false);
@@ -922,8 +935,8 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 四：反向没拿到结果 → 正向也没拿到结果（服务端已恢复）→ 再反向：须真正执行（每轮四笔，末笔正向复位）。第二次还能过吗：再来一轮。
     for (const round of [19, 23]) {
       lose.push(true, true);
-      await expect(undo()).rejects.toThrow("Failed to fetch");
-      await expect(act()).rejects.toThrow("Failed to fetch");
+      await expect(undo()).rejects.toThrow("网络连接失败，请检查网络后重试");
+      await expect(act()).rejects.toThrow("网络连接失败，请检查网络后重试");
       expect(applied).toBe(true);
       await expect(undo()).resolves.toEqual({ applied: false });
       expect(applied).toBe(false);
@@ -965,7 +978,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 第二次还能过吗：三：同一个人的另一个角色（只换角色）。
     for (const [round, other] of [[0, ["u-8", "role-waiter"]], [3, ["u-8", "role-cashier"]], [6, ["u-7", "role-waiter"]]] as const) {
       lose.push(true);
-      await expect(assign("u-7", "role-cashier")).rejects.toThrow("Failed to fetch");
+      await expect(assign("u-7", "role-cashier")).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(unassign(other[0], other[1])).resolves.toMatchObject({ action: "unassign" });
       await expect(assign("u-7", "role-cashier")).resolves.toEqual({ userId: "u-7", roleId: "role-cashier", action: "assign" });
       expect(sentKey(fetchMock, round + 2)).toBe(sentKey(fetchMock, round));
@@ -1006,7 +1019,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 一：移除的是别的权限码。第二次还能过吗：二：移除的是同一权限码的另一效果（授予）。
     for (const [round, effect, codes] of [[0, "deny", ["c.d"]], [3, "grant", ["a.b"]]] as const) {
       lose.push(true);
-      await expect(override("set", "deny", ["a.b"])).rejects.toThrow("Failed to fetch");
+      await expect(override("set", "deny", ["a.b"])).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(override("remove", effect, [...codes])).resolves.toMatchObject({ action: "remove" });
       await expect(override("set", "deny", ["a.b"])).resolves.toMatchObject({ action: "set", effect: "deny" });
       expect(sentKey(fetchMock, round + 2)).toBe(sentKey(fetchMock, round));
@@ -1014,7 +1027,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     }
     // 三：移除的码与第一次有交集（部分撤掉了第一次的效果）→ 再设置同样的拒绝：换新编号、真正执行。
     lose.push(true);
-    await expect(override("set", "deny", ["a.b", "e.f"])).rejects.toThrow("Failed to fetch");
+    await expect(override("set", "deny", ["a.b", "e.f"])).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(override("remove", "deny", ["e.f"])).resolves.toMatchObject({ action: "remove" });
     await expect(override("set", "deny", ["a.b", "e.f"])).resolves.toMatchObject({ action: "set" });
     expect(sentKey(fetchMock, 8)).not.toBe(sentKey(fetchMock, 6));
@@ -1080,7 +1093,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 第二次还能过吗：同样再来一轮（每轮三笔；上一轮的再提交已拿到结果，这一轮第一笔是新的一次操作）。
     for (const round of [0, 3]) {
       steps.push("lose", "reject");
-      await expect(send(first)).rejects.toThrow("Failed to fetch");
+      await expect(send(first)).rejects.toThrow("网络连接失败，请检查网络后重试");
       await expect(send(reversal)).rejects.toMatchObject({ detailCode: rejection.detail_code });
       await expect(send(first)).resolves.toEqual({ executed: round / 3 + 1 });
       expect(sentKey(fetchMock, round + 2)).toBe(sentKey(fetchMock, round));
@@ -1135,13 +1148,13 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 甲：移除双击，首发那笔被拒（并发冲突回滚）时第二笔还在路上，第二笔执行了但没拿到结果。第二次还能过吗：再来一轮。
     for (const round of [0, 4]) {
       replies.push("lose", "hold", "hold");
-      await expect(override("set", ["a.b"])).rejects.toThrow("Failed to fetch");
+      await expect(override("set", ["a.b"])).rejects.toThrow("网络连接失败，请检查网络后重试");
       const [removeA, removeB] = [override("remove", ["a.b"]), override("remove", ["a.b"])];
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(round + 3));
       holds.shift()!(conflict());
       await expect(removeA).rejects.toMatchObject({ detailCode: "STATE_CONFLICT" });
       holds.shift()!(lostResponse());
-      await expect(removeB).rejects.toThrow("Failed to fetch");
+      await expect(removeB).rejects.toThrow("网络连接失败，请检查网络后重试");
       const before = executed.length;
       await expect(override("set", ["a.b"])).resolves.toEqual({ executed: before + 1 });
       expect(sentKey(fetchMock, round + 3)).not.toBe(sentKey(fetchMock, round));
@@ -1150,7 +1163,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 乙：移除双击，首发那笔成功，沿用编号的第二笔被控制器权限闸拒（权限在两笔之间被收回，闸在幂等层之前）。第二次还能过吗：再来一轮。
     for (const round of [8, 12]) {
       replies.push("lose", "hold", "hold");
-      await expect(override("set", ["a.b"])).rejects.toThrow("Failed to fetch");
+      await expect(override("set", ["a.b"])).rejects.toThrow("网络连接失败，请检查网络后重试");
       const [removeA, removeB] = [override("remove", ["a.b"]), override("remove", ["a.b"])];
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(round + 3));
       executed.push("remove a.b");
@@ -1166,7 +1179,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 丙：移除 [a.b, x.y] 还在路上时改成移除 [a.b] 并成功，前一笔随后被拒（未知权限编码）。第二次还能过吗：再来一轮。
     for (const round of [16, 20]) {
       replies.push("lose", "hold");
-      await expect(override("set", ["a.b"])).rejects.toThrow("Failed to fetch");
+      await expect(override("set", ["a.b"])).rejects.toThrow("网络连接失败，请检查网络后重试");
       const typo = override("remove", ["a.b", "x.y"]);
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(round + 2));
       await expect(override("remove", ["a.b"])).resolves.toMatchObject({});
@@ -1181,7 +1194,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     // 同一编号有一笔执行了，显式拒绝已被移除，再设置是新的一次操作。第二次还能过吗：再来一轮。
     for (const round of [24, 28]) {
       replies.push("lose", "hold", "hold");
-      await expect(override("set", ["a.b"])).rejects.toThrow("Failed to fetch");
+      await expect(override("set", ["a.b"])).rejects.toThrow("网络连接失败，请检查网络后重试");
       const [removeA, removeB] = [override("remove", ["a.b"]), override("remove", ["a.b"])];
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(round + 3));
       expect(sentKey(fetchMock, round + 2)).toBe(sentKey(fetchMock, round + 1));
@@ -1214,8 +1227,8 @@ describe("AdminApi 同一次操作的请求编号", () => {
     const issue = () => api.post("/api/v1/vouchers/instances", { definitionId: "vdef_8", customerId: "customer-8", quantity: 4 });
     const holiday = () => api.post("/api/v1/analytics/holiday-calendar", { name: "国庆", startDate: "2026-10-01", endDate: "2026-10-07" });
 
-    await expect(issue()).rejects.toThrow("Failed to fetch");
-    await expect(holiday()).rejects.toThrow("Failed to fetch");
+    await expect(issue()).rejects.toThrow("网络连接失败，请检查网络后重试");
+    await expect(holiday()).rejects.toThrow("网络连接失败，请检查网络后重试");
     await api.post("/api/v1/vouchers/redemptions", { voucherInstanceId: "vi_8", note: "到店" });
     await api.post("/api/v1/analytics/holiday-calendar/fetch", { year: 2026 });
     await expect(issue()).resolves.toEqual({ quantity: 4 });
@@ -1265,7 +1278,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     vi.stubGlobal("fetch", fetchMock);
     const api = new AdminApi();
 
-    await expect(api.post(path, first)).rejects.toThrow("Failed to fetch");
+    await expect(api.post(path, first)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(api.post(path, again)).resolves.toEqual({ id: "first" });
     expect(sentKey(fetchMock, 1)).toBe(sentKey(fetchMock, 0));
     expect(notices[notices.length - 1]).toBe(REPLAYED_NOTICE);
@@ -1281,7 +1294,7 @@ describe("AdminApi 同一次操作的请求编号", () => {
     vi.stubGlobal("fetch", fetchMock);
     const body = { voucherInstanceId: "vi_7", note: "客人到店领取" };
 
-    await expect(new AdminApi().post("/api/v1/vouchers/redemptions", body)).rejects.toThrow("Failed to fetch");
+    await expect(new AdminApi().post("/api/v1/vouchers/redemptions", body)).rejects.toThrow("网络连接失败，请检查网络后重试");
     // 模拟刷新页面：清掉模块缓存、重新加载客户端。
     vi.resetModules();
     const reloaded = await import("./adminClient");

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -138,7 +138,7 @@ class ContractParkingMonthlyJdbcIntegrationTests {
         String id = contract("mv", "effective", "{\"baseRentCent\":100000,\"parkingMonthlyCent\":30000}");
         ContractRecord c = contracts.findContractById(id).orElseThrow();
         assertThat(contracts.listMissingTerminationDocuments(c, YearMonth.from(c.effectiveDate())))
-                .contains(YearMonth.from(c.effectiveDate()) + ":parking_monthly");
+                .contains(YearMonth.from(c.effectiveDate()) + " 车位月租");
     }
 
     /**

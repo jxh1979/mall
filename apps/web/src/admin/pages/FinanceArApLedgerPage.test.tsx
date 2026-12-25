@@ -1,5 +1,5 @@
-// 文件版本：V0.26
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.27
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FinanceArApLedgerPage } from "./FinanceArApLedgerPage";
@@ -95,11 +95,14 @@ describe("FinanceArApLedgerPage 来源类型（退租相关可辨识）", () => 
     ];
     renderPage(makeApi(vi.fn().mockResolvedValue({ items: rows, total: 2, page: 1, size: 10 })));
     await waitFor(() => expect(screen.queryByTestId("finance-ledger-row-a")).not.toBeNull());
+    // 第十八批 GZ 段 1318-R1：列表本身就列往来单位，不用点进详情。
+    expect(screen.queryByTestId("finance-ledger-counterparty-a")?.textContent).toBe("甲店");
+    expect(screen.queryByTestId("finance-ledger-counterparty-b")?.textContent).toBe("档案二");
     fireEvent.click(screen.getByTestId("finance-ledger-row-a"));
-    await waitFor(() => expect(screen.queryByText("甲店")).not.toBeNull());
+    await waitFor(() => expect(within(screen.getByTestId("row-detail-drawer")).queryByText("甲店")).not.toBeNull());
     expect(screen.getByText("订购单一")).toBeTruthy();
     fireEvent.click(screen.getByTestId("finance-ledger-row-b"));
-    await waitFor(() => expect(screen.queryByText("档案二")).not.toBeNull());
+    await waitFor(() => expect(within(screen.getByTestId("row-detail-drawer")).queryByText("档案二")).not.toBeNull());
     expect(screen.getByText("订购单二")).toBeTruthy();
   });
 
@@ -724,19 +727,37 @@ describe("FinanceArApLedgerPage 登记核销请求体", () => {
     const setActionResult = vi.fn();
     setupRealApi(setActionResult, {
       payment: { id: "pay-1", ar_ap_item_id: "ar-1", amount_cent: 10000, payment_method: "bank_transfer" },
-      item: { id: "ar-1", item_no: "AR-0001", direction: "receivable", source_type: "contract_rent", amount_cent: 20000 },
+      item: { id: "ar-1", item_no: "AR-0001", direction: "receivable", source_type: "contract_rent", amount_cent: 20000, status: "partial_paid" },
     });
     await pageSettled();
     fireEvent.change(screen.getByTestId("finance-payment-amount"), { target: { value: "100.00" } });
     fireEvent.change(screen.getByTestId("finance-payment-method"), { target: { value: "bank_transfer" } });
     fireEvent.click(screen.getByTestId("finance-payment-submit"));
-    await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ action: "ledger_payment", status: "partial" })));
+    await waitFor(() => expect(setActionResult).toHaveBeenCalled());
+    expect(setActionResult).toHaveBeenLastCalledWith(expect.objectContaining({ action: "ledger_payment", status: "partial_paid" }));
     const text = formatActionResult(setActionResult.mock.calls.at(-1)![0]);
     expect(text).toContain("银行转账");
     expect(text).toContain("合同租金");
     expect(text).not.toContain("bank_transfer");
     expect(text).not.toContain("POS刷卡");
     expect(text).not.toContain("contract_rent");
+  });
+
+  // 第十八批 GZ 段 1327-R1：结果区的状态取接口返回的，全额付清写已结清，不再一律写部分收付。
+  it("全额登记核销后结果区状态是「已结清」，没有「部分」字样", async () => {
+    const setActionResult = vi.fn();
+    setupRealApi(setActionResult, {
+      payment: { id: "pay-1", ar_ap_item_id: "ar-1", amount_cent: 20000, payment_method: "bank_transfer" },
+      item: { id: "ar-1", item_no: "AR-0001", direction: "receivable", source_type: "contract_rent", amount_cent: 20000, status: "settled" },
+    });
+    await pageSettled();
+    fireEvent.change(screen.getByTestId("finance-payment-amount"), { target: { value: "200.00" } });
+    fireEvent.change(screen.getByTestId("finance-payment-method"), { target: { value: "bank_transfer" } });
+    fireEvent.click(screen.getByTestId("finance-payment-submit"));
+    await waitFor(() => expect(setActionResult).toHaveBeenCalled());
+    const text = formatActionResult(setActionResult.mock.calls.at(-1)![0]);
+    expect(text).toContain("已结清");
+    expect(text).not.toContain("部分");
   });
 });
 

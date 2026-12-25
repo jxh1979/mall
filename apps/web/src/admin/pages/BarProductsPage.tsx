@@ -109,10 +109,10 @@ export function BarProductsPage({ api, user, setActionResult, setGlobalError, ef
   // 引导式流程 phase-3：新建商品/新建分类收起为主按钮，点击弹出分步引导（GuidedFlowModal）。
   const [productOpen, setProductOpen] = React.useState(false);
   const [categoryOpen, setCategoryOpen] = React.useState(false);
-  // 第 888 条 888-R6：AI 预填给哪家酒吧录；挂商户的就是本店，只有平台管理员要选（别人读酒吧清单会 403）。
+  // 第 888 条 888-R6：AI 预填给哪家酒吧录；挂商户的就是本店，平台管理员与最高权限要选（别人读酒吧清单会 403）。
   const [prefillPicked, setPrefillPicked] = React.useState("");
   const prefillBar = user.merchantId || prefillPicked;
-  const choosesPrefillBar = useCan(effectivePermissions, ["bar.product.manage"]) && !user.merchantId && user.accountType === "platform_admin";
+  const choosesPrefillBar = useCan(effectivePermissions, ["bar.product.manage"]) && !user.merchantId && (user.accountType === "platform_admin" || isMaster);
   // 第十八批 AK 段第 221 条 221-R3：沽清弹框（要沽清的商品、档位、原因）与送主管复核后的提示。
   const [soldOutTarget, setSoldOutTarget] = React.useState<BarProductRow | null>(null);
   const [soldOutType, setSoldOutType] = React.useState<SoldOutType | "">("");

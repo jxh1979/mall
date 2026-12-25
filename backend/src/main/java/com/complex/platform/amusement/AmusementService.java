@@ -1,8 +1,9 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -64,7 +65,7 @@ public class AmusementService {
     // 再接入统一 risk_alerts（source_domain='amusement'），让统一表真实承载游乐风险数据。
     // 可为 null（向后兼容/单测无 SecurityContext 环境）；接入为 fail-safe，不阻塞核销主链。
     private final RiskAlertService riskAlertService;
-    /** 第十八批 DE 段第 462 条 462-R1：安全巡检、维保、巡检到期任务、团体预订四张清单的项目侧读闸。 */
+    /** 第十八批 DE 段第 462 条 462-R1：安全巡检、维保、巡检到期任务、团体预订四张清单的项目侧读闸；第 483、611 条起单条办理的范围闸同用。 */
     private final AmusementProjectReadScope projectReadScope;
 
     /**
@@ -204,6 +205,9 @@ public class AmusementService {
                 "amusement.session.change_failed",
                 "amusement.session.manage",
                 "amusement_project",
+                () -> {
+                    if (projectMerchants != null) projectMerchants.ownerForCreate(requireRequest(request).merchantId());
+                },
                 () -> createProjectInternal(request)
         );
     }
@@ -248,6 +252,10 @@ public class AmusementService {
                 "amusement.project_space.assign_failed",
                 "amusement.session.manage",
                 "amusement_project",
+                () -> {
+                    checkProjectOwnership(id, "amusement.session.manage");
+                    if (projectMerchants != null) projectMerchants.requireSpaceReachable(requireText(requireRequest(request).spaceId(), "space_id"));
+                },
                 () -> assignProjectSpaceInternal(id, request)
         );
     }
@@ -257,14 +265,13 @@ public class AmusementService {
         String spaceId = requireText(actual.spaceId(), "space_id");
         AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
-        // 空间必须存在；若属于某商户，必须与项目同商户（不可指派他商户空间，currentMerchantScope 隔离）。
+        // 空间必须存在；若属于某商户，必须与项目同商户（不可指派他商户空间）。
         String spaceMerchant = repository.findSpaceMerchant(spaceId)
                 .orElseThrow(() -> ApiException.notFound("SPACE_NOT_FOUND", "铺位不存在或已被删除"));
         if (!spaceMerchant.isBlank() && project.merchantId() != null && !spaceMerchant.equals(project.merchantId())) {
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该铺位属于其他商户");
         }
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        Optional<String> scope = authorizationService.currentMerchantIdQuietly();
         if (scope.isPresent() && !spaceMerchant.isBlank() && !scope.get().equals(spaceMerchant)) {
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该铺位属于其他商户");
         }
@@ -276,7 +283,7 @@ public class AmusementService {
 
     public AmusementOpenEligibilityResponse getOpenEligibility(String projectId) {
         String id = requireText(projectId, "project_id");
-        checkProjectOwnership(id);
+        checkProjectOwnership(id, "amusement.safety_inspection.view");
         try {
             AmusementOpenEligibilityResponse response = evaluateOpenEligibility(id, null, null);
             if (response.allowed()) {
@@ -328,6 +335,7 @@ public class AmusementService {
                 "amusement.project_rule.changed_failed",
                 "amusement.project.manage",
                 "amusement_project_rule",
+                () -> checkProjectOwnership(id, "amusement.project.manage"),
                 () -> createProjectRuleInternal(id, request)
         );
     }
@@ -340,7 +348,7 @@ public class AmusementService {
     /** includeArchived=true：连同已存档与已删除墓碑一并返回，供后台「查看已归档」与恢复用。 */
     public PageResponse<AmusementProjectEntitlementRecord> listProjectEntitlements(String projectId, boolean includeArchived) {
         String id = requireText(projectId, "project_id");
-        checkProjectOwnership(id);
+        checkProjectOwnership(id, "amusement.project_entitlement.manage");
         return readPage(
                 "amusement.project_entitlement.viewed",
                 "amusement.project_entitlement.view_failed",
@@ -363,6 +371,7 @@ public class AmusementService {
                 "amusement.project_entitlement.change_failed",
                 "amusement.project_entitlement.manage",
                 "amusement_project_entitlement",
+                () -> checkProjectOwnership(id, "amusement.project_entitlement.manage"),
                 () -> createProjectEntitlementInternal(id, request)
         );
     }
@@ -390,8 +399,8 @@ public class AmusementService {
                 "amusement.project_entitlement.change_failed",
                 "amusement.project_entitlement.manage",
                 "amusement_project_entitlement",
+                () -> checkProjectOwnership(id, "amusement.project_entitlement.manage"),
                 () -> {
-                    checkProjectOwnership(id);
                     AmusementProjectEntitlementRecord existing = requireProjectEntitlement(id, type);
                     if (existing.archivedAt() != null) {
                         throw ApiException.conflict("PROJECT_ENTITLEMENT_ALREADY_ARCHIVED", "该权益绑定已存档");
@@ -424,11 +433,9 @@ public class AmusementService {
                 "amusement.project_entitlement.change_failed",
                 "amusement.project_entitlement.manage",
                 "amusement_project_entitlement",
+                () -> checkProjectOwnership(id, "amusement.project_entitlement.manage"),
                 () -> {
                     boolean master = isMasterActor();
-                    if (!master) {
-                        checkProjectOwnership(id);
-                    }
                     AmusementProjectEntitlementRecord existing = requireProjectEntitlement(id, type);
                     if (existing.active()) {
                         throw ApiException.conflict("PROJECT_ENTITLEMENT_NOT_ARCHIVED", "该权益绑定处于生效中，无需恢复");
@@ -460,11 +467,9 @@ public class AmusementService {
                 "amusement.project_entitlement.change_failed",
                 "amusement.project_entitlement.manage",
                 "amusement_project_entitlement",
+                () -> checkProjectOwnership(id, "amusement.project_entitlement.manage"),
                 () -> {
                     boolean master = isMasterActor();
-                    if (!master) {
-                        checkProjectOwnership(id);
-                    }
                     AmusementProjectEntitlementRecord existing = requireProjectEntitlement(id, type);
                     if (existing.archivedAt() == null) {
                         throw ApiException.badRequest("PROJECT_ENTITLEMENT_NOT_ARCHIVED", "请先存档再申请删除");
@@ -508,6 +513,7 @@ public class AmusementService {
                 "amusement.project_entitlement.change_failed",
                 "amusement.project_entitlement.approve",
                 "amusement_project_entitlement",
+                () -> { }, // 上面已核只有最高权限本人能审
                 () -> {
                     AmusementProjectEntitlementRecord existing = requireProjectEntitlement(id, type);
                     if (!"pending".equals(existing.deleteStatus())) {
@@ -556,7 +562,7 @@ public class AmusementService {
 
     public PageResponse<AmusementCapacityConfigRecord> listCapacityConfigs(String projectId) {
         String id = requireText(projectId, "project_id");
-        checkProjectOwnership(id);
+        checkProjectOwnership(id, "amusement.capacity_config.manage");
         return readPage(
                 "amusement.capacity_config.viewed",
                 "amusement.capacity_config.view_failed",
@@ -580,6 +586,7 @@ public class AmusementService {
                 "amusement.capacity_config.change_failed",
                 "amusement.capacity_config.manage",
                 "amusement_capacity_config",
+                () -> checkProjectOwnership(id, "amusement.capacity_config.manage"),
                 () -> createCapacityConfigInternal(id, request)
         );
     }
@@ -597,6 +604,8 @@ public class AmusementService {
                 "amusement.capacity_config.change_failed",
                 "amusement.capacity_config.manage",
                 "amusement_capacity_config",
+                () -> repository.findCapacityConfigById(id)
+                        .ifPresent(config -> checkProjectOwnership(config.projectId(), "amusement.capacity_config.manage")),
                 () -> disableCapacityConfigInternal(id)
         );
     }
@@ -606,7 +615,7 @@ public class AmusementService {
         // 第十八批 DE 段第 462 条 462-R2（PGM:682；第十八批裁决 71）：读闸同同区设备分级与停运清单（AmusementSessionLifecycleService.requireReadScope）；
         // 设备台账是资料，外审数据时段下照常显示。直接构造的单测未注入 sessionLifecycle 时照旧按商户范围。
         if (sessionLifecycle != null) sessionLifecycle.requireReadScope(id, "amusement.device.view");
-        else checkProjectOwnership(id);
+        else checkProjectOwnership(id, "amusement.device.view");
         return readPage(
                 "amusement.device.viewed",
                 "amusement.device.view_failed",
@@ -629,6 +638,7 @@ public class AmusementService {
                 "amusement.device.change_failed",
                 "amusement.device.manage",
                 "amusement_device",
+                () -> checkProjectOwnership(id, "amusement.device.manage"),
                 () -> createDeviceInternal(id, request)
         );
     }
@@ -645,7 +655,7 @@ public class AmusementService {
                     .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
             // 第十八批 DE 段第 462 条 462-R2：读闸同 listDevices；超容策略是资料，外审数据时段下照常显示。
             if (sessionLifecycle != null) sessionLifecycle.requireReadScope(id, "amusement.over_capacity_policy.view");
-            else checkProjectOwnership(id);
+            else checkProjectOwnership(id, "amusement.over_capacity_policy.view");
             AmusementOverCapacityPolicy policy = repository.findOverCapacityPolicy(id);
             auditEventService.recordSuccess(
                     "amusement.over_capacity_policy.viewed",
@@ -682,6 +692,7 @@ public class AmusementService {
                 "amusement.over_capacity_policy.configure_failed",
                 "amusement.over_capacity_policy.configure",
                 "amusement_over_capacity_policy",
+                () -> checkProjectOwnership(id, "amusement.over_capacity_policy.configure"),
                 () -> configureOverCapacityPolicyInternal(id, request)
         );
     }
@@ -691,7 +702,6 @@ public class AmusementService {
         ConfigureOverCapacityPolicyRequest actual = requireRequest(request);
         AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
         int operatingCapacity = nonNegativeOrDefault(actual.operatingCapacity(), 0, "operating_capacity");
         String disposalMode = enumOrDefault(
                 actual.disposalMode(),
@@ -742,6 +752,10 @@ public class AmusementService {
                 "amusement.entitlement_session.initiate_failed",
                 "amusement.entitlement_session.initiate",
                 "entitlement_session",
+                () -> {
+                    String projectId = trimToNull(requireRequest(request).projectId());
+                    if (projectId != null) checkProjectOwnership(projectId, "amusement.entitlement_session.initiate");
+                },
                 () -> initiateEntitlementSessionInternal(request)
         );
     }
@@ -751,13 +765,9 @@ public class AmusementService {
         String entitlementRef = requireText(actual.entitlementRef(), "entitlement_ref");
         int ttlSeconds = positiveInteger(actual.ttlSeconds(), "ttl_seconds");
         String projectId = trimToNull(actual.projectId());
-        if (projectId != null) {
-            repository.findProjectById(projectId)
-                    .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-            checkProjectOwnership(projectId);
-        }
-        // merchant 强制注入（direct scope）；无 scope（平台视角）退化为 null。
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        // 第 484 条（BSM:1933）：带了游乐项目的归项目商户；没带的解析不到综合体，照旧只有商户账号、平台管理员与最高权限能发起。
+        String merchantId = projectId == null ? authorizationService.currentMerchantScope().orElse(null)
+                : repository.findProjectById(projectId).orElseThrow().merchantId();
         Instant now = Instant.now();
         String slug = slug(actual.idempotencyKey());
         return repository.saveEntitlementSession(new EntitlementSessionRecord(
@@ -787,7 +797,7 @@ public class AmusementService {
                     .or(() -> repository.findEntitlementSessionByCode(key))
                     .orElseThrow(() -> ApiException.notFound(
                             "ENTITLEMENT_SESSION_NOT_FOUND", "权益核销会话不存在或已被删除"));
-            checkEntitlementSessionOwnership(session);
+            checkEntitlementSessionOwnership(session, "amusement.entitlement_session.view");
             // 一体机首次展示：initiated → displayed（仅 initiated 命中；已展示/已领/过期/取消保持原状）。
             if ("initiated".equals(session.status())) {
                 repository.markEntitlementSessionDisplayed(session.id(), Instant.now());
@@ -831,6 +841,8 @@ public class AmusementService {
                 "amusement.entitlement_session.claim_failed",
                 "amusement.entitlement_session.claim",
                 "entitlement_session",
+                () -> repository.findEntitlementSessionById(sessionId)
+                        .ifPresent(session -> checkEntitlementSessionOwnership(session, "amusement.entitlement_session.claim")),
                 () -> claimEntitlementSessionInternal(sessionId, request)
         );
     }
@@ -840,7 +852,6 @@ public class AmusementService {
         EntitlementSessionRecord session = repository.findEntitlementSessionById(sessionId)
                 .orElseThrow(() -> ApiException.notFound(
                         "ENTITLEMENT_SESSION_NOT_FOUND", "权益核销会话不存在或已被删除"));
-        checkEntitlementSessionOwnership(session);
         String claimedBy = trimToDefault(actual.claimedBy(), "kiosk");
         Instant now = Instant.now();
         // 防错领核心：条件 UPDATE 受影响 1 行才成功；过期/已领/重复领/已取消均 0 行被拒。
@@ -856,13 +867,11 @@ public class AmusementService {
         return repository.findEntitlementSessionById(sessionId).orElse(session);
     }
 
-    private void checkEntitlementSessionOwnership(EntitlementSessionRecord session) {
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            if (!merchantId.equals(session.merchantId())) {
-                throw ApiException.forbidden(
-                        "CROSS_MERCHANT_FORBIDDEN", "该权益核销会话不属于当前商户");
-            }
-        });
+    private void checkEntitlementSessionOwnership(EntitlementSessionRecord session, String permission) {
+        if (session.projectId() == null) {
+            authorizationService.currentMerchantScope(); // 没带游乐项目的会话解析不到综合体：不挂商户的员工照旧 403 MERCHANT_SCOPE_REQUIRED
+        }
+        projectReadScope.requireOperable(session.projectId(), session.merchantId(), permission, "该权益核销会话不属于当前商户");
     }
 
     public PageResponse<AmusementQueueEntryRecord> listQueueEntries(int page, int size) {
@@ -974,13 +983,17 @@ public class AmusementService {
     }
 
     public PageResponse<AmusementSafetyTemplateRecord> listSafetyTemplates() {
-        Optional<String> scope = authorizationService.currentMerchantReadScope(); // 第十八批 DE 段第 462 条 462-R10（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限看全部模板，其余账号照旧。
+        // 第十八批 DE 段第 462 条 462-R10（第十八批裁决 71）：最高权限看全部模板。第 611 条（PGM:659）：不挂商户的员工看平台通用模板与可触及综合体里商户的模板。
+        MerchantDataReadScope.Read scope = merchantDataReadScope == null
+                ? new MerchantDataReadScope.Read(authorizationService.currentMerchantReadScope().orElse(null), null, null)
+                : merchantDataReadScope.forReach("amusement.safety_template.view");
         return readPage(
                 "amusement.safety_template.viewed",
                 "amusement.safety_template.view_failed",
                 "amusement.safety_template.view",
                 "amusement_safety_template",
-                scope.isPresent() ? () -> repository.listSafetyTemplatesByMerchant(scope.get()) : repository::listSafetyTemplates
+                () -> scope.merchantId() != null ? repository.listSafetyTemplatesByMerchant(scope.merchantId())
+                        : repository.listSafetyTemplates().stream().filter(row -> row.merchantId() == null || scope.covers(row.merchantId())).toList()
         );
     }
 
@@ -996,6 +1009,7 @@ public class AmusementService {
                 "amusement.safety_template.change_failed",
                 "amusement.safety_template.manage",
                 "amusement_safety_template",
+                () -> { },
                 () -> createSafetyTemplateInternal(request)
         );
     }
@@ -1032,6 +1046,7 @@ public class AmusementService {
                 "amusement.session.change_failed",
                 "amusement.session.manage",
                 "amusement_session",
+                () -> checkProjectOwnership(requireRequest(request).projectId(), "amusement.session.manage"),
                 () -> createSessionInternal(request)
         );
     }
@@ -1122,6 +1137,7 @@ public class AmusementService {
                 "amusement.verification_failed",
                 "amusement.verification.execute",
                 "amusement_verification",
+                () -> { },
                 () -> createVerificationInternal(request)
         );
     }
@@ -1172,7 +1188,6 @@ public class AmusementService {
         String projectId = requireText(actual.projectId(), "project_id");
         repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
         Instant start = actual.startTime(), end = actual.endTime();
         if (start == null || end == null) throw ApiException.badRequest("VALIDATION_FAILED", "场次开始和结束时间必填");
         if (actual.capacity() != null && actual.capacity() != 0)
@@ -1202,7 +1217,6 @@ public class AmusementService {
         AmusementProjectRuleRequest actual = requireRequest(request);
         repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
         String ruleType = enumOrDefault(actual.ruleType(), null, RULE_TYPES, "rule_type");
         Instant now = Instant.now();
         return repository.saveProjectRule(new AmusementProjectRuleRecord(
@@ -1224,7 +1238,6 @@ public class AmusementService {
         AmusementProjectEntitlementRequest actual = requireRequest(request);
         repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
         String entitlementType = requireText(actual.entitlementType(), "entitlement_type");
         // 仅允许绑定游乐类权益类型（与核销在线校验 §6.4/§12.1 口径一致）。
         if (!isAmusementEntitlementType(entitlementType)) {
@@ -1242,13 +1255,11 @@ public class AmusementService {
         AmusementCapacityConfigRequest actual = requireRequest(request);
         repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        checkProjectOwnership(projectId);
         throw ApiException.conflict("POINT_CAPACITY_RETIRED", "点位或设备不再设置重复硬容量，请维护项目硬安全容量");
     }
 
     private AmusementDeviceRecord createDeviceInternal(String projectId, AmusementDeviceRequest request) {
         AmusementDeviceRequest actual = requireRequest(request);
-        checkProjectOwnership(projectId);
         String deviceCode = requireText(actual.deviceCode(), "device_code");
         String status = enumOrDefault(actual.status(), "active", DEVICE_STATUSES, "status");
         if (actual.safetyCheckIntervalHours() != null) {
@@ -1259,7 +1270,7 @@ public class AmusementService {
         String dependency = trimToNull(actual.dependency());
         AmusementDeviceClassService.validate(actual.safetyClass(), dependency);
         String classReason = requireText(actual.operatorNote(), "operator_note");
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        String merchantId = repository.findProjectById(projectId).orElseThrow().merchantId(); // 第 484 条（BSM:1933）：设备归所属游乐项目的商户，不归操作人
         Instant now = Instant.now();
         AmusementDeviceRecord saved = repository.saveDevice(new AmusementDeviceRecord(
                 "amusement_device_" + slug(actual.idempotencyKey()),
@@ -1284,7 +1295,6 @@ public class AmusementService {
     private AmusementCapacityConfigRecord disableCapacityConfigInternal(String configId) {
         AmusementCapacityConfigRecord existing = repository.findCapacityConfigById(configId)
                 .orElseThrow(() -> ApiException.notFound("CAPACITY_CONFIG_NOT_FOUND", "容量配置不存在或已被删除"));
-        checkProjectOwnership(existing.projectId());
         return repository.saveCapacityConfig(new AmusementCapacityConfigRecord(
                 existing.id(),
                 existing.projectId(),
@@ -1307,7 +1317,7 @@ public class AmusementService {
         AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
         if (sessionLifecycle != null) sessionLifecycle.requireProjectScope(projectId, "amusement.verification.execute");
-        else checkProjectOwnership(projectId);
+        else checkProjectOwnership(projectId, "amusement.verification.execute");
         AmusementSessionRecord session = repository.findSessionById(sessionId)
                 .orElseThrow(() -> ApiException.notFound("SESSION_NOT_FOUND", "场次不存在或已被删除"));
         if (!project.id().equals(session.projectId())) {
@@ -1371,7 +1381,7 @@ public class AmusementService {
         AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
         if (sessionLifecycle != null) sessionLifecycle.requireProjectScope(projectId, "verification.execute");
-        else checkProjectOwnership(projectId);
+        else checkProjectOwnership(projectId, "verification.execute");
         // 当前场次属于新入场的处理结果，放在幂等首执行内解析，闭场后重试仍返回原件。
         String staffId = trimToDefault(actual.staffId(), "staff");
         AmusementVerificationRecord record = runAmusementVerification(
@@ -1819,15 +1829,8 @@ public class AmusementService {
                 && entitlementType.trim().toLowerCase(Locale.ROOT).startsWith(AMUSEMENT_ENTITLEMENT_TYPE_PREFIX);
     }
 
-    private void checkProjectOwnership(String projectId) {
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            AmusementProjectRecord project = repository.findProjectById(projectId)
-                    .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-            if (!merchantId.equals(project.merchantId())) {
-                throw ApiException.forbidden(
-                        "CROSS_MERCHANT_FORBIDDEN", "该游乐项目不属于当前商户");
-            }
-        });
+    private void checkProjectOwnership(String projectId, String permission) {
+        projectReadScope.requireOperable(repository.findProjectById(requireText(projectId, "project_id")), permission);
     }
 
     /**
@@ -1872,6 +1875,10 @@ public class AmusementService {
     // 第十八批 DA 段第 435 条 435-R1：新建项目登记所属游乐商户（字段注入免改构造点；单测未注入即照旧取建单人商户范围）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementProjectMerchantService projectMerchants;
+
+    // 第 611 条：安全模板清单的可见范围（字段注入免改构造点；单测未注入即照旧按商户范围）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    MerchantDataReadScope merchantDataReadScope;
 
     // 第十八批 N 段第 123 条 123-R2：敏感操作定位闸（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -2079,9 +2086,11 @@ public class AmusementService {
             String failureEvent,
             String permissionCode,
             String businessType,
+            Runnable scopeGate,
             Supplier<T> action
     ) {
         try {
+            scopeGate.run(); // 第 483、611 条：范围闸在幂等之前，失去范围的账号重发同一编号也拿不到第一次的结果
             return idempotencyService.execute(
                     operationId,
                     idempotencyKey,

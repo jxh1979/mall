@@ -1,7 +1,8 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
+import com.complex.platform.bar.BarOnSiteDiscountService;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.money.MoneyRounding;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -58,10 +60,13 @@ public class MerchantConsumptionRewardService {
     private final LoyaltyService loyalty;
     private final AuditEventService audit;
     private final PointsRecoveryService recoveries;
+    /** 酒吧账单那边也用着本类，用到时再取。 */
+    private final ObjectProvider<BarOnSiteDiscountService> onSiteDiscounts;
 
     public MerchantConsumptionRewardService(JdbcTemplate jdbc, CustomerRepository customers, TicketRewardConfigService configs,
-            LoyaltyService loyalty, AuditEventService audit, PointsRecoveryService recoveries) {
+            LoyaltyService loyalty, AuditEventService audit, PointsRecoveryService recoveries, ObjectProvider<BarOnSiteDiscountService> onSiteDiscounts) {
         this.jdbc = jdbc; this.customers = customers; this.configs = configs; this.loyalty = loyalty; this.audit = audit; this.recoveries = recoveries;
+        this.onSiteDiscounts = onSiteDiscounts;
     }
 
     /** 收银录入会员手机号识别本单会员；查询留痕独立落库（本次收款失败回滚也留住）。 */
@@ -260,7 +265,7 @@ public class MerchantConsumptionRewardService {
     private static final String LEDGER_DOC = "merchant_consumption_reward";
 
     /** 一笔留款抵用：抵了多少、留款当初在哪几张账单收的。 */
-    private record Applied(long cent, List<String> sources, boolean unpaid) {}
+    private record Applied(String id, long cent, List<String> sources, boolean unpaid) {}
 
     /**
      * 这张账单的有效消费现在归谁、各多少（分）；没报会员号的那几笔占比例、不发。应付减留款的部分按本账单各人实付分，抵用留款的部分按留款来源账单的实付分
@@ -273,21 +278,24 @@ public class MerchantConsumptionRewardService {
                 WHERE a.status = 'applied' AND a.adjustment_type = 'min_spend_retained'), 0)
             FROM bar_bills b WHERE b.id = ? AND b.settlement_status = 'settled'""", Long.class, billId);
         if (settled.isEmpty()) return shares;
-        long own = settled.getFirst();
+        // 第 1122 条：打过折的留款按客人当初实付的算。
+        BarOnSiteDiscountService.RetainedDiscounts discounts = onSiteDiscounts.getObject().retainedDiscounts(billId);
+        long own = settled.getFirst() + discounts.keptCent();
         split(shares, own, paid(List.of(billId)));
         for (Applied a : jdbc.query("""
-            SELECT a.amount_cent, string_agg(DISTINCT c.id, ',') AS sources, bool_or(c.settlement_status IN ('unsettled', 'partial_settled')) AS unpaid
+            SELECT a.id, a.amount_cent, string_agg(DISTINCT c.id, ',') AS sources, bool_or(c.settlement_status IN ('unsettled', 'partial_settled')) AS unpaid
             FROM bar_collection_adjustments(?) a
             LEFT JOIN LATERAL jsonb_array_elements_text(a.snapshot_json -> 'retained_source_bill_ids') r(id) ON TRUE
             LEFT JOIN bar_payroll_collection_links l ON l.source_bill_id = r.id AND l.active
             LEFT JOIN bar_bills c ON c.id = COALESCE(l.collection_bill_id, r.id)
             WHERE a.status = 'applied' AND a.adjustment_type = 'min_spend_retained_applied' GROUP BY a.id, a.amount_cent ORDER BY a.id""",
-                (rs, n) -> new Applied(rs.getLong("amount_cent"), rs.getString("sources") == null ? List.of() : List.of(rs.getString("sources").split(",")),
+                (rs, n) -> new Applied(rs.getString("id"), rs.getLong("amount_cent"), rs.getString("sources") == null ? List.of() : List.of(rs.getString("sources").split(",")),
                         rs.getBoolean("unpaid")), billId)) {
             if (a.unpaid()) return null;
             // 留款比应付还多：抵用进来的商品又退成了留款，那部分不算。
-            split(shares, a.cent() + Math.min(0, own), paid(a.sources()));
-            own = Math.min(0, own + a.cent());
+            long cent = a.cent() - discounts.applied().getOrDefault(a.id(), 0L);
+            split(shares, cent + Math.min(0, own), paid(a.sources()));
+            own = Math.min(0, own + cent);
         }
         shares.remove("");
         return shares;

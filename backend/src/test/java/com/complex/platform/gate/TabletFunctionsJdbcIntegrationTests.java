@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -263,6 +263,45 @@ class TabletFunctionsJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("BAR_TABLE_ALREADY_RESERVED"));
     }
 
+    /**
+     * 第 1338 条 1338-R1（BSM:959 按桌结账）：同一桌点过两次、开过两张账单，平板列订单与开台能看到两张都没结清，结清一张后只剩另一张。
+     * 第 1344 条 1344-R1（PGM:287）：选桌页写酒吧名称，可用台位清单带出。
+     */
+    @Test
+    void tabletListsTheUnsettledBillsOfATable() throws Exception {
+        String token = seed();
+        String first = posBill(token, "t1").get("id").asText();
+        String second = posBill(token, "t2").get("id").asText();
+        assertThat(availability(token, table).path("bar_name").asText()).isEqualTo("平板功能清单回归酒吧");
+        assertThat(unpaidBills(token)).containsExactlyInAnyOrder(first, second);
+        mockMvc.perform(tablet(get("/api/v1/bar/table-sessions"), token)).andExpect(status().isOk());
+
+        Map<String, Object> settle = new LinkedHashMap<>();
+        settle.put("idempotency_key", "收第一张" + suffix);
+        settle.put("payment_id", "收第一张" + suffix);
+        settle.put("settlement_amount_cent", 10_000);
+        settle.put("payment_channel", "cash");
+        settle.put("cashier_staff_id", user);
+        mockMvc.perform(tablet(post("/api/v1/bar/bills/" + first + "/settle"), token)
+                        .contentType(MediaType.APPLICATION_JSON).content(json(settle)))
+                .andExpect(status().isOk());
+        assertThat(unpaidBills(token)).containsExactly(second);
+    }
+
+    private List<String> unpaidBills(String token) throws Exception {
+        List<String> unpaid = new ArrayList<>();
+        for (JsonNode order : data(mockMvc.perform(tablet(get("/api/v1/bar/orders"), token)).andExpect(status().isOk()).andReturn()).path("items")) {
+            if (table.equals(order.path("table_id").asText())) {
+                order.path("bills").forEach(bill -> {
+                    if (!"paid".equals(bill.path("status").asText())) {
+                        unpaid.add(bill.path("id").asText());
+                    }
+                });
+            }
+        }
+        return unpaid;
+    }
+
     /** 平板「开台并下单」的发法：两瓶共 100 元，低消 100 元。 */
     private org.springframework.test.web.servlet.ResultActions openSeat(String token, String seat, String reservation) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -408,6 +447,7 @@ class TabletFunctionsJdbcIntegrationTests {
                 """, "td_b35tf_" + suffix, device, device, bar);
         new StaffRequestFixture(jdbc).staff(user, "staff", project, bar, "bar.order.create", "finance.payment_intent.create",
                 "finance.payment.register", "verification.execute", "service.order.create", "bar.reservation.view", "bar.table_session.create",
+                "bar.order.view", "bar.table_session.view",
                 "bar.product.view", "bar.product.manage");
         jdbc.update("""
                 INSERT INTO auth_credentials (user_id, password_hash, password_algo, failed_attempt_count, locked_until,

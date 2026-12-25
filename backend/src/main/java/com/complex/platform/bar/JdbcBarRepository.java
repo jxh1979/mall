@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -1920,15 +1920,15 @@ class JdbcBarRepository implements BarRepository {
     @Override
     public List<RefundGoods> listRefundGoods(String sourceBillId) {
         return jdbcTemplate.query("""
-                SELECT a.bill_id, l.amount_cent
+                SELECT a.bill_id, l.amount_cent, COALESCE(l.goods_cent, l.amount_cent) AS goods_cent
                   FROM bar_payroll_refund_lines l JOIN bar_bill_adjustments a ON a.id = l.adjustment_id
                  WHERE l.source_bill_id = :id AND l.component_type = 'goods' AND a.adjustment_type = 'refund' AND a.status = 'applied'
                 UNION ALL
-                SELECT a.bill_id, a.amount_cent FROM bar_bill_adjustments a
+                SELECT a.bill_id, a.amount_cent, a.amount_cent FROM bar_bill_adjustments a
                  WHERE a.bill_id = :id AND a.adjustment_type = 'refund' AND a.status = 'applied'
                    AND NOT starts_with(a.id, 'bill_adjustment_void_')
                    AND NOT EXISTS (SELECT 1 FROM bar_payroll_refund_lines l WHERE l.adjustment_id = a.id)
-                """, Map.of("id", sourceBillId), (rs, rowNum) -> new RefundGoods(rs.getString("bill_id"), rs.getLong("amount_cent")));
+                """, Map.of("id", sourceBillId), (rs, rowNum) -> new RefundGoods(rs.getString("bill_id"), rs.getLong("amount_cent"), rs.getLong("goods_cent")));
     }
 
     // ── 库存原子扣补 / 流水改道成本管道 / 支付意向 ────────────────────────────────

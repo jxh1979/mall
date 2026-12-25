@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // FS-017（BSM L1072「对客实际交付结案与内部追收状态分别记录」）：补存/赔付记录同时展示对客「已结案」与追收「待收回」两列；
 // 「追收已收回」→ POST …/remedies/{id}/recovery/settle。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -119,5 +119,6 @@ describe("StoredWinePage 对客结案与内部追收分别记录（FS-017）", (
         await waitFor(() => expect(screen.queryByTestId("stored-wine-remedy-evidence-files")).toBeNull());
       }
     }
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("审批人不得是登记人，最高权限除外。"));
   });
 });

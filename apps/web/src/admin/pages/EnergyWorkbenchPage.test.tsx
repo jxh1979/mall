@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -130,6 +130,23 @@ describe("EnergyWorkbenchPage 行明细抽屉 + 零英文", () => {
     await waitFor(()=>expect(screen.getByText("已上传1张")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("读数表计编号"),{target:{value:"m-2"}});
     expect(screen.getByText("已上传0张")).toBeTruthy();
+  });
+
+  // 第十八批 GZ 段 1309-R1 同根：三个归属下拉各要各的权限，看不了商户清单只影响商户下拉，新增表计必填的项目照常可选。
+  it("没有商户清单权限：空间、项目下拉照常，商户下拉写明没有权限", async () => {
+    renderPage();
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/platform/merchants")) return Promise.resolve(new Response(JSON.stringify({ success: false, code: "FORBIDDEN", message: "无权限" }), { status: 403, headers: { "content-type": "application/json" } }));
+      if (url.includes("/platform/spaces")) return Promise.resolve(envelope([{ id: "sp-1", space_name: "地下机房" }]));
+      if (url.includes("/platform/projects")) return Promise.resolve(envelope([{ id: "pj-1", name: "一号综合体" }]));
+      return base(input, init);
+    }));
+    await waitFor(() => expect(screen.queryByLabelText("项目编号")?.textContent ?? "").toContain("一号综合体"));
+    expect(screen.getByLabelText("空间编号").textContent).toContain("地下机房");
+    expect(screen.queryAllByTestId("energy-merchants-notice").map((node) => node.textContent)).toEqual(["当前账号无权查看该数据"]);
+    expect(screen.queryByTestId("energy-projects-notice")).toBeNull();
   });
 
   it("结算：点结算按钮出行 → 点结算行 → 抽屉代收依据中文、金额带¥", async () => {

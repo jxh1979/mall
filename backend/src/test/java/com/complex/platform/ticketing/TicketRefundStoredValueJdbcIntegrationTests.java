@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,6 +93,8 @@ class TicketRefundStoredValueJdbcIntegrationTests {
         jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
                 + " VALUES (?, '退票责任主体', 'project_company', 'active', now(), now())", entityId);
         TestSecurityActors.asPlatformAdmin("usr_tk20r3_requester");
+        // 1288-R1：生产用 complex_app 连库，储值流水表对它没有修改权限（V140）；测试的库主账号测不出来。
+        jdbcTemplate.execute("SET LOCAL ROLE complex_app");
     }
 
     @AfterEach

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 客人端请求协议（三端共用，纯 TS）：
 // - 不碰 DOM/window/fetch：各端注入 transport（App 用 fetch，小程序用 wx.request 包一层），只收发字符串；
 // - 每个请求带 X-Terminal-Type（app／miniapp）与 X-Client-Version（本端版本）；有会话才带 X-Customer-Token；
@@ -8,7 +8,7 @@
 // - 写操作自动补幂等键（Idempotency-Key 头 + body.idempotency_key，二者同值；同一次操作结果未明时再提交沿用原键）；
 // - 带文件的提交（投诉附件、学生证件照片，OpenAPI 为 multipart/form-data）经 postForm：字段蛇形、文件原样交给本端组表单，幂等规则同上。
 
-import { apiErrorFromResponse } from "./apiError";
+import { apiErrorFromResponse, explainNetworkFailure } from "./apiError";
 import { announceReplayed, beginWriteOperation } from "./operationKey";
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -160,7 +160,9 @@ export class CustomerApi {
     }
     let response: CustomerTransportResponse;
     try {
-      response = await transport({ method, url: `${baseUrl}${path}`, headers, body: requestBody, ...(requestForm ? { form: requestForm } : {}) });
+      response = await explainNetworkFailure(
+        () => transport({ method, url: `${baseUrl}${path}`, headers, body: requestBody, ...(requestForm ? { form: requestForm } : {}) }),
+        method !== "GET" && !isSessionProbeOrAuthPath(path));
     } catch (networkError) {
       // 网络中断、超时：这次提交是否已生效不知道，结果未明，请求编号留给再次提交。
       operation?.settle(null);

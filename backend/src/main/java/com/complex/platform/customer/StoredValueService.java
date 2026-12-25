@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
@@ -548,7 +548,7 @@ public class StoredValueService {
      * 赠送金，该笔消费已扣赠送金全部回冲完毕后，才回冲该笔消费中已扣且尚未回冲的本金；分次退款每次均按此顺序继续回冲，赠送金与本金各自累计
      * 回冲金额不得超过该笔消费中各自的原扣款金额，不因原消费扣款顺序不同或后续消费配置变更而改变」）。
      *
-     * <p>锁原消费流水与卡；写 consume_reversal 流水（两段正向、original_txn_id 回指原消费）。卡已关闭（账户关闭/注销）时不复活：
+     * <p>先锁卡再查提交编号和已回冲多少（流水表只追加，生产账号没有加行锁的权限）；写 consume_reversal 流水（两段正向、original_txn_id 回指原消费）。卡已关闭（账户关闭/注销）时不复活：
      * 本金部分按 BSM「储值」「账户关闭的，储值本金退还本人」登记待退，赠送金作废留 adjust。回本金后按 TK-19-R3 恢复原充值批次；
      * platform_collect 商户卡同时冲正原「平台应付商户」。幂等：同键重放核对指纹后返回第一次的流水。
      */
@@ -563,9 +563,13 @@ public class StoredValueService {
         }
         Instant now = now();
         CustomerStoredValueTransactionRecord original = repository
-                .findStoredValueTransactionByIdForUpdate(Strings.requireText(consumeTxnId, "consume_txn_id"))
+                .findStoredValueTransactionById(Strings.requireText(consumeTxnId, "consume_txn_id"))
                 .filter(txn -> "consume".equals(txn.txnType()))
                 .orElseThrow(() -> ApiException.notFound("STORED_VALUE_CONSUME_NOT_FOUND", "原储值消费流水不存在"));
+        CustomerStoredValueAccountRecord card = repository.listStoredValueAccountsByCustomer(original.customerId()).stream()
+                .filter(a -> a.id().equals(original.accountId())).findFirst()
+                .orElseThrow(() -> ApiException.notFound("STORED_VALUE_ACCOUNT_NOT_FOUND", "储值账户不存在或已被删除"));
+        CustomerStoredValueAccountRecord account = requireAccountForUpdate(card.customerId(), card.projectId(), card.merchantId());
         CustomerStoredValueTransactionRecord existing = idempotentTxn(idempotencyKey);
         if (existing != null) {
             boolean same = "consume_reversal".equals(existing.txnType())
@@ -577,10 +581,6 @@ public class StoredValueService {
             }
             return existing;
         }
-        CustomerStoredValueAccountRecord card = repository.listStoredValueAccountsByCustomer(original.customerId()).stream()
-                .filter(a -> a.id().equals(original.accountId())).findFirst()
-                .orElseThrow(() -> ApiException.notFound("STORED_VALUE_ACCOUNT_NOT_FOUND", "储值账户不存在或已被删除"));
-        CustomerStoredValueAccountRecord account = requireAccountForUpdate(card.customerId(), card.projectId(), card.merchantId());
         long[] reversed = repository.sumStoredValueReversals(original.id());
         long bonusOpen = -original.bonusCent() - reversed[1];
         long principalOpen = -original.principalCent() - reversed[0];
@@ -656,12 +656,9 @@ public class StoredValueService {
      */
     @Transactional
     public CustomerStoredValueTransactionRecord undoConsumptionRefund(String reversalTxnId, String reason, String idempotencyKey) {
-        CustomerStoredValueTransactionRecord existing = idempotentTxn(Strings.requireText(idempotencyKey, "idempotency_key"));
-        if (existing != null) {
-            return existing;
-        }
+        Strings.requireText(idempotencyKey, "idempotency_key");
         Instant now = now();
-        CustomerStoredValueTransactionRecord reversal = repository.findStoredValueTransactionByIdForUpdate(reversalTxnId)
+        CustomerStoredValueTransactionRecord reversal = repository.findStoredValueTransactionById(reversalTxnId)
                 .filter(txn -> "consume_reversal".equals(txn.txnType()) && txn.amountCent() > 0)
                 .orElseThrow(() -> ApiException.notFound("STORED_VALUE_REVERSAL_NOT_FOUND", "原消费退款回冲流水不存在"));
         String originalId = repository.findStoredValueOriginalTxnId(reversal.id())
@@ -670,6 +667,10 @@ public class StoredValueService {
                 .filter(a -> a.id().equals(reversal.accountId())).findFirst()
                 .orElseThrow(() -> ApiException.notFound("STORED_VALUE_ACCOUNT_NOT_FOUND", "储值账户不存在或已被删除"));
         CustomerStoredValueAccountRecord account = requireAccountForUpdate(card.customerId(), card.projectId(), card.merchantId());
+        CustomerStoredValueTransactionRecord existing = idempotentTxn(idempotencyKey);
+        if (existing != null) {
+            return existing;
+        }
         requireActive(account);
         if (account.principalCent() < reversal.principalCent() || account.bonusCent() < reversal.bonusCent()) {
             throw ApiException.conflict("STORED_VALUE_INSUFFICIENT", "储值余额不足，无法扣回已回冲金额");

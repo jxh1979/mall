@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -153,11 +153,11 @@ class BarPayrollAllocationJdbcIntegrationTests {
     }
     @Test void refundRequiresRealSourcesExactTotalsAndCumulativeAvailableComponents() {
         var b=bars.findBillById(bill).orElseThrow();
-        assertThatThrownBy(()->refunds.validate(b,List.of(new BarBillAdjustmentRequest.RefundLine(bill,"goods",100)),200))
+        assertThatThrownBy(()->refunds.validate(b,List.of(new BarBillAdjustmentRequest.RefundLine(bill,"goods",100)),200,0L))
             .isInstanceOf(ApiException.class).hasMessageContaining("合计");
-        assertThatThrownBy(()->refunds.validate(b,List.of(new BarBillAdjustmentRequest.RefundLine("foreign","tip",100)),100))
+        assertThatThrownBy(()->refunds.validate(b,List.of(new BarBillAdjustmentRequest.RefundLine("foreign","tip",100)),100,0L))
             .isInstanceOf(ApiException.class).hasMessageContaining("本收款账单");
-        assertThatThrownBy(()->refunds.validate(b,List.of(new BarBillAdjustmentRequest.RefundLine(bill,"tip",20001)),20001))
+        assertThatThrownBy(()->refunds.validate(b,List.of(new BarBillAdjustmentRequest.RefundLine(bill,"tip",20001)),20001,0L))
             .isInstanceOf(ApiException.class).hasMessageContaining("累计超过");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_payroll_refund_lines WHERE source_bill_id=?",Integer.class,bill)).isZero();
     }
@@ -169,8 +169,8 @@ class BarPayrollAllocationJdbcIntegrationTests {
         var row=bars.saveBillAdjustment(new BarBillAdjustmentRecord(adjustment,bill,"refund",5000,100000,97000,"真实商品30元小费20元",actor,true,"applied",id(),List.of(),ap,"{}",end,end));
         var lines=refunds.validate(bars.findBillById(bill).orElseThrow(),List.of(
             new BarBillAdjustmentRequest.RefundLine(bill,"goods",3000),
-            new BarBillAdjustmentRequest.RefundLine(bill,"tip",2000)),5000);
-        refunds.record(row,lines);
+            new BarBillAdjustmentRequest.RefundLine(bill,"tip",2000)),5000,0L);
+        refunds.record(row,lines,Map.of());
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=97000,tip_amount_cent=18000 WHERE id=?",bill);
         assertThat(close()).singleElement().satisfies(r->{assertThat(r.status()).isEqualTo("pending");assertThat(r.unresolvedSources()).anyMatch(s->s.contains("实际全部付成"));});
         assertThat(revenue.completedGoodsRefunds(merchant,start,end.plusSeconds(10))).isEmpty();
@@ -268,7 +268,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
         var row=bars.saveBillAdjustment(new BarBillAdjustmentRecord(adjustment,bill,"refund",5000,100000,97000,"真实商品30元小费20元",actor,true,"applied",id(),List.of(),ap,"{}",end,end));
         refunds.record(row,refunds.validate(bars.findBillById(bill).orElseThrow(),List.of(
             new BarBillAdjustmentRequest.RefundLine(bill,"goods",3000),
-            new BarBillAdjustmentRequest.RefundLine(bill,"tip",2000)),5000));
+            new BarBillAdjustmentRequest.RefundLine(bill,"tip",2000)),5000,0L),Map.of());
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=97000,tip_amount_cent=18000 WHERE id=?",bill);
         jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at) VALUES(?,?,5000,'bank_transfer',?,now())",id(),ap,Timestamp.from(end.plusSeconds(2)));
         close();
@@ -299,7 +299,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
         var row=bars.saveBillAdjustment(new BarBillAdjustmentRecord(adjustment,bill,"refund",5000,100000,97000,"真实商品30元小费20元",actor,true,"applied",id(),List.of(),ap,"{}",end,end));
         refunds.record(row,refunds.validate(bars.findBillById(bill).orElseThrow(),List.of(
             new BarBillAdjustmentRequest.RefundLine(bill,"goods",3000),
-            new BarBillAdjustmentRequest.RefundLine(bill,"tip",2000)),5000));
+            new BarBillAdjustmentRequest.RefundLine(bill,"tip",2000)),5000,0L),Map.of());
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=97000,tip_amount_cent=18000 WHERE id=?",bill);
         jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at) VALUES(?,?,5000,'bank_transfer',?,now())",id(),ap,Timestamp.from(end.plusSeconds(2)));
         close();
@@ -343,12 +343,12 @@ class BarPayrollAllocationJdbcIntegrationTests {
         jdbc.update("UPDATE bar_bills SET subtotal_amount_cent=60000,payable_amount_cent=60000,paid_amount_cent=80000 WHERE id=?",bill);
         jdbc.update("UPDATE bar_bill_settlements SET settlement_amount_cent=80000 WHERE bill_id=?",bill);
         jdbc.update("INSERT INTO bar_bill_settlements(id,bill_id,settle_channel,settlement_amount_cent,merchant_id,settled_at) VALUES(?,?,'pos',40000,?,?)",id(),split,merchant,Timestamp.from(end));
-        sources.recordSplit(whole,split,40000,Map.of(bill,100000L));
+        sources.recordSplit(whole,split,Map.of(bill,40000L));
         var two=revenue.completedCollections(merchant,start,end.plusSeconds(1));
         assertThat(two).hasSize(2);assertThat(two.stream().mapToLong(r->r.goodsRevenueCent()).sum()).isEqualTo(100000);
         assertThat(two.stream().mapToLong(BarRevenueSourceService.CollectionRevenue::tipCent).sum()).isEqualTo(20000);
         assertThatThrownBy(()->refunds.validate(bars.findBillById(split).orElseThrow(),
-            List.of(new BarBillAdjustmentRequest.RefundLine(bill,"tip",1)),1)).isInstanceOf(ApiException.class);
+            List.of(new BarBillAdjustmentRequest.RefundLine(bill,"tip",1)),1,0L)).isInstanceOf(ApiException.class);
         sources.recordMerge(bars.findBillById(bill).orElseThrow(),bars.findBillById(split).orElseThrow());
         jdbc.update("UPDATE bar_bills SET subtotal_amount_cent=100000,payable_amount_cent=100000,paid_amount_cent=120000 WHERE id=?",bill);
         jdbc.update("UPDATE bar_bill_settlements SET settlement_amount_cent=120000 WHERE bill_id=?",bill);
@@ -444,7 +444,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
         jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,unpaid_amount_cent,due_date,status,created_at,updated_at) VALUES(?,?,'payable',?,'refund',?,20000,20000,'2026-09-02','open',now(),now())",
             ap,ap,merchant,adjustment);
         var row=bars.saveBillAdjustment(new BarBillAdjustmentRecord(adjustment,bill,"refund",20000,110000,90000,"退商品200元",actor,true,"applied",id(),List.of(),ap,"{}",end,end));
-        refunds.record(row,refunds.validate(bars.findBillById(bill).orElseThrow(),List.of(new BarBillAdjustmentRequest.RefundLine(bill,"goods",20000)),20000));
+        refunds.record(row,refunds.validate(bars.findBillById(bill).orElseThrow(),List.of(new BarBillAdjustmentRequest.RefundLine(bill,"goods",20000)),20000,0L),Map.of());
         jdbc.update("UPDATE bar_bills SET payable_amount_cent=90000 WHERE id=?",bill);
         jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at) VALUES(?,?,20000,'bank_transfer',?,now())",id(),ap,Timestamp.from(end.plusSeconds(1)));
         billing.reverseUnrefundedCollections(bill,20000);

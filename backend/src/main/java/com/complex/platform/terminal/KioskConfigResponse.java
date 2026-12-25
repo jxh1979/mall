@@ -9,6 +9,7 @@ public record KioskConfigResponse(
         boolean ticketingEnabled,
         String boundScope,
         String merchantId,
+        String merchantName,
         Map<String, Object> config,
         Instant updatedAt
 ) {

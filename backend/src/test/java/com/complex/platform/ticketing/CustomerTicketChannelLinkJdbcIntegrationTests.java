@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -168,7 +168,8 @@ class CustomerTicketChannelLinkJdbcIntegrationTests {
     void kioskOrderWithoutSmsCodeRejected() throws Exception {
         RequestPostProcessor cashier = atTicketingKiosk(staff("usr_r29_kiosk_" + f.suffix, "ticket.order.create"));
         kioskOrder(cashier, f.phone, null).andExpect(status().isBadRequest());
-        kioskOrder(cashier, f.phone, "999999").andExpect(status().isUnauthorized())
+        // 第 1290 条：报错的是客人的码，不是服务人员的登录失效，回 409 不回 401。
+        kioskOrder(cashier, f.phone, "999999").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("CUSTOMER_OTP_INVALID"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_orders WHERE ticket_type_id = ? AND sales_channel = 'kiosk'",
                 Integer.class, f.ticketTypeId)).isZero();

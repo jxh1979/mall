@@ -1,4 +1,4 @@
-// 文件版本：V0.45
+// 文件版本：V0.46
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -151,6 +151,10 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     await expect(page.getByTestId("subject-bindings-page")).toBeVisible();
   } else if (spec.pageId === "ADM-BAR-002") {
     await expect(page.getByTestId("bar-orders-page")).toBeVisible();
+    // 第 1122 条（BSM:1070「现场打折……当场给予」）：选中未结账单，有岗位的人看得到打折入口。
+    await page.getByTestId("bar-order-select-order-1").check();
+    await expect(page.getByTestId("bar-bill-discount-room")).toContainText("您最低可打 8 折，最多还能减 ¥12.00");
+    await expect(page.getByTestId("bar-bill-discount-submit")).toBeVisible();
   } else if (spec.pageId === "ADM-TKT-002") {
     await expect(page.getByTestId("dynamic-pricing-page")).toBeVisible();
   } else if (spec.pageId === "ADM-TKT-003") {
@@ -238,6 +242,10 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     await expect(page.getByTestId("settlement-config-block-comprehensive_service_fee")).toBeVisible();
     await expect(page.getByTestId("settlement-config-block-comprehensive_service_fee")).toContainText("同一项、只扣一次");
     await expect(page.getByTestId("settlement-config-edit-comprehensive_service_fee")).toBeVisible();
+    // 第 1122 条（BSM:1070「出厂默认八折」）。
+    await page.getByRole("tab", { name: "现场打折" }).click();
+    await expect(page.getByTestId("settlement-config-bar-discount-rule-default")).toContainText("最低 8 折");
+    await expect(page.getByTestId("settlement-config-edit-bar_discount_rule")).toBeVisible();
   } else if (spec.pageId === "ADM-STL-003") {
     // 批10/E：内部结算 SKU 目录——三维筛选 + 草案队列 + 生效条目表可见。
     await expect(page.getByTestId("internal-price-catalog-page")).toBeVisible();

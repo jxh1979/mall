@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import React from "react";
 import { payrollDetailFields } from "./StaffPayrollDetail";
 import type { PayrollStatementDetail } from "./staffPayrollTypes";
@@ -7,7 +7,7 @@ import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { StaffPayrollBasisPanel } from "./StaffPayrollBasisPanel";
-import { loadSecondary, loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
 import type { AdminPageProps } from "../types";
 import { RowActions, type RowAction } from "../components/RowActions";
@@ -79,21 +79,22 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
   // 行明细抽屉：整行可点 → 展示该行完整字段（全部中文 label + ¥ 金额 + 中文日期/枚举）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
-  // 无权限副资源不请求（根因修）：待审请假端点需 staff.shift.manage，页面基础权限 staff.payroll.manage 不含之。
+  // 无权限副资源不请求（根因修）：待审请假端点需 staff.shift.manage，薪资、提成端点需 staff.payroll.manage；1293-R1 起持其一即可进本页，各看各的区块。
   const canShiftManage = hasPermissions(effectivePermissions, ["staff.shift.manage"]);
+  const canPayroll = hasPermissions(effectivePermissions, ["staff.payroll.manage"]);
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 副资源容错（外包页范式）：待审请假归排班主管审批，薪资账号可能无权（403）——降级为区块提示，
       // 不拖垮当月薪资明细主内容。
       const [payRows, leaveRes, settlementRows, staffRes, shiftStaffRes] = await Promise.all([
-        api.get<PayrollRow[]>(`/api/v1/staff/payroll?month=${month}`),
+        canPayroll ? api.get<PayrollRow[]>(`/api/v1/staff/payroll?month=${month}`) : [],
         // 待审请假 + 待销假审批（员工本人已申请销假、等主管批准/驳回）一并列出。
         loadSecondaryIfPermitted(canShiftManage, async () => [
           ...(await api.get<LeaveRow[]>("/api/v1/staff/leaves?status=pending")),
           ...(await api.get<LeaveRow[]>("/api/v1/staff/leaves?status=revoke_requested")),
         ], [] as LeaveRow[]),
-        api.get<CommissionSettlementRow[]>(`/api/v1/staff/commission-settlements?month=${month}`),
-        loadSecondary(() => api.get<StaffOption[]>("/api/v1/staff/payroll/staff-options"), [] as StaffOption[]),
+        canPayroll ? api.get<CommissionSettlementRow[]>(`/api/v1/staff/commission-settlements?month=${month}`) : [],
+        loadSecondaryIfPermitted(canPayroll, () => api.get<StaffOption[]>("/api/v1/staff/payroll/staff-options"), [] as StaffOption[]),
         // 派驻到本店的员工不在薪酬清单里，请假表的姓名从排班清单取。
         loadSecondaryIfPermitted(canShiftManage, () => api.get<StaffOption[]>("/api/v1/staff/shift-staff-options?include_inactive=true"), [] as StaffOption[]),
       ]);
@@ -231,14 +232,14 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
 
   // 第五批（人事域）KPI 接线：应发净额合计/薪资单数按所选月（from=to=月首日）、待审请假为当前 pending 计数；平台口径同源。
   const monthDay = `${month}-01`;
-  const payrollTotalKpi = useMetricKpiValue(api, "staff.payroll_net_total", { from: monthDay, to: monthDay });
-  const payrollCountKpi = useMetricKpiValue(api, "staff.payroll_statement_count", { from: monthDay, to: monthDay });
+  const payrollTotalKpi = useMetricKpiValue(api, "staff.payroll_net_total", { from: monthDay, to: monthDay, enabled: canPayroll });
+  const payrollCountKpi = useMetricKpiValue(api, "staff.payroll_statement_count", { from: monthDay, to: monthDay, enabled: canPayroll });
   const pendingLeaveKpi = useMetricKpiValue(api, "staff.pending_leave_count", {});
 
   return (
     <section data-testid="staff-payroll-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
-      {hasPermissions(effectivePermissions, ["staff.payroll.manage"]) ? <>
+      {canPayroll ? <>
         <button type="button" onClick={async () => {
           try {
             const current = await api.get<{ value: number; minValue: number; maxValue: number }>("/api/v1/staff/settings/payroll-penalty-cap");
@@ -270,18 +271,23 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
         </fieldset> : null}
       </> : null}
       {capMessage ? <p role="status">{capMessage}</p> : null}
+      {canPayroll ? <>
       <div className="admin-toolbar">
         <label>月份:<CnDatePicker mode="month" data-testid="payroll-month" value={month} onChange={(v) => setMonth(v || currentMonth())} /></label>
         <a href="#payroll-approved-basis">按批准依据核算工资</a>
         <button type="button" data-testid="payroll-commission-close" onClick={() => void closeCommissionSettlement()}>提成月结拨付(酒吧→所属主体)</button>
       </div>
       <p>工资须逐员工依据已批准期间事实生成税前原件，完成专业税额审批后定格；未结周期和未分配项在工资详情持续跟进。</p>
+      </> : null}
       <div className="admin-kpi-grid" data-testid="staff-payroll-summary">
+        {canPayroll ? <>
         <div className="admin-kpi-card"><span>应发净额合计（元）</span><strong className="admin-kpi-value--text" data-testid="staff-payroll-kpi-total">{payrollTotalKpi.status === "ready" && payrollTotalKpi.value !== null ? money(payrollTotalKpi.value) : "—"}</strong><small>平台口径·{cnMonth(month)}{payrollTotalKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="staff.payroll_net_total" from={monthDay} to={monthDay} testid="staff-payroll-metric-detail-total" /> : null}</small></div>
         <div className="admin-kpi-card"><span>薪资单数</span><strong className="admin-kpi-value--text" data-testid="staff-payroll-kpi-count">{payrollCountKpi.status === "ready" && payrollCountKpi.value !== null ? payrollCountKpi.value : "—"}</strong><small>平台口径·{cnMonth(month)}{payrollCountKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="staff.payroll_statement_count" from={monthDay} to={monthDay} testid="staff-payroll-metric-detail-count" /> : null}</small></div>
+        </> : null}
         <div className="admin-kpi-card"><span>待审请假数</span><strong className="admin-kpi-value--text" data-testid="staff-leave-kpi-pending">{pendingLeaveKpi.status === "ready" && pendingLeaveKpi.value !== null ? pendingLeaveKpi.value : "—"}</strong><small>平台口径·当前{pendingLeaveKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="staff.pending_leave_count" testid="staff-leave-metric-detail-pending" /> : null}</small></div>
       </div>
-      <div id="payroll-approved-basis"><StaffPayrollBasisPanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} month={month} onSettled={result => { detailRequest.current++; setDetail({ title: `薪资单明细 · ${result.employeeLabel ?? result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) }); void reload(); }} /></div>
+      {canPayroll ? <>
+      <div id="payroll-approved-basis" data-testid="payroll-approved-basis"><StaffPayrollBasisPanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} month={month} onSettled={result => { detailRequest.current++; setDetail({ title: `薪资单明细 · ${result.employeeLabel ?? result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) }); void reload(); }} /></div>
       <h3>奖金 / 处罚手录(必须带事由；人力会签＋直属起共三个组织层级复核通过后入账)</h3>
       <div className="admin-form-grid" data-testid="payroll-adj-editor">
         <label>员工<select data-testid="adj-user-input" value={adjUser} onChange={(event) => setAdjUser(event.target.value)}><option value="">请选择员工</option>{staffChoices(staff.filter((option) => option.adjustable !== false))}</select></label>
@@ -317,7 +323,9 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
           </table>
         </div>
       ) : null}
+      </> : null}
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
+        {canPayroll ? <>
         <h3>当月薪资单（专业税额批准并定格后生成；员工端仅见已定格单据）</h3>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="payroll-table">
@@ -362,6 +370,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
             </tbody>
           </table>
         </div>
+        </> : null}
         <h3>待审请假与销假申请(排班主管审批)</h3>
         {leaveNotice ? (
           <div className="admin-state" data-testid="leave-degraded">{leaveNotice}</div>

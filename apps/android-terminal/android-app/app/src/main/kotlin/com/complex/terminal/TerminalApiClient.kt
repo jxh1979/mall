@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import java.io.BufferedReader
 import java.net.HttpURLConnection
@@ -80,8 +80,12 @@ class TerminalApiClient(
   fun registerDeviceSigningKey(id: String, publicKey: String, requestKey: String, terminalType: String): JsonObject =
     post("/api/v1/terminals/devices/${urlEncode(id)}/signing-key", mapOf("public_key" to publicKey, "idempotency_key" to requestKey), terminalType)
 
-  fun login(username: String, password: String): LoginResponse =
-    post("/api/v1/auth/login", LoginRequest(username, password))
+  /** 第 856 条 856-R1：[terminalType] 报本端类型即按安卓终端保持登录；一体机上授权员工临时登录不带（[asStaff]）。 */
+  fun login(username: String, password: String, terminalType: String? = null): LoginResponse =
+    post("/api/v1/auth/login", LoginRequest(username, password, terminalType))
+
+  /** 856-R1：核常驻登录还在不在、有没有绑定权限；不报终端类型、不带签名，设备已被收回时也答得出。 */
+  fun effectivePermissions(): EffectivePermissions = get("/api/v1/access/effective-permissions", "")
 
   /** 第十八批 N 段第 120 条 120-R1：授权员工用完即登出（以该员工令牌发，见 [asStaff]）。 */
   fun logout(sessionId: String): JsonObject =
@@ -386,6 +390,11 @@ class TerminalApiClient(
   fun createBarOrder(request: BarOrderRequest): BarOrderRecord =
     post("/api/v1/bar/orders", request)
 
+  /** 第 1338 条 1338-R1：平板列本桌未结清的单，用网页后台同一份订单列表与开台会话列表。 */
+  fun listBarOrders(): List<BarOrderRecord> = get<Page<BarOrderRecord>>("/api/v1/bar/orders").items
+
+  fun listBarTableSessions(): List<BarTableSessionRow> = get<Page<BarTableSessionRow>>("/api/v1/bar/table-sessions").items
+
   /** 第十八批 EI 段 739-R5：平板开台并提交首单（见 openBarTableWithFirstOrder）。 */
   fun openBarTable(request: BarTableOpenRequest): BarTableOpenRecord =
     post("/api/v1/bar/table-sessions", request)
@@ -486,7 +495,7 @@ class TerminalApiClient(
     connection.connectTimeout = connectTimeoutMs
     connection.readTimeout = readTimeoutMs
     // 3.19 二期：声明终端类型，接受 terminal.enabled 总开关逐请求后端强制（矩阵页关端=接口硬拒）。
-    (terminalTypeOverride ?: terminalType)?.let { connection.setRequestProperty("X-Terminal-Type", it) }
+    (terminalTypeOverride ?: terminalType)?.takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("X-Terminal-Type", it) }
     sensitiveLocationHeaders(method, path, locationProvider).forEach { (name, value) -> connection.setRequestProperty(name, value) }
     (staffToken.get() ?: accessToken)?.takeIf { it.isNotBlank() }?.let { connection.setRequestProperty("authorization", "Bearer $it") }
     return connection
@@ -498,7 +507,7 @@ class TerminalApiClient(
     try {
       val id = deviceId
       val signer = deviceSigner
-      if (id != null && signer != null && path != "/api/v1/auth/login") {
+      if (id != null && signer != null && carriesDeviceSignature(path)) {
         (if (bodyDigest != null) deviceRequestHeadersWithDigest(id, connection.requestMethod, path, bodyDigest, signer)
           else deviceRequestHeaders(id, connection.requestMethod, path, body ?: "", signer))
           .forEach { (name, value) -> connection.setRequestProperty(name, value) }

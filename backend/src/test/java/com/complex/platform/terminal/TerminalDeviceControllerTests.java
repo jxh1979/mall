@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.terminal;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -258,6 +258,7 @@ class TerminalDeviceControllerTests {
                 true,
                 "point_p0",
                 "bar_1",
+                "一号酒吧",
                 Map.of(),
                 Instant.parse("2026-06-14T00:00:00Z")
         ));

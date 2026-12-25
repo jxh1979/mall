@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +22,7 @@ function sent(method: string, path: string): Record<string, unknown> | null {
   return call ? (JSON.parse(String((call[1] as { body: string }).body)) as Record<string, unknown>) : null;
 }
 
-function props(): AdminPageProps {
+function props(grants?: string[]): AdminPageProps {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/platform/projects")) return Promise.resolve(envelope([{ id: "proj-1", name: "一号综合体" }]));
@@ -36,7 +36,7 @@ function props(): AdminPageProps {
     if (url.includes("/parking/")) return Promise.resolve(envelope({ items: [], page: 1, page_size: 0, total: 0 }));
     return Promise.resolve(envelope([]));
   }));
-  const perms: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
+  const perms: EffectivePermissionsState = { status: "ready", value: { grants: grants ?? [], denies: [], wildcard: !grants } };
   return { api: new AdminApi("t"), user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(),
     setGlobalError: vi.fn(), effectivePermissions: perms, navigateTo: vi.fn() };
 }
@@ -190,6 +190,25 @@ describe("ParkingWorkbenchPage", () => {
     await waitFor(() => expect(screen.getByTestId("parking-releases-table").textContent).toContain("粤C00003"));
     expect(screen.getByTestId("parking-releases-table").textContent).toContain("识别失败");
     expect(screen.getByTestId("parking-releases-table").textContent).toContain("已放行");
+  });
+
+  // 第十八批 GZ 段 1293-R1（BSM:1439 当班保安人工核对后放行）：各区块看各自的权限，没有权限的不显示、不请求。
+  it("只有登记人工放行权限的保安：只看到人工放行，不请求参数、车辆和抵免券", async () => {
+    render(<ParkingWorkbenchPage {...props(["parking.release.record"])} />);
+    await waitFor(() => expect(screen.queryByTestId("parking-releases-table")?.textContent ?? "").toContain("粤C00003"));
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["人工放行"]);
+    expect(fetchCalls().map((c) => String(c[0])).filter((url) => /parking\/(policies|overview|vouchers|monthly-vehicles|staff-vehicles)/.test(url))).toEqual([]);
+  });
+
+  it("只有参数配置权限、看不了参数现值：写明没有权限查看，不说成还没配置", async () => {
+    const p = props(["parking.config.manage"]);
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/parking/policies/")
+      ? Promise.resolve(envelope(null, 403)) : base(input, init)));
+    render(<ParkingWorkbenchPage {...p} />);
+    await waitFor(() => expect(screen.queryByTestId("parking-policy-unconfigured")?.textContent ?? "").toContain("没有权限查看"));
+    expect(screen.getByTestId("parking-policy-unconfigured").textContent).not.toContain("尚未配置");
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["参数配置"]);
   });
 
   it("商户专区员工车辆：登记本商户员工车牌，POST 带项目、员工账号与车牌", async () => {

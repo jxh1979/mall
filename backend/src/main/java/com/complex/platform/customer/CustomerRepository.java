@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarReservationRecord;
@@ -355,7 +355,7 @@ public interface CustomerRepository {
                                                    int feeBps, long feeAdjustCent, Instant createdAt) {
     }
 
-    default Optional<CustomerStoredValueTransactionRecord> findStoredValueTransactionByIdForUpdate(String id) {
+    default Optional<CustomerStoredValueTransactionRecord> findStoredValueTransactionById(String id) {
         return Optional.empty();
     }
 

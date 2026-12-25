@@ -1,8 +1,9 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.api.ApiException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,32 @@ class TicketListProjectScope {
 
     List<TicketTransferResponse> transfers(List<TicketTransferResponse> rows) {
         return ofOrders(rows, TicketTransferResponse::parentTicketId, "ticket.transfer.read");
+    }
+
+    /**
+     * 第 1339 条 1339-R1：冲正入口按内部编号找原核销记录，没有再按核销号找（检票屏幕只显示核销号），返回内部编号。
+     * 商户账号只到本商户，其余只到按冲正权限码可触及的综合体（PGM:659；PGM:528 红线④「看不到别的商户和别的项目的数据」）。
+     */
+    String verificationToReverse(String idOrNumber) {
+        Map<String, Object> found = jdbc.queryForList("""
+                SELECT v.id, v.merchant_id, o.project_id
+                  FROM ticket_verifications v
+                  LEFT JOIN issued_entitlements e ON e.id = v.entitlement_id
+                  LEFT JOIN ticket_orders o ON o.id = e.order_id
+                 WHERE v.id = :ref OR v.verification_no = :ref
+                 ORDER BY (v.id = :ref) DESC
+                 LIMIT 1
+                """, Map.of("ref", idOrNumber)).stream().findFirst()
+                .orElseThrow(() -> ApiException.notFound("VERIFICATION_NOT_FOUND", "核销记录不存在或已被删除"));
+        Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
+        if (merchant.isPresent() && !merchant.get().equals(found.get("merchant_id"))) {
+            throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "无权操作其他商户的权益");
+        }
+        AuthorizationService.ProjectReach reach = reach("ticket.verify.reverse");
+        if (reach != null && !reach.covers((String) found.get("project_id"))) {
+            throw ApiException.forbidden("FORBIDDEN", "无权冲正该综合体的核销");
+        }
+        return (String) found.get("id");
     }
 
     /** 第 878 条：票实例与转赠行上没有商户，商户账号也在这里按所属订单筛（同订单清单：受理商户或单店票所属酒吧）。 */

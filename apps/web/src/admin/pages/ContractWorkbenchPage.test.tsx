@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.10
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -282,7 +282,7 @@ describe("ContractWorkbenchPage 建设U：结算落账口径 + 退押金确认�
     await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
     await waitFor(() => {
-      const call = fetchCalls().find((c) => String(c[0]).includes("/settle") && !String(c[0]).includes("/settlements"));
+      const call = fetchCalls().find((c) => String(c[0]).endsWith("/settle"));
       expect(call).toBeTruthy();
       const body = JSON.parse(String((call![1] as { body: string }).body)) as Record<string, unknown>;
       expect(body.trigger_type).toBe("expiry");
@@ -304,13 +304,13 @@ describe("ContractWorkbenchPage 建设U：结算落账口径 + 退押金确认�
     await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
     await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith(expect.stringContaining("业务审核")));
-    expect(fetchCalls().some((c) => String(c[0]).includes("/settle") && !String(c[0]).includes("/settlements"))).toBe(false);
+    expect(fetchCalls().some((c) => String(c[0]).endsWith("/settle"))).toBe(false);
     fireEvent.change(screen.getByTestId("contract-settle-trigger"), { target: { value: "move_out" } });
     fireEvent.click(screen.getByTestId("contract-actions-contract-aaaa1111"));
     await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
     await waitFor(() =>
-      expect(fetchCalls().some((c) => String(c[0]).includes("/settle") && !String(c[0]).includes("/settlements"))).toBe(true));
+      expect(fetchCalls().some((c) => String(c[0]).endsWith("/settle"))).toBe(true));
   });
 
   it("HP-C02 到期结算行不设手动「确认退押金并落账」：只剩齐单核对，显示「由到期终止审批终审自动落账」", async () => {
@@ -469,7 +469,7 @@ describe("ContractWorkbenchPage HP-C02 齐单核对（BSM「退租对应期间�
     fetchMock.mockImplementation((input) => String(input).includes("/documents-check")
       ? Promise.resolve(new Response(JSON.stringify({
         success: false, code: "STATE_CONFLICT", detail_code: "CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE",
-        message: "退租对应期间相关单据未收齐，保持待处理：2026-08:rent、2026-08:energy_fee",
+        message: "退租对应期间相关单据未收齐，保持待处理：2026-08 租金、2026-08 能源费",
       }), { status: 409, headers: { "content-type": "application/json" } }))
       : base(input));
     render(<ContractWorkbenchPage {...props} />);
@@ -478,8 +478,28 @@ describe("ContractWorkbenchPage HP-C02 齐单核对（BSM「退租对应期间�
     // HP-C02-R3 起退租行只剩「齐单核对完成」单动作（RowActions 单动作=直接按钮，无「操作▾」下拉）。
     await waitFor(() => expect(screen.getByTestId("settlement-docs-check-settle-dddd4444")).toBeTruthy());
     fireEvent.click(screen.getByTestId("settlement-docs-check-settle-dddd4444"));
-    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith(expect.stringContaining("2026-08:rent")));
-    expect(props.setGlobalError).toHaveBeenCalledWith(expect.stringContaining("2026-08:energy_fee"));
+    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith(expect.stringContaining("2026-08 租金、2026-08 能源费")));
+  });
+
+  it("已有结算单时再开账被拒 → 页面显示后端给的原因", async () => {
+    const props = baseProps();
+    const reason = "这份合同已有结算单 cst_9（有争议），不能再开一张";
+    const fetchMock = globalThis.fetch as unknown as {
+      getMockImplementation: () => ((input: RequestInfo | URL) => Promise<Response>) | undefined;
+      mockImplementation: (fn: (input: RequestInfo | URL) => Promise<Response>) => void;
+    };
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input) => String(input).endsWith("/settle")
+      ? Promise.resolve(new Response(JSON.stringify({
+        success: false, code: "STATE_CONFLICT", detail_code: "CONTRACT_SETTLEMENT_IN_PROGRESS", message: reason,
+      }), { status: 409, headers: { "content-type": "application/json" } }))
+      : base(input));
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.getByTestId("contract-actions-contract-aaaa1111")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("contract-actions-contract-aaaa1111"));
+    await waitFor(() => expect(screen.getByTestId("contract-settle-contract-aaaa1111")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("contract-settle-contract-aaaa1111"));
+    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith(expect.stringContaining(reason)));
   });
 });
 

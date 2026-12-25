@@ -1,8 +1,9 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { MyOrdersPage } from "./MyOrdersPage";
 import type { CustomerService } from "@complex/customer-core";
+import { createCustomerService } from "../api";
 
 // 我的订单页同屏另读我的票与第三方渠道接入状态，本组用例不涉及，一律空。
 const OTHER_READS = { listMyTickets: vi.fn().mockResolvedValue([]), listTicketChannels: vi.fn().mockResolvedValue([]) };
@@ -29,6 +30,41 @@ it("M006-027 在订单中选择本人储值卡并提交短信验证，不允许�
     accountId: "card-1", phone: "13800138000", smsCode: "123456",
   }));
   expect(screen.queryByRole("spinbutton")).toBeNull();
+});
+
+// 第 1290 条（PGM:287）：付款时输错短信验证码，后端回 409——付款框还在，写明验证码不对，改对了接着付。
+it("输错短信验证码留在付款框显示验证码不对，改对后付成", async () => {
+  const codes: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    codes.push(JSON.parse(String(init.body)).sms_code);
+    return codes.length === 1
+      ? new Response(JSON.stringify({ code: "STATE_CONFLICT", detail_code: "CUSTOMER_OTP_INVALID", message: "短信验证码不正确或已过期" }), { status: 409 })
+      : new Response(JSON.stringify({ code: "OK", data: { id: "order-1", pay_status: "paid" } }), { status: 200 });
+  }));
+  const api = createCustomerService(() => "tok");
+  const service = {
+    ...OTHER_READS,
+    listOrders: vi.fn().mockResolvedValue([{ id: "order-1", orderNo: "T1", payStatus: "unpaid",
+      issueStatus: "unissued", status: "created", salesChannel: "app", amountCent: 2500, quantity: 1, barId: "m1" }]),
+    getStoredValueAccounts: vi.fn().mockResolvedValue([{ id: "card-1", merchantId: "m1",
+      projectId: null, cardScope: "merchant", balanceCent: 10000, status: "active" }]),
+    payTicketOrderWithStoredValue: api.payTicketOrderWithStoredValue.bind(api),
+  };
+  render(<MyOrdersPage service={service as unknown as CustomerService} />);
+  fireEvent.click(await screen.findByRole("button", { name: "储值余额支付" }));
+  fireEvent.change(await screen.findByLabelText("付款手机号"), { target: { value: "10000000001" } });
+  const pay = async (code: string) => {
+    fireEvent.change(screen.getByLabelText("短信验证码"), { target: { value: code } });
+    const submit = screen.getByRole("button", { name: /确认余额支付/ });
+    await waitFor(() => { expect(submit).toBeEnabled(); expect(submit.className).not.toContain("ant-btn-loading"); });
+    fireEvent.click(submit);
+  };
+  await pay("111111");
+  await waitFor(() => expect(screen.queryByText("短信验证码不正确或已过期")).not.toBeNull());
+  expect(screen.queryByRole("dialog")).not.toBeNull();
+  await pay("222222");
+  await waitFor(() => expect(codes).toEqual(["111111", "222222"]));
+  vi.unstubAllGlobals();
 });
 
 it.each([

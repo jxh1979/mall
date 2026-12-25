@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -187,9 +187,12 @@ class SettlementConfigMasterSelfApproval394Tests {
                         + " \"ticket_gift_amount_cent\": 300, \"ticket_gift_amount_min_cent\": 0, \"ticket_gift_amount_max_cent\": 5000, " + from},
                 {BASE + "/rank-tiers", "\"project_id\": \"" + project + "\", \"tiers\": [{\"rank_from\": 1, \"rank_to\": 1, \"share_bps\": 10000}]"},
                 {BASE + "/revenue-stream-attribution", "\"project_id\": \"" + project + "\", \"revenue_stream\": \"table_dining\","
-                        + " \"beneficiary_kind\": \"per_merchant\""},
+                        + " \"beneficiary_kind\": \"per_merchant\", " + from},
                 {BASE + "/distribution-scheme/notice-period", "\"period_value\": 2, \"period_unit\": \"month\", \"min_value\": 1, \"max_value\": 3, " + from},
-                {PAY_DAYS + "/objection-period", "\"project_id\": \"" + project + "\", \"working_days\": 12, \"min_days\": 5, \"max_days\": 15, " + from}};
+                {PAY_DAYS + "/objection-period", "\"project_id\": \"" + project + "\", \"working_days\": 12, \"min_days\": 5, \"max_days\": 15, " + from},
+                {BASE + "/bar-discount-rule", "\"project_id\": \"" + project + "\", \"floor_bps\": 7000, \"min_floor_bps\": 6000, \"max_floor_bps\": 9000,"
+                        + " \"position_floors\": {\"store_manager\": 7000, \"owner\": 7000, \"marketing_head\": 7000, \"night_duty_manager\": 7000,"
+                        + " \"entertainment_company_head\": 7000, \"project_head_or_above\": 7000}, \"reason_categories\": [\"招待\"], " + from}};
         List<String> pendingBefore = masterPending();
         int activatedBefore = masterActivated();
         for (String[] save : saves) {

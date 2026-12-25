@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -129,6 +129,8 @@ class BarBillVoucherJdbcIntegrationTests {
         String s = suffix();
         String merchant = "merchant_vch_" + s;
         String billId = seedBill(s, merchant, 3000L, 0L);
+        // 第 1122 条：卡座、散台用券只抵到折扣下限，抵到 0 元的只有吧台位。
+        jdbcTemplate.update("UPDATE bar_tables SET table_type = 'bar_counter' WHERE id = ?", "table_vch_" + s);
         VoucherInstanceRecord voucher = seedVoucher(s + "c", merchant, 5000L);
 
         BarBillRecord closed = tx.execute(st -> billingService.settleBill(billId, new BarBillSettleRequest(

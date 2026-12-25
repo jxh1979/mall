@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -9,7 +9,9 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.TemporaryGrant;
+import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
+import com.complex.platform.support.TestSecurityActors;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -59,6 +61,7 @@ class StoredValueRefundSameKeyConcurrencyJdbcIntegrationTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AccessRepository accessRepository;
     @Autowired private CustomerRepository customers;
+    @Autowired private StoredValueService storedValue;
     @Autowired private PlatformTransactionManager txManager;
 
     private final String suffix = String.format("%010d", ThreadLocalRandom.current().nextLong(10_000_000_000L));
@@ -81,6 +84,7 @@ class StoredValueRefundSameKeyConcurrencyJdbcIntegrationTests {
         jdbc.update("DELETE FROM finance_refunds WHERE target_id = ?", cardId);
         jdbc.update("DELETE FROM temporary_permission_grants WHERE subject_id = ?", staffId);
         jdbc.update("DELETE FROM access_users WHERE id = ?", staffId);
+        jdbc.update("UPDATE customers SET phone = NULL, phone_hash = NULL WHERE id = ?", customerId); // 别的类换了密钥解不开
     }
 
     /**
@@ -125,6 +129,67 @@ class StoredValueRefundSameKeyConcurrencyJdbcIntegrationTests {
                 .isEqualTo("closed");
         assertThat(principal()).isZero();
         assertThat(failures("stored_value.refund_failed")).isZero();
+    }
+
+    /**
+     * ③ 1288-R1 消费退款（退酒、整单退款、反结、门票退票共用）以运行账号 complex_app 执行：充 100 元、消费 80 元，两笔 60 元的退款同时到达只成一笔，
+     * 卡上 20＋60＝80 元；再同一编号同时发两次退 20 元，只退一次，卡上 100 元。
+     */
+    @Test
+    void consumptionRefundsArrivingTogetherNeverReturnMoreThanWasSpent() throws Exception {
+        seed(null, 10_000L, null);
+        TestSecurityActors.asPlatformAdmin();
+        String spent;
+        try {
+            spent = storedValue.consumeInternal(customerId, projectId, null, 8_000L, "酒吧结账", "b228-spent-" + suffix).id();
+        } finally {
+            TestSecurityActors.clear();
+        }
+
+        assertThat(refundTogether(spent, 6_000L, "b228-back-a-" + suffix, "b228-back-b-" + suffix))
+                .containsExactlyInAnyOrder("6000", "STORED_VALUE_REVERSAL_EXCEEDS_ORIGINAL");
+        assertThat(principal()).isEqualTo(8_000L);
+
+        assertThat(refundTogether(spent, 2_000L, "b228-back-c-" + suffix, "b228-back-c-" + suffix)).containsExactly("2000", "2000");
+        assertThat(principal()).isEqualTo(10_000L);
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM customer_stored_value_transactions WHERE original_txn_id = ? ORDER BY amount_cent",
+                Long.class, spent)).containsExactly(2_000L, 6_000L);
+    }
+
+    /** 持锁方锁住卡行，两笔消费退款都排上队后放行；返回各自退的金额或拒绝码。 */
+    private List<String> refundTogether(String spent, long amountCent, String keyA, String keyB) throws Exception {
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<Object> holder = pool.submit(() -> new TransactionTemplate(txManager).execute(status -> {
+            jdbc.queryForList("SELECT id FROM customer_stored_value_accounts WHERE id = ? FOR UPDATE", cardId);
+            held.countDown();
+            await(go);
+            return null;
+        }));
+        assertThat(held.await(20, TimeUnit.SECONDS)).as("持锁方已锁住卡行").isTrue();
+        Future<String> a = pool.submit(() -> refundAsRuntimeRole(spent, amountCent, keyA));
+        Future<String> b = pool.submit(() -> refundAsRuntimeRole(spent, amountCent, keyB));
+        try {
+            awaitLockWaiters(2);
+        } finally {
+            go.countDown();
+        }
+        holder.get(30, TimeUnit.SECONDS);
+        return List.of(a.get(30, TimeUnit.SECONDS), b.get(30, TimeUnit.SECONDS));
+    }
+
+    private String refundAsRuntimeRole(String spent, long amountCent, String txnKey) {
+        TestSecurityActors.asPlatformAdmin();
+        try {
+            return new TransactionTemplate(txManager).execute(status -> {
+                jdbc.execute("SET LOCAL ROLE complex_app");
+                return String.valueOf(storedValue.refundConsumption(spent, amountCent, "客人退酒", txnKey).amountCent());
+            });
+        } catch (ApiException rejected) {
+            return rejected.code();
+        } finally {
+            TestSecurityActors.clear();
+        }
     }
 
     /**

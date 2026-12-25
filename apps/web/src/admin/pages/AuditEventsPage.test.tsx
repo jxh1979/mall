@@ -556,7 +556,7 @@ describe("AuditEventsPage 导出留痕没拿到结果再点", () => {
     await waitFor(() => expect(screen.getByTestId("audit-events-export")).toBeTruthy(), { timeout: 5000 });
     fireEvent.change(screen.getByTestId("audit-events-export-reason"), { target: { value: "季度审计抽查导出" } });
     fireEvent.click(screen.getByTestId("audit-events-export"));
-    await waitFor(() => expect(screen.getByTestId("audit-events-form-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("audit-events-form-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     fireEvent.click(screen.getByTestId("audit-events-export"));
@@ -608,7 +608,7 @@ describe("AuditEventsPage 导出留痕没拿到结果再点", () => {
     }
     const firstVisit = render(<AuditEventsPage {...fullProps} />);
     await submitExport();
-    await waitFor(() => expect(screen.getByTestId("audit-events-form-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("audit-events-form-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     // 切到别的菜单再回来：页面重新挂载。

@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -94,7 +94,7 @@ class TerminalDeviceScopeJdbcIntegrationTests {
     void seed() {
         for (String project : List.of(projectA, projectB)) {
             jdbcTemplate.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) "
-                    + "VALUES (?, 'complex', ?, 'active', now(), now())", project, "M723-F21 " + project);
+                    + "VALUES (?, 'complex', ?, 'active', now(), now())", project, "设备归属回归项目" + System.nanoTime());
         }
         merchant(merchantA, projectA);
         merchant(merchantB, projectA);
@@ -200,6 +200,23 @@ class TerminalDeviceScopeJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.status").value("bound"))
                 .andExpect(jsonPath("$.data.bound_space_id").value(spaceA));
         assertThat(devicesWithDeviceId("pown")).isEqualTo(1);
+    }
+
+    // 第 1337 条 1337-R1（BSM:956 平板首次绑定所属酒吧）：平板按商户绑定、不填空间，设备记在这家酒吧名下；把酒吧编号当空间填会认不出项目、
+    // 绑别的综合体的酒吧，都被拒。
+    @Test
+    void aTabletIsBoundToItsBarByMerchantNotBySpace() throws Exception {
+        expectBindRejected(projectStaff, key("bar-as-space"), bindJson(key("bar-as-space"), "tbspace", null, merchantA),
+                "CROSS_PROJECT_FORBIDDEN", "tbspace");
+
+        send(projectStaff, "POST", DEVICES + "/bind", bindJson(key("bar"), "tbar", merchantA, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("bound"))
+                .andExpect(jsonPath("$.data.merchant_id").value(merchantA));
+
+        send(projectStaff, "POST", DEVICES + "/bind", bindJson(key("bar-other"), "tbother", merchantC, null))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("设备归属不在当前综合体项目范围内"));
     }
 
     // ── 改归属（PUT /devices/{id}/merchant） ─────────────────────────────────────────
@@ -600,13 +617,13 @@ class TerminalDeviceScopeJdbcIntegrationTests {
         jdbcTemplate.update("""
                 INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id)
                 VALUES (?, ?, 'bar', 'active', now(), now(), ?)
-                """, id, "M723-F21 " + id, project);
+                """, id, "设备归属回归商户" + System.nanoTime(), project);
     }
 
     // 必填列照 VenueBusinessHoursServiceTests 的空间夹具。
     private void space(String id, String project) {
         jdbcTemplate.update("INSERT INTO spaces (id, project_id, space_name, space_type, status, created_at, updated_at) "
-                + "VALUES (?, ?, ?, 'shop', 'active', now(), now())", id, project, "M723-F21 " + id);
+                + "VALUES (?, ?, ?, 'shop', 'active', now(), now())", id, project, "设备归属回归空间" + System.nanoTime());
     }
 
     // 员工档案（设备的 staff_id 存员工档案 id）：只用到所属项目。必填列照 StaffJdbcIntegrationTests.seedProfile。
@@ -614,8 +631,8 @@ class TerminalDeviceScopeJdbcIntegrationTests {
         jdbcTemplate.update("""
                 INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, company_id,
                         registration_status, status, created_at, updated_at)
-                VALUES (?, ?, NULL, ?, 'scoped', ?, 'approved', 'active', now(), now())
-                """, id, project, "usr_" + id, project);
+                VALUES (?, ?, NULL, ?, ?, ?, 'approved', 'active', now(), now())
+                """, id, project, "usr_" + id, "设备归属回归员工" + System.nanoTime(), project);
     }
 
     // 操作人账号（都属于项目甲）＋长期来源：一条非单次的临时授权，带十个入口用到的四个权限码。

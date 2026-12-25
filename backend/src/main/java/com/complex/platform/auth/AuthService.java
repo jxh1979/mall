@@ -1,6 +1,6 @@
 package com.complex.platform.auth;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.gate.DeviceCredentialVerifier;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -438,6 +439,14 @@ public class AuthService implements SessionIssuer {
         return new AccessActor(user.id(), user.username(), user.accountType(), user.organizationId(), user.merchantId(), user.status());
     }
 
+    /**
+     * 第 856 条 856-R1（操作员 2026-12-22「安卓设备只要不点退出，那么就一直保持登录状态。」）：安卓终端登录时报本端类型的，登录不随时长失效，
+     * 到点退出、下班归还、停用、重置密码照旧立即作废；其余登录按配置时长。
+     */
+    static Duration sessionTtl(String terminalType, Duration configured) {
+        return terminalType != null && DeviceCredentialVerifier.DEVICE_BOUND_TYPES.contains(terminalType) ? Duration.ofDays(36_500) : configured;
+    }
+
     private SessionRecord createSession(UserRecord user, String deviceId, String terminalType) {
         Instant now = Instant.now();
         SessionRecord session = new SessionRecord(
@@ -450,7 +459,7 @@ public class AuthService implements SessionIssuer {
                 "active",
                 now,
                 now,
-                now.plus(accessTokenTtl)
+                now.plus(sessionTtl(terminalType, accessTokenTtl))
         );
         sessionsById.put(session.id(), session);
         accessTokensToSessionId.put(session.accessToken(), session.id());
@@ -472,7 +481,7 @@ public class AuthService implements SessionIssuer {
                 "active",
                 session.createdAt(),
                 now,
-                now.plus(accessTokenTtl)
+                now.plus(sessionTtl(session.terminalType(), accessTokenTtl))
         );
         sessionsById.put(refreshed.id(), refreshed);
         accessTokensToSessionId.put(refreshed.accessToken(), refreshed.id());

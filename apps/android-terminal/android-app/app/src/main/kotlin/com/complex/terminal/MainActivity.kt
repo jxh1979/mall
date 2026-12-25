@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.39
+// 文件版本：V0.40
 
 import android.app.Activity
 import android.content.Intent
@@ -50,7 +50,8 @@ private const val LOCATION_PERMISSION_REQUEST = 0x7E7B
 
 class MainActivity : Activity() {
 
-  internal val store = InMemoryLocalStore()
+  // 第 856 条 856-R1：登录与设备绑定加密存在本机，重启、换人登录都读得回。
+  internal val store: InMemoryLocalStore by lazy { InMemoryLocalStore(EncryptedVault(getSharedPreferences("terminal_local", Context.MODE_PRIVATE))) }
   // 平板 POS 绑定持久化：首次配置本机所属酒吧后写入，之后不再追问（跨启动保留）。
   private val posPrefs: SharedPreferences by lazy { getSharedPreferences("bar_pos", Context.MODE_PRIVATE) }
   private var posBarId: String? = null
@@ -196,7 +197,7 @@ class MainActivity : Activity() {
     // U01-002：拔线接收器由常驻前台服务持有并在开机后重注册；本页只消费投递（进程被回收期间的拔线在下次登录后补记）。
     ChargingReceiptBridge.handler = { runOnUiThread { flushWorkPhoneReceipts() } }
     ChargingReceiptService.start(this)
-    showLogin()
+    if (workflow.resumeSession()) enterAfterLogin() else showLogin()
   }
 
   // ── 返回键：非首页屏回首页（与各屏「返回首页」按钮一致，无路由栈）；
@@ -230,6 +231,8 @@ class MainActivity : Activity() {
     if (api.accessToken != null && api.terminalType == "staff_work_phone") {
       flushWorkPhoneReceipts()
     }
+    // 856-R1：回到前台核一次登录还在不在（下班打卡、交还手机后已被撤销的，由 [runBackground] 退回登录页）。
+    if (api.accessToken != null) runBackground(action = { api.staffAppFunctions() }, onSuccess = { }, onError = { })
     val adapter = nfcAdapter ?: return
     val intent = Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val pending = android.app.PendingIntent.getActivity(
@@ -286,14 +289,7 @@ class MainActivity : Activity() {
         action = { ChargingReceiptBridge.clearAnchor(this); workflow.login(u, p) },
         onSuccess = { session ->
           status.text = "登录成功：${session.username}"
-          flushWorkPhoneReceipts()
-          // 第十八批 BB 段 266-R2（PGM:586「检测到手机被破解、篡改或处于异常环境时，私人手机 App 失效并复核。」）：私人手机每次登录在本机检测，
-          // 异常即上报（服务端吊销本人凭证、通知并留痕，换绑须审批复核）并退回登录页，不进首页；上报失败也照样退回。
-          val integrity = if (api.terminalType == STAFF_PRIVATE_PHONE) PrivatePhoneIntegrity.status() else "trusted"
-          if (integrity != "trusted") {
-            runBackground(action = { workflow.reportStaffDeviceIntegrity(integrity) },
-              onSuccess = { logoutAndRestart() }, onError = { logoutAndRestart() })
-          } else if (api.deviceId != null) showHome() else showDeviceBinding()
+          enterAfterLogin()
         },
         onError = { status.text = "登录失败：${friendly(it)}" },
       )
@@ -308,6 +304,21 @@ class MainActivity : Activity() {
         root = true,
       ),
     )
+  }
+
+  /** 登录成功、或重启后读回登录（856-R1）进首页；工作手机确实没绑定而登录人有绑定权限的，核实后转绑定页。 */
+  private fun enterAfterLogin() {
+    flushWorkPhoneReceipts()
+    // 第十八批 BB 段 266-R2（PGM:586「检测到手机被破解、篡改或处于异常环境时，私人手机 App 失效并复核。」）：私人手机每次登录在本机检测，
+    // 异常即上报（服务端吊销本人凭证、通知并留痕，换绑须审批复核）并退回登录页，不进首页；上报失败也照样退回。
+    val integrity = if (api.terminalType == STAFF_PRIVATE_PHONE) PrivatePhoneIntegrity.status() else "trusted"
+    if (integrity != "trusted") {
+      runBackground(action = { workflow.reportStaffDeviceIntegrity(integrity) },
+        onSuccess = { logoutAndRestart() }, onError = { logoutAndRestart() })
+      return
+    }
+    showHome()
+    runBackground(action = { workflow.needsDeviceBinding() }, onSuccess = { if (it && onRootScreen && store.session != null) showDeviceBinding() }, onError = { })
   }
 
   // ---------------------------------------------------------------------------
@@ -416,7 +427,7 @@ class MainActivity : Activity() {
       entry("shift_manage", "主管排班(需排班权限)") { showShiftManage() },
       entry("merchant_staff_registration", "商户员工注册申请（商户代提交）") { showStaffRegistration() },
       entry("my_profile", "我的资料(个人信息)") { showMyProfile() },
-      button("重新登录") { logoutAndRestart() },
+      button("退出登录") { logoutAndRestart() },
     )
 
     val view = screen(title = "现场操作首页", children = children, root = true)
@@ -744,7 +755,7 @@ class MainActivity : Activity() {
   // ---------------------------------------------------------------------------
   // 第十八批 N 段第 120 条 120-R1（BSM:1906「扫码查看和领取权益，也可做订台下单、吧台买酒下单、游乐设施状态查看、定期检修记录和主管确认；
   // 启用售票能力的一体机可由授权服务人员辅助到店购票和订单查询。」）：一体机首页——凭绑定时签发的设备令牌取本机配置（类型、是否启用售票、
-  // 所属商户），取到后按配置列一体机功能；取不到只留权益领取与重新登录。常驻员工会话不变，要授权员工的动作走 [staffSignInDialog]。
+  // 所属商户），取到后按配置列一体机功能；取不到只留权益领取与退出登录。常驻员工会话不变，要授权员工的动作走 [staffSignInDialog]。
   // ---------------------------------------------------------------------------
   private var kioskConfig: KioskConfig? = null
   /** 120-R1 复核：一体机上当场登录、整段办理的授权员工（辅助售票、检修）；回一体机首页（结束售票、返回首页、系统返回键）时以其令牌登出。 */
@@ -755,7 +766,7 @@ class MainActivity : Activity() {
     kioskStaff?.let { staffSignOut(it) }
     val config = kioskConfig
     val info = statusText(config?.let {
-      "本机：${it.deviceId}（${kioskModeZh(it.kioskMode)}）\n售票：${if (it.ticketingEnabled) "已启用" else "未启用"}\n所属商户：${it.merchantId ?: "未设置"}"
+      "本机：${it.deviceId}（${kioskModeZh(it.kioskMode)}）\n售票：${if (it.ticketingEnabled) "已启用" else "未启用"}\n所属商户：${if (it.merchantId == null) "未设置" else shownName(it.merchantName)}"
     } ?: "正在读取本机配置…")
     val view = screen(
       title = "一体机首页",
@@ -765,7 +776,7 @@ class MainActivity : Activity() {
         config?.let { button("游乐设施状态") { showKioskAmusementStatus() } },
         config?.let { button("游乐检修 / 主管确认") { showMaintenance() } },
         config?.takeIf { it.ticketingEnabled }?.let { button("辅助售票与订单查询") { showKioskTicketing() } },
-        button("重新登录") { logoutAndRestart() }),
+        button("退出登录") { logoutAndRestart() }),
       root = true,
     )
     setContentView(view)
@@ -811,7 +822,7 @@ class MainActivity : Activity() {
 
   /** 120-R5：一张项目卡的文字。 */
   private fun amusementStatusCard(row: AmusementProjectStatus): String = buildString {
-    append("${row.projectName ?: row.projectId}　${amusementOpenStatusZh(row.openStatus, row.stopped)}")
+    append("${shownName(row.projectName)}　${amusementOpenStatusZh(row.openStatus, row.stopped)}")
     append("\n在玩 ${row.occupiedCount} / 容量 ${row.capacity}　排队 ${row.waitingCount} 人")
     append("\n维护设备 ${row.maintenanceDeviceCount} 台　故障 ${row.faultCount} 起")
     if (row.safetyNotices.isNotEmpty()) append("\n安全提醒：${row.safetyNotices.joinToString("；")}")
@@ -840,8 +851,8 @@ class MainActivity : Activity() {
       picked = null
       val list = rows.filter { it.barId == barId }
       fillSelectableRows(tables, list.map { r ->
-        "${r.tableCode ?: r.id} ${r.tableName ?: ""} ${barTableTypeZh(r.tableType)}　可坐 ${r.capacity ?: 0} 人　低消 ¥${yuan(r.minConsumptionCent)}" +
-          (if (r.reserved == true || r.status != "active") "　${barTableBookingLabel(r)}" else "") to { picked = r; status.text = "已选台位：${r.tableCode ?: r.id}" }
+        "${shownName(r.tableCode)} ${r.tableName ?: ""} ${barTableTypeZh(r.tableType)}　可坐 ${r.capacity ?: 0} 人　低消 ¥${yuan(r.minConsumptionCent)}" +
+          (if (r.reserved == true || r.status != "active") "　${barTableBookingLabel(r)}" else "") to { picked = r; status.text = "已选台位：${shownName(r.tableCode, r.tableName)}" }
       }, "该酒吧暂无台位")
       // 206-R3（ENUM:100「台位未被占用——既无有效预留也未开台——时即可再次接受预订」）：已订、已开台、待清台、停用的置灰不可点。
       list.forEachIndexed { i, r -> if (r.reserved == true || r.status != "active") tables.getChildAt(i)?.apply { isEnabled = false; alpha = 0.4f } }
@@ -876,7 +887,7 @@ class MainActivity : Activity() {
         rows = all
         val barIds = all.mapNotNull { it.barId }.distinct()
         status.text = if (barIds.isEmpty()) "暂无可订台位" else "请选酒吧"
-        fillSelectableRows(bars, barIds.map { b -> "酒吧 $b" to { showTables(b) } }, "暂无可订台位")
+        fillSelectableRows(bars, barIds.map { b -> barShownName(all, b) to { showTables(b) } }, "暂无可订台位")
       },
       onError = { status.text = "台位读取失败：${friendly(it)}" },
     )
@@ -922,7 +933,7 @@ class MainActivity : Activity() {
           else -> {
             status.text = "请选吧台位"
             fillSelectableRows(tables, counters.map { t ->
-              (t.tableName ?: t.tableCode ?: t.id ?: "吧台位") to { showPosCatalog(bar, t, kiosk = true) }
+              tableShownName(t) to { showPosCatalog(bar, t, kiosk = true) }
             }, "本酒吧未配置吧台位")
           }
         }
@@ -1082,7 +1093,7 @@ class MainActivity : Activity() {
       action = { api.asStaff(staff.accessToken) { api.listKioskTicketProducts(kioskConfig?.merchantId) } },
       onSuccess = { rows ->
         status.text = if (rows.isEmpty()) "暂无可售票种" else "请选票种（门票为动态二维码，客人在官方 App/小程序查看，不提供取票）"
-        fillSelectableRows(products, rows.map { row -> kioskTicketProductText(row) to { picked = row; status.text = "已选：${row.ticketName ?: row.ticketTypeId}" } },
+        fillSelectableRows(products, rows.map { row -> kioskTicketProductText(row) to { picked = row; status.text = "已选：${shownName(row.ticketName)}" } },
           "暂无可售票种")
       },
       onError = { status.text = "票种读取失败：${friendly(it)}" },
@@ -1091,7 +1102,7 @@ class MainActivity : Activity() {
 
   /** 120-R2：票种一行——票名、平日/周末/节假日价、能否退、有效天数、使用范围；第 476 条：有故障的逐行提示。 */
   private fun kioskTicketProductText(row: KioskTicketProduct): String = buildString {
-    append(row.ticketName ?: row.ticketTypeId)
+    append(shownName(row.ticketName))
     append("\n平日 ¥${yuan(row.weekdayPriceCent)}　周末 ¥${yuan(row.weekendPriceCent)}　节假日 ¥${yuan(row.holidayPriceCent)}")
     append("\n${if (row.refundable) "可退" else "不可退"}　有效 ${row.validityDays ?: "-"} 天　使用范围：${row.usageScope ?: "-"}")
     row.faultNotices.forEach { append("\n$it") }
@@ -1132,7 +1143,8 @@ class MainActivity : Activity() {
       picked = null
       runBackground(
         // 第 476 条：继续收款前也要看到故障提示，同一次查询把票种清单一起读出来。
-        action = { api.asStaff(staff.accessToken) { api.listTicketOrdersByPhone(p) to api.listKioskTicketProducts(null) } },
+        // 第 1340 条 1340-R1：票种清单按本机所属酒吧取，取不到不影响订单列出（[kioskOrderLookup]）。
+        action = { api.asStaff(staff.accessToken) { api.kioskOrderLookup(p, kioskConfig?.merchantId) } },
         onSuccess = { (rows, products) ->
           status.text = if (rows.isEmpty()) "该手机号没有订单" else "共 ${rows.size} 张订单，待支付的可选中后继续收款或取消"
           fillSelectableRows(orders, rows.map { row -> kioskOrderText(row, products) to { picked = row } }, "该手机号没有订单")
@@ -1207,44 +1219,22 @@ class MainActivity : Activity() {
   }
 
   // ---------------------------------------------------------------------------
-  // 屏 ⑥ 酒吧点酒下单 + 支付引导
-  // createBarOrder -> showPosCheckout：生成账单 -> 支付意图（引导扫码支付）-> 带意图编号结算（18P 137-R1）
+  // 屏 ⑥ 酒吧点酒下单 + 支付引导：按名称选酒吧，再走与平板同一套选桌、图形点单、按桌结账（第 1344 条 1344-R1，PGM:287：
+  // 改前手填酒吧、桌台、酒水的内部编号）。平板已绑定所属酒吧，直接进选桌。
   // ---------------------------------------------------------------------------
   private fun showBarOrder() {
-    val barId = editText("酒吧")
-    val tableId = editText("桌台（可选）")
-    val skuId = editText("酒水编号 / 商品编号")
-    val quantity = editText("数量").apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("1") }
-    val status = statusText("点酒下单 -> 生成账单后创建支付意图 -> 结算")
-
-    val orderButton = button("提交点酒下单") {
-      val bar = barId.text.toString().trim()
-      val sku = skuId.text.toString().trim()
-      if (bar.isEmpty() || sku.isEmpty()) { status.text = "请填写酒吧与酒水编号"; return@button }
-      val qty = quantity.text.toString().trim().ifEmpty { "1" }
-      status.text = "正在下单…"
-      runBackground(
-        action = {
-          workflow.createBarOrder(
-            barId = bar,
-            items = listOf(mapOf("skuId" to sku, "quantity" to qty)),
-            tableId = tableId.text.toString().trim().ifEmpty { null },
-          )
-        },
-        onSuccess = { o ->
-          // 第十八批 BO 段 261-B06-R1（PGM:303）：重复提交返回第一次的结果时，「已完成」提示用浮层显示（随即换到结账屏）。
-          workflow.operationKeys.completedNotice?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() }
-          showPosCheckout(o)
-        },
-        onError = { status.text = "下单失败：${friendly(it)}" },
-      )
-    }
-
-    setContentView(
-      screen(
-        title = "酒吧点酒下单",
-        children = listOf(status, barId, tableId, skuId, quantity, orderButton, backButton()),
-      ),
+    if (api.terminalType == "tablet") { showPosEntry(); return }
+    val status = statusText("正在读取酒吧…")
+    val bars = rowsContainer()
+    setContentView(screen(title = "酒吧点酒下单", children = listOf(status, bars, backButton())))
+    runBackground(
+      action = { api.listBarTableAvailability() },
+      onSuccess = { tables ->
+        val barIds = tables.mapNotNull { it.barId }.distinct()
+        status.text = if (barIds.isEmpty()) "暂无可点单的酒吧" else "请选酒吧"
+        fillSelectableRows(bars, barIds.map { b -> barShownName(tables, b) to { posBarId = b; showPosTables() } }, "暂无可点单的酒吧")
+      },
+      onError = { status.text = "酒吧读取失败：${friendly(it)}" },
     )
   }
 
@@ -1350,11 +1340,19 @@ class MainActivity : Activity() {
     val status = statusText("正在读取待主管确认的检修记录…")
     val records = rowsContainer()
     runBackground(
-      action = { asMaintainer(staff) { api.listAmusementMaintenanceRecords().filter { it.status == "pending_confirm" } } },
-      onSuccess = { rows ->
+      action = {
+        asMaintainer(staff) {
+          val rows = api.listAmusementMaintenanceRecords().filter { it.status == "pending_confirm" }
+          // 第 1344 条 1344-R1：项目、设备写名称；名称取不到显示「未命名」，不影响确认。
+          val projects = runCatching { api.listAmusementProjects() }.getOrDefault(emptyList())
+          val devices = rows.mapNotNull { it.projectId }.distinct().flatMap { runCatching { api.listAmusementDevices(it) }.getOrDefault(emptyList()) }
+          Triple(rows, projects, devices)
+        }
+      },
+      onSuccess = { (rows, projects, devices) ->
         status.text = "选一条检修记录确认恢复营业"
         fillSelectableRows(records, rows.map { r ->
-          "项目 ${r.projectId ?: "-"}　设备 ${r.deviceId ?: "-"}\n检修人员 ${r.engineerName ?: "-"}　${r.maintenanceAt?.let { localTimeZh(it) } ?: ""}" to {
+          "${maintenanceTargetText(r, projects, devices)}\n检修人员 ${r.engineerName ?: "-"}　${r.maintenanceAt?.let { localTimeZh(it) } ?: ""}" to {
             confirmThen(
               title = "主管确认恢复营业",
               message = "确认后设施立即恢复营业，责任落在确认主管，不可撤销。\n请确认检修已完成且设施安全。",
@@ -1426,36 +1424,41 @@ class MainActivity : Activity() {
 
   // 票务核销冲正
   private fun showReverse() {
-    val verificationId = editText("核销记录")
+    // 第 1339 条 1339-R1：核销完成后屏上只显示核销号，冲正就填它。
+    val verificationNo = editText("核销号")
     val reason = editText("冲正原因")
     val status = statusText("对已核销记录冲正（撤销）")
 
     val reverseButton = button("提交冲正") {
-      val vid = verificationId.text.toString().trim()
+      val vid = verificationNo.text.toString().trim()
       val r = reason.text.toString().trim()
-      if (vid.isEmpty() || r.isEmpty()) { status.text = "请填写记录与原因"; return@button }
+      if (vid.isEmpty() || r.isEmpty()) { status.text = "请填写核销号与原因"; return@button }
       confirmThen(
         title = "核销冲正",
-        message = "将冲正核销记录 $vid（原因：$r）。\n冲正即撤销原核销结果，不可恢复。",
+        message = "将冲正核销号 $vid（原因：$r）。\n冲正即撤销原核销结果，不可恢复。",
       ) {
         status.text = "正在冲正…"
         runBackground(
           action = { workflow.reverseVerification(vid, r) },
-          onSuccess = { res -> status.text = "冲正完成：${res.id}（状态 ${verifyStatusZh(res.status)}）" },
+          onSuccess = { res -> status.text = "冲正完成：核销号 $vid（状态 ${verifyStatusZh(res.status)}）" },
           onError = { status.text = "冲正失败：${friendly(it)}" },
         )
       }
     }
 
     setContentView(
-      screen(title = "票务核销冲正", children = listOf(status, verificationId, reason, reverseButton, backButton())),
+      screen(title = "票务核销冲正", children = listOf(status, verificationNo, reason, reverseButton, backButton())),
     )
   }
 
+  /** 856-R1：退出登录回登录页（设备绑定留着）；撤服务端登录在后台做，断网也照样退出。 */
   private fun logoutAndRestart() {
+    workflow.logout { revoke -> thread { revoke() } }
+    showSignedOut()
+  }
+
+  private fun showSignedOut() {
     ChargingReceiptBridge.clearAnchor(this)
-    store.clearSensitiveData()
-    api.accessToken = null
     kioskConfig = null
     showLogin()
   }
@@ -1664,7 +1667,14 @@ class MainActivity : Activity() {
   internal fun <T> runBackground(action: () -> T, onSuccess: (T) -> Unit, onError: (Throwable) -> Unit) {
     thread {
       val outcome = runCatching(action)
+      // 第 856 条 856-R1：登录已被服务端撤销（下班打卡、交还手机、停用、改密）就回登录页，不停在旧屏上报错。
+      val signedOut = outcome.exceptionOrNull()?.let(workflow::loginEndedBy) == true
       runOnUiThread {
+        if (signedOut) {
+          android.widget.Toast.makeText(this, "登录已退出，请重新登录", android.widget.Toast.LENGTH_LONG).show()
+          showSignedOut()
+          return@runOnUiThread
+        }
         outcome
           .onSuccess { onSuccess(it) }
           .onFailure { onError(it) }
@@ -1939,9 +1949,7 @@ class MainActivity : Activity() {
       onSuccess = { shifts ->
         status.text = "已发布班次 ${shifts.size} 个"
         list.text = if (shifts.isEmpty()) "暂无排班" else shifts.joinToString("\n\n") { s ->
-          "${s.workDate}  ${localTimeZh(s.startAt)} ~ ${localTimeZh(s.endAt)}\n点位: " +
-            (s.pointSpaceIds?.takeIf { it.isNotEmpty() }?.joinToString("、") ?: "未指定") +
-            (s.nightDutyProjectId?.let { "\n夜班值班职责: 项目 $it" } ?: "") +
+          "${s.workDate}  ${localTimeZh(s.startAt)} ~ ${localTimeZh(s.endAt)}\n${shiftPlaceText(s)}" +
             (s.note?.let { "\n备注: $it" } ?: "")
         }
       },
@@ -2110,7 +2118,12 @@ class MainActivity : Activity() {
           hasPendingTasks=false, reason=reason.text.toString()))
       }, onSuccess = {
         status.text = "归还成功，下班时间已记录"
-        if (it.deviceCode == api.deviceId) ChargingReceiptBridge.clearAnchor(this)
+        if (it.deviceCode == api.deviceId) {
+          ChargingReceiptBridge.clearAnchor(this)
+          // 856-R1：归还的就是本机，持有人的登录已撤销，核一次即退回登录页。
+          android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show()
+          runBackground(action = { api.staffAppFunctions() }, onSuccess = { }, onError = { })
+        }
       }, onError = { status.text = "归还未完成：${friendly(it)}" })
     }
     val swap = button("夜班值班经理确认故障换机") {
@@ -2631,16 +2644,8 @@ class MainActivity : Activity() {
       runBackground(
         action = {
           // U01-006：平板 POS 与工作手机同样写入设备编号并登记签名公钥，enforce 下写请求才有签名；类型码用服务端闭集 tablet。
-          val binding = workflow.bindDevice(
-            BindDeviceRequest(
-              deviceId = dev,
-              terminalType = "tablet",
-              bindingScope = "space",
-              boundSpaceId = bar,
-              // 第 96 条 96-R1（PGM:623）：领用即带本机型号进设备台账
-              deviceModel = android.os.Build.MODEL,
-            ),
-          )
+          // 第 1337 条 1337-R1：酒吧编号走商户字段；第 96 条 96-R1（PGM:623）：领用即带本机型号进设备台账。
+          val binding = workflow.bindDevice(tabletBindRequest(dev, bar, android.os.Build.MODEL))
           api.registerDeviceSigningKey(dev, DeviceKeystore.devicePublicKeyBase64(), java.util.UUID.randomUUID().toString(), "tablet")
           binding
         },
@@ -2668,14 +2673,15 @@ class MainActivity : Activity() {
   private fun showPosTables() {
     val bar = posBarId
     if (bar == null) { showPosSetup(); return }
-    val status = statusText("酒吧 $bar · 请选择桌台开始点单")
+    val status = statusText("")
     val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     setContentView(
       screen(
         title = "平板 POS · 选桌",
-        children = listOf(status, grid,
+        children = listOfNotNull(status, grid,
           button("刷新桌台") { loadPosTables(bar, grid, status) },
-          button("重设本机酒吧") { showPosSetup() },
+          // 工作手机从「酒吧点酒下单」按名称选酒吧进来，本机不绑酒吧。
+          if (api.terminalType == "staff_work_phone") null else button("重设本机酒吧") { showPosSetup() },
           backButton()),
         root = true,
       ),
@@ -2690,7 +2696,7 @@ class MainActivity : Activity() {
       onSuccess = { tables ->
         grid.removeAllViews()
         if (tables.isEmpty()) { grid.addView(statusText("暂无桌台（可先在后台配置）")); status.text = "无桌台"; return@runBackground }
-        status.text = "共 ${tables.size} 桌，点选进入点单"
+        status.text = "${barShownName(tables, bar)} · 共 ${tables.size} 桌，点选进入点单或结账"
         var row: LinearLayout? = null
         tables.forEachIndexed { i, t ->
           if (i % 2 == 0) {
@@ -2702,7 +2708,7 @@ class MainActivity : Activity() {
           val occupied = label != "空闲"
           val tile = TextView(this).apply {
             text = buildString {
-              append(t.tableName ?: t.tableCode ?: t.id ?: "桌")
+              append(tableShownName(t))
               t.capacity?.let { append("\n可坐 ").append(it) }
               append('\n').append(label)
             }
@@ -2714,7 +2720,8 @@ class MainActivity : Activity() {
             isClickable = true
             setOnClickListener {
               posCart.clear()
-              showPosCatalog(bar, t)
+              // 第 1338 条 1338-R1：有人的桌先列没结清的单；空闲待开台的低消台位没有本次消费，直接点单。
+              if (opensWithFirstOrder(t)) showPosCatalog(bar, t) else showPosCheckout(bar, t)
             }
           }
           row!!.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = if (i % 2 == 1) dp(8) else 0 })
@@ -2726,8 +2733,8 @@ class MainActivity : Activity() {
 
   /** ③④ 分类目录 + SKU/套餐卡片 + 购物车。分类横向切换，卡片图片异步鉴权加载。
    *  120-R4：一体机吧台买酒（[kiosk]）共用本屏，酒吧与吧台位由调用方传入，下单走 [submitKioskBarOrder]。 */
-  private fun showPosCatalog(bar: String, table: BarTableAvailabilityRow?, kiosk: Boolean = false) {
-    val tableLabel = table?.tableName ?: table?.tableCode ?: table?.id ?: "-"
+  private fun showPosCatalog(bar: String, table: BarTableAvailabilityRow, kiosk: Boolean = false) {
+    val tableLabel = tableShownName(table)
     val status = statusText(if (kiosk) "吧台位 $tableLabel · 选择酒水、套餐和数量加入购物车" else "桌台 $tableLabel · 选择商品加入本桌订单")
     val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     val tabScroll = android.widget.HorizontalScrollView(this).apply { addView(tabs) }
@@ -2865,9 +2872,9 @@ class MainActivity : Activity() {
    * ⑤ 下单：购物车 → items（SKU=product_id、套餐=combo_id）→ createBarOrder 挂当前桌。
    * 第十八批 EI 段 739-R5（BSM:1065）：空闲的低消台位改走开台带首单（[askPosOpening] 填人数 → [openBarTableWithFirstOrder]），用首单接同一结账屏。
    */
-  private fun submitPosOrder(bar: String, table: BarTableAvailabilityRow?, status: TextView, openGuests: Int? = null, openPhone: String? = null) {
+  private fun submitPosOrder(bar: String, table: BarTableAvailabilityRow, status: TextView, openGuests: Int? = null, openPhone: String? = null) {
     if (posCart.isEmpty()) { status.text = "购物车为空，请先加入商品"; return }
-    if (openGuests == null && table != null && opensWithFirstOrder(table)) {
+    if (openGuests == null && opensWithFirstOrder(table)) {
       val gap = barFirstOrderGapText(table, posCart.values.sumOf { it.unitPriceCent * it.qty })
       if (gap != null) status.text = gap else askPosOpening(table) { guests, phone -> submitPosOrder(bar, table, status, guests, phone) }
       return
@@ -2876,14 +2883,15 @@ class MainActivity : Activity() {
     status.text = "正在下单…"
     runBackground(
       action = {
-        if (openGuests != null && table != null) api.openBarTableWithFirstOrder(bar, table, openGuests, items, workflow.operationKeys, openPhone)
-        else workflow.createBarOrder(barId = bar, items = items, tableId = table?.id)
+        if (openGuests != null) api.openBarTableWithFirstOrder(bar, table, openGuests, items, workflow.operationKeys, openPhone)
+        else workflow.createBarOrder(barId = bar, items = items, tableId = table.id)
       },
       onSuccess = { order ->
         posCart.clear()
         // 第十八批 BO 段 261-B06-R1（PGM:303）：重复提交返回第一次的结果时，「已完成」提示用浮层显示（随即换到结账屏）。
         workflow.operationKeys.completedNotice?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() }
-        showPosCheckout(order)
+        // 刚开出来的台按已开台算。
+        showPosCheckout(bar, if (openGuests != null) table.copy(status = "opened") else table, order.id)
       },
       onError = { status.text = "下单失败：${friendly(it)}" },
     )
@@ -2910,7 +2918,7 @@ class MainActivity : Activity() {
         posCart.clear()
         // 第十八批 BO 段 261-B06-R1（PGM:303）：下单一步是重复提交时，「已完成」提示用浮层显示（随即换到收款步骤）。
         workflow.operationKeys.completedNotice?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() }
-        kioskPayStep("吧台买酒 账单 ${bill.billNo ?: bill.id}", bill.payableAmountCent - bill.paidAmountCent, KioskPayTarget.BarBill(bill.id), null) {
+        kioskPayStep("吧台买酒 账单 ${shownName(bill.billNo)}", bill.payableAmountCent - bill.paidAmountCent, KioskPayTarget.BarBill(bill.id), null) {
           setContentView(screen(title = "吧台买酒", children = listOf(statusText("已付款，请到吧台取酒"),
             button("返回一体机首页") { showKioskHome() })))
         }
@@ -2919,43 +2927,71 @@ class MainActivity : Activity() {
     )
   }
 
-  /** ⑥ 按桌结账（平板 POS 与「酒吧点酒下单 / 支付」共用）：由订单生成账单 → 展示账单剩余应收（只读）→ 选渠道 → 建支付意图并带意图编号结算（18P 137-R1）。 */
-  private fun showPosCheckout(order: BarOrderRecord) {
-    val status = statusText("订单 ${order.id} 已提交\n正在生成账单…")
-    val amount = statusText("应收金额：账单生成后显示")
+  /**
+   * ⑥ 按桌结账（平板 POS 与「酒吧点酒下单 / 支付」共用）：第 1338 条 1338-R1（BSM:959「按这一桌整单结账」）——列本桌这次开台没结清的单与合计，选渠道后
+   * 「整桌结算」逐张建支付意图、带意图编号结算（18P 137-R1）。每次结算后重新列一遍，还剩哪张就列哪张，一张不剩才说已结清。
+   * [orderId] 为刚下的单；没下单、桌台空闲又没有未结清的单时直接去点单。
+   * 吧台位（BSM:1081「吧台直点每笔为一张独立账单」）几位客人的单挂在一起，只按单结：刚下单的只列那一单，从选桌点进来的先列出来点选一张。
+   */
+  private fun showPosCheckout(bar: String, table: BarTableAvailabilityRow, orderId: String? = null) {
+    val name = tableShownName(table)
+    val counter = table.tableType == "bar_counter"
+    val picking = counter && orderId == null
+    val settleLabel = if (counter) "结算" else "整桌结算"
+    val picks = rowsContainer()
+    val status = statusText("")
+    val summary = statusText("")
     val (channel, selectedChannel) = channelPicker()
     val memberPhone = editText("付款会员手机号（选填，累计积分与成长值）")
-    var bill: BarBillRecord? = null
-    val settleButton = button("整桌结算") {
-      val b = bill
-      if (b == null) { status.text = "账单尚未生成，请稍候或返回重试"; return@button }
-      settleAction(
-        status, b, selectedChannel(), memberPhone.text.toString().trim().ifEmpty { null },
-        title = "整桌结算",
-        messageTail = "结算本桌账单 ${b.id}。\n结算即确认收款完成、账单关闭，不可撤销。",
+    var bills: List<BarBillRecord> = emptyList()
+    val settleButton = button(settleLabel) { }
+
+    fun load(note: String = "", enter: Boolean = false) {
+      status.text = listOf(note, "正在读取没结清的单…").filter { it.isNotEmpty() }.joinToString("\n")
+      settleButton.isEnabled = false
+      runBackground(
+        action = { workflow.unpaidTableBills(table.id.orEmpty(), orderId.takeIf { counter }) },
+        onSuccess = { rows ->
+          bills = rows
+          if (enter && orderId == null && rows.isEmpty() && table.status == "active" && summary.isAttachedToWindow) { showPosCatalog(bar, table); return@runBackground }
+          if (picking) {
+            summary.text = "$name · 未结清 ${rows.size} 张"
+            status.text = if (rows.isEmpty()) "" else "点选要结的那一张。"
+            fillSelectableRows(picks, rows.map { tableBillText(it) to { showPosCheckout(bar, table, it.orderId) } }, "没有未结清的单")
+            return@runBackground
+          }
+          summary.text = tableCheckoutText(name, rows, table.status == "opened")
+          settleButton.isEnabled = rows.any { it.collectible }
+          status.text = listOf(note, if (settleButton.isEnabled) "引导顾客扫码支付后点「$settleLabel」。" else "").filter { it.isNotEmpty() }.joinToString("\n")
+        },
+        onError = { bills = emptyList(); summary.text = ""; status.text = listOf(note, "没结清的单读取失败：${friendly(it)}").filter { t -> t.isNotEmpty() }.joinToString("\n") },
       )
+    }
+    settleButton.setOnClickListener {
+      val due = bills.filter { it.collectible }
+      val ch = selectedChannel()
+      val member = memberPhone.text.toString().trim().ifEmpty { null }
+      confirmThen(settleLabel, "$name：${due.size} 张账单合计 ¥${yuan(due.sumOf { it.remainingDueCent })}（渠道 ${payChannelZh(ch)}），逐张结清。\n结算即确认收款完成、账单关闭，不可撤销。") {
+        status.text = "正在结算…"
+        settleButton.isEnabled = false
+        runBackground(
+          action = { workflow.settleWholeTable(due, ch, member) },
+          onSuccess = { load("结算完成") },
+          onError = { load("结算没有全部完成：${friendly(it)}") },
+        )
+      }
     }
     setContentView(
       screen(
         title = "平板 POS · 结账",
-        children = listOf(status, amount, channel, memberPhone, settleButton,
+        children = listOf<View>(summary, status) + (if (picking) listOf(picks) else listOf(channel, memberPhone, settleButton)) + listOf(
+          button("继续点单") { posCart.clear(); showPosCatalog(bar, table) },
+          button("刷新") { load() },
           button("返回选桌") { showPosTables() }, backButton()),
       ),
     )
-    // 生成账单
-    runBackground(
-      action = { workflow.createBarOrderBill(order.id) },
-      onSuccess = { b ->
-        bill = b
-        status.text = "订单 ${order.id}\n账单 ${b.id} 已生成，应收 ¥${"%.2f".format(b.remainingDueCent / 100.0)}\n引导顾客扫码支付后点「整桌结算」。"
-        amount.text = dueText(b.remainingDueCent)
-      },
-      onError = { status.text = "生成账单失败：${friendly(it)}（可返回选桌重试）" },
-    )
+    load(enter = true)
   }
-
-  private fun dueText(cents: Long): String =
-    "应收金额：¥${"%.2f".format(cents / 100.0)}（按账单应收结算，不可修改）"
 
   /** 支付渠道单选（微信/支付宝，默认微信）：返回控件与取值函数（按桌结账屏用）。 */
   private fun channelPicker(): Pair<android.widget.RadioGroup, () -> String> {
@@ -2965,23 +3001,6 @@ class MainActivity : Activity() {
       orientation = LinearLayout.HORIZONTAL; addView(wechatRadio); addView(alipayRadio); check(wechatRadio.id)
     }
     return group to { if (alipayRadio.isChecked) "alipay" else "wechat" }
-  }
-
-  /** 结算动作（按桌结账屏用）：二次确认（账单剩余应收+渠道回显+屏内差异尾句）→ settleBarBillByScan（建支付意图、带意图编号结算）→ 状态回显。 */
-  private fun settleAction(status: TextView, bill: BarBillRecord, ch: String, memberPhone: String?, title: String, messageTail: String) {
-    confirmThen(
-      title = title,
-      message = "将按 ¥${"%.2f".format(bill.remainingDueCent / 100.0)}（渠道 ${payChannelZh(ch)}）$messageTail",
-    ) {
-      status.text = "正在结算…"
-      runBackground(
-        action = { workflow.settleBarBillByScan(bill, ch, memberPhone) },
-        onSuccess = { b ->
-          status.text = "结算完成：账单 ${b.id}\n支付状态：${statusZh(b.paymentStatus)}，结算状态：${statusZh(b.settlementStatus)}"
-        },
-        onError = { status.text = "结算失败：${friendly(it)}" },
-      )
-    }
   }
 
   internal fun screen(title: String, children: List<View>, root: Boolean = false, secure: Boolean = false, sensitive: Boolean = false): View {

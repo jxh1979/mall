@@ -1,4 +1,5 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
+import { explainNetworkFailure } from "@complex/customer-core/apiError";
 import { unwrap } from "@complex/customer-core/client";
 
 function getApiBaseUrl(): string {
@@ -14,6 +15,9 @@ function getApiBaseUrl(): string {
  * 写请求带 CSRF 头与请求编号；401 回登录；403（含 TERMINAL_DISABLED / DEALER_DEACTIVATED）原地中文提示。
  */
 export const DEALER_PORTAL_TERMINAL = "dealer_portal";
+
+/** 登录编号（不是凭证，凭证在 HttpOnly Cookie 里）：退出时要带上，服务端据此作废这次登录；存本机，刷新页面后还在（同后台 admin.session.v1）。 */
+const SESSION_ID_STORAGE_KEY = "dealer.session_id.v1";
 
 type JsonBody = Record<string, unknown>;
 
@@ -72,14 +76,17 @@ export class DealerPortalApi {
   }
 
   async login(loginName: string, password: string): Promise<{ id: string; username: string; accountType: string }> {
-    const result = await this.request<{ user: { id: string; username: string; accountType: string } }>("/api/v1/auth/login", "POST", {
+    const result = await this.request<{ sessionId: string; user: { id: string; username: string; accountType: string } }>("/api/v1/auth/login", "POST", {
       loginName, password, terminalType: DEALER_PORTAL_TERMINAL,
     });
+    window.localStorage.setItem(SESSION_ID_STORAGE_KEY, result.sessionId);
     return result.user;
   }
 
+  /** 没办成照抛，由页面提示：旧凭证还能用，不能当成已退出。 */
   async logout(): Promise<void> {
-    await this.request("/api/v1/auth/logout", "POST", { idempotencyKey: `dp-logout-${Date.now()}` }).catch(() => undefined);
+    await this.request("/api/v1/auth/logout", "POST", { sessionId: window.localStorage.getItem(SESSION_ID_STORAGE_KEY) });
+    window.localStorage.removeItem(SESSION_ID_STORAGE_KEY);
   }
 
   private async request<T>(path: string, method: string, body?: JsonBody | FormData, raw = false): Promise<T> {
@@ -95,10 +102,12 @@ export class DealerPortalApi {
       if (csrf) headers.set("x-xsrf-token", csrf);
       init.body = multipart ? body : JSON.stringify(snakeKeys({ ...jsonBody, idempotencyKey }));
     }
-    const response = await fetch(`${this.apiBaseUrl}${path}`, init);
-    if (response.ok && raw) return await response.blob() as T;
-    const text = await response.text();
-    if (response.status === 401 && !path.includes("/auth/")) this.onSessionExpired?.();
+    const write = method !== "GET" && !path.includes("/auth/");
+    const response = await explainNetworkFailure(() => fetch(`${this.apiBaseUrl}${path}`, init), write);
+    if (response.ok && raw) return await explainNetworkFailure(() => response.blob(), write) as T;
+    const text = await explainNetworkFailure(() => response.text(), write);
+    // 退出时回 401＝凭证早已失效，同样回登录页；只有登录本身的 401 是账号密码问题。
+    if (response.status === 401 && !path.endsWith("/auth/login")) this.onSessionExpired?.();
     if (!response.ok) {
       let code: string | null = null;
       let message = "操作失败，请稍后再试";

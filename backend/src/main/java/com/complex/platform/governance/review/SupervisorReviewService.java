@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.60
+// 文件版本：V0.61
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -499,9 +499,7 @@ public class SupervisorReviewService {
                             && (staffHrRouting == null || !staffHrRouting.canReviewNode(node.lineCode(), node.approverKind(), reviewerId, beneficiaryId))) {
                         throw ApiException.forbidden("HR_APPROVER_SCOPE_INVALID", "人事审批人的有效角色或员工管理范围已不满足要求");
                     }
-                    if (ApprovalChainNode.KIND_MASTER.equals(node.approverKind())
-                            && nodes.stream().anyMatch(n -> !ApprovalChainNode.MAIN_LINE.equals(n.lineCode())
-                                    && !ApprovalChainNode.APPROVED.equals(n.status()))) {
+                    if (ApprovalChainNode.KIND_MASTER.equals(node.approverKind()) && !ApprovalChainService.masterTurn(nodes)) {
                         throw ApiException.conflict("DEPARTMENT_REVIEWS_PENDING", "须先完成各部门平行线审核，再由顶层平台最终确认");
                     }
                     requireDecisionEvidence(findPolicyByCode(pending.policyCode()), request);
@@ -1508,7 +1506,10 @@ public class SupervisorReviewService {
             AuthorizationService.ProjectReach reach = scopeOf(actor, VIEW_PERMISSION);
             String merchantId = actor.merchantId() == null ? "" : actor.merchantId().trim();
             // ponytail: filters the <= limit rows already fetched; move the scope join into the query if pending volume grows
-            items = all.stream().filter(item -> visibleTo(actor, reach, merchantId, item, true)).toList();
+            // 1323-R1：最高权限那一步不记审批人编号，轮到时另列给他；只在清单里判，按编号读别的项目的单照旧逐笔留痕。
+            boolean master = authorizationService.isMasterAuthority(actor);
+            items = all.stream().filter(item -> visibleTo(actor, reach, merchantId, item, true)
+                    || master && ApprovalChainService.masterTurn(supervisorReviewRepository.listChainNodes(item.decision().reviewId()))).toList();
         }
         return new PageResponse<>(items, 1, limit, items.size());
     }

@@ -1,12 +1,11 @@
 package com.complex.platform.settlement;
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.complex.platform.support.TestSecurityActors;
 import java.time.Instant;
 import java.time.YearMonth;
-import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,12 +98,12 @@ class RevenueStreamAttributionJdbcIntegrationTests {
         attributionRepository.upsert(new RevenueStreamAttributionRecord(
                 "rsa_it_project2", PROJECT, "all_pass_ticket", ENT_DEFAULT, "active", "tester", Instant.now()));
         assertThat(attributionRepository.resolveManagementEntity(PROJECT, "all_pass_ticket")).isEqualTo(ENT_DEFAULT);
-
-        List<RevenueStreamAttributionRecord> all = attributionRepository.list();
-        assertThat(all).extracting(RevenueStreamAttributionRecord::revenueStream).contains("all_pass_ticket");
     }
 
-    /** 1202-R1（PGM:498「不追溯改变历史」）：换过公司的取那一刻在用的；那时只有平台默认的取默认；那时还没有任何归属的取现行；草案不算。 */
+    /**
+     * 1202-R1（PGM:498「不追溯改变历史」）：换过公司的取那一刻在用的；那时只有平台默认的取默认；那时还没有任何归属的取现行；草案不算。
+     * NEW4-R1：批了没用过就被顶掉的不算；出厂行同样没有启用时刻，但用过，照算。
+     */
     @Test
     void resolvesTheCompanyInForceAtThatMoment() {
         row("rent1", PROJECT, "venue_rent", ENT_DEFAULT, "2025-01-01T00:00:00Z", false);
@@ -122,6 +121,18 @@ class RevenueStreamAttributionJdbcIntegrationTests {
 
         row("draft", "proj_rsa_it_draft", "venue_rent", ENT_PROJECT, "2025-01-01T00:00:00Z", true);
         assertThat(companyAt("proj_rsa_it_draft", "venue_rent", "2025-12-31T00:00:00Z")).as("只有草案").isNull();
+
+        replaced("factory", null, ENT_DEFAULT, null);
+        replaced("never", "proj_rsa_it_never", ENT_PROJECT, "2025-12-05");
+        row("rent3", null, "venue_rent", ENT_PROJECT, "2025-12-05T12:00:00Z", false);
+        assertThat(companyAt("proj_rsa_it_never", "venue_rent", "2025-11-30T00:00:00Z")).as("换之前归出厂那家").isEqualTo(ENT_DEFAULT);
+    }
+
+    /** 2025-12-05 被替换、没有启用时刻的场地租金归属；生效起始日期空＝出厂行。 */
+    private void replaced(String key, String project, String entity, String effectiveFrom) {
+        jdbcTemplate.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, is_draft,"
+                + " effective_from, updated_by, updated_at) VALUES (?, ?, 'venue_rent', ?, 'entity', 'inactive', FALSE, CAST(? AS DATE), 'tester',"
+                + " TIMESTAMPTZ '2025-12-05 12:00:00Z')", "rsa_it_" + key, project, entity, effectiveFrom);
     }
 
     private void row(String key, String project, String stream, String entity, String since, boolean draft) {

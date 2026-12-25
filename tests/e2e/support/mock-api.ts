@@ -1,4 +1,4 @@
-// 文件版本：V0.40
+// 文件版本：V0.42
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -280,6 +280,13 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/bar/production-tickets": empty,
     "/api/v1/bar/reservations": [{ id: "reservation-1", reservationNo: "RSV-1", customerName: "Guest A", partySize: 2, depositAmount: 2000, status: "reserved", reservedAt: now }],
     "/api/v1/bar/orders": [{ id: "order-1", tableId: "table-1", salesStaffId: "staff_sales_1", status: "paid", totalAmount: 6000, createdAt: now, items: [{ id: "order-item-1", productName: "精酿啤酒", quantity: 1, amountCent: 6000, deliveryStatus: "pending" }], bills: [{ id: "bill-bar-1", status: "open", salesRoleType: "sales", commissionRateBp: 1500 }] }],
+    // 第 1122 条（BSM:1070）：有岗位的人看到的打折选项；结算配置总览带出厂那一份打折规则。
+    "/api/v1/bar/bills/bill-bar-1/discount-options": { allowed: true, lowest_ratio_bps: 8000, goods_amount_cent: 6000, on_site_discount_cent: 0,
+      retained_discount_cent: 0, remaining_discount_cent: 1200, reason_categories: ["招待", "客诉补偿", "活动执行", "员工亲友", "其他"], locked_reason: null },
+    "/api/v1/settlement/config/overview": { platform_defaults: [], pending_draft_count: 0, pending_drafts: [], commission_notice_periods: [], effective_date_ranges: [],
+      bar_discount_rules: [{ id: "bdr_default", project_id: null, project_name: null, floor_bps: 8000, min_floor_bps: null, max_floor_bps: null, effective_from: null,
+        position_floors: { store_manager: 8000, owner: 8000, marketing_head: 8000, night_duty_manager: 8000, entertainment_company_head: 8000, project_head_or_above: 8000 },
+        reason_categories: ["招待", "客诉补偿", "活动执行", "员工亲友", "其他"] }] },
     "/api/v1/bar/table-sessions": state.barTableSessions,
     "/api/v1/inventory/stock-movements": empty,
     "/api/v1/inventory/items": [{ id: "item-1", itemCode: "WINE", itemName: "Wine", category: "drink", unit: "bottle", status: "active", minQuantity: 2 }],
@@ -839,7 +846,7 @@ async function handleWrite(route: Route, pathname: string, state: MockState, opt
   if (/^\/api\/v1\/ticketing\/orders\/[^/]+\/issue$/.test(pathname)) return json(route, { id: pathname.split("/").at(-2), issueStatus: "issued", status: "issued" });
   if (pathname === "/api/v1/finance/ar-ap-items") return json(route, { id: "bill-created", billNo: "BILL-CREATED", merchantId: "merchant-1", totalAmount: 9900, status: "pending", createdAt: now });
   if (pathname === "/api/v1/integration/polling-checks") return json(route, { id: "polling-check-1", status: "recorded", operatorNote: String(bodyValue(body, "operatorNote", "operator_note") ?? ""), checkedEndpoints: bodyValue(body, "checkedEndpoints", "checked_endpoints") ?? [], pendingCount: bodyValue(body, "pendingCount", "pending_count") ?? 0, sourceCount: bodyValue(body, "sourceCount", "source_count") ?? 0, productionBoundary: "platform_task_status_only_not_supplier_execution", checkedAt: now });
-  if (/^\/api\/v1\/finance\/ar-ap-items\/[^/]+\/payments$/.test(pathname)) return json(route, { id: "payment-1", status: "partial", amount: bodyValue(body, "amount"), reason: bodyValue(body, "reason") });
+  if (/^\/api\/v1\/finance\/ar-ap-items\/[^/]+\/payments$/.test(pathname)) return json(route, { payment: { id: "payment-1", amountCent: bodyValue(body, "amountCent", "amount_cent") }, item: { id: pathname.split("/").at(-2), status: "partial_paid" } });
   if (pathname === "/api/v1/bar/tables") return json(route, { id: "table-created", tableCode: "A02", tableName: "A02", capacity: 4, minSpendAmount: 10000, status: "active" });
   if (pathname === "/api/v1/bar/products") return json(route, { id: "drink-created", barId: "bar-main", productName: "Mock Drink", productType: "spirit", priceCent: 3000, internalSettlementPriceCent: 1200, status: "active", soldOut: false });
   if (pathname === "/api/v1/bar/orders") return json(route, { id: "order-created", tableId: "table-created", status: "ordered", totalAmount: 3000, createdAt: now, items: [], bills: [] });

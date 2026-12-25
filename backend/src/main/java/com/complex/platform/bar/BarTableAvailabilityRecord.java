@@ -4,6 +4,7 @@ package com.complex.platform.bar;
 public record BarTableAvailabilityRecord(
         String id,
         String barId,
+        String barName,
         String tableCode,
         String tableName,
         String tableType,

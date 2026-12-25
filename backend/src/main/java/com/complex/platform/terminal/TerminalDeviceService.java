@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AuthorizationService.ProjectReach;
@@ -1011,6 +1011,8 @@ public class TerminalDeviceService {
                     ticketingEnabled,
                     device.boundSpaceId(),
                     device.merchantId(),
+                    device.merchantId() == null ? null
+                            : merchantDirectory.findMerchant(device.merchantId()).map(MerchantRecord::merchantName).orElse(null),
                     Map.of(),
                     device.updatedAt()
             );

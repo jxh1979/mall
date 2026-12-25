@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -268,7 +268,7 @@ describe("AdmissionAuditsPage 登记导出留痕没拿到结果再点", () => {
     await waitFor(() => expect(screen.getByTestId("admission-audits-guided-summary")).toBeTruthy(), { timeout: 5000 });
 
     fireEvent.click(screen.getByTestId("admission-audits-export"));
-    await waitFor(() => expect(screen.getByTestId("admission-audits-guided-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("admission-audits-guided-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     await waitFor(() => expect(screen.getByTestId("admission-audits-export").className).not.toContain("ant-btn-loading"), { timeout: 5000 });
@@ -325,7 +325,7 @@ describe("AdmissionAuditsPage 登记导出留痕没拿到结果再点", () => {
     }
     const firstVisit = render(<AdmissionAuditsPage {...props} />);
     await submitExport();
-    await waitFor(() => expect(screen.getByTestId("admission-audits-guided-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("admission-audits-guided-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     // 切到别的菜单再回来：页面重新挂载。

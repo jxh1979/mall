@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import java.util.List;
 import java.util.Map;
@@ -77,7 +77,9 @@ public final class StaffAppFunctions {
                     "GET /api/v1/bar/catalog/products", "GET /api/v1/bar/catalog/combos", "GET /api/v1/bar/catalog/images/*",
                     // 第十八批 EI 段 739-R5（BSM:1065）：有低消的台位开台与首单一次提交；关台、转并拆台不在平板上做。
                     "POST /api/v1/bar/table-sessions",
-                    "POST /api/v1/bar/orders", "POST /api/v1/bar/orders/*/bill", "POST /api/v1/bar/bills/*/settle"));
+                    "POST /api/v1/bar/orders", "POST /api/v1/bar/orders/*/bill", "POST /api/v1/bar/bills/*/settle",
+                    // 第 1338 条 1338-R1（BSM:959 按桌结账）：选中有人的桌先列本次开台没结清的单。
+                    "GET /api/v1/bar/orders", "GET /api/v1/bar/table-sessions"));
 
     /** 平板公共三条（不对应首页按钮）：取本清单；第一次使用绑定所属酒吧（BSM:956）与登记签名公钥。 */
     private static final List<String> TABLET_COMMON = List.of("GET /api/v1/terminals/staff-app-functions",

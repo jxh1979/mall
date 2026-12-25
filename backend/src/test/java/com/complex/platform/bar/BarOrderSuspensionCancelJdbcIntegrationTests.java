@@ -1,14 +1,17 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.AccessActor;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
 import com.complex.platform.support.StaffRequestFixture;
@@ -29,6 +32,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -218,6 +223,24 @@ class BarOrderSuspensionCancelJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("BAR_SUSPENSION_CANCEL_SELF_APPROVAL"));
     }
 
+    /** 568-R3（BSM:576）：最高权限自己发起的取消，自己批得了，不受发起人不能自批的限制。 */
+    @Test
+    void masterApprovesTheCancelHeRequested() throws Exception {
+        cashier = master();
+        String table = table("m1");
+        openSession("m1", table);
+        String order = orderId(order(table, Map.of(wine, 1)));
+        bill(order, "m1");
+        deliver(order).andExpect(status().isOk());
+        suspend(order).andExpect(status().isOk());
+        requestCancel(order, List.of(itemOf(order, wine)), "客人整瓶未开，退回", null, List.of()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cancel_requested_by").value(SessionIssuer.MASTER_USER_ID));
+
+        decide(cashier, order, "approve").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("cancelled"))
+                .andExpect(jsonPath("$.data.cancel_decided_by").value(SessionIssuer.MASTER_USER_ID));
+        assertThat(stock(item)).isEqualTo(10);
+    }
+
     /** 取消审批中先付款结清 → 挂起已结清（付款先完成者生效），经理再批准 409 BAR_SUSPENSION_NOT_CANCEL_PENDING。 */
     @Test
     void paymentFirstWinsOverPendingCancel() throws Exception {
@@ -401,6 +424,16 @@ class BarOrderSuspensionCancelJdbcIntegrationTests {
     }
 
     // ---------- helpers ----------
+
+    /** 最高权限账号：不挂商户与综合体。 */
+    private static RequestPostProcessor master() {
+        return request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                    SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active"), null,
+                    List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
+    }
 
     private String table(String tag) {
         String id = "table_sc_" + tag + "_" + s;

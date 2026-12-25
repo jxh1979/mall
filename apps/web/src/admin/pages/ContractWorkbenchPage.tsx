@@ -1,4 +1,4 @@
-// 文件版本：V0.34
+// 文件版本：V0.36
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
@@ -18,6 +18,7 @@ import { auditTraceField } from "../components/AuditTrailHint";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { PeriodBillsModal } from "../components/PeriodBillsModal";
 import { ContractEvictionSection } from "./ContractEvictionSection";
+import { MyConfigDrafts } from "./MyConfigDrafts";
 import { RENTAL_LABEL, SpaceFloorPlanBoard, type SpaceRental } from "../components/SpaceFloorPlanBoard";
 import { NO_RENT_FREE_INCREASE, RentFreeAndIncreaseFields, increaseText, rentFreeIncreaseForm, rentFreeIncreaseTerms, rentFreeText,
   type RentFreeIncreaseForm, type RentFreeIncreaseTerms } from "../components/RentFreeAndIncreaseFields";
@@ -187,6 +188,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [turnoverForm, setTurnoverForm] = React.useState({ contractId: "", merchantId: "", ruleName: "", minYuan: "", effectiveFrom: "", effectiveTo: "",
     months: "12", monthsMin: "", monthsMax: "",   // 第 1120 条：没按约定回传时的参照期及上下限
     rateMin: "", rateMax: "", minYuanMin: "", minYuanMax: "", upperMin: "", upperMax: "" });   // 第 1210 条：比例、保底、分档金额的上下限
+  const [draftRefresh, setDraftRefresh] = React.useState(0);
   const [turnoverTiers, setTurnoverTiers] = React.useState<Array<{ upperWan: string; ratePct: string }>>([{ upperWan: "", ratePct: "" }]);
   // 第 1120 条：餐饮、零售店的收银数据靠回传。名单里找不到的商户业态未知（undefined），照样让填、由后端核。
   const reflows = (merchantId: string) => {
@@ -231,6 +233,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       setActionResult({ action: "turnover_rule_draft_saved", contractId: turnoverForm.contractId.trim() });
       setTurnoverTiers([{ upperWan: "", ratePct: "" }]);
       setTurnoverForm({ ...turnoverForm, ruleName: "", minYuan: "" });
+      setDraftRefresh((n) => n + 1);
     } catch (e) {
       setGlobalError(e instanceof Error ? e.message : String(e));
     }
@@ -494,13 +497,17 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     const triggerType = forceTrigger ?? settleTrigger;
     const approvalFor = triggerType === "expiry" ? approvalBody("expiry_termination") : {};
     if (!approvalFor) return;
-    await api.post(`/api/v1/contracts/${row.id}/settle`, {
-      triggerType, disputeReason: disputeReason.trim() || null, ...approvalFor,
-    });
-    setActionResult({ action: "contract_settle_opened", contractId: row.id });
-    setDisputeReason("");
-    await selectContract(row.id);
-    reload();
+    try {
+      await api.post(`/api/v1/contracts/${row.id}/settle`, {
+        triggerType, disputeReason: disputeReason.trim() || null, ...approvalFor,
+      });
+      setActionResult({ action: "contract_settle_opened", contractId: row.id });
+      setDisputeReason("");
+      await selectContract(row.id);
+      reload();
+    } catch (e) {
+      setGlobalError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async function selectContract(id: string) {
@@ -606,7 +613,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   // HP-C02 齐单核对（BSM「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」）：
-  // 缺项 409 直接把缺单明细（yyyy-MM:fee_type）展示出来，结算单保持原态。
+  // 缺项 409 直接把缺单明细（年月＋费用名）展示出来，结算单保持原态。
   async function checkSettlementDocuments(st: SettlementRow) {
     try {
       await api.post(`/api/v1/contracts/settlements/${st.id}/documents-check`, {});
@@ -1202,6 +1209,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           <PermissionButton permissionsState={effectivePermissions} permissions={["finance.turnover_rent.bill"]}
             data-testid="turnover-rule-create" onClick={() => void submitTurnoverRule()}>存为草案（待复核转正）</PermissionButton>
         </div>
+        {hasPermissions(effectivePermissions, ["finance.turnover_rent.bill"]) ? <MyConfigDrafts key={draftRefresh} api={api} user={user} effectivePermissions={effectivePermissions} setGlobalError={setGlobalError} permissions={["finance.turnover_rent.bill"]} configType="turnover_rent_rule" /> : null}
 
         <h3>押金收取月数（全平台统一；押金＝收取月数×签约月租，只乘月租）</h3>
         <p data-testid="contract-deposit-months-current">

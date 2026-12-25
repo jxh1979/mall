@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.16
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.21
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1577 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1580 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3154 | 人工事件矩阵正文未覆盖 3105 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1577 | 人工任务映射正文未逐项覆盖 1571 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 971 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3160 | 人工事件矩阵正文未覆盖 3111 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1580 | 人工任务映射正文未逐项覆盖 1574 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 972 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -125,7 +125,7 @@
 | `bar.order_item.void` | staff-token | project, project-bar-table | 4 | voidBarOrderItem, decideBarOrderItemVoid, listBarOrderItemVoids, listBarVoidReasonCodes | OpenAPI 补充，以本附录为准 |
 | `bar.order_item.void_decide` | staff-token | project | 2 | saveBarVoidReasonCode, archiveBarVoidReasonCode | OpenAPI 补充，以本附录为准 |
 | `bar.order.create` | staff-token | project, project-bar-table | 6 | createBarOrder, createBarOrderBill, deliverBarOrder, addBarOrderItem, listBarProductionTickets, placeBarScanOrder | 已在权限矩阵正文出现 |
-| `bar.order.view` | staff-token | project-bar-table | 3 | listBarOrders, listBarSuspendedOrders, listBarBillMerchantRewards | 已在权限矩阵正文出现 |
+| `bar.order.view` | staff-token | project-bar-table | 4 | listBarOrders, listBarSuspendedOrders, listBarBillMerchantRewards, getBarBillDiscountOptions | 已在权限矩阵正文出现 |
 | `bar.payroll.manage` | staff-token | project-merchant | 4 | draftBarPayrollRule, confirmBarPayrollRule, submitBarPayrollRule, closeBarPayrollMonth | OpenAPI 补充，以本附录为准 |
 | `bar.payroll.view` | staff-token | project-merchant | 3 | listBarPayrollRules, listBarPayrollRuns, listBarServiceResponsibilities | OpenAPI 补充，以本附录为准 |
 | `bar.product.approve` | staff-token | project | 1 | approveDeleteBarProduct | OpenAPI 补充，以本附录为准 |
@@ -191,7 +191,7 @@
 | `customer.points.freeze` | staff-token | project | 2 | freezePointsAccount, unfreezePointsAccount | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.consume` | customer-token | self | 1 | payCustomerTicketOrderWithStoredValue | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.freeze` | staff-token | project | 3 | freezeStoredValueAccount, unfreezeStoredValueAccount, withdrawStoredValueFreezeRequest | OpenAPI 补充，以本附录为准 |
-| `customer.stored_value.refund` | staff-token | merchant, platform, project, project-merchant | 9 | refundStoredValueAccount, requestStoredValueRefundCode, configureStoredValueMerchantRefundRule, getStoredValueMerchantRefundRule, configureStoredValueMerchantCard, counterRefundStoredValueAccount, lookupStoredValueRefundCards, getMerchantCardExitNoticePolicy, saveMerchantCardExitNoticePolicy | OpenAPI 补充，以本附录为准 |
+| `customer.stored_value.refund` | staff-token | merchant, platform, project, project-merchant | 9 | getMerchantCardExitNoticePolicy, saveMerchantCardExitNoticePolicy, refundStoredValueAccount, requestStoredValueRefundCode, configureStoredValueMerchantRefundRule, getStoredValueMerchantRefundRule, configureStoredValueMerchantCard, counterRefundStoredValueAccount, lookupStoredValueRefundCards | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.topup` | customer-token, staff-token | customer, project, project-merchant | 10 | customerStoredValueTopup, customerStoredValueSettle, counterTopupStoredValue, getStoredValueCounterTopupRules, listStoredValueCounterTopupProjects, listMyStoredValueCounterTopups, requestStoredValueCounterTopupReversal, withdrawStoredValueCounterTopupReversal, listStoredValueCounterTopupCorrectionCandidates, requestStoredValueCounterTopupCorrection | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.view` | customer-token, staff-token | customer, project-merchant | 3 | customerStoredValueAccount, customerStoredValueAccounts, queryStoredValueLedger | OpenAPI 补充，以本附录为准 |
 | `customer.voucher.manage` | staff-token | merchant | 4 | createVoucherDefinition, listVoucherFundingEntities, issueVouchers, revokeVoucher | OpenAPI 补充，以本附录为准 |
@@ -314,7 +314,7 @@
 | `inventory.cost.view` | staff-token | project-warehouse | 2 | listInventoryCostLedger, getInventoryCostSummary | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.review` | staff-token | project-warehouse-bar | 1 | reviewTraceHandoverException | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.scan` | staff-token | project-warehouse-bar | 8 | scanTraceCodeHandover, listTraceHandovers, createTraceHandover, getTraceHandover, backfillTraceHandoverSegment, scanTraceSegment, reportRobotSegment, listTraceCodeOutboundOrders | OpenAPI 补充，以本附录为准 |
-| `inventory.high_value.review` | staff-token | project, project-bar-customer, project-merchant, project-warehouse-bar | 6 | markInventoryItemHighValue, listHighValueReviews, reviewHighValue, correctDamageReport, dismissSavedBottleDispute, approveSavedBottleRemedy | OpenAPI 补充，以本附录为准 |
+| `inventory.high_value.review` | staff-token | project, project-bar-customer, project-merchant, project-warehouse-bar | 6 | markInventoryItemHighValue, approveSavedBottleRemedy, listHighValueReviews, reviewHighValue, correctDamageReport, dismissSavedBottleDispute | OpenAPI 补充，以本附录为准 |
 | `inventory.purchase_request.manage` | staff-token | project-merchant | 13 | createPurchaseRequest, approvePurchaseRequest, orderPurchaseRequest, arrivePurchaseRequest, receivePurchaseRequest, getPurchaseSuggestions, resolvePurchaseQuantity, registerPurchaseConsignmentSale, requestPurchaseReturn, handoverPurchaseReturn, voidPurchaseReturn, withdrawPurchaseReturn ... | 已在权限矩阵正文出现 |
 | `inventory.purchase_request.view` | staff-token | project-merchant | 3 | listPurchaseRequests, getPurchaseWorkbenchOptions, getPurchaseWorkflowDetail | 已在权限矩阵正文出现 |
 | `inventory.purchase.approve` | staff-token | project-merchant | 1 | confirmPurchaseConsignmentSale | OpenAPI 补充，以本附录为准 |
@@ -410,7 +410,7 @@
 | `service.order.perform` | staff-token | platform | 5 | setMyServicePaymentCode, myServicePaymentCode, listMyServiceOrders, acceptServiceOrder, myServiceStats | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.post` | staff-token | platform | 1 | settlementPostBill | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.special_approve` | staff-token | platform | 6 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePoolOverflowApplication, settlementConfigRejectPoolOverflowApplication, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
-| `settlement.config.manage` | staff-token | platform, project | 31 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigSaveCommissionNoticePeriod, settlementConfigSaveEffectiveDateRange, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication ... | OpenAPI 补充，以本附录为准 |
+| `settlement.config.manage` | staff-token | platform, project | 33 | settlementConfigListMyDrafts, settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigSaveCommissionNoticePeriod, settlementConfigSaveEffectiveDateRange, settlementConfigSaveBarDiscountRule, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution ... | OpenAPI 补充，以本附录为准 |
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
@@ -456,7 +456,7 @@
 | `ticket.price_variant.manage` | staff-token | platform, project-channel | 5 | createTicketPriceRule, archiveTicketPriceRule, unarchiveTicketPriceRule, requestDeleteTicketPriceRule, createTicketDistributionMerchantRate | 已在权限矩阵正文出现 |
 | `ticket.price_variant.view` | staff-token | merchant | 1 | listTicketPriceRules | 已在权限矩阵正文出现 |
 | `ticket.product.manage` | staff-token | platform, project | 14 | updateTicketQrRefreshConfig, updateTicketPaymentLimit, createTicketType, configureTicketTypeMinGiftCups, bindTicketTypeEntitlement, publishTicketType, withdrawTicketTypeRuleVersion, requestTicketRefundableEnable, updateTicketTypeSaleSettings, archiveTicketType, unarchiveTicketType, requestDeleteTicketType ... | 已在权限矩阵正文出现 |
-| `ticket.product.view` | staff-token | merchant, platform, project, self | 10 | getTicketQrRefreshConfig, getTicketPaymentLimit, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
+| `ticket.product.view` | staff-token | merchant, platform, project, self | 10 | getTicketQrRefreshConfig, getTicketPaymentLimit, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, getTicketExpiryReminderPolicy, ticketTypePriceCheck | 已在权限矩阵正文出现 |
 | `ticket.refund.approve` | staff-token | project-order | 6 | confirmTicketRefundPayout, createTicketRefundPaymentConfirmation, approveTicketRefund, approveTicketSafetyEvent, rejectTicketSafetyEvent, rejectTicketRefund | 已在权限矩阵正文出现 |
 | `ticket.refund.request` | staff-token | project-order | 3 | requestTicketRefund, requestTicketSafetyEvent, withdrawTicketSafetyEvent | 已在权限矩阵正文出现 |
 | `ticket.refund.view` | staff-token | -, project-order | 3 | listTicketRefunds, listTicketSafetyEvents, listTicketRefundLines | OpenAPI 补充，以本附录为准 |
@@ -886,6 +886,8 @@
 | `bar.deposit_rule.created` | success | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.deposit_rule.manage` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.view_failed` | failure | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.viewed` | success | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
+| `bar.discount_options.view_failed` | failure | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | BAR-酒吧经营 | `bar.order.view` | 接口级事件，以本附录为准 |
+| `bar.discount_options.viewed` | success | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | BAR-酒吧经营 | `bar.order.view` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeem_failed` | failure | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeemed` | success | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redemption.view_failed` | failure | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | BAR-酒吧经营 | `bar.entitlement.read` | 接口级事件，以本附录为准 |
@@ -2909,6 +2911,8 @@
 | `not_applicable` | failure | `settlementConfigGetRetroApplication` | `GET` | `/api/v1/settlement/config/retro-applications/{id}` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `settlementConfigListMyDrafts` | `GET` | `/api/v1/settlement/config/my-drafts` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `settlementConfigListMyDrafts` | `GET` | `/api/v1/settlement/config/my-drafts` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
@@ -3076,6 +3080,8 @@
 | `settlement.config.bar_commission_notice_periods.updated` | success | `settlementConfigSaveCommissionNoticePeriod` | `POST` | `/api/v1/settlement/config/commission-notice-period` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.bar_commission_rate_configs.update_failed` | failure | `settlementConfigUpsertCommissionRate` | `POST` | `/api/v1/settlement/config/commission-rate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.bar_commission_rate_configs.updated` | success | `settlementConfigUpsertCommissionRate` | `POST` | `/api/v1/settlement/config/commission-rate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.bar_discount_rule.update_failed` | failure | `settlementConfigSaveBarDiscountRule` | `POST` | `/api/v1/settlement/config/bar-discount-rule` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.bar_discount_rule.updated` | success | `settlementConfigSaveBarDiscountRule` | `POST` | `/api/v1/settlement/config/bar-discount-rule` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.channel_fee_configs.update_failed` | failure | `settlementConfigUpsertChannelFee` | `POST` | `/api/v1/settlement/config/channel-fee` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.channel_fee_configs.updated` | success | `settlementConfigUpsertChannelFee` | `POST` | `/api/v1/settlement/config/channel-fee` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.comprehensive_service_fee_configs.update_failed` | failure | `settlementConfigUpsertComprehensiveServiceFee` | `POST` | `/api/v1/settlement/config/comprehensive-service-fee` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
@@ -3798,8 +3804,8 @@
 | ANA-风控分析 | `upsertRevenueAttributionRule` | `POST` | `/api/v1/analytics/revenue-attribution-rules` | 维护商户收入归因口径规则 | `analytics.operating_params.manage` | `analytics.revenue_attribution_rule.updated` / `analytics.revenue_attribution_rule.update_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `activateMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/activate` | 钥匙遗失或损坏：在新 U 盘上做钥匙并启用 | `public` | `auth.master.key_changed` / `auth.master.key_verify_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `issueMasterAuthChallenge` | `POST` | `/api/v1/auth/master/challenge` | 破窗登录：取一次性挑战码 | `public` | `auth.master.challenge_issued` / `master_auth.challenge_rate_limited` | web | operation 级补充 |
-| AUTH-登录会话 | `login` | `POST` | `/api/v1/auth/login` | 员工或商户员工登录 | `public` | `auth.login.succeeded` / `auth.login.failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 已在任务映射正文出现 |
-| AUTH-登录会话 | `logout` | `POST` | `/api/v1/auth/logout` | 退出登录 | `authenticated` | `auth.logout` / `auth.logout_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 已在任务映射正文出现 |
+| AUTH-登录会话 | `login` | `POST` | `/api/v1/auth/login` | 员工或商户员工登录 | `public` | `auth.login.succeeded` / `auth.login.failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal, staff_private_phone | 已在任务映射正文出现 |
+| AUTH-登录会话 | `logout` | `POST` | `/api/v1/auth/logout` | 退出登录 | `authenticated` | `auth.logout` / `auth.logout_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal, staff_private_phone | 已在任务映射正文出现 |
 | AUTH-登录会话 | `masterAuthLogin` | `POST` | `/api/v1/auth/master/login` | 破窗登录：提交挑战签名换取最高权限会话 | `public` | `auth.master.login_succeeded` / `auth.master.login_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `refreshToken` | `POST` | `/api/v1/auth/refresh` | 刷新会话 | `authenticated` | `auth.token.refreshed` / `auth.token_refresh_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk | operation 级补充 |
 | AUTH-登录会话 | `startMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries` | 钥匙遗失或损坏：发起恢复 | `public` | `auth.master.key_recovery_started` / `master_auth.recovery_start_rate_limited` | web | operation 级补充 |
@@ -3831,7 +3837,7 @@
 | AUTH-账号权限 | `disablePlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}/disable` | 平台管理员：停用 | `authenticated` | `access.platform_admin.disabled` / `access.platform_admin.disable_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantPolicy` | `GET` | `/api/v1/access/grant-policy` | 读取授权政策 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | 授权申请治理汇总 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| AUTH-账号权限 | `getEffectivePermissions` | `GET` | `/api/v1/access/effective-permissions` | 查询当前账号有效权限集 | `authenticated` | `not_applicable` / `not_applicable` | web, mobile_admin | operation 级补充 |
+| AUTH-账号权限 | `getEffectivePermissions` | `GET` | `/api/v1/access/effective-permissions` | 查询当前账号有效权限集 | `authenticated` | `not_applicable` / `not_applicable` | web, mobile_admin, staff_work_phone, staff_private_phone, tablet, kiosk | operation 级补充 |
 | AUTH-账号权限 | `getMasterKey` | `GET` | `/api/v1/access/master-key` | 最高权限钥匙：当前钥匙、预留登记、提醒与办理记录 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getPlatformAdmins` | `GET` | `/api/v1/access/platform-admins` | 平台管理员：人数上限、在用人数与名单 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getRoleViewableProjects` | `GET` | `/api/v1/access/roles/{id}/viewable-projects` | 角色可查看项目现状 | `access.role.manage` | `role.viewable_projects.viewed` / `not_applicable` | web | operation 级补充 |
@@ -3907,7 +3913,7 @@
 | BAR-酒吧经营 | `createBarProduct` | `POST` | `/api/v1/bar/products` | 创建酒吧商品 | `bar.product.manage` | `bar.product.created` / `bar.product.created_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `createBarReservation` | `POST` | `/api/v1/bar/reservations` | 订台或卡座预订 | `bar.reservation.create` | `bar.reservation.created` / `bar.reservation.create_failed` | web, miniapp, app, kiosk, staff_private_phone, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `createBarTable` | `POST` | `/api/v1/bar/tables` | 创建桌台或卡座 | `bar.table.manage` | `bar.table.changed` / `bar.table.change_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `createBarTableSession` | `POST` | `/api/v1/bar/table-sessions` | 创建酒水台位会话（开台） | `bar.table_session.create` | `bar.table_session.create` / `bar.table_session.create_failed` | web, tablet | operation 级补充 |
+| BAR-酒吧经营 | `createBarTableSession` | `POST` | `/api/v1/bar/table-sessions` | 创建酒水台位会话（开台） | `bar.table_session.create` | `bar.table_session.create` / `bar.table_session.create_failed` | web, tablet, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `decideBarFrozenDeposit` | `POST` | `/api/v1/bar/frozen-deposits/{reservation_id}/decision` | 财务处置转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.decided` / `bar.frozen_deposit.decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `decideBarOrderItemVoid` | `POST` | `/api/v1/bar/order-item-voids/{void_id}/decision` | 退菜退酒审批决策（通过/驳回） | `bar.order_item.void` | `bar.order_item_void_decided` / `bar.order_item_void.decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `decideBarOrderSuspensionCancel` | `POST` | `/api/v1/bar/orders/{order_id}/suspension/cancel-decision` | 经理审批取消挂起订单 | `bar.bill.hang_cancel` | `bar.order_suspension_cancel_decided` / `bar.order_suspension_cancel_decide_failed` | web | operation 级补充 |
@@ -3917,8 +3923,9 @@
 | BAR-酒吧经营 | `enableBarTable` | `POST` | `/api/v1/bar/tables/{table_id}/enable` | 恢复停用台位（店长） | `bar.table.disable` | `bar.table.enabled` / `bar.table.enable_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `exportBarSuspendedOrders` | `GET` | `/api/v1/bar/suspended-orders/export` | 导出挂起订单风险看板（敏感） | `audit.operation_log.export` | `bar.order_suspension.exported` / `bar.order_suspension.export_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarArrivalReminderPolicy` | `GET` | `/api/v1/bar/arrival-reminder-policies/{project_id}` | 查最晚到店时间前提醒提前分钟数（按项目） | `bar.reservation.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| BAR-酒吧经营 | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | 查询本人能给这张账单打几折 | `bar.order.view` | `bar.discount_options.viewed` / `bar.discount_options.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarBillRefundContext` | `GET` | `/api/v1/bar/bills/{id}/refund-context` | 读取本账单真实退款来源及累计明细 | `bar.bill.refund` | `bar.refund_context.read` / `bar.refund_context.read_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `getBarCatalogImage` | `GET` | `/api/v1/bar/catalog/images/{name}` | 回读酒吧商品/套餐图片 | `bar.product.view` | `not_applicable` / `not_applicable` | tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `getBarCatalogImage` | `GET` | `/api/v1/bar/catalog/images/{name}` | 回读酒吧商品/套餐图片 | `bar.product.view` | `not_applicable` / `not_applicable` | tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `getBarReservationInvitation` | `GET` | `/api/v1/bar/reservations/{id}/invitation` | 查询订卡邀请函 | `bar.reservation.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | BAR-酒吧经营 | `handoverBarServiceResponsibility` | `POST` | `/api/v1/bar/table-sessions/{id}/service-handover` | 登记真实服务交接 | `bar.table_session.transfer` | `bar.service.handover` / `bar.service.handover_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `issueBarReservationInvitation` | `POST` | `/api/v1/bar/reservations/{id}/invitation` | 签发订卡邀请函 | `bar.reservation.invitation.manage` | `bar.reservation_invitation_issued` / `bar.reservation_invitation_issue_failed` | web | operation 级补充 |
@@ -3926,21 +3933,21 @@
 | BAR-酒吧经营 | `listBarBillMerchantRewards` | `GET` | `/api/v1/bar/bills/{bill_id}/rewards` | 查询酒水账单产生的商户消费积分与成长值 | `bar.order.view` | `bar.bill_rewards.viewed` / `bar.bill_rewards.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarBillOperations` | `GET` | `/api/v1/bar/bills/{bill_id}/operations` | 查询酒水账单拆并操作记录 | `bar.bill.split_merge` | `bar.bill_operation.list` / `bar.bill_operation.list_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarBusinessDayConfigs` | `GET` | `/api/v1/bar-business-day-configs` | 查看授权酒吧的营业日配置目录与版本 | `bar.business_day.view` | `bar.business_day.viewed` / `bar.business_day.view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
-| BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | 待退现金定金列表 | `bar.shift.manage` | `bar.deposit_cash_refund.viewed` / `bar.deposit_cash_refund.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | 查询一家酒吧现行的订台定金规则 | `bar.reservation.view` | `bar.deposit_rule.viewed` / `bar.deposit_rule.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | 查询酒吧酒水权益兑换台账 | `bar.entitlement.read` | `bar.entitlement_redemption.viewed` / `bar.entitlement_redemption.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarFrozenDeposits` | `GET` | `/api/v1/bar/frozen-deposits` | 查询转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.viewed` / `bar.frozen_deposit.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarInvitationEntryReviews` | `GET` | `/api/v1/bar/invitation-entry-reviews` | 查询已入场未开台复核 | `bar.bill.anomaly.resolve` | `bar.invitation_entry_review.viewed` / `bar.invitation_entry_review.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarOrderItemVoids` | `GET` | `/api/v1/bar/order-item-voids` | 退酒审批待审队列 | `bar.order_item.void` | `bar.order_item_void.viewed` / `bar.order_item_void.view_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `listBarOrders` | `GET` | `/api/v1/bar/orders` | 查询酒吧订单 | `bar.order.view` | `bar.order.viewed` / `bar.order.view_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarOrders` | `GET` | `/api/v1/bar/orders` | 查询酒吧订单 | `bar.order.view` | `bar.order.viewed` / `bar.order.view_failed` | web, tablet, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarPayrollRules` | `GET` | `/api/v1/bar/payroll-rules` | 读取收费及分配规则原件 | `bar.payroll.view` | `bar.payroll_rule.read` / `bar.payroll_rule.read_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarPayrollRuns` | `GET` | `/api/v1/bar/payroll-runs` | 读取月结及未结事项 | `bar.payroll.view` | `bar.payroll.read` / `bar.payroll.read_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `listBarProductCategories` | `GET` | `/api/v1/bar/catalog/categories` | 查询酒吧商品分类 | `bar.category.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarProductCategories` | `GET` | `/api/v1/bar/catalog/categories` | 查询酒吧商品分类 | `bar.category.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarProductionTicketEvents` | `GET` | `/api/v1/bar/production-tickets/{ticket_id}/events` | 查询出品工单事件流 | `bar.production_ticket.view` | `bar.production_ticket_event.list` / `bar.production_ticket_event.list_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarProductionTickets` | `GET` | `/api/v1/bar/production-tickets` | 查询酒吧出品票据 | `bar.order.create` | `bar.production_ticket.viewed` / `bar.production_ticket.viewed_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarProducts` | `GET` | `/api/v1/bar/products` | 查询酒吧商品 | `bar.product.view` | `bar.product.viewed` / `bar.product.viewed_failed` | web, kiosk | operation 级补充 |
-| BAR-酒吧经营 | `listBarProductsByCategory` | `GET` | `/api/v1/bar/catalog/products` | 按分类查询酒吧商品 | `bar.product.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarProductsByCategory` | `GET` | `/api/v1/bar/catalog/products` | 按分类查询酒吧商品 | `bar.product.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarReservations` | `GET` | `/api/v1/bar/reservations` | 查询酒吧预约 | `bar.reservation.view` | `bar.reservation.viewed` / `bar.reservation.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarServiceResponsibilities` | `GET` | `/api/v1/bar/table-sessions/{id}/service-responsibilities` | 读取原服务责任时间区间 | `bar.payroll.view` | `bar.service.read` / `bar.service.read_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarShifts` | `GET` | `/api/v1/bar/shifts` | 查询收银班次 | `bar.shift.manage` | `bar.shift.viewed` / `bar.shift.view_failed` | web | operation 级补充 |
@@ -3948,7 +3955,7 @@
 | BAR-酒吧经营 | `listBarSuspendedOrders` | `GET` | `/api/v1/bar/suspended-orders` | 挂起订单风险看板 | `bar.order.view` | `bar.order_suspension.viewed` / `bar.order_suspension.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarTableAvailability` | `GET` | `/api/v1/bar/tables/availability` | 酒吧空位视图(员工代订用) | `bar.reservation.create` | `bar.table_availability.viewed` / `bar.table_availability.view_failed` | staff_private_phone, web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarTables` | `GET` | `/api/v1/bar/tables` | 查询桌台或卡座 | `bar.table.view` | `bar.table.viewed` / `bar.table.view_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `listBarTableSessions` | `GET` | `/api/v1/bar/table-sessions` | 查询酒水台位会话列表 | `bar.table_session.view` | `bar.table_session.list` / `bar.table_session.list_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarTableSessions` | `GET` | `/api/v1/bar/table-sessions` | 查询酒水台位会话列表 | `bar.table_session.view` | `bar.table_session.list` / `bar.table_session.list_failed` | web, tablet, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarTableSpaceOptions` | `GET` | `/api/v1/bar/tables/space-options` | 台位可选空间清单 | `bar.table.manage` | `bar.table_space_option.viewed` / `bar.table_space_option.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarTablesWithoutSpace` | `GET` | `/api/v1/bar/tables/without-space` | 未回填空间的卡座/桌台清单 | `bar.table.manage` | `bar.table_space_backlog.viewed` / `bar.table_space_backlog.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarVoidReasonCodes` | `GET` | `/api/v1/bar/void-reason-codes` | 列退酒原因（中文下拉数据源） | `bar.order_item.void` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4407,7 +4414,7 @@
 | INV-库存存酒 | `advanceSavedBottleRemedyByPlatform` | `POST` | `/api/v1/inventory/saved-bottles/remedies/{id}/advance` | 门店退出交平台后、原门店承担的补存/赔付由娱乐平台公司审批先垫付，对客结案后向原门店挂追收应收 | `bar.saved_bottle.manage` | `bar.saved_bottle.remedy_advanced` / `bar.saved_bottle.remedy_advance_failed` | web | operation 级补充 |
 | INV-库存存酒 | `allocatePurchasePrepayment` | `POST` | `/api/v1/inventory/purchase-requests/{id}/prepayment-allocations` | 用原真实预付款冲抵本采购当前应付 | `finance.ar_ap.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `approvePurchaseRequest` | `POST` | `/api/v1/inventory/purchase-requests/{id}/approve` | 提交采购审批申请 | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
-| INV-库存存酒 | `approveSavedBottleRemedy` | `POST` | `/api/v1/inventory/saved-bottles/remedies/{id}/approve` | 赔付方案审批：role=supervisor 核 inventory.high_value.review（门店主管），role=finance 核 finance.ar_ap.manage（财务）；审批人不得是登记人；两方齐备才可支付结案 | `inventory.high_value.review` | `bar.saved_bottle.remedy_approved` / `bar.saved_bottle.remedy_approve_failed` | web | operation 级补充 |
+| INV-库存存酒 | `approveSavedBottleRemedy` | `POST` | `/api/v1/inventory/saved-bottles/remedies/{id}/approve` | 赔付方案审批：role=supervisor 核 inventory.high_value.review（门店主管），role=finance 核 finance.ar_ap.manage（财务）；审批人不得是登记人，两道不得同一人，最高权限除外；两方齐备才可支付结案 | `inventory.high_value.review` | `bar.saved_bottle.remedy_approved` / `bar.saved_bottle.remedy_approve_failed` | web | operation 级补充 |
 | INV-库存存酒 | `approveSupplyContract` | `POST` | `/api/v1/inventory/supply-contracts/{id}/approve` | 提交供应合同主线及业务财务法务并行审批 | `inventory.supply_contract.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `arrivePurchaseRequest` | `POST` | `/api/v1/inventory/purchase-requests/{id}/arrive` | 采购单到货(ordered/expected→arrived) | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `assignDispatchIssue` | `POST` | `/api/v1/inventory/dispatch-issues` | 登记一笔普通出库领给了哪名派驻人员 | `inventory.stock.move` | `inventory.dispatch_issue.assigned` / `inventory.dispatch_issue.assign_failed` | web | operation 级补充 |
@@ -4534,8 +4541,8 @@
 | INV-库存存酒 | `reviewHighValue` | `POST` | `/api/v1/inventory/high-value-reviews/{id}/review` | 复核高价值动作(approve生效/reject回滚)；存酒库房存货处置须门店主管与财务两道审批 | `inventory.high_value.review` | `inventory.high_value_review_decided` / `inventory.high_value_review_decide_failed` | web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `reviewInventoryStocktakeVariance` | `POST` | `/api/v1/inventory/stocktakes/{id}/variances/{vid}/review` | 复核库存盘点差异（approved/rejected） | `inventory.stocktake.variance_review` | `inventory.stocktake.variance_reviewed` / `inventory.stocktake.variance_review_failed` | web | operation 级补充 |
 | INV-库存存酒 | `reviewPurchaseReturnFinance` | `POST` | `/api/v1/inventory/purchase-returns/{id}/finance-review` | 复核退供成本差额并冲应付或登记待回款 | `finance.ar_ap.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
-| INV-库存存酒 | `reviewSavedBottleManualPickup` | `POST` | `/api/v1/inventory/saved-bottles/manual-pickups/{id}/review` | 人工例外取酒②另一名主管复核（复核人不得是发起人） | `bar.saved_bottle.manual_pickup.review` | `bar.saved_bottle.manual_pickup_reviewed` / `bar.saved_bottle.manual_pickup_review_failed` | web, staff_work_phone | operation 级补充 |
-| INV-库存存酒 | `reviewSavedBottleRenewal` | `POST` | `/api/v1/inventory/saved-bottles/renewals/{id}/review` | 当班营销主管复核员工代办转存（复核人不得是经办人；decision=approve 从当前到期日顺延，decision=reject 驳回：到期日不动、不计转存次数、须带 reason） | `bar.saved_bottle.renewal.review` | `bar.saved_bottle.renewal_reviewed` / `bar.saved_bottle.renewal_review_failed` | web, staff_work_phone | operation 级补充 |
+| INV-库存存酒 | `reviewSavedBottleManualPickup` | `POST` | `/api/v1/inventory/saved-bottles/manual-pickups/{id}/review` | 人工例外取酒②另一名主管复核（复核人不得是发起人，最高权限除外） | `bar.saved_bottle.manual_pickup.review` | `bar.saved_bottle.manual_pickup_reviewed` / `bar.saved_bottle.manual_pickup_review_failed` | web, staff_work_phone | operation 级补充 |
+| INV-库存存酒 | `reviewSavedBottleRenewal` | `POST` | `/api/v1/inventory/saved-bottles/renewals/{id}/review` | 当班营销主管复核员工代办转存（复核人不得是经办人，最高权限除外；decision=approve 从当前到期日顺延，decision=reject 驳回：到期日不动、不计转存次数、须带 reason） | `bar.saved_bottle.renewal.review` | `bar.saved_bottle.renewal_reviewed` / `bar.saved_bottle.renewal_review_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `reviewTraceHandoverException` | `POST` | `/api/v1/inventory/trace-handovers/exceptions/{id}/review` | 交接异常复核(缺口/重复/差异) | `inventory.handover.review` | `inventory.handover_exception_resolved` / `inventory.handover_exception_review_failed` | web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `reviewTransferDisposition` | `POST` | `/api/v1/inventory/transfer-orders/{order_id}/dispositions/{disposition_id}/review` | 财务复核门店要货差异处理 | `finance.ar_ap.manage` | `inventory.transfer_disposition_reviewed` / `inventory.transfer_disposition_review_failed` | web | operation 级补充 |
 | INV-库存存酒 | `saveSupplyContractTerms` | `POST` | `/api/v1/inventory/supply-contracts/{id}/terms` | 登记待审批供应合同的明确执行条款 | `inventory.supply_contract.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
@@ -4836,7 +4843,7 @@
 | P0-待归类 | `listSpaceExpiryColorRules` | `GET` | `/api/v1/contracts/expiry-color-rules` | 查到期着色分类(按综合体) | `contract.space.color.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listSpaceFloorPlanBoards` | `GET` | `/api/v1/floor-plans/space-boards` | 查询铺位看板着色用的平面图 | `contract.draft.manage` | `floor_plan.space_board_viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listSpaceRentalStatus` | `GET` | `/api/v1/contracts/space-rental-status` | 铺位平面图与租赁状态看板数据源(六态＋已签待交) | `contract.draft.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| P0-待归类 | `listStaffAppFunctions` | `GET` | `/api/v1/terminals/staff-app-functions` | 员工 App 本端可用功能（按设备类型下发） | `not_applicable` | `not_applicable` / `not_applicable` | staff_work_phone, staff_private_phone, tablet | operation 级补充 |
+| P0-待归类 | `listStaffAppFunctions` | `GET` | `/api/v1/terminals/staff-app-functions` | 员工 App 本端可用功能（按设备类型下发） | `not_applicable` | `not_applicable` / `not_applicable` | staff_work_phone, staff_private_phone, tablet, kiosk | operation 级补充 |
 | P0-待归类 | `listSubordinateCompletion` | `GET` | `/api/v1/partner/subordinates/completion` | 机构管理员查看本机构下属工作完成情况 | `partner.subordinate.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listTicketPointsBillingRules` | `GET` | `/api/v1/loyalty/ticket-points-billing/rules` | 查看全国积分账期规则 | `ticket.points.billing.view` | `ticket.points.billing.rules.viewed` / `ticket.points.billing.rules.viewed.failed` | web | operation 级补充 |
 | P0-待归类 | `listTicketPointsBillItems` | `GET` | `/api/v1/loyalty/ticket-points-billing/bills/{id}/items` | 查看实际积分发行费明细 | `ticket.points.billing.view` | `ticket.points.billing.items.viewed` / `ticket.points.billing.items.viewed.failed` | web | operation 级补充 |
@@ -4949,6 +4956,7 @@
 | P0-待归类 | `settlementConfigExecuteRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/execute` | 执行结算配置追溯适用申请(含补分) | `settlement.config.manage` | `settlement.config.retro_application.executed` / `settlement.config.retro_application.execute_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigGetRetroApplication` | `GET` | `/api/v1/settlement/config/retro-applications/{id}` | 结算配置追溯适用申请详情(时间线·两份汇总·各家·逐笔分页) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | 内部结算SKU目录三维筛选列表 | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigListMyDrafts` | `GET` | `/api/v1/settlement/config/my-drafts` | 本人提交、还没批准的结算配置草案 | `settlement.config.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | 超池审批申请列表(按范围或本人过滤) | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | 结算配置追溯适用申请页(可申请的已生效版本与最近的申请) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroIncentives` | `GET` | `/api/v1/settlement/config/retro-incentive-applications` | 追溯激励申请列表(按范围过滤) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4959,6 +4967,7 @@
 | P0-待归类 | `settlementConfigRejectPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | 驳回超池审批申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.pool_overflow.rejected` / `settlement.config.pool_overflow.reject_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigRejectRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/reject` | 驳回追溯激励申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.retro_incentive.rejected` / `settlement.config.retro_incentive.reject_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigResubmitRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/resubmit` | 退回后改交结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.resubmitted` / `settlement.config.retro_application.resubmit_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigSaveBarDiscountRule` | `POST` | `/api/v1/settlement/config/bar-discount-rule` | 维护某综合体的现场打折规则(草案) | `settlement.config.manage` | `settlement.config.bar_discount_rule.updated` / `settlement.config.bar_discount_rule.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveCommissionNoticePeriod` | `POST` | `/api/v1/settlement/config/commission-notice-period` | 保存酒吧销售提成费率变更通告期草案 | `settlement.config.manage` | `settlement.config.bar_commission_notice_periods.updated` / `settlement.config.bar_commission_notice_periods.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionNoticePeriod` | `POST` | `/api/v1/settlement/config/distribution-scheme/notice-period` | 维护通票分账方案通告期 | `settlement.config.manage` | `settlement.config.distribution_notice_period.updated` / `settlement.config.distribution_notice_period.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionScheme` | `POST` | `/api/v1/settlement/config/distribution-scheme` | 通票分账方案整套落草案(参与家数档位表+第一段名单) | `settlement.config.manage` | `settlement.config.distribution_scheme.updated` / `settlement.config.distribution_scheme.update_failed` | web | operation 级补充 |

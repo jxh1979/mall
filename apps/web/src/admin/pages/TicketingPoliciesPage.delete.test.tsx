@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -82,7 +82,7 @@ describe("TicketingPoliciesPage 249-R8 票种删除的提示与结果", () => {
 });
 
 // 18AO 收尾复核意见 5（PGM:291「用户看到的每一处文字都是中文，含……提示、报错」；第 209 条先例）：批准、驳回、直接删除被后端拒绝时
-//   页面报出中文原因，不静默。403 经客户端统一翻译为「当前账号无权进行此操作」，409 带后端原句。
+//   页面报出中文原因，不静默。403、409 都带后端原句（403 见第 1291 条）。
 describe("TicketingPoliciesPage 票种删除被后端拒绝时报错", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -96,7 +96,7 @@ describe("TicketingPoliciesPage 票种删除被后端拒绝时报错", () => {
     await waitFor(() => expect(screen.getByTestId("ticket-type-delete-approve-tt-arc")).toHaveTextContent("批准删除"));
     fireEvent.click(screen.getByTestId("ticket-type-delete-approve-tt-arc"));
 
-    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith("当前账号无权进行此操作"));
+    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith("票种删除须由最高权限本人批准"));
     expect(posted.some((url) => url.endsWith("/api/v1/ticketing/ticket-types/tt-arc/delete-approve"))).toBe(true);
     expect(props.setActionResult).not.toHaveBeenCalledWith(expect.objectContaining({ action: "ticket_type_delete_approved" }));
   });
