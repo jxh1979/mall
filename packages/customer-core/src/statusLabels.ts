@@ -234,6 +234,7 @@ const STATUS_LABELS: Record<string, string> = {
   entertainment: "娱乐",
   // 业务域 / 退款域（refund_domain 等）
   ticket: "票务",
+  complex: "综合体",
   bar: "酒吧",
   amusement: "游乐",
   finance: "财务",

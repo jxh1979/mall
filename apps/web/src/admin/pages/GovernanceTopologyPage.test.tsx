@@ -306,3 +306,78 @@ it("M012-013：重试成功后清除全局读取错误", async () => {
   await screen.findByTestId("governance-topology-table");
   expect(props.setGlobalError).toHaveBeenLastCalledWith(null);
 });
+
+// PGM:442「建立综合体项目档案。」：空库装起时还没有任何综合体，也要能从本页建第一个。
+describe("新建综合体", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  // 空库起步；提交成功后项目列表多一个。create 给了就用它答复提交。
+  function renderEmpty(create?: () => Response, overrides: Partial<AdminPageProps> = {}) {
+    const bodies: unknown[] = [];
+    const created: unknown[] = [];
+    renderPage((url, init) => {
+      if (init?.method !== "POST") return envelope(url.includes("/platform/projects") ? created : []);
+      bodies.push({ url, ...JSON.parse(String(init.body)) as object });
+      if (create) return create();
+      const project = { id: "prj_1", name: "长沙综合体", venue_type: "complex", status: "active" };
+      created.push(project);
+      return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data: project }),
+        { status: 200, headers: { "content-type": "application/json" } });
+    }, overrides);
+    return bodies;
+  }
+
+  async function openForm() {
+    await waitFor(() => expect(screen.getByTestId("governance-topology-empty")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId("governance-project-create-open")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("governance-project-create-open"));
+  }
+
+  it("一个综合体都没有时也看得到按钮；只填名称即可提交，成功后关弹窗并刷新列表", async () => {
+    const bodies = renderEmpty();
+    await openForm();
+    expect(screen.getByTestId("governance-project-form").textContent).toContain("建好后不能修改，请核对");
+    fireEvent.click(screen.getByTestId("governance-project-submit"));
+    expect(screen.getByTestId("governance-project-form-error").textContent).toContain("请填写综合体名称");
+    expect(bodies).toHaveLength(0);
+    fireEvent.change(screen.getByTestId("governance-project-form-name"), { target: { value: " 长沙综合体 " } });
+    fireEvent.click(screen.getByTestId("governance-project-submit"));
+    await waitFor(() => expect(screen.queryByTestId("governance-topology-summary")?.textContent).toContain("项目1"));
+    expect(screen.queryByTestId("governance-project-form")).toBeNull();
+    expect(bodies).toEqual([{ url: expect.stringMatching(/\/api\/v1\/platform\/projects$/), name: "长沙综合体", venue_type: "complex", idempotency_key: expect.any(String) }]);
+  });
+
+  it("负责人、地址、经营范围填了就一起提交", async () => {
+    const bodies = renderEmpty();
+    await openForm();
+    for (const [name, value] of [["name", "长沙综合体"], ["owner", " 王负责 "], ["address", "长沙市岳麓区"], ["scope", "酒吧、游乐、演出"]] as const) {
+      await waitFor(() => expect(screen.queryByTestId(`governance-project-form-${name}`)).toBeTruthy());
+      fireEvent.change(screen.getByTestId(`governance-project-form-${name}`), { target: { value } });
+    }
+    fireEvent.click(screen.getByTestId("governance-project-submit"));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ url: expect.any(String), name: "长沙综合体", venue_type: "complex", owner_person: "王负责", address: "长沙市岳麓区", business_scope: "酒吧、游乐、演出", idempotency_key: expect.any(String) });
+  });
+
+  it("建好的综合体在关系表里的业态显示「综合体」，不直出英文码", async () => {
+    renderPage((url) => url.includes("/platform/projects") ? envelope([{ ...PROJECTS[0], venue_type: "complex" }]) : undefined);
+    await waitFor(() => expect(screen.queryByTestId("governance-topology-row-m-1-p-1")).toBeTruthy());
+    expect(screen.getByTestId("governance-topology-row-m-1-p-1").children[5]?.textContent).toBe("综合体");
+  });
+
+  it("没有新建综合体权限的人看不到按钮", async () => {
+    renderEmpty(undefined, { effectivePermissions: { status: "ready", value: { grants: ["governance.project.view", "governance.space.view", "merchant.profile.view"], denies: [], wildcard: false } } });
+    await waitFor(() => expect(screen.getByTestId("governance-topology-empty")).toBeTruthy());
+    expect(screen.queryByTestId("governance-project-create-open")).toBeNull();
+  });
+
+  it("后端报错时弹窗不关，显示原因，已填名称保留", async () => {
+    renderEmpty(() => new Response(JSON.stringify({ success: false, code: "BAD_REQUEST", detail_code: "VALIDATION_FAILED", message: "项目状态必须为 草稿/待启用/已启用/暂停/终止/归档 之一" }),
+      { status: 400, headers: { "content-type": "application/json" } }));
+    await openForm();
+    fireEvent.change(screen.getByTestId("governance-project-form-name"), { target: { value: "长沙综合体" } });
+    fireEvent.click(screen.getByTestId("governance-project-submit"));
+    await waitFor(() => expect(screen.queryByTestId("governance-project-form-error")?.textContent).toContain("项目状态必须为"));
+    expect((screen.getByTestId("governance-project-form-name") as HTMLInputElement).value).toBe("长沙综合体");
+  });
+});
