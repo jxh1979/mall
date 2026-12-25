@@ -1,10 +1,13 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import kotlinx.serialization.Serializable
 
-/** 开台并提交首单 POST /api/v1/bar/table-sessions：items 同下单，reservationId 为该台位占台的订台号（没有不带）。 */
+/**
+ * 开台并提交首单 POST /api/v1/bar/table-sessions：items 同下单，reservationId 为该台位占台的订台号（没有不带）。
+ * customerPhone 只在没订台时填：后端按这位客人当天已核销的门票从哪买的记客人来源（第十八批 GK 段 1216-R2，BSM:1021）。
+ */
 @Serializable
 data class BarTableOpenRequest(
   val idempotencyKey: String,
@@ -13,6 +16,7 @@ data class BarTableOpenRequest(
   val reservationId: String? = null,
   val guestCount: Int,
   val items: List<Map<String, String>>,
+  val customerPhone: String? = null,
 )
 
 /** 开台响应里终端要用的两项：会话编号、随本次开台提交的首单编号。 */
@@ -38,9 +42,9 @@ fun barFirstOrderGapText(table: BarTableAvailabilityRow?, pickedCent: Long): Str
  * 请求编号从登记表 [keys] 取（槽 bar-table-open，内容＝去掉编号的请求），没拿到结果再提交沿用原编号。返回首单，接按桌结账。
  */
 fun TerminalApiClient.openBarTableWithFirstOrder(barId: String, table: BarTableAvailabilityRow, guestCount: Int, items: List<Map<String, String>>,
-  keys: TerminalOperationKeys): BarOrderRecord {
+  keys: TerminalOperationKeys, customerPhone: String? = null): BarOrderRecord {
   val content = BarTableOpenRequest(idempotencyKey = "", barId = barId, tableId = requireNotNull(table.id), reservationId = table.heldReservationId,
-    guestCount = guestCount, items = items)
+    guestCount = guestCount, items = items, customerPhone = customerPhone)
   val opened = keys.submit("bar-table-open", content, "bar-table-open") { key -> openBarTable(content.copy(idempotencyKey = key)) to lastReplayedNotice.get() }
   return BarOrderRecord(id = opened.firstOrderId, tableId = table.id)
 }

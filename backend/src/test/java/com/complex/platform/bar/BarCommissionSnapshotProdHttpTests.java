@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -127,7 +127,7 @@ class BarCommissionSnapshotProdHttpTests {
     }
 
     private String open() throws Exception {
-        return send("table-sessions",Map.of("bar_id",merchant,"table_id",table,"guest_count",2,"sales_staff_id",sales)).path("id").asText();
+        return send("table-sessions",Map.of("bar_id",merchant,"table_id",table,"guest_count",2,"sales_staff_id",sales,"customer_phone","13600000000")).path("id").asText();
     }
 
     private String order() throws Exception {

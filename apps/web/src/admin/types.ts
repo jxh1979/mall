@@ -1,4 +1,4 @@
-// 文件版本：V0.64
+// 文件版本：V0.65
 export type AdminUser = {
   id: string;
   username: string;
@@ -379,7 +379,7 @@ export type BarTableSessionRow = {
   status?: string;
   salesStaffId?: string;
   serviceStaffId?: string;
-  // 第十八批 K 段 95-R1（BSM:1021）：客人来源 platform_own／marketing／walk_in。
+  // 第十八批 K 段 95-R1（BSM:1021）：客人来源 platform_own／marketing／walk_in／channel_reflow。
   guestSource?: string;
   openedAt?: string;
   closedAt?: string | null;

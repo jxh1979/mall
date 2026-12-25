@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -42,7 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 预订的那个人；自来客不产生销售提成；协助服务、加单、送达等其他经手人只留责任痕迹、不产生销售提成」；第 1077 行「主责服务提供人按当日该场次排班指派到该卡座，
  * 同一卡座在不同场次可以更换」；第 1468 行「业绩记名人与销售提成归属人始终是同一人——都是帮该客人预订的那个人」。
  * 第十八批 K 段第 95 条 95-R1：BSM 第 1021 行「经平台自有渠道订台或购票到店的，自动记平台自有渠道；由有销售归属的订台开台的，自动记营销带客……
- * 以上都不命中的直接到店开台默认记自来客」，裁决 21「开台记来源只看有没有订台、订台从哪里来；开台时不对客人的门票」。
+ * 以上都不命中的直接到店开台默认记自来客」；没订台看客人门票的在 BarGuestSourceTicketProdHttpTests（第 1216 条）。
  * 95-R2：BSM 第 1021 行「来源与销售人员的事后改派须店长复核并留痕，只能在该账单结清前办理」；第 1468 行「销售归属改派后，业绩随提成归属一起改」。
  */
 @SpringBootTest(properties = {
@@ -309,7 +309,20 @@ class BarSalesAttributionJdbcTests {
         assertCommission(bill, user("a"), "sales", "calculated");
     }
 
-    /** 营销带客不带销售 400；来源不是三类之一 400。 */
+    /** 第 1216 条（BSM:1021「四类来源」）：改回流渠道同改平台自有渠道——会话、订单、未结清账单销售置空，提成行作废。 */
+    @Test
+    void reassignToChannelReflowClearsSalesAndVoidsCommission() throws Exception {
+        String[] seated = seatedWithCommission();
+        reassign(managerM, seated[0], "channel_reflow", user("c")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.guest_source").value("channel_reflow"));
+        assertThat(jdbc.queryForMap("SELECT guest_source, sales_staff_id FROM bar_table_sessions WHERE id=?", seated[0]))
+                .containsEntry("guest_source", "channel_reflow").containsEntry("sales_staff_id", null);
+        assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_orders WHERE id=?", String.class, seated[1])).isNull();
+        assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_bills WHERE id=?", String.class, seated[2])).isNull();
+        assertThat(jdbc.queryForObject("SELECT status FROM bar_commission_calculations WHERE bill_id=?", String.class, seated[2])).isEqualTo("void");
+    }
+
+    /** 营销带客不带销售 400；来源不是四类之一 400。 */
     @Test
     void reassignValidatesSourceAndSales() throws Exception {
         String[] seated = seatedWithCommission();
@@ -502,6 +515,8 @@ class BarSalesAttributionJdbcTests {
         String body = "{\"idempotency_key\":\"bsa-o-" + seq.incrementAndGet() + "-" + suffix + "\",\"bar_id\":\"" + merchant + "\",\"table_id\":\""
                 + table + "\"" + (reservation == null ? "" : ",\"reservation_id\":\"" + reservation + "\"") + ",\"guest_count\":2"
                 + (sales == null ? "" : ",\"sales_staff_id\":\"" + sales + "\"")
+                // 第 1216 条：没订台要补选销售的须填客人手机号；这位没有门票。
+                + (sales == null || reservation != null ? "" : ",\"customer_phone\":\"13600000000\"")
                 + (service == null ? "" : ",\"service_staff_id\":\"" + service + "\"") + "}";
         return mockMvc.perform(post("/api/v1/bar/table-sessions").with(who).contentType(MediaType.APPLICATION_JSON).content(body));
     }

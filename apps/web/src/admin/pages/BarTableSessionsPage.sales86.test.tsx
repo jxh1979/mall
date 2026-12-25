@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -40,32 +40,54 @@ function renderPage(posts: { url: string; body: Record<string, unknown> }[]) {
 describe("BarTableSessionsPage 第 86 条开台销售与服务员", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("填了订台号：不再填销售，显示按订台带出，请求不带 sales_staff_id", async () => {
+  it("填了订台号：不再填销售与客人手机号，显示按订台带出，请求不带 sales_staff_id、customer_phone", async () => {
     const posts: { url: string; body: Record<string, unknown> }[] = [];
     renderPage(posts);
     await waitFor(() => expect((screen.getByTestId("bar-new-session-bar") as HTMLSelectElement).value).toBe("bar-1"), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByTestId("bar-new-session-phone")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("bar-new-session-phone"), { target: { value: "13800000000" } });
     fireEvent.change(screen.getByTestId("bar-new-session-sales"), { target: { value: "staff-onsite" } });
     fireEvent.change(screen.getByTestId("bar-new-session-table"), { target: { value: "t-1" } });
     fireEvent.change(screen.getByTestId("bar-new-session-reservation"), { target: { value: "rsv-1" } });
     await waitFor(() => expect(screen.queryByTestId("bar-new-session-sales")).toBeNull());
+    expect(screen.queryByTestId("bar-new-session-phone")).toBeNull();
     expect(screen.getByTestId("bar-new-session-sales-from-reservation").textContent).toContain("销售：按订台带出");
     fireEvent.click(screen.getByTestId("bar-new-session-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
     expect(posts[0]!.url).toContain("/api/v1/bar/table-sessions");
     expect(posts[0]!.body.reservation_id).toBe("rsv-1");
     expect("sales_staff_id" in posts[0]!.body).toBe(false);
+    expect("customer_phone" in posts[0]!.body).toBe(false);
   });
 
-  it("直接到店（订台号为空）：照旧可现场补选销售，按蛇形键带出", async () => {
+  it("直接到店（订台号为空）：填客人手机号后可现场补选销售，按蛇形键带出，开台成功清掉手机号", async () => {
     const posts: { url: string; body: Record<string, unknown> }[] = [];
     renderPage(posts);
     await waitFor(() => expect((screen.getByTestId("bar-new-session-bar") as HTMLSelectElement).value).toBe("bar-1"), { timeout: 5000 });
     expect(screen.queryByTestId("bar-new-session-sales-from-reservation")).toBeNull();
     fireEvent.change(screen.getByTestId("bar-new-session-table"), { target: { value: "t-1" } });
     fireEvent.change(screen.getByTestId("bar-new-session-sales"), { target: { value: "staff-onsite" } });
+    await waitFor(() => expect(screen.queryByTestId("bar-new-session-phone")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("bar-new-session-phone"), { target: { value: "138 0000-0000" } });
     fireEvent.click(screen.getByTestId("bar-new-session-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
     expect(posts[0]!.body.sales_staff_id).toBe("staff-onsite");
+    expect(posts[0]!.body.customer_phone).toBe("13800000000");
+    await waitFor(() => expect((screen.getByTestId("bar-new-session-phone") as HTMLInputElement).value).toBe(""));
+  });
+
+  it("1216-R2：没订台补选销售须先填客人手机号，手机号不足 11 位也不发请求", async () => {
+    const posts: { url: string; body: Record<string, unknown> }[] = [];
+    renderPage(posts);
+    await waitFor(() => expect((screen.getByTestId("bar-new-session-bar") as HTMLSelectElement).value).toBe("bar-1"), { timeout: 5000 });
+    fireEvent.change(screen.getByTestId("bar-new-session-table"), { target: { value: "t-1" } });
+    fireEvent.change(screen.getByTestId("bar-new-session-sales"), { target: { value: "staff-onsite" } });
+    fireEvent.click(screen.getByTestId("bar-new-session-submit"));
+    await waitFor(() => expect(screen.queryByTestId("bar-create-error")?.textContent ?? "").toContain("补选销售前须填客人手机号"));
+    fireEvent.change(screen.getByTestId("bar-new-session-phone"), { target: { value: "1380000" } });
+    fireEvent.click(screen.getByTestId("bar-new-session-submit"));
+    await waitFor(() => expect(screen.queryByTestId("bar-create-error")?.textContent ?? "").toContain("客人手机号须为 11 位手机号"));
+    expect(posts).toHaveLength(0);
   });
 
   it("服务员输入标明不填按排班自动指派；填写时照旧带 service_staff_id", async () => {
@@ -78,5 +100,6 @@ describe("BarTableSessionsPage 第 86 条开台销售与服务员", () => {
     fireEvent.click(screen.getByTestId("bar-new-session-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
     expect(posts[0]!.body.service_staff_id).toBe("staff-waiter");
+    expect("customer_phone" in posts[0]!.body).toBe(false);
   });
 });

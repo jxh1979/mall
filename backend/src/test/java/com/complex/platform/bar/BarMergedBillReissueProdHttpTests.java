@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -8,13 +8,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 第 1054 条（BSM:1080「将同一酒吧内另一张未支付、未结算账单合入主账单」；PGM:303「同一个操作被重复提交，系统只认一次」）：
  * 合单的主单收完钱又被「作废并冲正」后，副单那部分消费没有收到钱，再点「生成账单」不是重复提交。
  */
 class BarMergedBillReissueProdHttpTests extends BarDepositProdHttpSupport {
+
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @Test
     void theMergedOrderGetsItsOwnBillBackAfterThePrimaryIsVoided() throws Exception {
@@ -149,6 +158,58 @@ class BarMergedBillReissueProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(toppedUp()).containsExactlyInAnyOrderEntriesOf(Map.of(primary, 10_000L, billOf(b), 40_000L));
         assertThat(payable(primary)).as("主单应付").isEqualTo(230_000L);
         settle(primary, 230_000L);
+    }
+
+    // ── 第 1213 条（BSM:1065「不足最低消费的要补足」；PGM:303「一律以“先处理成功”的那个为准」）：两名收银同时给同一桌补差额，只收一次。 ──
+
+    /** 同一桌两张没付的账单 500、400 元，差 100 元：甲补第一张还没提交，乙补第二张——乙被拒，合计只补 100 元。 */
+    @Test
+    void twoCashiersToppingUpTwoBillsOfOneTableCollectTheGapOnce() throws Exception {
+        Seat seat = moved(5, FLOOR);
+        String first = bill(seat.order());
+        String second = bill(order(seat.table(), 4));
+
+        rejected(topUpWhileTheFirstIsCommitting(first, second), 409, "BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH");
+        assertThat(toppedUp()).as("只补一次").containsExactlyEntriesOf(Map.of(first, 10_000L));
+        assertThat(collected()).as("两张应付合计").isEqualTo(100_000L);
+    }
+
+    /** 第一张 500 元已付清、台还开着，第二张 400 元没付：甲在付清的那张上补（另开一张补足账单）还没提交，乙补没付的那张——也只补 100 元。 */
+    @Test
+    void theTopUpBillOfAPaidBillAndTheUnpaidBillCollectTheGapOnce() throws Exception {
+        Seat seat = seat(0, 5);
+        String paid = bill(seat.order());
+        settle(paid, 50_000L);
+        String target = table(FLOOR);
+        transfer(seat.session(), target);
+        String unpaid = bill(order(target, 4));
+
+        rejected(topUpWhileTheFirstIsCommitting(paid, unpaid), 409, "BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH");
+        assertThat(toppedUp().values()).as("只补一次").containsExactly(10_000L);
+        assertThat(toppedUp()).doesNotContainKey(unpaid);
+        assertThat(collected()).as("三张应付合计").isEqualTo(100_000L);
+    }
+
+    /** 甲补 100 元做完后过 1.5 秒才提交，乙在这之间补另一张 100 元；返回乙的结果。 */
+    private MockHttpServletResponse topUpWhileTheFirstIsCommitting(String first, String second) throws Exception {
+        RequestPostProcessor colleague = web.staff("usr_dep_clerk2_" + s, "staff", project, bar, "bar.bill.adjust");
+        CountDownLatch done = new CountDownLatch(1);
+        CompletableFuture<Void> holder = CompletableFuture.runAsync(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            try {
+                topUp(first, 10_000L);
+                done.countDown();
+                Thread.sleep(1500);
+            } catch (Exception error) {
+                throw new IllegalStateException(error);
+            } finally {
+                done.countDown();
+            }
+        }));
+        assertThat(done.await(30, TimeUnit.SECONDS)).isTrue();
+        MockHttpServletResponse late = send(colleague, "/api/v1/bar/bills/" + second + "/adjustments", Map.of("idempotency_key", key("top-up"),
+                "adjustment_type", "min_spend_top_up", "amount_cent", 10_000L, "reason", "结账补足低消差额"));
+        holder.join();
+        return late;
     }
 
     /** B 桌补了 100 元、主单收了 2000 元又作废并冲正：A 桌重开 1000 元；B 桌重开 900 元，仍差 100 元，补足再付，共收 2000 元。 */

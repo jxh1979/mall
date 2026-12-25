@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import React from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { buildCustomerLink } from "@complex/customer-core/links";
@@ -134,7 +134,7 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
   }, [api, tableCreateOpen, newTable.barId]);
   const [newReservation, setNewReservation] = React.useState({ barId: "", tableId: "", guestCount: "2", salespersonUserId: "", customerPhone: "", latestArrivalAt: "" });
   const [qrTableId, setQrTableId] = React.useState("");
-  const [newSession, setNewSession] = React.useState({ barId: "", tableId: "", reservationId: "", guestCount: "2", salesStaffId: "", serviceStaffId: "" });
+  const [newSession, setNewSession] = React.useState({ barId: "", tableId: "", reservationId: "", guestCount: "2", customerPhone: "", salesStaffId: "", serviceStaffId: "" });
   // 第十八批 EI 段 739-R4（BSM:1065 有最低消费的台位选够首单才能开台并提交首单）：选定台位的首单；换台位清空重选。
   const [firstOrder, setFirstOrder] = React.useState<FirstOrder>({ items: [], amountCent: 0 });
   const [firstOrderId, setFirstOrderId] = React.useState("");
@@ -474,6 +474,12 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
     if (!newSession.tableId.trim()) return fail("开台请填写卡座编号。");
     const count = Number(newSession.guestCount);
     if (!Number.isFinite(count) || count <= 0) return fail("开台人数必须大于 0。");
+    // 第十八批 GK 段 1216-R2（BSM:1021「以上都不命中的直接到店……此时现场可人工补选营销带客」）：没订台的先凭手机号查当天已核销的门票，才能补选销售。
+    if (!newSession.reservationId.trim()) {
+      const phone = normalizedPhone(newSession.customerPhone);
+      if (!phone && newSession.salesStaffId.trim()) return fail("补选销售前须填客人手机号，先按当天已核销的门票判客人来源。");
+      if (phone && !/^1\d{10}$/.test(phone)) return fail("客人手机号须为 11 位手机号（可带空格或横线）。");
+    }
     setBarError("");
     return true;
   }
@@ -492,6 +498,7 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
         guestCount: Number(newSession.guestCount),
         // 第十八批 I 段 86-R2（BSM 第 1021 行）：带订台开台的销售按订台带出，现场补选销售只限直接到店（订台号为空）。
         salesStaffId: newSession.reservationId.trim() ? undefined : newSession.salesStaffId.trim() || undefined,
+        customerPhone: newSession.reservationId.trim() ? undefined : normalizedPhone(newSession.customerPhone) || undefined,
         serviceStaffId: newSession.serviceStaffId.trim() || undefined,
         // 739-R4：首单与开台一次提交，后端同一事务成单、不达标整笔不开台。
         items: firstOrder.items.length ? firstOrder.items : undefined,
@@ -499,7 +506,7 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
       setActionResult({ action: "bar_table_session_create", status: "opened", result });
       setBarError("");
       setFirstOrderId(result.firstOrderId ?? "");
-      setNewSession((p) => ({ ...p, tableId: "", reservationId: "" }));
+      setNewSession((p) => ({ ...p, tableId: "", reservationId: "", customerPhone: "" }));
       setFirstOrder({ items: [], amountCent: 0 });
       await reload();
     } catch (actionError) {
@@ -703,7 +710,10 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
         <label>人数<input data-testid="bar-new-session-guests" type="number" min={1} value={newSession.guestCount} onChange={(event) => setNewSession((p) => ({ ...p, guestCount: event.target.value }))} placeholder="人数" /></label>
         {newSession.reservationId.trim()
           ? <span data-testid="bar-new-session-sales-from-reservation">销售：按订台带出</span>
-          : <label>销售（选填）<input data-testid="bar-new-session-sales" value={newSession.salesStaffId} onChange={(event) => setNewSession((p) => ({ ...p, salesStaffId: event.target.value }))} placeholder="销售编号" /></label>}
+          : <>
+            <label>客人手机号（补选销售须填）<input data-testid="bar-new-session-phone" type="tel" value={newSession.customerPhone} onChange={(event) => setNewSession((p) => ({ ...p, customerPhone: event.target.value }))} placeholder="按当天已核销的门票判客人来源" /></label>
+            <label>销售（选填）<input data-testid="bar-new-session-sales" value={newSession.salesStaffId} onChange={(event) => setNewSession((p) => ({ ...p, salesStaffId: event.target.value }))} placeholder="销售编号" /></label>
+          </>}
         {/* 第十八批 I 段 86-R3（BSM 第 1077 行「主责服务提供人按当日该场次排班指派到该卡座」）：卡座不填由服务端按排班指派。 */}
         <label>服务员（不填按排班自动指派；当班多人时填其一）<input data-testid="bar-new-session-service" value={newSession.serviceStaffId} onChange={(event) => setNewSession((p) => ({ ...p, serviceStaffId: event.target.value }))} placeholder="服务员编号" /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={firstOrder.items.length ? [BAR_SESSION_CREATE_PERMISSION, BAR_ORDER_CREATE_PERMISSION] : [BAR_SESSION_CREATE_PERMISSION]} disabled={submitting || belowMinimum} disabledHint={belowMinimum ? "首单还没达到本台最低消费" : undefined} onClick={() => void createSession()} data-testid="bar-new-session-submit">开台</PermissionButton>
