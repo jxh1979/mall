@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -359,6 +359,19 @@ class MerchantExpensePayrollAttachJdbcIntegrationTests {
         sync("mep-sync-lo-" + s).andExpect(status().isOk());
         assertThat(labor(barA).values()).containsExactly(-30000L);
         assertThat(labor(barD)).isEqualTo(Map.of(statement, 100000L));
+    }
+
+    // 第 1194 条（PGM:497「四类主体可分属不同公司」）：原单酒吧的经营主体是别的公司、结算公司才是发薪公司 → 离职员工应收照样减这家的人工。只认经营主体即不减，红。
+    @Test
+    void leaverChargedToTheBarWhoseSettlementCompanyPaid() throws Exception {
+        String barM = otherBar("m", "ent_mep_f_" + s);
+        jdbc.update("UPDATE merchants SET settlement_entity_id = ? WHERE id = ?", entity, barM);
+        String statement = settle(local, barA, entity, 100000, 0);
+        String ledger = "scr_mep_lm_" + s;
+        retro(ledger, commission("lm", barM, local, 3000), MONTH, -30000);
+        receivable(statement, "arap_src_rx_", Map.of(ledger, 30000L));
+        sync("mep-sync-lm-" + s).andExpect(status().isOk());
+        assertThat(labor(barM).values()).containsExactly(-30000L);
     }
 
     // EC-Q5：在职时执行、执行月已一次减足额（mex_arr_），离职后剩的记应收（arap_src_rr_）→ 不再有 mex_aer_。去掉 rx 条件即再减一次，红。

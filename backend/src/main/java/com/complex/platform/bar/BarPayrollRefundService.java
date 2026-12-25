@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.bar.BarBillAdjustmentRequest.RefundLine;
@@ -41,7 +41,7 @@ public class BarPayrollRefundService {
         return new RefundContext(billId,Math.max(0L,((Number)bill.get("payable_amount_cent")).longValue()-kept),((Number)bill.get("tip_amount_cent")).longValue(),sources,prior,kept);
     }
     /** 284-R1：本账单已留在台位账上的退款额（账单级与退品路径两种留款都不减应付；已被别的账单抵用的同样不能再退）；合进来的各桌留款也在内（第 1107 条）。 */
-    private long retained(String billId) {
+    long retained(String billId) {
         return p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_collection_adjustments(?) WHERE adjustment_type='min_spend_retained' AND status='applied'",Long.class,billId);
     }
     /** 收款账单里还能退的商品钱：应付去掉没退的服务费和留在台位账上的。 */
@@ -98,7 +98,7 @@ public class BarPayrollRefundService {
         for(var line:lines)p.jdbc.update("INSERT INTO bar_payroll_refund_lines(id,adjustment_id,collection_bill_id,source_bill_id,component_type,amount_cent,ar_ap_item_id) VALUES(?,?,?,?,?,?,?)",
             id("bprf"),adjustment.id(),adjustment.billId(),line.sourceBillId(),line.componentType(),line.amountCent(),adjustment.arApItemId());
     }
-    /** 任一部分仍在退款中就保留未结；退款成功凭实际付款事实确认。第 719 条：退品退的只是商品，不用分项、也不拖住服务费和小费。 */
+    /** 任一部分仍在退款中就保留未结；退款成功凭实际付款事实确认。第 719、1191 条：退品退了多少商品、多少服务费都记清了（服务费另有一条负数分项），不用再填分项、也不拖住月结。 */
     void requireResolved(String collectionBill) {
         var adjustments=p.jdbc.queryForList("SELECT id,amount_cent,ar_ap_item_id FROM bar_bill_adjustments WHERE bill_id=? AND adjustment_type='refund' AND NOT starts_with(id,'bill_adjustment_void_') ORDER BY id",collectionBill);
         for(var a:adjustments) {

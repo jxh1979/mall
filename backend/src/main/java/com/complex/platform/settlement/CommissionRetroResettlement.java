@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
@@ -33,7 +33,7 @@ public class CommissionRetroResettlement {
     public long settle(String commissionId, long baseCent, long amountCent, String key) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT i.application_id, i.adjustment_ref, r.rate_bp, c.sales_staff_id, c.created_at, c.source_bill_id, b.bill_no, b.bar_id,
-                       COALESCE(b.merchant_id, b.bar_id) AS merchant_id,
+                       COALESCE(b.merchant_id, b.bar_id) AS merchant_id, %s AS bar_company,
                        (SELECT COALESCE(SUM(l.amount_cent), 0) FROM settlement_config_retro_items x
                           JOIN staff_commission_ledger l ON l.source_type = 'settlement_retro' AND l.source_id = x.application_id
                            AND l.user_id = c.sales_staff_id AND (split_part(l.id, '~', 1) = x.adjustment_ref OR l.id = x.reversal_ref)
@@ -44,8 +44,9 @@ public class CommissionRetroResettlement {
                    AND i.phase = 'executed' AND i.adjustment_ref IS NOT NULL
                   JOIN settlement_config_retro_applications a ON a.id = i.application_id AND a.status = 'executed'
                   JOIN bar_commission_rate_configs r ON r.id = a.config_id AND r.role_type = c.sales_role_type
+                  LEFT JOIN merchants m ON m.id = COALESCE(b.merchant_id, b.bar_id)
                  WHERE c.id = ? ORDER BY a.executed_at DESC, a.id DESC LIMIT 1
-                """, commissionId);
+                """.formatted(JdbcStaffRepository.BAR_SETTLEMENT_COMPANY), commissionId);
         if (rows.isEmpty()) return 0L;
         Map<String, Object> row = rows.getFirst();
         long delta = MoneyRounding.bpsOf(baseCent, ((Number) row.get("rate_bp")).intValue()) - amountCent - ((Number) row.get("posted")).longValue();
@@ -59,7 +60,8 @@ public class CommissionRetroResettlement {
         staff.lockPayrollEmployee(user);
         staff.insertCommission(id, user, month, CommissionRateRetroRecalculator.LEDGER_SOURCE, application, delta,
                 "卡座提成追溯" + (delta > 0 ? "补付" : "追收") + "（账单 " + row.get("bill_no") + " 提成重算）", now);
-        staff.dispatchAt(user, bar, ((java.sql.Timestamp) row.get("created_at")).toInstant()).ifPresent(dispatch -> {
+        staff.dispatchAt(user, bar, ((java.sql.Timestamp) row.get("created_at")).toInstant())
+                .filter(dispatch -> !dispatch.companyId().equals(row.get("bar_company"))).ifPresent(dispatch -> {
             var exec = new SettlementConfigRetroRecalculator.RetroExecution(application, null, CommissionRateRetroRecalculator.FEE_LABEL, now, false,
                     today, month, 0, null, Map.of(), 0L, new SettlementConfigRetroRecalculator.RetroParties());
             ledger.post(exec, new RetroLedger.Entry(application, "dispatch", delta, "entity", dispatch.companyId(), bar, dispatch.projectId(),

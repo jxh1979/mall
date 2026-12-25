@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -636,6 +636,17 @@ class BarPayrollAllocationJdbcIntegrationTests {
         return b;
     }
 
+    /** 第 970 条（ENUM:187「全系统的钱账统一按「营业日」归集」）：没有收费来源的账单，北京时间 7 月 1 日 08:30 的还是 6 月 30 日营业日，列在 6 月；10:30 的才列在 7 月。 */
+    @Test void billsWithoutASourceAreListedByBusinessDay() {
+        String before=bill+"_a",after=bill+"_b";
+        Map.of(before,"2026-07-01T00:30:00Z",after,"2026-07-01T02:30:00Z").forEach((id,at)->jdbc.update("""
+            INSERT INTO bar_bills(id,bill_no,order_id,bar_id,merchant_id,table_id,subtotal_amount_cent,discount_amount_cent,deposit_deduct_amount_cent,payable_amount_cent,
+              paid_amount_cent,currency,payment_status,settlement_status,tip_amount_cent,created_at,updated_at)
+            SELECT ?,?,order_id,bar_id,merchant_id,table_id,10000,0,0,10000,11000,'CNY','paid','settled',1000,?,? FROM bar_bills WHERE id=?
+            """,id,id,Timestamp.from(Instant.parse(at)),Timestamp.from(Instant.parse(at)),bill));
+        assertThat(allocations.overview(project,merchant,"2026-06")).singleElement().satisfies(r->assertThat(r.unresolvedSources()).allMatch(s->s.startsWith(before+":")));
+        assertThat(allocations.overview(project,merchant,"2026-07")).singleElement().satisfies(r->assertThat(r.unresolvedSources()).allMatch(s->s.startsWith(after+":")));
+    }
     @Test void forgedApprovalEventCannotActivateRule() {
         String rule="r_"+id(),review="rv_"+id();
         jdbc.update("INSERT INTO bar_payroll_rules(id,rule_kind,project_id,merchant_id,effective_from,version,rule_json,reason,status,platform_company_id,review_id,created_by) VALUES(?,'allocation',?,?,'2026-09-01','V0.01','{}'::jsonb,'真实审批前保持待审','pending_review',?,?,?)",

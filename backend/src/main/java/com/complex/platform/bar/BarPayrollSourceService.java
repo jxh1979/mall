@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.common.money.MoneyRounding;
@@ -20,9 +20,9 @@ public class BarPayrollSourceService {
             rs.getString("session_id"),rs.getString("table_id"),rs.getString("project_id"),rs.getString("merchant_id"),rs.getDate("business_date").toLocalDate()),
             order).stream().findFirst().orElseThrow(()->conflict("BAR_SERVICE_SOURCE_REQUIRED","订单没有创建时锁定的服务场次，须按补录复核流程补齐，不能倒推当前负责人"));
     }
-    /** 这张账单还该收多少服务费。 */
-    long requiredCharge(BarBillRecord bill) {
-        return chargeDue(bill.orderId(),bill.tableId(),collected(bill.orderId()));
+    /** 这张账单还该收多少服务费；restored 是马上要加回来的商品额（退品被驳回）。 */
+    long requiredCharge(BarBillRecord bill,long restored) {
+        return chargeDue(bill.orderId(),bill.tableId(),feeBase(bill.orderId())+restored);
     }
     /** 第 1108 条（BSM:1077「消费额的固定比例」；PGM:303「不会因为重试就重复扣款」）：这张订单按在收的消费该收、还没记进在收账单的服务费。 */
     long chargeDue(String order,String table,long base) {
@@ -35,9 +35,70 @@ public class BarPayrollSourceService {
             """,Long.class,order);
         return Math.max(0L,MoneyRounding.bpsOf(base,chargeRateBps(chargeRule(origin(order))))-charged);
     }
-    /** 服务费的消费基数：这张订单在各张在收账单里的商品额（服务费不随拆单走，拆出去的仍由原单收）。 */
+    /** 这张订单在各张在收账单里的商品额（服务费不随拆单走，拆出去的仍由原单收）。 */
     private long collected(String order) {
         return covered(order).values().stream().mapToLong(Long::longValue).sum();
+    }
+    /**
+     * 第 1191 条（BSM:1065「该笔金额留在本台位账上」「以该笔留款抵付的部分不重复收款」）：服务费的消费基数＝在收的商品额 ＋ 退品留在台上不退的 − 拿留款抵的。
+     * 账单级退款的留款不加：在收的商品额本来就没减它。
+     */
+    private long feeBase(String order) {
+        return collected(order)+p.jdbc.queryForObject("""
+            SELECT COALESCE(sum(CASE WHEN a.adjustment_type='min_spend_retained_applied' THEN -a.amount_cent
+                                     WHEN starts_with(a.id,'bill_adjustment_void_') THEN a.amount_cent ELSE 0 END),0)
+            FROM bar_bill_adjustments a JOIN bar_bills b ON b.id=a.bill_id
+            WHERE b.order_id=? AND a.status='applied' AND a.adjustment_type IN ('min_spend_retained','min_spend_retained_applied')
+            """,Long.class,order);
+    }
+    /** 一张收款账单替一张客人原账单收着的服务费。 */
+    record FeeHeld(String collection,String source,long cent) {}
+    /** 这张订单现在还收着的服务费，已登记的账单级退款不算。一张原账单的服务费总在同一张收款账单上，合单时一起改。 */
+    List<FeeHeld> feeHeld(String order) {
+        return p.jdbc.query("""
+            SELECT c.collection_bill_id,c.source_bill_id,sum(c.amount_cent)-COALESCE((SELECT sum(r.amount_cent) FROM bar_payroll_refund_lines r
+                WHERE r.source_bill_id=c.source_bill_id AND r.component_type='service_fee'),0) held
+            FROM bar_payroll_bill_components c JOIN bar_bills s ON s.id=c.source_bill_id JOIN bar_bills b ON b.id=c.collection_bill_id
+            WHERE s.order_id=? AND c.component_type='service_fee' AND b.settlement_status<>'void'
+            GROUP BY c.collection_bill_id,c.source_bill_id ORDER BY c.source_bill_id
+            """,(rs,n)->new FeeHeld(rs.getString(1),rs.getString(2),rs.getLong(3)),order).stream().filter(h->h.cent()>0).toList();
+    }
+    /** 第 1191 条（BSM:1071「按订单最终保留收入重新计算并冲回差额」）：再退掉 goods 的商品以后，多收着多少服务费。收过的才退，不看现在是什么台位。 */
+    long feeExcess(String order,long goods) {
+        long held=feeHeld(order).stream().mapToLong(FeeHeld::cent).sum();
+        // 没收过的先返回：散台、吧台直点没有服务来源，取费率会报错。
+        if(held==0)return 0L;
+        // feeHeld 已减掉账单级退款退的服务费，同一笔退的商品也不算剩下的消费。
+        long refunded=p.jdbc.queryForObject("""
+            SELECT COALESCE(sum(r.amount_cent),0) FROM bar_payroll_refund_lines r
+            JOIN bar_bills s ON s.id=r.source_bill_id JOIN bar_bills b ON b.id=r.collection_bill_id
+            WHERE s.order_id=? AND r.component_type='goods' AND b.settlement_status<>'void'
+            """,Long.class,order);
+        return Math.max(0L,held-MoneyRounding.bpsOf(Math.max(0L,feeBase(order)-refunded-goods),chargeRateBps(chargeRule(origin(order)))));
+    }
+    /**
+     * 退品退回（负）或驳回加回（正）的服务费，另记一条、不改原来那条；场次、规则和人员快照照抄原来那条，月结按它们分。
+     * 退回时逐张原账单扣到 0 为止：哪张净额成了负数，整店月结都办不了。
+     */
+    void moveServiceFee(String order,String collection,long cent,String event) {
+        Map<String,Long> parts=new LinkedHashMap<>();
+        if(cent>0)parts.put(p.jdbc.queryForObject("""
+            SELECT c.source_bill_id FROM bar_payroll_bill_components c JOIN bar_bills s ON s.id=c.source_bill_id
+            WHERE s.order_id=? AND c.collection_bill_id=? AND c.component_type='service_fee' AND c.amount_cent>0 ORDER BY c.created_at DESC,c.id DESC LIMIT 1
+            """,String.class,order,collection),cent);
+        long rest=-cent;
+        for(var held:feeHeld(order)) {
+            long cut=held.collection().equals(collection)?Math.min(rest,held.cent()):0L;
+            if(cut<=0)continue;
+            parts.put(held.source(),-cut);rest-=cut;
+        }
+        parts.forEach((source,part)->p.jdbc.update("""
+            INSERT INTO bar_payroll_bill_components(id,source_bill_id,session_id,source_table_id,project_id,merchant_id,business_date,component_type,amount_cent,
+              original_base_cent,charge_rule_id,source_event_id,source_snapshot,collection_bill_id)
+            SELECT ?,source_bill_id,session_id,source_table_id,project_id,merchant_id,business_date,component_type,?,original_base_cent,charge_rule_id,?,source_snapshot,collection_bill_id
+            FROM bar_payroll_bill_components WHERE source_bill_id=? AND collection_bill_id=? AND component_type='service_fee' AND amount_cent>0
+            ORDER BY created_at DESC,id DESC LIMIT 1
+            """,id("bpc"),part,eventKey(event+":"+source),source,collection));
     }
     /**
      * 第 1108 条：这张订单的消费，还在收的各张账单各收着多少（按开单先后）。没付、挂账、异常待处置的都还在收。
@@ -69,7 +130,7 @@ public class BarPayrollSourceService {
             || p.jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM bar_bills s LEFT JOIN bar_payroll_collection_links l ON l.source_bill_id=s.id AND l.active
                     LEFT JOIN bar_bills c ON c.id=l.collection_bill_id WHERE s.order_id=? AND 'void' IN (s.settlement_status,c.settlement_status))
-                """,Boolean.class,order.id()) && chargeDue(order.id(),order.tableId(),covered)>0;
+                """,Boolean.class,order.id()) && chargeDue(order.id(),order.tableId(),feeBase(order.id()))>0;
     }
     /** 第 1168 条（BSM:1063「该台位优惠后的应付款已全部结清」）：还有没结清、欠着钱的账单收着这张订单的商品、服务费、小费、低消补足或留款；账单上只剩别桌的钱不算。 */
     boolean owed(String order) {
@@ -104,7 +165,7 @@ public class BarPayrollSourceService {
         if(amount<=0)throw invalid("服务收入必须为正数");
         var source=origin(from.orderId());
         String ruleId=null;
-        long base="tip".equals(type)?amount:collected(from.orderId());
+        long base="tip".equals(type)?amount:feeBase(from.orderId());
         if("service_fee".equals(type)) {
             ruleId=chargeRule(source).map(BarPayrollRequests.Rule::id).orElse(null);
             if(amount!=chargeDue(from.orderId(),from.tableId(),base))
