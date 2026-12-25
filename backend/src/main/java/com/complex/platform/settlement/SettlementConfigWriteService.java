@@ -1,10 +1,11 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
 import com.complex.platform.auth.SessionIssuer;
+import com.complex.platform.bar.BarDiscountRules;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.ConfigDraftSaved;
 import com.complex.platform.common.EffectiveTiming;
@@ -429,6 +430,41 @@ public class SettlementConfigWriteService {
                 Map.of("project_scope", project, "earliest_days", earliest.toString(), "latest_days", latest.toString(),
                         "effective_from", effectiveFrom.toString()));
         activateOwn("effective_date_range", id, actorId);
+    }
+
+    /**
+     * 第 1122 条 1122-R2（BSM:1070「最高折扣额度设下限……（安全阈值，按项目可配，调整须最高权限审批并留痕，出厂默认八折，须同时配置上下限）」
+     * 「最高折扣额度可按岗位分档配置」「现场打折必须选择原因分类」）：某综合体的现场打折规则落草案。
+     */
+    @Transactional
+    public void saveBarDiscountRule(SettlementConfigWriteRequests.BarDiscountRuleRequest request, String actorId) {
+        var req = requireRequest(request);
+        String idem = requireText(req.idempotencyKey(), "idempotency_key");
+        String project = requireText(req.projectId(), "project_id");
+        Integer floor = req.floorBps();
+        Integer min = req.minFloorBps();
+        Integer max = req.maxFloorBps();
+        Map<String, Integer> positions = req.positionFloors();
+        if (floor == null || min == null || max == null || min < 1 || min > floor || floor > max || max > 10000
+                || positions == null || !positions.keySet().equals(Set.copyOf(BarDiscountRules.POSITIONS))
+                || positions.values().stream().anyMatch(bps -> bps == null || bps < floor || bps > max)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "折扣下限、能填的最低与最高、六个岗位的最低折都要填（万分比，八折填 8000），"
+                    + "且 1 ≤ 能填的最低 ≤ 折扣下限 ≤ 各岗位最低折 ≤ 能填的最高 ≤ 10000");
+        }
+        List<String> reasons = req.reasonCategories() == null ? List.of() : req.reasonCategories().stream().map(reason -> trimToNull(reason)).toList();
+        if (reasons.isEmpty() || reasons.stream().anyMatch(Objects::isNull) || Set.copyOf(reasons).size() < reasons.size()) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "原因分类至少填一项，不能留空或重复");
+        }
+        if (!writeRepository.projectExists(project)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "综合体不存在，请从下拉中选择");
+        }
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), project, null);
+        String id = writeRepository.upsertBarDiscountRuleDraft(draftId("bdr_d_", project, idem), project, floor, min, max, positions, reasons,
+                effectiveFrom, actorId);
+        audit("settlement.config.bar_discount_rule.updated", "bar_discount_rules", id, idem,
+                Map.of("project_scope", project, "floor_bps", floor, "min_floor_bps", min, "max_floor_bps", max, "position_floors", positions,
+                        "reason_categories", reasons, "effective_from", effectiveFrom.toString()));
+        activateOwn("bar_discount_rule", id, actorId);
     }
 
     /**
@@ -870,6 +906,10 @@ public class SettlementConfigWriteService {
             default -> {
                 SingleRowConfig cfg = SingleRowConfig.fromConfigType(type);
                 requireDifferentActor(writeRepository.singleRowDraftUpdatedBy(cfg, draftId), actorId);
+                if (cfg == SingleRowConfig.BAR_DISCOUNT_RULE && writeRepository.discountFloorChanged(draftId)
+                        && !auth.isMasterAuthority(auth.currentActor())) {
+                    throw ApiException.forbidden("MASTER_APPROVAL_REQUIRED", "折扣下限是安全阈值，调整须由最高权限批准");
+                }
                 if (cfg == SingleRowConfig.MEMBER_LEVEL) {
                     levelMultipliers.requireAscendingOnApproval(draftId);
                 }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -48,7 +48,7 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
             SingleRowConfig.COMMISSION_RATE, SingleRowConfig.PASS_GIFT_COST, SingleRowConfig.HIGH_VALUE_THRESHOLD,
             SingleRowConfig.NOTICE_PERIOD, SingleRowConfig.OBJECTION_PERIOD, SingleRowConfig.COMMISSION_NOTICE_PERIOD,
             SingleRowConfig.EFFECTIVE_DATE_RANGE, SingleRowConfig.PROPERTY_FEE_RATE, SingleRowConfig.REFUND_AUTHORITY_LIMIT,
-            SingleRowConfig.MEMBER_LEVEL, SingleRowConfig.CHECK_IN_TIER, SingleRowConfig.BIRTHDAY_RULE);
+            SingleRowConfig.MEMBER_LEVEL, SingleRowConfig.CHECK_IN_TIER, SingleRowConfig.BIRTHDAY_RULE, SingleRowConfig.BAR_DISCOUNT_RULE);
 
     private final JdbcSettlementConfigWriteRepository repository;
     private final BusinessDayResolver businessDays;

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -243,7 +243,7 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(feeLines()).as("再退不多冲").containsExactlyInAnyOrder(10_000L, -10_000L);
     }
 
-    /** 券抵 50 元、付 1050，退 200：服务费按抵券前的消费算，退 220。 */
+    /** 券抵 50 元、付 1050，退 200：商品按抵券后退 190，服务费按抵券前的消费退 20。 */
     @Test
     void theVoucherDoesNotChangeTheServiceFeeOfTheReturn() throws Exception {
         Seat seat = seat(0, 8, 2);
@@ -253,8 +253,8 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
                 "payment_channel", "cash", "voucher_instance_id", voucher(5_000L))));
         voidLine(seat.order(), bill, 2);
 
-        assertThat(refundDue()).isEqualTo(22_000L);
-        assertThat(payable(bill)).isEqualTo(83_000L);
+        assertThat(refundDue()).as("商品 190、服务费 20").isEqualTo(21_000L);
+        assertThat(payable(bill)).isEqualTo(84_000L);
     }
 
     /** 整单退掉：1100 全退，服务费分项合计 0。 */
@@ -486,25 +486,6 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(feeLines()).isEmpty();
     }
 
-    // ---------- 造数 ----------
-
-    /** 由一名销售现场带来的一桌客人，提成 15%。 */
-    private Seat sold(int... bottles) throws Exception {
-        grant("bar.table_commission.calculate");
-        String sales = "usr_dep_sales_" + s;
-        jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)"
-                + " VALUES (?, ?, 'staff', ?, ?, 'active', now())", sales, sales, project, bar);
-        jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,"
-                + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active','employed',true,now(),now())",
-                "pro_sales_" + s, project, bar, sales, "销售员工" + s, company);
-        jdbc.update("INSERT INTO bar_commission_rate_configs(id,project_id,merchant_id,role_type,rate_bp,effective_from,status,is_draft)"
-                + " VALUES(?,?,?,'sales',1500,DATE '2020-01-01','active',false)", "dep_rate_" + s, project, bar);
-        String table = table(0);
-        JsonNode opened = ok(send(clerk, "/api/v1/bar/table-sessions", Map.of("idempotency_key", key("open"), "bar_id", bar, "table_id", table,
-                "guest_count", 2, "items", items(bottles), "sales_staff_id", sales, "customer_phone", "13600000000")));
-        return new Seat(table, null, opened.path("id").asText(), opened.path("first_order_id").asText());
-    }
-
     // ---------- 动作 ----------
 
     /** 先审后退：酒已送到、整瓶没开，带现场照片和视频报退 bottles 瓶那一行。 */
@@ -560,11 +541,6 @@ class BarItemReturnServiceFeeProdHttpTests extends BarDepositProdHttpSupport {
 
     private List<Long> goodsRefunds() {
         return revenues.completedGoodsRefunds(bar, Instant.EPOCH, Instant.now().plusSeconds(60)).stream().map(GoodsRefund::amountCent).toList();
-    }
-
-    private long commissionBase(String bill) throws Exception {
-        ok(send(clerk, "/api/v1/bar/bills/" + bill + "/commissions/calculate", Map.of("idempotency_key", key("commission"))));
-        return jdbc.queryForObject("SELECT commission_base_cent FROM bar_commission_current WHERE bill_id = ?", Long.class, bill);
     }
 
     /** 月结记给店员的每一笔。 */

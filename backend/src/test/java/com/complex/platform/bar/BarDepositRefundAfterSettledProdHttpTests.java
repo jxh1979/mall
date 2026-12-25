@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -440,6 +440,42 @@ class BarDepositRefundAfterSettledProdHttpTests extends BarDepositProdHttpSuppor
         ok(deliver(b.order()));
         assertThat(refundPayables(a.reservation())).isEqualTo(1);
         assertThat(refundPayables(b.reservation())).isEqualTo(1);
+    }
+
+    /** 第 1122 条：同上，合单后打八折付 1280，拆出 800 就是甲的 1000 八折：甲付清就能出品、退定金，乙等主单的 480。 */
+    @Test
+    void theDiscountedPartOfOneTableCoversThatTable() throws Exception {
+        Seat a = looseTable(seat(MIN, 10));
+        Seat b = looseTable(seat(60_000L, 6));
+        String primary = bill(a.order());
+        mergeBills(primary, bill(b.order()));
+        ok(discount(manager(), primary, 8000));
+        String part = split(primary, 80_000L);
+        assertThat(amounts(part)).as("甲的").isEqualTo(amounts(100_000L, 20_000L, 80_000L));
+        assertThat(amounts(primary)).as("乙的").isEqualTo(amounts(60_000L, 12_000L, 48_000L));
+        settle(part, 80_000L);
+        assertThat(refundPayables(a.reservation())).as("甲的定金").isEqualTo(1);
+        ok(deliver(a.order()));
+        notPaid(b.order());
+        assertThat(refundPayables(b.reservation())).isZero();
+        settle(primary, 48_000L);
+        ok(deliver(b.order()));
+    }
+
+    /** 同上，甲打了八折、乙没打再合单付 1400：先拆出的 800 还是甲的，乙的 600 没有优惠。 */
+    @Test
+    void theTableThatWasDiscountedTakesItsDiscountAlong() throws Exception {
+        Seat a = looseTable(seat(MIN, 10));
+        Seat b = looseTable(seat(60_000L, 6));
+        String primary = bill(a.order());
+        ok(discount(manager(), primary, 8000));
+        mergeBills(primary, bill(b.order()));
+        String part = split(primary, 80_000L);
+        assertThat(amounts(part)).as("甲的").isEqualTo(amounts(100_000L, 20_000L, 80_000L));
+        assertThat(amounts(primary)).as("乙的").isEqualTo(amounts(60_000L, 0L, 60_000L));
+        settle(part, 80_000L);
+        ok(deliver(a.order()));
+        notPaid(b.order());
     }
 
     /** 同上，甲是卡座、100 元服务费留在主单上：甲也要等主单付清。 */

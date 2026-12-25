@@ -1,14 +1,18 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.api.ApiException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -64,6 +68,40 @@ final class BarMinSpend {
                 .filter(bill -> repository.listBillAdjustments(bill).stream()
                         .anyMatch(a -> "min_spend_retained".equals(a.adjustmentType()) && "applied".equals(a.status())))
                 .toList();
+    }
+
+    /** 一笔抵用（adjustmentId，记在 user 这张账单上）用掉的留款：keptBill 名下、当时由 keptOn 那张收着钱的，折前 cent。 */
+    record Funding(String adjustmentId, String user, String keptBill, String keptOn, long cent) {
+    }
+
+    /** 第 1122 条：这些账单所在台组的留款各被哪笔抵用拿走，先留下的先用。 */
+    static List<Funding> fundings(BarRepository repository, Collection<String> billIds) {
+        List<Funding> fundings = new ArrayList<>();
+        for (String group : billIds.stream().map(repository::findBillById).flatMap(Optional::stream).map(BarBillRecord::orderId).filter(Objects::nonNull)
+                .map(repository::findSessionIdByOrderId).flatMap(Optional::stream).map(session -> rootSessionId(repository, session)).distinct().toList()) {
+            List<BarBillAdjustmentRecord> all = repository.listBillsByOrderIds(repository.listOrderIdsBySessionIds(repository.familySessionIds(group, true)))
+                    .stream().flatMap(bill -> repository.listBillAdjustments(bill.id()).stream())
+                    .filter(a -> "applied".equals(a.status()) && a.adjustmentType().startsWith("min_spend_retained"))
+                    .sorted(Comparator.comparing(BarBillAdjustmentRecord::createdAt)).toList();
+            Iterator<BarBillAdjustmentRecord> kept = all.stream().filter(a -> "min_spend_retained".equals(a.adjustmentType())).iterator();
+            BarBillAdjustmentRecord from = null;
+            long left = 0L;
+            for (BarBillAdjustmentRecord use : all) {
+                long rest = "min_spend_retained_applied".equals(use.adjustmentType()) ? use.amountCent() : 0L;
+                while (rest > 0L && (left > 0L || kept.hasNext())) {
+                    if (left == 0L) {
+                        from = kept.next();
+                        left = from.amountCent();
+                    }
+                    long cut = Math.min(rest, left);
+                    fundings.add(new Funding(use.id(), use.billId(), from.billId(),
+                            BarItemReturnBilling.json(from).path("bill_id").asText(from.billId()), cut));
+                    rest -= cut;
+                    left -= cut;
+                }
+            }
+        }
+        return fundings;
     }
 
     /** 收款账单和一路合进它的各张账单。 */
@@ -179,9 +217,9 @@ final class BarMinSpend {
             return 0L;
         }
         List<String> bills = repository.listBillsByOrderIds(orderIds).stream().map(BarBillRecord::id).toList();
-        // 账单级退款：已实际退出的商品金额不再算低消进度；合单后按客人原账单归桌，不管收款账单是哪张（第 1107 条）。
+        // 账单级退款：已实际退出的商品按打折前的价不再算低消进度；合单后按客人原账单归桌，不管收款账单是哪张（第 1107 条）。
         long refunded = includeTopUp ? bills.stream().flatMap(bill -> repository.listRefundGoods(bill).stream())
-                .mapToLong(BarRepository.RefundGoods::amountCent).sum() : 0L;
+                .mapToLong(BarRepository.RefundGoods::goodsCent).sum() : 0L;
         return bills.stream()
                 .flatMap(bill -> repository.listBillAdjustments(bill).stream())
                 .filter(adjustment -> "applied".equals(adjustment.status()))

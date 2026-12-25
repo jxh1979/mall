@@ -1,5 +1,5 @@
 package com.complex.platform.bar;
-// 文件版本：V0.03
+// 文件版本：V0.04
 import static com.complex.platform.bar.BarPayrollRequests.*;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.ApiException;
@@ -23,7 +23,7 @@ public class BarPayrollController {
     }
     @GetMapping("/bills/{id}/refund-context")
     public ApiResponse<BarPayrollRefundService.RefundContext> refundContext(@PathVariable("id")String id) {
-        return call("bar.refund_context.read","bar.bill.refund","bar_bill",id,null,true,()->refunds.context(id,billing::orderNets));
+        return call("bar.refund_context.read","bar.bill.refund","bar_bill",id,null,true,()->refunds.context(id,billing::orderNets,billing::keptPaid));
     }
     @GetMapping("/payroll-rules")
     public ApiResponse<List<Rule>> rules(@RequestParam("project_id")String project,@RequestParam(value="merchant_id",required=false)String merchant) {

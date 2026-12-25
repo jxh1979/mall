@@ -1,4 +1,4 @@
-// 文件版本：V1.36
+// 文件版本：V1.37
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2699,6 +2699,28 @@ export const FIELD_LABELS: Record<string, string> = {
   earliest_days: "最早距今天数",
   latest_days: "最晚距今天数",
   effective_date_ranges: "各综合体的生效日期范围",
+  // 第 1122 条 1122-R2：现场打折规则。
+  bar_discount_rules: "各综合体的现场打折规则",
+  floor_bps: "折扣下限（万分比）",
+  min_floor_bps: "折扣下限能填的最低（万分比）",
+  max_floor_bps: "折扣下限能填的最高（万分比）",
+  position_floors: "各岗位最低折（万分比）",
+  store_manager: "店长",
+  owner: "主理人",
+  marketing_head: "营销负责人",
+  night_duty_manager: "夜班值班经理",
+  entertainment_company_head: "娱乐平台公司负责人",
+  project_head_or_above: "项目负责人及更高层级",
+  reason_categories: "原因分类清单",
+  // 第 1122 条 1122-R5：收银处现场打折；后两项在审计明细里。
+  payable_ratio_bps: "打几折",
+  lowest_ratio_bps: "本人最低能打几折（万分比）",
+  on_site_discount_cent: "已打折减的金额",
+  retained_discount_cent: "留款在别的账单上打过折的金额",
+  remaining_discount_cent: "最多还能减的金额",
+  locked_reason: "不能改的原因",
+  position: "岗位",
+  internal_cost_cent: "按内部结算价的成本",
   rate_id: "所用单价版本",
   rank: "等级排序",
   multiplier: "倍率",
@@ -4443,7 +4465,10 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 AY 段第 347 条 347-R1（PGM:287）：酒吧账单退款结果的调整类型 refund 显示「退款」；收尾复核：退款整笔转低消留款 min_spend_retained、卡座转台 transfer、并台 merge 同此（BSM:1064、BSM:1079）。
   // 第十八批 CX 段收尾复核（PGM:287；ENUM:162 库存流水类型「报损」）：库存报损调整单 damage。
   circumstance: { major_accident: "重大责任事故", guest_injury: "客人在店内受伤", severe_harassment: "客人遭受严重骚扰" },   // 第 745 条（BSM:1070 情形二）
-  adjustment_type: { percent_delta: "按比例", fixed_delta: "按固定金额", fixed_price: "固定价", refund: "退款", waiver: "免单", min_spend_retained: "低消留款", transfer: "转台", merge: "并台", damage: "报损" },
+  adjustment_type: { percent_delta: "按比例", fixed_delta: "按固定金额", fixed_price: "固定价", refund: "退款", waiver: "免单", min_spend_retained: "低消留款", transfer: "转台", merge: "并台", damage: "报损",
+    on_site_discount: "现场打折", on_site_discount_reversal: "现场打折改回" },   // 第 1122 条
+  position: { store_manager: "店长", owner: "主理人", marketing_head: "营销负责人", night_duty_manager: "夜班值班经理",
+    entertainment_company_head: "娱乐平台公司负责人", project_head_or_above: "项目负责人及更高层级" },   // 第 1122 条（BSM:1070 能给现场打折的六类岗位）
   // 第十八批 AY 段 329-R1（PGM:287）：存酒取酒流水的核销方式，取值同后端 V512 chk_saved_bottle_claims_verification_method 闭集，中文名取 BSM:1073 原词。
   verification_method: { sms: "短信验证码", pickup_code: "动态取酒码", manual_exception: "人工例外取酒" },
   // 第十八批 DN 段第 694 条 694-R3：开票规则是否对外开票（用语同开票清单页规则表）。

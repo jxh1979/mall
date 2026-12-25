@@ -1,5 +1,5 @@
-// 文件版本：V0.24
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.25
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SettlementConfigPage } from "./SettlementConfigPage";
@@ -1654,6 +1654,71 @@ describe("SettlementConfigPage 按范围办草案、日期两头与生效日期�
     fireEvent.click(await screen.findByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/effective-date-range",
       { idempotencyKey: expect.any(String), projectId: "prj_1", earliestDays: 5, latestDays: 60, effectiveFrom: "2026-12-24" }));
+  });
+
+  const POSITIONS = ["storeManager", "owner", "marketingHead", "nightDutyManager", "entertainmentCompanyHead", "projectHeadOrAbove"];
+  const discountRule = (projectId: string | null, floorBps: number, extra: Record<string, unknown> = {}) => ({
+    projectId, projectName: projectId && "一号综合体", floorBps, minFloorBps: null, maxFloorBps: null,
+    positionFloors: Object.fromEntries(POSITIONS.map((key) => [key, floorBps])), reasonCategories: ["招待", "其他"], ...extra,
+  });
+  function discountApi(post = vi.fn().mockResolvedValue(null)) {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(
+      url.startsWith("/api/v1/settlement/config/business-date") ? NO_RANGE
+        : url === "/api/v1/platform/projects" ? [{ id: "prj_1", name: "一号综合体" }, { id: "prj_2", name: "二号综合体" }]
+          : url.endsWith("/distribution-scheme") ? { noticePeriod: { periodValue: 1, periodUnit: "month", minValue: null, maxValue: null }, versions: [], missingRows: [] }
+            : url.endsWith("/rules") ? []
+              : overviewOf([], { barDiscountRules: [discountRule(null, 8000), discountRule("prj_1", 7000, { minFloorBps: 6000, maxFloorBps: 9500 })] })));
+    return { post, api: makeApi(get, post) };
+  }
+
+  it("1122-R2：现场打折带出该综合体在用的值，没有的带出厂值；店长九折、改原因分类，提交万分比；岗位档低于下限的当场提示、不提交", async () => {
+    const { api, post } = discountApi();
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-bar-discount-rule-prj_1")?.textContent ?? "").toContain("一号综合体：最低 7 折（能填 6～9.5 折）；店长 7 折"));
+    expect(screen.getByTestId("settlement-config-bar-discount-rule-default").textContent).toContain("最低 8 折；");
+    fireEvent.click(screen.getByTestId("settlement-config-edit-bar_discount_rule"));
+    await waitFor(() => expect(Array.from((field("projectId") as HTMLSelectElement).options ?? []).map((o) => o.textContent)).toContain("二号综合体"));
+    fillField("projectId", "prj_1");
+    expect((field("discountFloor") as HTMLInputElement).value).toBe("7");
+    expect((field("discountMax") as HTMLInputElement).value).toBe("9.5");
+    fillField("projectId", "prj_2");
+    expect((field("discountFloor") as HTMLInputElement).value).toBe("8");
+    expect((field("discountMin") as HTMLInputElement).value).toBe("");
+
+    fillField("discountMin", "6");
+    fillField("discountMax", "10");
+    fillField("discount-storeManager", "7.9");
+    fireEvent.click(screen.getByTestId("settlement-config-discount-reason-remove-1"));
+    fireEvent.click(screen.getByTestId("settlement-config-discount-reason-add"));
+    fillField("discountReason-1", " 店庆 ");
+    fillEffectiveFrom("2026-12-26");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    expect(screen.getByTestId("settlement-config-guided-error").textContent).toContain("折扣下限 ≤ 各岗位最低折");
+    fillField("discount-storeManager", "9");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(await screen.findByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/bar-discount-rule", {
+      idempotencyKey: expect.any(String), projectId: "prj_2", floorBps: 8000, minFloorBps: 6000, maxFloorBps: 10000,
+      positionFloors: { storeManager: 9000, owner: 8000, marketingHead: 8000, nightDutyManager: 8000, entertainmentCompanyHead: 8000, projectHeadOrAbove: 8000 },
+      reasonCategories: ["招待", "店庆"], effectiveFrom: "2026-12-26",
+    }));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("1122-R2：动了折扣下限的草案，不是最高权限的人转正变灰并写明要谁批；最高权限能点", async () => {
+    const pending = () => makeApi(vi.fn().mockResolvedValue(overviewOf([
+      { ...draft("floor", "bar_discount_rule"), summary: "一号综合体 现场打折最低 7 折 生效起=2026-12-26，须最高权限批准" },
+      { ...draft("reason", "bar_discount_rule"), summary: "一号综合体 现场打折最低 8 折 生效起=2026-12-26" },
+    ])));
+    renderPage(pending());
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-draft-floor")?.firstElementChild?.textContent).toBe("现场打折"));
+    expect(button("settlement-config-activate-floor").disabled).toBe(true);
+    expect(screen.getByTestId("settlement-config-handle-hint-floor").textContent).toBe("折扣下限须由最高权限批准");
+    expect(button("settlement-config-activate-reason").disabled).toBe(false);
+    cleanup();
+    renderPage(pending(), vi.fn(), { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-activate-floor")).not.toBeNull());
+    expect(button("settlement-config-activate-floor").disabled).toBe(false);
   });
 
   it("1136-R8、1139-R4：待复核队列里业务页的五类和生效日期范围写中文名，都不给下线", async () => {

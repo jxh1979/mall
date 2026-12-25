@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -131,6 +131,15 @@ class BarRewardPayerProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(won(bill)).isEqualTo(Map.of(jia, 30_000L));
     }
 
+    /** 第 1122 条：300 元打八折，成长值按付的 240 元算。 */
+    @Test
+    void aDiscountedBillEarnsByWhatWasPaid() throws Exception {
+        String bill = jiasBill();
+        ok(discount(manager(), bill, 8000));
+        cash(bill, jia, 24_000L);
+        assertThat(won(bill)).isEqualTo(Map.of(jia, 24_000L));
+    }
+
     // ── 885-R2：一张账单按各人实付分，退谁的钱冲谁的 ──
 
     /** 甲刷卡 700、乙刷卡 300：各得各的，乙的等级是 2 倍积分；两人各有一行待确认积分，账单页列两行。 */
@@ -247,6 +256,37 @@ class BarRewardPayerProdHttpTests extends BarDepositProdHttpSupport {
         String second = nextBill(retainedByJia(), 3);
         cash(second, yi, 10_000L);
         assertThat(won(second)).isEqualTo(Map.of(jia, 20_000L, yi, 10_000L));
+    }
+
+    /** 第 1122 条：1000 八折付 800，退 500 的酒全留下、没再点：甲按付掉的 400 算；乙再点 800 抵 500 付 300，甲另得 400：合计就是付的 1100。 */
+    @Test
+    void whatWasRetainedFromADiscountedBillCountsAsPaid() throws Exception {
+        Seat seat = seat(100_000L, 5, 3, 2);
+        String first = bill(seat.order());
+        ok(discount(manager(), first, 8000));
+        cash(first, jia, 80_000L);
+        deliverLine(seat.order(), 3);
+        deliverLine(seat.order(), 2);
+        voidLine(seat.order(), first, 5);
+        assertThat(retained()).as("前置").isEqualTo(Map.of(first, 50_000L));
+        assertThat(won(first)).isEqualTo(Map.of(jia, 40_000L));
+
+        String second = nextBill(seat, 8);
+        cash(second, yi, 30_000L);
+        assertThat(won(second)).isEqualTo(Map.of(jia, 40_000L, yi, 30_000L));
+    }
+
+    /** 同上退掉 900、全留下：剩的 100 按付掉的 80 算，不是一分没有。 */
+    @Test
+    void aLargeRetainedAmountDoesNotEatUpTheReward() throws Exception {
+        Seat seat = seat(100_000L, 9, 1);
+        String bill = bill(seat.order());
+        ok(discount(manager(), bill, 8000));
+        cash(bill, jia, 80_000L);
+        deliverLine(seat.order(), 1);
+        voidLine(seat.order(), bill, 9);
+        assertThat(retained()).as("前置").isEqualTo(Map.of(bill, 90_000L));
+        assertThat(won(bill)).isEqualTo(Map.of(jia, 8_000L));
     }
 
     /** 三人付 1000 元、留款 200：各人份额除不尽，加起来正好 800。 */

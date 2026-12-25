@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.common.money.MoneyRounding;
@@ -78,7 +78,7 @@ public class BarPayrollSourceService {
         if(held==0)return 0L;
         // feeHeld 已减掉账单级退款退的服务费，同一笔退的商品也不算剩下的消费。
         long refunded=p.jdbc.queryForObject("""
-            SELECT COALESCE(sum(r.amount_cent),0) FROM bar_payroll_refund_lines r
+            SELECT COALESCE(sum(COALESCE(r.goods_cent,r.amount_cent)),0) FROM bar_payroll_refund_lines r
             JOIN bar_bills s ON s.id=r.source_bill_id JOIN bar_bills b ON b.id=r.collection_bill_id
             WHERE s.order_id=? AND r.component_type='goods' AND b.settlement_status<>'void'
             """,Long.class,order);
@@ -223,21 +223,17 @@ public class BarPayrollSourceService {
         if(Math.addExact(cash,amount)>bill.payableAmountCent())
             throw conflict("BAR_CASH_TIP_DIRECT_TO_STAFF","现金收款不能包含公司代收小费；现金小费由客人直接交给服务人员");
     }
-    void validateSplit(BarBillRecord bill,long amount) {
+    /** amount 是拆出去的应付，goods 是它折前的商品额。 */
+    void validateSplit(BarBillRecord bill,long amount,long goods) {
         long fees=p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_payroll_bill_components WHERE collection_bill_id=? AND component_type='service_fee'",Long.class,bill.id());
-        if(amount>bill.payableAmountCent()-fees || amount>bill.subtotalAmountCent())
+        if(amount>bill.payableAmountCent()-fees || goods>bill.subtotalAmountCent())
             throw conflict("BAR_SPLIT_GOODS_EXCEEDED","拆单只拆商品消费，服务费及小费保留原收款账单；不能拆超商品应付");
     }
-    /** 拆单：先拿自己那桌、再按开单先后拿别桌，每桌先拿扣掉减免和赠品成本以后的净额（nets），都不够再拿剩下的份额。original 是拆之前的账单。 */
-    void recordSplit(BarBillRecord original,String generated,long amount,Map<String,Long> nets) {
+    /** 拆单：各桌拿走多少见 {@link BarBillStanding#split}。original 是拆之前的账单。 */
+    void recordSplit(BarBillRecord original,String generated,Map<String,Long> taken) {
         ensureCollection(original.id());
-        Map<String,Long> left=shares(original),taken=new LinkedHashMap<>();
-        long rest=amount;
-        for(boolean net:new boolean[]{true,false})for(var share:left.entrySet()) {
-            long cut=Math.min(rest,net?Math.min(share.getValue(),Math.max(0L,nets.getOrDefault(share.getKey(),0L))):share.getValue());
-            if(cut<=0)continue;
-            share.setValue(share.getValue()-cut);taken.merge(share.getKey(),cut,Long::sum);rest-=cut;
-        }
+        Map<String,Long> left=shares(original);
+        taken.forEach((source,cent)->left.merge(source,-cent,Long::sum));
         saveShares(original.id(),left);saveShares(generated,taken);
     }
     /** 合单：primary、secondary 都是合并之前的账单。 */
@@ -273,6 +269,17 @@ public class BarPayrollSourceService {
             p.jdbc.update("UPDATE bar_payroll_collection_links SET goods_cent=? WHERE source_bill_id=? AND collection_bill_id=?",
                 shares.size()==1?null:cent,source,collection);
         });
+    }
+    /** 第 1122 条：收款账单的优惠里，记在各原账单名下的那份（原账单 → 分）。 */
+    Map<String,Long> discounts(String collection) {
+        Map<String,Long> discounts=new LinkedHashMap<>();
+        p.jdbc.query("SELECT source_bill_id,discount_cent FROM bar_payroll_collection_links WHERE collection_bill_id=? AND active",
+            (org.springframework.jdbc.core.RowCallbackHandler)rs->discounts.put(rs.getString(1),rs.getLong(2)),collection);
+        return discounts;
+    }
+    void saveDiscounts(String collection,Map<String,Long> discounts) {
+        discounts.forEach((source,cent)->p.jdbc.update("UPDATE bar_payroll_collection_links SET discount_cent=? WHERE source_bill_id=? AND collection_bill_id=?",
+            Math.max(0L,cent),source,collection));
     }
     private void ensureCollection(String bill) {
         if(p.jdbc.queryForObject("SELECT count(*) FROM bar_payroll_collection_links WHERE collection_bill_id=? AND active",Integer.class,bill)==0)link(bill,bill);

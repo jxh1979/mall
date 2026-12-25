@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V2.16
+# P0 OpenAPI Operation 验收矩阵 V2.17
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1577 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1579 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -676,6 +676,7 @@
 | bar | `POST` | `/api/v1/bar/table-sessions/{session_id}/attribution-reassign` | `reassignBarTableSessionAttribution` | 改派开台客人来源与销售人员（店长办理） | `object` | `bar.table_session.attribution_reassign` | `staff-token` | `project-bar-table` | web | 是 | `bar.table_session.attribution_reassigned` | `bar.table_session.attribution_reassign_failed` |
 | bar | `GET` | `/api/v1/bar/bills/{bill_id}/operations` | `listBarBillOperations` | 查询酒水账单拆并操作记录 | `-` | `bar.bill.split_merge` | `staff-token` | `project-bar-table` | web | 否 | `bar.bill_operation.list` | `bar.bill_operation.list_failed` |
 | bar | `GET` | `/api/v1/bar/bills/{bill_id}/rewards` | `listBarBillMerchantRewards` | 查询酒水账单产生的商户消费积分与成长值 | `-` | `bar.order.view` | `staff-token` | `project-bar-table` | web | 否 | `bar.bill_rewards.viewed` | `bar.bill_rewards.view_failed` |
+| bar | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | `getBarBillDiscountOptions` | 查询本人能给这张账单打几折 | `-` | `bar.order.view` | `staff-token` | `project-bar-table` | web | 否 | `bar.discount_options.viewed` | `bar.discount_options.view_failed` |
 | bar | `POST` | `/api/v1/bar/bills/{bill_id}/adjustments` | `adjustBarBill` | 对酒水账单应用调整 | `object` | `bar.bill.adjust` | `staff-token` | `project-bar-table` | web | 是 | `bar.bill.adjust` | `bar.bill.adjust_failed` |
 | bar | `POST` | `/api/v1/bar/bills/{bill_id}/merge` | `mergeBarBill` | 合并酒水账单 | `object` | `bar.bill.split_merge` | `staff-token` | `project-bar-table` | web | 是 | `bar.bill.merge` | `bar.bill.merge_failed` |
 | bar | `POST` | `/api/v1/bar/bills/{bill_id}/split` | `splitBarBill` | 拆分酒水账单 | `object` | `bar.bill.split_merge` | `staff-token` | `project-bar-table` | web | 是 | `bar.bill.split` | `bar.bill.split_failed` |
@@ -1273,6 +1274,7 @@
 | settlement | `POST` | `/api/v1/settlement/config/channel-fee` | `settlementConfigUpsertChannelFee` | 维护渠道费用(通路费/销售渠道费,草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.channel_fee_configs.updated` | `settlement.config.channel_fee_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/commission-notice-period` | `settlementConfigSaveCommissionNoticePeriod` | 保存酒吧销售提成费率变更通告期草案 | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.bar_commission_notice_periods.updated` | `settlement.config.bar_commission_notice_periods.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/effective-date-range` | `settlementConfigSaveEffectiveDateRange` | 维护某综合体的结算规则生效日期范围(草案) | `object` | `settlement.config.manage` | `staff-token` | `project` | web | 是 | `settlement.config.effective_date_range.updated` | `settlement.config.effective_date_range.update_failed` |
+| settlement | `POST` | `/api/v1/settlement/config/bar-discount-rule` | `settlementConfigSaveBarDiscountRule` | 维护某综合体的现场打折规则(草案) | `object` | `settlement.config.manage` | `staff-token` | `project` | web | 是 | `settlement.config.bar_discount_rule.updated` | `settlement.config.bar_discount_rule.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/commission-rate` | `settlementConfigUpsertCommissionRate` | 维护卡座销售提成费率(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.bar_commission_rate_configs.updated` | `settlement.config.bar_commission_rate_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/rank-tiers` | `settlementConfigUpsertRankTiers` | 维护排名档位梯子(草案·整套替换) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.ticket_distribution_rank_tiers.updated` | `settlement.config.ticket_distribution_rank_tiers.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | `settlementConfigUpsertRevenueStreamAttribution` | 维护业态收入归属(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.revenue_stream_attribution.updated` | `settlement.config.revenue_stream_attribution.update_failed` |

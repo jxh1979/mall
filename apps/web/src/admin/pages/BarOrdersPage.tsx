@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import React from "react";
 import { BarBillCheckoutPanel } from "./BarBillCheckoutPanel";
 import { BarRefundBreakdownPanel } from "./BarRefundBreakdownPanel";
@@ -709,7 +709,7 @@ export function BarOrdersPage({ api, user, setActionResult, setGlobalError, effe
             <label>POS 流水号<input data-testid="bar-settle-pos-no" value={posTransactionNo} onChange={(e) => setPosTransactionNo(e.target.value)} placeholder="POS 交易流水号" /></label>
           ) : null}
           <label>折扣券码（选填，一次结账一张）<input data-testid="bar-settle-voucher-code" value={voucherCode} onChange={(e) => setVoucherCode(e.target.value)} placeholder="本商户折扣券核销码" /></label>
-          <p>折扣券按面值抵扣本次应付，面值超出部分不找零；多张券请分次结账各带一张。</p>
+          <p>折扣券按面值抵扣本次应付，连同现场打折最多抵到折扣下限（吧台位不设下限），多出部分不找零；多张券请分次结账各带一张。</p>
           <label>会员手机号（选填）<input aria-label="会员手机号（选填）" type="tel" autoComplete="off" value={memberPhone} onChange={(e) => setMemberPhone(e.target.value)} placeholder="这一笔由谁付就填谁的注册手机号；分开付的每笔各填各的" /></label>
           {voucherDiscountCent !== null ? <p data-testid="bar-settle-voucher-result">折扣券已抵扣，账单折扣合计 {formatAmount(voucherDiscountCent)}</p> : null}
         </div>

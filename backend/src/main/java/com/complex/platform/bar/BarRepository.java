@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.finance.PaymentIntentRecord;
 import java.util.List;
@@ -488,8 +488,8 @@ public interface BarRepository {
         return false;
     }
 
-    /** 一笔账单级退款里退给某张客人原账单的商品金额；collectionBillId＝办退款的收款账单。 */
-    record RefundGoods(String collectionBillId, long amountCent) {
+    /** 一笔账单级退款里退给某张客人原账单的商品金额，goodsCent 是它打折前的价；collectionBillId＝办退款的收款账单。 */
+    record RefundGoods(String collectionBillId, long amountCent, long goodsCent) {
     }
 
     /**
@@ -500,7 +500,7 @@ public interface BarRepository {
         return listBillAdjustments(sourceBillId).stream()
                 .filter(a -> "refund".equals(a.adjustmentType()) && "applied".equals(a.status())
                         && !a.id().startsWith(BarMinSpend.ITEM_VOID_ADJUSTMENT_PREFIX))
-                .map(a -> new RefundGoods(sourceBillId, a.amountCent())).toList();
+                .map(a -> new RefundGoods(sourceBillId, a.amountCent(), a.amountCent())).toList();
     }
 
     /** 18T 复核修复⑤：酒吧（bar_id 的商户）归属给定项目的订单（同 listShiftsInProjects）；集合为空返回空。 */

@@ -90,6 +90,7 @@ bar_commission_rate_notices,direct,project_id,project_id column on bar_commissio
 bar_commission_settlements,direct,project_id,project_id column on bar_commission_settlements,ready for project/merchant scoped query enforcement,V0.10,covered
 bar_deposit_cash_refunds,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 bar_deposit_rules,direct,merchant_id,merchant_id column on bar_deposit_rules,ready for project/merchant scoped query enforcement,V0.10,covered
+bar_discount_rules,direct,project_id,project_id column on bar_discount_rules,ready for project/merchant scoped query enforcement,V0.10,covered
 bar_gift_redemptions,direct,merchant_id,merchant_id column on bar_gift_redemptions,ready for project/merchant scoped query enforcement,V0.10,covered
 bar_order_item_voids,direct,merchant_id,merchant_id column on bar_order_item_voids,ready for project/merchant scoped query enforcement,V0.10,covered
 bar_order_items,inherited,order_id,order_id -> bar_orders -> table_id/bar_id -> venue/project scope,must join through scope path before multi-complex rollout,V0.10,covered

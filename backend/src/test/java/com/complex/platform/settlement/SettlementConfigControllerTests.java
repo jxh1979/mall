@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -66,7 +66,7 @@ class SettlementConfigControllerTests {
     @Test
     void overviewRequiresViewPermissionAndPlatformScope() throws Exception {
         when(settlementConfigService.overview()).thenReturn(
-                new SettlementConfigService.SettlementConfigOverview(List.of(), 0, List.of(), List.of(), List.of()));
+                new SettlementConfigService.SettlementConfigOverview(List.of(), 0, List.of(), List.of(), List.of(), List.of()));
 
         mockMvc.perform(get("/api/v1/settlement/config/overview").with(user("admin").roles("P0_SMOKE")))
                 .andExpect(status().isOk())

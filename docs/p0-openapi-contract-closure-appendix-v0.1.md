@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.16
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.17
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1577 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1579 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3154 | 人工事件矩阵正文未覆盖 3105 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1577 | 人工任务映射正文未逐项覆盖 1571 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 971 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3158 | 人工事件矩阵正文未覆盖 3109 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1579 | 人工任务映射正文未逐项覆盖 1573 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 972 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -125,7 +125,7 @@
 | `bar.order_item.void` | staff-token | project, project-bar-table | 4 | voidBarOrderItem, decideBarOrderItemVoid, listBarOrderItemVoids, listBarVoidReasonCodes | OpenAPI 补充，以本附录为准 |
 | `bar.order_item.void_decide` | staff-token | project | 2 | saveBarVoidReasonCode, archiveBarVoidReasonCode | OpenAPI 补充，以本附录为准 |
 | `bar.order.create` | staff-token | project, project-bar-table | 6 | createBarOrder, createBarOrderBill, deliverBarOrder, addBarOrderItem, listBarProductionTickets, placeBarScanOrder | 已在权限矩阵正文出现 |
-| `bar.order.view` | staff-token | project-bar-table | 3 | listBarOrders, listBarSuspendedOrders, listBarBillMerchantRewards | 已在权限矩阵正文出现 |
+| `bar.order.view` | staff-token | project-bar-table | 4 | listBarOrders, listBarSuspendedOrders, listBarBillMerchantRewards, getBarBillDiscountOptions | 已在权限矩阵正文出现 |
 | `bar.payroll.manage` | staff-token | project-merchant | 4 | draftBarPayrollRule, confirmBarPayrollRule, submitBarPayrollRule, closeBarPayrollMonth | OpenAPI 补充，以本附录为准 |
 | `bar.payroll.view` | staff-token | project-merchant | 3 | listBarPayrollRules, listBarPayrollRuns, listBarServiceResponsibilities | OpenAPI 补充，以本附录为准 |
 | `bar.product.approve` | staff-token | project | 1 | approveDeleteBarProduct | OpenAPI 补充，以本附录为准 |
@@ -410,7 +410,7 @@
 | `service.order.perform` | staff-token | platform | 5 | setMyServicePaymentCode, myServicePaymentCode, listMyServiceOrders, acceptServiceOrder, myServiceStats | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.post` | staff-token | platform | 1 | settlementPostBill | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.special_approve` | staff-token | platform | 6 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePoolOverflowApplication, settlementConfigRejectPoolOverflowApplication, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
-| `settlement.config.manage` | staff-token | platform, project | 31 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigSaveCommissionNoticePeriod, settlementConfigSaveEffectiveDateRange, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication ... | OpenAPI 补充，以本附录为准 |
+| `settlement.config.manage` | staff-token | platform, project | 32 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigSaveCommissionNoticePeriod, settlementConfigSaveEffectiveDateRange, settlementConfigSaveBarDiscountRule, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication ... | OpenAPI 补充，以本附录为准 |
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
@@ -886,6 +886,8 @@
 | `bar.deposit_rule.created` | success | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.deposit_rule.manage` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.view_failed` | failure | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.viewed` | success | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
+| `bar.discount_options.view_failed` | failure | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | BAR-酒吧经营 | `bar.order.view` | 接口级事件，以本附录为准 |
+| `bar.discount_options.viewed` | success | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | BAR-酒吧经营 | `bar.order.view` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeem_failed` | failure | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeemed` | success | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redemption.view_failed` | failure | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | BAR-酒吧经营 | `bar.entitlement.read` | 接口级事件，以本附录为准 |
@@ -3076,6 +3078,8 @@
 | `settlement.config.bar_commission_notice_periods.updated` | success | `settlementConfigSaveCommissionNoticePeriod` | `POST` | `/api/v1/settlement/config/commission-notice-period` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.bar_commission_rate_configs.update_failed` | failure | `settlementConfigUpsertCommissionRate` | `POST` | `/api/v1/settlement/config/commission-rate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.bar_commission_rate_configs.updated` | success | `settlementConfigUpsertCommissionRate` | `POST` | `/api/v1/settlement/config/commission-rate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.bar_discount_rule.update_failed` | failure | `settlementConfigSaveBarDiscountRule` | `POST` | `/api/v1/settlement/config/bar-discount-rule` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.bar_discount_rule.updated` | success | `settlementConfigSaveBarDiscountRule` | `POST` | `/api/v1/settlement/config/bar-discount-rule` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.channel_fee_configs.update_failed` | failure | `settlementConfigUpsertChannelFee` | `POST` | `/api/v1/settlement/config/channel-fee` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.channel_fee_configs.updated` | success | `settlementConfigUpsertChannelFee` | `POST` | `/api/v1/settlement/config/channel-fee` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.comprehensive_service_fee_configs.update_failed` | failure | `settlementConfigUpsertComprehensiveServiceFee` | `POST` | `/api/v1/settlement/config/comprehensive-service-fee` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
@@ -3917,6 +3921,7 @@
 | BAR-酒吧经营 | `enableBarTable` | `POST` | `/api/v1/bar/tables/{table_id}/enable` | 恢复停用台位（店长） | `bar.table.disable` | `bar.table.enabled` / `bar.table.enable_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `exportBarSuspendedOrders` | `GET` | `/api/v1/bar/suspended-orders/export` | 导出挂起订单风险看板（敏感） | `audit.operation_log.export` | `bar.order_suspension.exported` / `bar.order_suspension.export_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarArrivalReminderPolicy` | `GET` | `/api/v1/bar/arrival-reminder-policies/{project_id}` | 查最晚到店时间前提醒提前分钟数（按项目） | `bar.reservation.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| BAR-酒吧经营 | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | 查询本人能给这张账单打几折 | `bar.order.view` | `bar.discount_options.viewed` / `bar.discount_options.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarBillRefundContext` | `GET` | `/api/v1/bar/bills/{id}/refund-context` | 读取本账单真实退款来源及累计明细 | `bar.bill.refund` | `bar.refund_context.read` / `bar.refund_context.read_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarCatalogImage` | `GET` | `/api/v1/bar/catalog/images/{name}` | 回读酒吧商品/套餐图片 | `bar.product.view` | `not_applicable` / `not_applicable` | tablet, kiosk | operation 级补充 |
 | BAR-酒吧经营 | `getBarReservationInvitation` | `GET` | `/api/v1/bar/reservations/{id}/invitation` | 查询订卡邀请函 | `bar.reservation.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4959,6 +4964,7 @@
 | P0-待归类 | `settlementConfigRejectPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | 驳回超池审批申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.pool_overflow.rejected` / `settlement.config.pool_overflow.reject_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigRejectRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/reject` | 驳回追溯激励申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.retro_incentive.rejected` / `settlement.config.retro_incentive.reject_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigResubmitRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/resubmit` | 退回后改交结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.resubmitted` / `settlement.config.retro_application.resubmit_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigSaveBarDiscountRule` | `POST` | `/api/v1/settlement/config/bar-discount-rule` | 维护某综合体的现场打折规则(草案) | `settlement.config.manage` | `settlement.config.bar_discount_rule.updated` / `settlement.config.bar_discount_rule.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveCommissionNoticePeriod` | `POST` | `/api/v1/settlement/config/commission-notice-period` | 保存酒吧销售提成费率变更通告期草案 | `settlement.config.manage` | `settlement.config.bar_commission_notice_periods.updated` / `settlement.config.bar_commission_notice_periods.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionNoticePeriod` | `POST` | `/api/v1/settlement/config/distribution-scheme/notice-period` | 维护通票分账方案通告期 | `settlement.config.manage` | `settlement.config.distribution_notice_period.updated` / `settlement.config.distribution_notice_period.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionScheme` | `POST` | `/api/v1/settlement/config/distribution-scheme` | 通票分账方案整套落草案(参与家数档位表+第一段名单) | `settlement.config.manage` | `settlement.config.distribution_scheme.updated` / `settlement.config.distribution_scheme.update_failed` | web | operation 级补充 |

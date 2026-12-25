@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.89
+// 文件版本：V0.90
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -385,6 +385,7 @@ public final class FieldLabels {
         p("dynamic_pricing_rule_id", "动态定价规则");
         p("adjustment_id", "调整单号");
         p("adjustment_type", "调整类型");
+        p("payable_ratio_bps", "打几折");   // 第 1122 条
         p("adjustment_amount_cent", "调整金额");
         p("adjustment_rate", "调整比例");
         p("commission_mode", "分成方式");

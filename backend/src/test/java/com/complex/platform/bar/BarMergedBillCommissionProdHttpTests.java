@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -102,6 +102,43 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
         calculate(a.bill());
 
         assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L));
+    }
+
+    /** 第 1122 条（BSM:1070「不把被退明细已分摊的优惠转给其他商品」）：甲桌 1000 打了八折、乙桌 600 没打，合单付 1400：提成甲按 800、乙按 600；退乙 200 的酒退 200，退甲 200 的退 160。 */
+    @Test
+    void aDiscountedTableMergedWithAnotherPaysCommissionOnWhatWasPaid() throws Exception {
+        Side a = side(jia, 0, 8, 2);
+        Side b = side(yi, 0, 4, 2);
+        ok(discount(manager(), a.bill(), 8000));
+        mergeBills(a.bill(), b.bill());
+        assertThat(amounts(a.bill())).isEqualTo(amounts(160_000L, 20_000L, 140_000L));
+        settle(a.bill(), 140_000L);
+        calculate(a.bill());
+
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 12_000L, yi, 9_000L));
+
+        voidLine(b.order(), null, 2);
+        assertThat(refundDue()).as("退乙的").isEqualTo(20_000L);
+        voidLine(a.order(), null, 2);
+        assertThat(refundDue()).as("再退甲的").isEqualTo(36_000L);
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 9_600L, yi, 6_000L));
+    }
+
+    /** 第 1122 条：同上，合单后整单改成九折付 1440，甲 900、乙 540；没付就退乙 200 的酒，乙剩 360，甲还是 900。 */
+    @Test
+    void oneDiscountForTheWholeMergedBillReplacesWhatTheTablesHad() throws Exception {
+        Side a = side(jia, 0, 10);
+        Side b = side(yi, 0, 4, 2);
+        ok(discount(manager(), a.bill(), 8000));
+        mergeBills(a.bill(), b.bill());
+        ok(discount(manager(), a.bill(), 9000));
+        assertThat(amounts(a.bill())).isEqualTo(amounts(160_000L, 16_000L, 144_000L));
+        voidLine(b.order(), null, 2);
+        assertThat(payable(a.bill())).isEqualTo(126_000L);
+        settle(a.bill(), 126_000L);
+        calculate(a.bill());
+
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 13_500L, yi, 5_400L));
     }
 
     /** 合单后付了 1440 元、剩下的 160 元免掉：按两桌净额比例摊，甲 900 元、乙 540 元。 */
@@ -226,6 +263,74 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
         refund(a.bill(), Map.of(a.bill(), 50_000L, b.bill(), 40_000L));
 
         assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 7_500L, yi, 0L, bing, 3_000L));
+    }
+
+    /** 第 1122 条：上面几种都先整单打八折，退的、提成的都是折后：拆走甲 700 元的酒（付 560）后，在主单退甲 500 元的酒少收 400，甲按 400、乙按 480 算。 */
+    @Test
+    void theDiscountGoesWithTheTableWhenTheReturnTakesMoreThanIsLeft() throws Exception {
+        Side a = side(jia, 0, 5, 3, 2);
+        Side b = side(yi, 0, 6);
+        mergeBills(a.bill(), b.bill());
+        ok(discount(manager(), a.bill(), 8000));
+        String part = split(a.bill(), 56_000L);
+        settle(part, 56_000L);
+        calculate(part);
+        voidLine(a.order(), a.bill(), 5);
+        assertThat(amounts(a.bill())).isEqualTo(amounts(90_000L, 18_000L, 32_000L));
+        settle(a.bill(), 32_000L);
+        calculate(a.bill());
+
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 6_000L, yi, 7_200L));
+    }
+
+    /** 第 1122 条：同上，付清后在主单按钱退甲 400、乙 320：甲按 400、乙按 0、丙按 160 算，记下退掉的折前 500 和 400。 */
+    @Test
+    void theDiscountGoesWithTheTableWhenTheRefundTakesMoreThanIsLeft() throws Exception {
+        Side a = side(jia, 0, 10);
+        Side b = side(yi, 0, 4);
+        Side c = side(bing, 0, 2);
+        mergeBills(a.bill(), b.bill());
+        mergeBills(a.bill(), c.bill());
+        ok(discount(manager(), a.bill(), 8000));
+        String part = split(a.bill(), 56_000L);
+        settle(part, 56_000L);
+        settle(a.bill(), 72_000L);
+        calculate(part);
+        calculate(a.bill());
+        refund(a.bill(), Map.of(a.bill(), 40_000L, b.bill(), 32_000L));
+
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 6_000L, yi, 0L, bing, 2_400L));
+        assertThat(refundedAtOriginalPrice()).isEqualTo(Map.of(a.bill(), 50_000L, b.bill(), 40_000L));
+    }
+
+    /**
+     * 第 1122 条（BSM:1070「部分退品仅退对应明细尚未退回的原实付」）：甲桌 1000 打八折、乙桌 600 没打，合单后把甲的 800 拆走，主单只剩乙的。
+     * 在主单退甲 200 的酒，退的还是甲付过的 160；换过来的酒带着优惠，主单折前小计、优惠都多 40，另一张少 40，两张应付不变。
+     */
+    @Test
+    void returningOnTheBillOfTheOtherTableStillGoesByItsOwnDiscount() throws Exception {
+        Side a = side(jia, 0, 8, 2);
+        Side b = side(yi, 0, 6);
+        String part = discountedTableSplitOff(a, b);
+        voidLine(a.order(), a.bill(), 2);
+
+        assertThat(refundDue()).isEqualTo(16_000L);
+        assertThat(amounts(a.bill())).isEqualTo(amounts(64_000L, 4_000L, 44_000L));
+        assertThat(amounts(part)).isEqualTo(amounts(96_000L, 16_000L, 80_000L));
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 9_600L, yi, 9_000L));
+    }
+
+    /** 第 1122 条：同上按钱退甲 160：算退掉折前 200，提成一样。 */
+    @Test
+    void refundingOnTheBillOfTheOtherTableStillGoesByItsOwnDiscount() throws Exception {
+        Side a = side(jia, 0, 8, 2);
+        Side b = side(yi, 0, 6);
+        discountedTableSplitOff(a, b);
+        refund(a.bill(), Map.of(a.bill(), 16_000L));
+
+        assertThat(refundedAtOriginalPrice()).isEqualTo(Map.of(a.bill(), 20_000L));
+        assertThat(amounts(a.bill())).isEqualTo(amounts(64_000L, 4_000L, 44_000L));
+        assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 9_600L, yi, 9_000L));
     }
 
     /** 合单后再拆出 1200 元、两张都结清：两个人拿的与不拆一样。 */
@@ -466,6 +571,18 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
         return new Side(table, opened.path("id").asText(), order, bill(order));
     }
 
+    /** 甲桌 1000 打八折，和没打折的乙桌 600 合单，再把甲的 800 拆出去，两张都付清、算过提成；返回拆出去的那张。 */
+    private String discountedTableSplitOff(Side a, Side b) throws Exception {
+        ok(discount(manager(), a.bill(), 8000));
+        mergeBills(a.bill(), b.bill());
+        String part = split(a.bill(), 80_000L);
+        settle(part, 80_000L);
+        settle(a.bill(), 60_000L);
+        calculate(part);
+        calculate(a.bill());
+        return part;
+    }
+
     /** 甲的一桌：1000 元酒水，外加一件内部价 50 元的赠品。 */
     private Side tenBottlesAndAGift() throws Exception {
         String gift = "dep_gift_" + s;
@@ -528,6 +645,15 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
                 + " WHERE b.bar_id = ? AND c.status = 'calculated' GROUP BY c.sales_staff_id",
                 rs -> { totals.put(rs.getString("sales_staff_id"), rs.getLong("amount")); }, bar);
         return totals;
+    }
+
+    /** 按钱退的商品折回打折前是多少（原账单 → 分）。 */
+    private Map<String, Long> refundedAtOriginalPrice() {
+        Map<String, Long> goods = new TreeMap<>();
+        jdbc.query("SELECT r.source_bill_id, COALESCE(r.goods_cent, r.amount_cent) AS goods FROM bar_payroll_refund_lines r JOIN bar_bills b"
+                + " ON b.id = r.source_bill_id WHERE b.bar_id = ? AND r.component_type = 'goods'",
+                rs -> { goods.put(rs.getString("source_bill_id"), rs.getLong("goods")); }, bar);
+        return goods;
     }
 
     private int rows() {
