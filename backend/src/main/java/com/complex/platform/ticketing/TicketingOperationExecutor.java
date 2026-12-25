@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditedOperationExecutor;
@@ -53,6 +53,11 @@ public class TicketingOperationExecutor {
                 this::businessId,
                 successMetadata
         );
+    }
+
+    /** 1339-R1：写入口在进 executeWrite 之前的查找也按该操作的失败事件留痕，再原样抛出。 */
+    <T> T recordingFailure(TicketingWriteOperation operation, String businessId, Supplier<T> action) {
+        return operations.recordingFailure(operation.failureEvent(), operation.permissionCode(), operation.businessType(), businessId, null, action);
     }
 
     /** 第十八批 AO 段第 249 条 249-R4：同一请求里另记一条成功事件（最高权限本人发起即删时补记 delete_approved）。 */

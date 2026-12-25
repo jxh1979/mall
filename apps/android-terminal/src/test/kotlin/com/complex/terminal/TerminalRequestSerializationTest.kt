@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -95,6 +95,17 @@ class TerminalRequestSerializationTest {
     assertEquals("Pixel 8", body["device_model"]?.toString()?.trim('"'))
     val none = api.json.parseToJsonElement(api.json.encodeToString(BindDeviceRequest(deviceId = "P0-1"))).jsonObject
     assertFalse(none.containsKey("device_model"))
+  }
+
+  /** 第 1337 条 1337-R1（BSM:956）：平板按所属酒吧绑定，酒吧编号走商户字段，不当成绑定空间。 */
+  @Test
+  fun tabletBindRequestCarriesTheBarAsMerchantNotSpace() {
+    val body = api.json.parseToJsonElement(api.json.encodeToString(tabletBindRequest("BARPOS-1", "bar_1", "Pixel Tablet"))).jsonObject
+
+    assertEquals("bar_1", body["merchant_id"]?.toString()?.trim('"'))
+    assertFalse("bound_space_id" in body, body.toString())
+    assertEquals("tablet", body["terminal_type"]?.toString()?.trim('"'))
+    assertEquals("Pixel Tablet", body["device_model"]?.toString()?.trim('"'))
   }
 
   @Test

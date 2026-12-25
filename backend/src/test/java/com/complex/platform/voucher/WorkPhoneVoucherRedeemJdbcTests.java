@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -137,6 +137,32 @@ class WorkPhoneVoucherRedeemJdbcTests {
         // 核销后码即失效。
         preview(cashier, code).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("VOUCHER_REDEEM_CODE_EXPIRED"));
+    }
+
+    /** 1343-R1：酒吧折扣券只在账单上抵扣——工作手机查券就说不能单独核销，与点核销得到的原因一致，券不动。 */
+    @Test
+    void workPhonePreviewSaysABarDiscountVoucherIsForTheBill() throws Exception {
+        String bar = "mch_wpv_bar_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id)"
+                + " VALUES (?, '查券酒吧', 'bar', 'active', now(), now(), ?)", bar, f.projectId);
+        RequestPostProcessor waiter = workPhone(new StaffRequestFixture(jdbc).staff("usr_wpv_bar_" + s, "staff", f.projectId, bar, "customer.voucher.redeem"));
+        jdbc.update("INSERT INTO voucher_definitions (id, name, voucher_kind, redeem_method, settlement_mode, merchant_id, face_value_cent,"
+                + " valid_days, status, transferable) VALUES (?, '酒吧满减券', 'merchant_discount', 'in_store_staff', 'none', ?, 2000, 30,"
+                + " 'active', TRUE)", "vdef_wpv_bar_" + s, bar);
+        String voucher = "vi_wpv_bar_" + s;
+        jdbc.update("INSERT INTO voucher_instances (id, definition_id, customer_id, code, source_type, source_ref, status, issued_at, expires_at)"
+                + " VALUES (?, ?, ?, ?, 'marketing_grant', 'vgrant_wpv', 'issued', now(), now() + interval '30 days')",
+                voucher, "vdef_wpv_bar_" + s, f.customerId, "VC" + voucher);
+        String code = redeemCode(voucher);
+
+        preview(waiter, code).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("酒吧满减券"))
+                .andExpect(jsonPath("$.data.status").value("issued"))
+                .andExpect(jsonPath("$.data.block_reason").value("VOUCHER_REQUIRES_BILL"));
+        mockMvc.perform(post("/api/v1/vouchers/redemptions").with(waiter)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("idempotency_key", "wpv-bar-" + s, "code", code))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VOUCHER_REQUIRES_BILL"));
+        assertThat(voucherStatus(voucher)).isEqualTo("issued");
     }
 
     /**

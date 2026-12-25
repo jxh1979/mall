@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.evidence;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -40,7 +40,7 @@ public class AuditDisplayNames {
     }
 
     /** 商户编号 → 商户名称；查不到的不在表里。 */
-    Map<String, String> merchantNames(Collection<String> merchantIds) {
+    public Map<String, String> merchantNames(Collection<String> merchantIds) {
         return merchantIds.isEmpty() ? new HashMap<>() : names("SELECT id AS code, merchant_name AS name FROM merchants WHERE id IN (:ids)",
                 new MapSqlParameterSource("ids", merchantIds));
     }

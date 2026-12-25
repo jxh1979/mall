@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -41,6 +41,12 @@ class VoucherRedeemApiTest {
         """{"idempotency_key":"k1","code":"vrc_abc","trace_codes":["TRC-1","TRC-2"]}"""), requests.last())
       assertEquals(2, requests.size)
     } finally { server.stop(0) }
+  }
+
+  /** 第 1343 条 1343-R1：酒吧折扣券只在账单上抵扣，查券就说去哪里用，不显示拒绝码。 */
+  @Test
+  fun aBarDiscountVoucherSaysUseItOnTheBill() {
+    assertEquals("请在酒吧账单结账时使用", voucherBlockReasonZh("VOUCHER_REQUIRES_BILL"))
   }
 
   /** 物品码输入去空白去重（空格、逗号、换行分隔），个数再与每张券件数比。 */

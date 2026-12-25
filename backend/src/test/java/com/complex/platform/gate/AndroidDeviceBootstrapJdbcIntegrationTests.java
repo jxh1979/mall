@@ -1,12 +1,14 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.support.StaffRequestFixture;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -172,6 +174,22 @@ class AndroidDeviceBootstrapJdbcIntegrationTests {
         assertThat(leaves()).isEqualTo(1);
     }
 
+    /** 第 856 条 856-R1：手机上点「退出登录」不带设备签名也撤得掉本人这一条登录（手机可能已绑给别人），撤完该令牌立即失效；别的写照旧要签名。 */
+    @Test
+    void logoutOnTheWorkPhonePassesWithoutSignatureAndEndsOnlyThatLogin() throws Exception {
+        JsonNode mine = session(holder, WORK_PHONE);
+        String other = login(holder, WORK_PHONE);
+
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + mine.at("/data/access_token").asText())
+                        .header("X-Terminal-Type", WORK_PHONE).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("idempotency_key", "b33ab-out-" + suffix, "session_id", mine.at("/data/session_id").asText()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/access/effective-permissions").header("Authorization", "Bearer " + mine.at("/data/access_token").asText()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/access/effective-permissions").header("Authorization", "Bearer " + other)).andExpect(status().isOk());
+    }
+
     /** 平板：设备管理员按平板声明绑定酒吧点位；在平板上登录带平板终端头、不签名。 */
     @Test
     void tabletBindAndLoginPassWithDeclaredType() throws Exception {
@@ -228,6 +246,10 @@ class AndroidDeviceBootstrapJdbcIntegrationTests {
     }
 
     private String login(String user, String terminalType) throws Exception {
+        return session(user, terminalType).at("/data/access_token").asText();
+    }
+
+    private JsonNode session(String user, String terminalType) throws Exception {
         MockHttpServletRequestBuilder login = post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("login_name", user, "password", password)));
@@ -235,7 +257,7 @@ class AndroidDeviceBootstrapJdbcIntegrationTests {
             login.header("X-Terminal-Type", terminalType);
         }
         return objectMapper.readTree(mockMvc.perform(login).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).at("/data/access_token").asText();
+                .andReturn().getResponse().getContentAsString());
     }
 
     private void password(String user) {

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.common.api.ApiException;
 
@@ -1431,6 +1431,11 @@ public class TicketingService {
         );
         verificationService.requireAmusementRequestScope(request);
         return result;
+    }
+
+    /** 1339-R1：核销号或内部编号换成内部编号。单独一步，好在 {@link #reverseVerification} 的准入闸送主管复核之前就报查无此号、不在范围。 */
+    public String verificationToReverse(String idOrNumber) {
+        return operations.recordingFailure(TicketingWriteOperation.REVERSE_VERIFICATION, idOrNumber, () -> listScope.verificationToReverse(idOrNumber));
     }
 
     /** R5 T5：核销冲正。幂等键必填、reason 必填、权限 ticket.verify.reverse；成功事件 ticket.verification_reversed。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -411,6 +411,22 @@ class VoucherServiceTests {
         verifyNoInteractions(settlementPort);
     }
 
+
+    /** 1343-R1：查券与核销同一判断——酒吧折扣券查出来就说不能单独核销，餐饮店的折扣券照旧可核。 */
+    @Test
+    void previewAgreesWithStandaloneRedeemOnMerchantDiscounts() {
+        VoucherInstanceRecord bar = issueTo("customer-1", discountDefinition("vdef_pvb", "merchant-1", "bar"), "issue-pvb");
+        repository.redeemCodeInstance = bar.id();
+        assertThat(service.previewRedeem("vrc_bar").blockReason()).isEqualTo("VOUCHER_REQUIRES_BILL");
+        assertThatThrownBy(() -> service.redeem(new VoucherRedeemRequest("redeem-pvb", null, bar.id(), null)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VOUCHER_REQUIRES_BILL"));
+
+        VoucherInstanceRecord catering = issueTo("customer-1", discountDefinition("vdef_pvc", "merchant-c", "catering"), "issue-pvc");
+        repository.redeemCodeInstance = catering.id();
+        assertThat(service.previewRedeem("vrc_catering").blockReason()).isNull();
+        service.redeem(new VoucherRedeemRequest("redeem-pvc", null, catering.id(), null));
+        assertThat(repository.redemptions).hasSize(1);
+    }
 
     // 操作员裁决 2026-10-20 第三轮第 9 条「非酒吧保留独立核销」：餐饮、零售商户的折扣券仍由商户在后台独立核销。
     @Test

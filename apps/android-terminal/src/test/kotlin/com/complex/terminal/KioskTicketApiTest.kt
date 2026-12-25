@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -94,6 +94,36 @@ class KioskTicketApiTest {
     assertEquals(listOf(listOf(FAULT), emptyList(), emptyList(), emptyList()),
       listOf(pending, pending.copy(payStatus = "paid"), pending.copy(status = "cancelled"), pending.copy(ticketTypeId = "tt_other"))
         .map { kioskOrderFaultNotices(it, products) })
+  }
+
+  /** 第 1340 条 1340-R1：本综合体员工查订单时票列表带本机所属酒吧；票列表读不到（跨综合体被拒）只少了故障提示，订单照样列出。 */
+  @Test
+  fun orderLookupAsksForThisKiosksTicketsAndSurvivesARefusedTicketList() {
+    fun lookup(refuse: (String?) -> Boolean): Pair<List<String?>, String> {
+      val asked = mutableListOf<String?>()
+      val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+      server.createContext("/") { exchange ->
+        val query = exchange.requestURI.rawQuery
+        val tickets = exchange.requestURI.path == "/api/v1/customer/ticket-products"
+        if (tickets) asked += query
+        val refused = tickets && refuse(query)
+        val bytes = when {
+          refused -> """{"detail_code":"CROSS_PROJECT_FORBIDDEN","message":"不能查看其他综合体"}"""
+          tickets -> """{"code":"OK","data":{"items":[{"ticket_type_id":"tt_bar_a","fault_notices":["$FAULT"]}]}}"""
+          else -> """{"code":"OK","data":{"items":[{"id":"ord_1","ticket_type_id":"tt_bar_a","pay_status":"unpaid","status":"created"}]}}"""
+        }.toByteArray(Charsets.UTF_8)
+        exchange.sendResponseHeaders(if (refused) 403 else 200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
+      }
+      server.start()
+      return try {
+        val api = TerminalApiClient("http://127.0.0.1:${server.address.port}").apply { accessToken = "staff_tok"; terminalType = "kiosk" }
+        asked to runCatching { api.kioskOrderLookup("13800138000", "bar_a") }.fold(
+          { (orders, products) -> orders.joinToString { "${it.id}:${kioskOrderFaultNotices(it, products).size}" } }, { it.toString() })
+      } finally { server.stop(0) }
+    }
+
+    assertEquals(listOf<String?>("bar_id=bar_a") to "ord_1:1", lookup { it == null })
+    assertEquals("ord_1:0", lookup { true }.second)
   }
 
   @Test

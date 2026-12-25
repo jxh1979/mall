@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.20
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.21
 
 ## 1. 文档定位
 
@@ -3804,8 +3804,8 @@
 | ANA-风控分析 | `upsertRevenueAttributionRule` | `POST` | `/api/v1/analytics/revenue-attribution-rules` | 维护商户收入归因口径规则 | `analytics.operating_params.manage` | `analytics.revenue_attribution_rule.updated` / `analytics.revenue_attribution_rule.update_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `activateMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/activate` | 钥匙遗失或损坏：在新 U 盘上做钥匙并启用 | `public` | `auth.master.key_changed` / `auth.master.key_verify_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `issueMasterAuthChallenge` | `POST` | `/api/v1/auth/master/challenge` | 破窗登录：取一次性挑战码 | `public` | `auth.master.challenge_issued` / `master_auth.challenge_rate_limited` | web | operation 级补充 |
-| AUTH-登录会话 | `login` | `POST` | `/api/v1/auth/login` | 员工或商户员工登录 | `public` | `auth.login.succeeded` / `auth.login.failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 已在任务映射正文出现 |
-| AUTH-登录会话 | `logout` | `POST` | `/api/v1/auth/logout` | 退出登录 | `authenticated` | `auth.logout` / `auth.logout_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 已在任务映射正文出现 |
+| AUTH-登录会话 | `login` | `POST` | `/api/v1/auth/login` | 员工或商户员工登录 | `public` | `auth.login.succeeded` / `auth.login.failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal, staff_private_phone | 已在任务映射正文出现 |
+| AUTH-登录会话 | `logout` | `POST` | `/api/v1/auth/logout` | 退出登录 | `authenticated` | `auth.logout` / `auth.logout_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal, staff_private_phone | 已在任务映射正文出现 |
 | AUTH-登录会话 | `masterAuthLogin` | `POST` | `/api/v1/auth/master/login` | 破窗登录：提交挑战签名换取最高权限会话 | `public` | `auth.master.login_succeeded` / `auth.master.login_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `refreshToken` | `POST` | `/api/v1/auth/refresh` | 刷新会话 | `authenticated` | `auth.token.refreshed` / `auth.token_refresh_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk | operation 级补充 |
 | AUTH-登录会话 | `startMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries` | 钥匙遗失或损坏：发起恢复 | `public` | `auth.master.key_recovery_started` / `master_auth.recovery_start_rate_limited` | web | operation 级补充 |
@@ -3837,7 +3837,7 @@
 | AUTH-账号权限 | `disablePlatformAdmin` | `POST` | `/api/v1/access/platform-admins/{user_id}/disable` | 平台管理员：停用 | `authenticated` | `access.platform_admin.disabled` / `access.platform_admin.disable_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantPolicy` | `GET` | `/api/v1/access/grant-policy` | 读取授权政策 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | 授权申请治理汇总 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| AUTH-账号权限 | `getEffectivePermissions` | `GET` | `/api/v1/access/effective-permissions` | 查询当前账号有效权限集 | `authenticated` | `not_applicable` / `not_applicable` | web, mobile_admin | operation 级补充 |
+| AUTH-账号权限 | `getEffectivePermissions` | `GET` | `/api/v1/access/effective-permissions` | 查询当前账号有效权限集 | `authenticated` | `not_applicable` / `not_applicable` | web, mobile_admin, staff_work_phone, staff_private_phone, tablet, kiosk | operation 级补充 |
 | AUTH-账号权限 | `getMasterKey` | `GET` | `/api/v1/access/master-key` | 最高权限钥匙：当前钥匙、预留登记、提醒与办理记录 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getPlatformAdmins` | `GET` | `/api/v1/access/platform-admins` | 平台管理员：人数上限、在用人数与名单 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getRoleViewableProjects` | `GET` | `/api/v1/access/roles/{id}/viewable-projects` | 角色可查看项目现状 | `access.role.manage` | `role.viewable_projects.viewed` / `not_applicable` | web | operation 级补充 |
@@ -3913,7 +3913,7 @@
 | BAR-酒吧经营 | `createBarProduct` | `POST` | `/api/v1/bar/products` | 创建酒吧商品 | `bar.product.manage` | `bar.product.created` / `bar.product.created_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `createBarReservation` | `POST` | `/api/v1/bar/reservations` | 订台或卡座预订 | `bar.reservation.create` | `bar.reservation.created` / `bar.reservation.create_failed` | web, miniapp, app, kiosk, staff_private_phone, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `createBarTable` | `POST` | `/api/v1/bar/tables` | 创建桌台或卡座 | `bar.table.manage` | `bar.table.changed` / `bar.table.change_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `createBarTableSession` | `POST` | `/api/v1/bar/table-sessions` | 创建酒水台位会话（开台） | `bar.table_session.create` | `bar.table_session.create` / `bar.table_session.create_failed` | web, tablet | operation 级补充 |
+| BAR-酒吧经营 | `createBarTableSession` | `POST` | `/api/v1/bar/table-sessions` | 创建酒水台位会话（开台） | `bar.table_session.create` | `bar.table_session.create` / `bar.table_session.create_failed` | web, tablet, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `decideBarFrozenDeposit` | `POST` | `/api/v1/bar/frozen-deposits/{reservation_id}/decision` | 财务处置转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.decided` / `bar.frozen_deposit.decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `decideBarOrderItemVoid` | `POST` | `/api/v1/bar/order-item-voids/{void_id}/decision` | 退菜退酒审批决策（通过/驳回） | `bar.order_item.void` | `bar.order_item_void_decided` / `bar.order_item_void.decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `decideBarOrderSuspensionCancel` | `POST` | `/api/v1/bar/orders/{order_id}/suspension/cancel-decision` | 经理审批取消挂起订单 | `bar.bill.hang_cancel` | `bar.order_suspension_cancel_decided` / `bar.order_suspension_cancel_decide_failed` | web | operation 级补充 |
@@ -3925,7 +3925,7 @@
 | BAR-酒吧经营 | `getBarArrivalReminderPolicy` | `GET` | `/api/v1/bar/arrival-reminder-policies/{project_id}` | 查最晚到店时间前提醒提前分钟数（按项目） | `bar.reservation.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarBillDiscountOptions` | `GET` | `/api/v1/bar/bills/{bill_id}/discount-options` | 查询本人能给这张账单打几折 | `bar.order.view` | `bar.discount_options.viewed` / `bar.discount_options.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `getBarBillRefundContext` | `GET` | `/api/v1/bar/bills/{id}/refund-context` | 读取本账单真实退款来源及累计明细 | `bar.bill.refund` | `bar.refund_context.read` / `bar.refund_context.read_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `getBarCatalogImage` | `GET` | `/api/v1/bar/catalog/images/{name}` | 回读酒吧商品/套餐图片 | `bar.product.view` | `not_applicable` / `not_applicable` | tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `getBarCatalogImage` | `GET` | `/api/v1/bar/catalog/images/{name}` | 回读酒吧商品/套餐图片 | `bar.product.view` | `not_applicable` / `not_applicable` | tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `getBarReservationInvitation` | `GET` | `/api/v1/bar/reservations/{id}/invitation` | 查询订卡邀请函 | `bar.reservation.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | BAR-酒吧经营 | `handoverBarServiceResponsibility` | `POST` | `/api/v1/bar/table-sessions/{id}/service-handover` | 登记真实服务交接 | `bar.table_session.transfer` | `bar.service.handover` / `bar.service.handover_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `issueBarReservationInvitation` | `POST` | `/api/v1/bar/reservations/{id}/invitation` | 签发订卡邀请函 | `bar.reservation.invitation.manage` | `bar.reservation_invitation_issued` / `bar.reservation_invitation_issue_failed` | web | operation 级补充 |
@@ -3933,21 +3933,21 @@
 | BAR-酒吧经营 | `listBarBillMerchantRewards` | `GET` | `/api/v1/bar/bills/{bill_id}/rewards` | 查询酒水账单产生的商户消费积分与成长值 | `bar.order.view` | `bar.bill_rewards.viewed` / `bar.bill_rewards.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarBillOperations` | `GET` | `/api/v1/bar/bills/{bill_id}/operations` | 查询酒水账单拆并操作记录 | `bar.bill.split_merge` | `bar.bill_operation.list` / `bar.bill_operation.list_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarBusinessDayConfigs` | `GET` | `/api/v1/bar-business-day-configs` | 查看授权酒吧的营业日配置目录与版本 | `bar.business_day.view` | `bar.business_day.viewed` / `bar.business_day.view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
-| BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | 待退现金定金列表 | `bar.shift.manage` | `bar.deposit_cash_refund.viewed` / `bar.deposit_cash_refund.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarDepositRules` | `GET` | `/api/v1/bar/deposit-rules` | 查询一家酒吧现行的订台定金规则 | `bar.reservation.view` | `bar.deposit_rule.viewed` / `bar.deposit_rule.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | 查询酒吧酒水权益兑换台账 | `bar.entitlement.read` | `bar.entitlement_redemption.viewed` / `bar.entitlement_redemption.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarFrozenDeposits` | `GET` | `/api/v1/bar/frozen-deposits` | 查询转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.viewed` / `bar.frozen_deposit.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarInvitationEntryReviews` | `GET` | `/api/v1/bar/invitation-entry-reviews` | 查询已入场未开台复核 | `bar.bill.anomaly.resolve` | `bar.invitation_entry_review.viewed` / `bar.invitation_entry_review.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarOrderItemVoids` | `GET` | `/api/v1/bar/order-item-voids` | 退酒审批待审队列 | `bar.order_item.void` | `bar.order_item_void.viewed` / `bar.order_item_void.view_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `listBarOrders` | `GET` | `/api/v1/bar/orders` | 查询酒吧订单 | `bar.order.view` | `bar.order.viewed` / `bar.order.view_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarOrders` | `GET` | `/api/v1/bar/orders` | 查询酒吧订单 | `bar.order.view` | `bar.order.viewed` / `bar.order.view_failed` | web, tablet, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarPayrollRules` | `GET` | `/api/v1/bar/payroll-rules` | 读取收费及分配规则原件 | `bar.payroll.view` | `bar.payroll_rule.read` / `bar.payroll_rule.read_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarPayrollRuns` | `GET` | `/api/v1/bar/payroll-runs` | 读取月结及未结事项 | `bar.payroll.view` | `bar.payroll.read` / `bar.payroll.read_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `listBarProductCategories` | `GET` | `/api/v1/bar/catalog/categories` | 查询酒吧商品分类 | `bar.category.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarProductCategories` | `GET` | `/api/v1/bar/catalog/categories` | 查询酒吧商品分类 | `bar.category.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarProductionTicketEvents` | `GET` | `/api/v1/bar/production-tickets/{ticket_id}/events` | 查询出品工单事件流 | `bar.production_ticket.view` | `bar.production_ticket_event.list` / `bar.production_ticket_event.list_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarProductionTickets` | `GET` | `/api/v1/bar/production-tickets` | 查询酒吧出品票据 | `bar.order.create` | `bar.production_ticket.viewed` / `bar.production_ticket.viewed_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarProducts` | `GET` | `/api/v1/bar/products` | 查询酒吧商品 | `bar.product.view` | `bar.product.viewed` / `bar.product.viewed_failed` | web, kiosk | operation 级补充 |
-| BAR-酒吧经营 | `listBarProductsByCategory` | `GET` | `/api/v1/bar/catalog/products` | 按分类查询酒吧商品 | `bar.product.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarProductsByCategory` | `GET` | `/api/v1/bar/catalog/products` | 按分类查询酒吧商品 | `bar.product.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarReservations` | `GET` | `/api/v1/bar/reservations` | 查询酒吧预约 | `bar.reservation.view` | `bar.reservation.viewed` / `bar.reservation.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarServiceResponsibilities` | `GET` | `/api/v1/bar/table-sessions/{id}/service-responsibilities` | 读取原服务责任时间区间 | `bar.payroll.view` | `bar.service.read` / `bar.service.read_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarShifts` | `GET` | `/api/v1/bar/shifts` | 查询收银班次 | `bar.shift.manage` | `bar.shift.viewed` / `bar.shift.view_failed` | web | operation 级补充 |
@@ -3955,7 +3955,7 @@
 | BAR-酒吧经营 | `listBarSuspendedOrders` | `GET` | `/api/v1/bar/suspended-orders` | 挂起订单风险看板 | `bar.order.view` | `bar.order_suspension.viewed` / `bar.order_suspension.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarTableAvailability` | `GET` | `/api/v1/bar/tables/availability` | 酒吧空位视图(员工代订用) | `bar.reservation.create` | `bar.table_availability.viewed` / `bar.table_availability.view_failed` | staff_private_phone, web, tablet, kiosk, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarTables` | `GET` | `/api/v1/bar/tables` | 查询桌台或卡座 | `bar.table.view` | `bar.table.viewed` / `bar.table.view_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `listBarTableSessions` | `GET` | `/api/v1/bar/table-sessions` | 查询酒水台位会话列表 | `bar.table_session.view` | `bar.table_session.list` / `bar.table_session.list_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarTableSessions` | `GET` | `/api/v1/bar/table-sessions` | 查询酒水台位会话列表 | `bar.table_session.view` | `bar.table_session.list` / `bar.table_session.list_failed` | web, tablet, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `listBarTableSpaceOptions` | `GET` | `/api/v1/bar/tables/space-options` | 台位可选空间清单 | `bar.table.manage` | `bar.table_space_option.viewed` / `bar.table_space_option.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarTablesWithoutSpace` | `GET` | `/api/v1/bar/tables/without-space` | 未回填空间的卡座/桌台清单 | `bar.table.manage` | `bar.table_space_backlog.viewed` / `bar.table_space_backlog.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarVoidReasonCodes` | `GET` | `/api/v1/bar/void-reason-codes` | 列退酒原因（中文下拉数据源） | `bar.order_item.void` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4843,7 +4843,7 @@
 | P0-待归类 | `listSpaceExpiryColorRules` | `GET` | `/api/v1/contracts/expiry-color-rules` | 查到期着色分类(按综合体) | `contract.space.color.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listSpaceFloorPlanBoards` | `GET` | `/api/v1/floor-plans/space-boards` | 查询铺位看板着色用的平面图 | `contract.draft.manage` | `floor_plan.space_board_viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listSpaceRentalStatus` | `GET` | `/api/v1/contracts/space-rental-status` | 铺位平面图与租赁状态看板数据源(六态＋已签待交) | `contract.draft.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| P0-待归类 | `listStaffAppFunctions` | `GET` | `/api/v1/terminals/staff-app-functions` | 员工 App 本端可用功能（按设备类型下发） | `not_applicable` | `not_applicable` / `not_applicable` | staff_work_phone, staff_private_phone, tablet | operation 级补充 |
+| P0-待归类 | `listStaffAppFunctions` | `GET` | `/api/v1/terminals/staff-app-functions` | 员工 App 本端可用功能（按设备类型下发） | `not_applicable` | `not_applicable` / `not_applicable` | staff_work_phone, staff_private_phone, tablet, kiosk | operation 级补充 |
 | P0-待归类 | `listSubordinateCompletion` | `GET` | `/api/v1/partner/subordinates/completion` | 机构管理员查看本机构下属工作完成情况 | `partner.subordinate.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listTicketPointsBillingRules` | `GET` | `/api/v1/loyalty/ticket-points-billing/rules` | 查看全国积分账期规则 | `ticket.points.billing.view` | `ticket.points.billing.rules.viewed` / `ticket.points.billing.rules.viewed.failed` | web | operation 级补充 |
 | P0-待归类 | `listTicketPointsBillItems` | `GET` | `/api/v1/loyalty/ticket-points-billing/bills/{id}/items` | 查看实际积分发行费明细 | `ticket.points.billing.view` | `ticket.points.billing.items.viewed` / `ticket.points.billing.items.viewed.failed` | web | operation 级补充 |

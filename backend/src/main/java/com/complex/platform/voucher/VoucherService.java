@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -506,6 +506,15 @@ public class VoucherService implements VoucherIssuePort {
         }
     }
 
+    /**
+     * 第十批 TK-28：酒吧商户的折扣券只能在结账时抵扣核销（独立核销会让券被消耗而账单全价）。
+     * 操作员裁决 2026-10-20 第三轮第 9 条「非酒吧保留独立核销」：只对券定义商户为酒吧（merchant_type=bar）的生效，
+     * 餐饮、零售商户的折扣券仍由商户在后台独立核销（这些商户的收银不在本系统）。
+     */
+    private static boolean onlyOnBill(VoucherDefinitionRecord definition) {
+        return "merchant_discount".equals(definition.voucherKind()) && "bar".equals(definition.merchantType());
+    }
+
     /** 按停车规则发一张（开台赠、花钱购买；只由停车包在系统动作里调用，不核后台权限）：同编号再发返回原来那张。expiresAt 为空＝没有到期时刻。 */
     @Transactional
     public VoucherInstanceRecord issueParkingVoucher(String definitionId, String customerId, String sourceType, String sourceRef,
@@ -667,7 +676,9 @@ public class VoucherService implements VoucherIssuePort {
                             "in_store_goods".equals(definition.voucherKind()) ? goodsQuantity(definition) : null,
                             VoucherStateMachine.effectiveStatus(instance.status(), instance.expiresAt(), now),
                             instance.expiresAt(),
-                            VoucherStateMachine.redeemBlockReason(instance.status(), instance.expiresAt(), now));
+                            // 1343-R1：先后同核销——酒吧折扣券先说只能在账单上用
+                            onlyOnBill(definition) ? "VOUCHER_REQUIRES_BILL"
+                                    : VoucherStateMachine.redeemBlockReason(instance.status(), instance.expiresAt(), now));
                 },
                 saved -> ((VoucherRedeemPreviewRecord) saved).voucherInstanceId());
     }
@@ -714,10 +725,8 @@ public class VoucherService implements VoucherIssuePort {
         VoucherDefinitionRecord definition = repository.findDefinitionById(instance.definitionId())
                 .orElseThrow(() -> ApiException.notFound("VOUCHER_DEFINITION_NOT_FOUND", "券定义不存在或已被删除"));
         refuseParkingVoucher(definition);
-        // 第十批 TK-28：酒吧商户的折扣券只能在结账时抵扣核销（独立核销会让券被消耗而账单全价）；结账路径只收折扣券。
-        // 操作员裁决 2026-10-20 第三轮第 9 条「非酒吧保留独立核销」：只对券定义商户为酒吧（merchant_type=bar）的生效，
-        // 餐饮、零售商户的折扣券仍由商户在后台独立核销（这些商户的收银不在本系统）。
-        if (bill == null && "merchant_discount".equals(definition.voucherKind()) && "bar".equals(definition.merchantType())) {
+        // 酒吧折扣券只走结账路径，结账路径只收折扣券。
+        if (bill == null && onlyOnBill(definition)) {
             throw ApiException.badRequest("VOUCHER_REQUIRES_BILL", "商户折扣券须在结账时抵扣核销，不能单独核销");
         }
         if (bill != null) {

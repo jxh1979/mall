@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -16,6 +16,8 @@ data class HealthResponse(
 data class LoginRequest(
   val loginName: String,
   val password: String,
+  /** 第 856 条 856-R1：本端类型，服务端据此按安卓终端保持登录；一体机上授权员工临时登录不带（照旧 30 分钟）。 */
+  val terminalType: String? = null,
 )
 
 @Serializable
@@ -48,7 +50,12 @@ data class TerminalSession(
   val accessToken: String,
   val staffId: String,
   val username: String,
+  val sessionId: String = "",
 )
+
+/** 第 856 条 856-R1：本人当前有效权限（GET /api/v1/access/effective-permissions），已扣掉显式拒绝的。 */
+@Serializable
+data class EffectivePermissions(val grants: List<String> = emptyList())
 
 @Serializable
 data class BindDeviceRequest(
@@ -60,6 +67,9 @@ data class BindDeviceRequest(
   val bindingScope: String = "space",
   @SerialName("bound_space_id")
   val boundSpaceId: String? = null,
+  /** 第 1337 条 1337-R1（BSM:956）：平板所属酒吧（酒吧即商户），服务端据此核综合体。 */
+  @SerialName("merchant_id")
+  val merchantId: String? = null,
   @SerialName("mdm_device_ref")
   val mdmDeviceRef: String? = null,
   @SerialName("kiosk_mode")
@@ -73,6 +83,10 @@ data class BindDeviceRequest(
   @SerialName("idempotency_key")
   val idempotencyKey: String = "",
 )
+
+/** 1337-R1：平板首次使用按所属酒吧绑定。 */
+fun tabletBindRequest(deviceId: String, barId: String, deviceModel: String): BindDeviceRequest =
+  BindDeviceRequest(deviceId = deviceId, terminalType = "tablet", merchantId = barId, deviceModel = deviceModel)
 
 @Serializable
 data class DeviceBinding(
@@ -102,6 +116,8 @@ data class KioskConfig(
   val ticketingEnabled: Boolean = false,
   val boundScope: String? = null,
   val merchantId: String? = null,
+  /** 第 1344 条 1344-R1（PGM:287）：所属商户名称。 */
+  val merchantName: String? = null,
 )
 
 /**
@@ -479,7 +495,19 @@ data class BarOrderRecord(
   val orderType: String? = null,
   val createdAt: String? = null,
   val updatedAt: String? = null,
+  /** 第 1338 条 1338-R1：订单列表随单带出的账单摘要与挂起状态（下单响应里没有）。 */
+  val bills: List<BarBillSummaryRow> = emptyList(),
+  val suspensionStatus: String? = null,
 )
+
+@Serializable
+data class BarBillSummaryRow(val id: String = "", val billNo: String? = null, val status: String? = null, val payableAmountCent: Long = 0,
+  val paidAmountCent: Long = 0, val tipAmountCent: Long = 0)
+
+/** 1338-R1：开台会话（GET /api/v1/bar/table-sessions）里终端要用的几项；被并的台 [sourceSessionId] 指向并入的那个会话。 */
+@Serializable
+data class BarTableSessionRow(val id: String = "", val tableId: String? = null, val status: String? = null, val openedAt: String? = null,
+  val sourceSessionId: String? = null)
 
 // 酒吧账单支付意图 POST /api/v1/bar/bills/{bill_id}/pay-intents
 @Serializable
@@ -904,6 +932,7 @@ fun voucherBlockReasonZh(reason: String?): String = when (reason) {
   "VOUCHER_ALREADY_REDEEMED" -> "已核销"
   "VOUCHER_EXPIRED" -> "已过期"
   "VOUCHER_REVOKED" -> "已作废"
+  "VOUCHER_REQUIRES_BILL" -> "请在酒吧账单结账时使用"
   else -> reason ?: "-"
 }
 
@@ -988,6 +1017,7 @@ data class BarOrderBillCreateRequest(
 data class BarTableAvailabilityRow(
   val id: String? = null,
   val barId: String? = null,
+  val barName: String? = null,
   val tableCode: String? = null,
   val tableName: String? = null,
   val tableType: String? = null,
@@ -1095,6 +1125,18 @@ fun kioskOrderFaultNotices(order: TicketOrderRow, products: List<KioskTicketProd
   if (order.payStatus != "unpaid" || order.status == "cancelled") emptyList()
   else products.firstOrNull { it.ticketTypeId == order.ticketTypeId }?.faultNotices ?: emptyList()
 
+/**
+ * 第 1340 条 1340-R1：按客人手机号查订单，并取各票种当前的故障提示。票列表先按本机所属酒吧取（只能看本综合体的员工不带会被拒），待付的单里还有不是本酒吧的票
+ * （通票）才再取全部；取不到只少了故障提示，订单照样列出。
+ */
+fun TerminalApiClient.kioskOrderLookup(phone: String, merchantId: String?): Pair<List<TicketOrderRow>, List<KioskTicketProduct>> {
+  val orders = listTicketOrdersByPhone(phone)
+  fun products(barId: String?) = runCatching { listKioskTicketProducts(barId) }.getOrDefault(emptyList())
+  val own = products(merchantId)
+  val missing = !merchantId.isNullOrBlank() && orders.any { o -> o.payStatus == "unpaid" && o.status != "cancelled" && own.none { it.ticketTypeId == o.ticketTypeId } }
+  return orders to if (missing) own + products(null) else own
+}
+
 /** 120-R2：票务订单出票、取消 POST /api/v1/ticketing/orders/{order_id}/issue 与 /cancel（出票须填原因）。 */
 @Serializable
 data class TicketOrderActionRequest(
@@ -1132,10 +1174,13 @@ data class StaffShiftRow(
   val startAt: String? = null,
   val endAt: String? = null,
   val pointSpaceIds: List<String>? = null,
+  /** 第 1344 条 1344-R1（PGM:287）：各点位名称（与 pointSpaceIds 同序，查不到的为空）、夜班值班所在综合体名称。 */
+  val pointSpaceNames: List<String?>? = null,
   val note: String? = null,
   val reviewId: String? = null,
   val publicationStatus: String? = null,
   val nightDutyProjectId: String? = null,
+  val nightDutyProjectName: String? = null,
 )
 
 // 工作手机实际领取：事件编号固定，时钟证明与原设备/班次绑定，观察到的墙钟时间只供复核。
