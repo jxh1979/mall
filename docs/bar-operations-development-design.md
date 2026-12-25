@@ -1,6 +1,6 @@
 # 酒吧经营：桌台、点单、库存、存酒开发设计
 
-> 版本：V0.29 ｜ 最后更新：2026-12-25 ｜ 当前迁移最高：V385 ｜ 状态：现行
+> 版本：V0.30 ｜ 最后更新：2026-12-25 ｜ 当前迁移最高：V385 ｜ 状态：现行
 >
 > 权限边界：三份业务 HTML 定义业务目标；本设计只承接实现与差距，代码不能反向覆盖 HTML。下文表结构、API、事件和状态若未在“当前实现”中明确为已落地，均按目标设计理解。
 
@@ -748,6 +748,10 @@ id, created_at, updated_at, deleted_at, created_by, updated_by, status, remark
 | `closed_at` | timestamptz | 结账时间 |
 
 > **实现现状（第十八批 GR 段第 609、745、885 条，2026-12-25；没有新表、新列）**：储值支付只扣账单所在综合体的通用卡，不再有选卡字段。调整记录 `waiver` 有退品减项和事故免单两种来源，事故免单的快照另记 `circumstance`、`service_fee_cent`、`internal_cost_cent`、`review_id`，冲掉的服务费在 `bar_payroll_bill_components` 另记一条负数。留款抵用记录的快照记留款来自哪几张账单 `retained_source_bill_ids`。付款会员记在每一笔收款流水上：`merchant_consumption_members` 的来源类型为 `bar_settlement`、来源编号为收款流水编号；`merchant_consumption_rewards` 同一单据每个付款会员一条，全额冲回过的不挡同一人重付后再得一条。规则见酒吧基础经营 PRD §9、§11B.1，积分与虚拟券 PRD §6.4。
+>
+> **实现现状（第十八批 GV 段第 1122 条，2026-12-25）**：新加打折规则表 `bar_discount_rules`，一个综合体一份，另有出厂一份；记折扣下限和它的上下限、六个岗位各自的最低折、原因分类、生效起始日期、草案与版本状态，折数都是客人最低付几成的万分比；出厂那份没有上下限和生效起始日期。同一综合体在用的只有一份，在审草案也只有一份。现场打折记进 `bar_bill_adjustments`，多两种类型 `on_site_discount`、`on_site_discount_reversal`；账单的优惠加多少、应付就减多少，原始消费不动。快照另记 `bar_id`、`position`、`reason_category`、`payable_ratio_bps`、`floor_bps`、`rule_id`、`goods_amount_cent`、`internal_cost_cent`、`responsible_user_id`、`approved_by`。现有的现场折扣按「还没随退品带走的优惠，去掉用券抵的那份」算，不按打折记录合计，因为拆出来的账单带着折扣、没有自己的打折记录。一张账单的折前商品额、优惠、离下限还差多少由 `BarBillStanding` 一处算，打折、用券核下限、退品、拆单同一口径，合进来的各桌都算在内。拆单时拆出的账单带走按比例的原始消费和优惠，应付等于拆出金额。规则见酒吧基础经营 PRD §7.3A.4、§11B.2、§11B.5。
+>
+> 合过单的收款账单按原账单各记各的优惠：`bar_payroll_collection_links` 加 `discount_cent`，必填、不小于 0、默认 0；合单、拆单、合单后整单打折时写，没记的部分（结账抵的券）按退款前的净额分。`bar_payroll_refund_lines` 加 `goods_cent`，可空，只有商品分项会写，是退掉的商品打折前的金额，不小于退款额，和退款额相同时留空；低消进度按它减。留款被别的账单抵用时，来源账单上打掉多少不落库，用到时按台组留款先留先用的次序现算，因为来源账单没付清前还能改折。合单又拆以后互换商品额的，两份按折后等额换，两张应付不变，折得不一样的折前小计和优惠一起变（`BarBillStanding` 的 `discounts`、`split`、`swap`、`spread`，`BarMinSpend.fundings`）。
 
 ### 6.9A bar_table_commissions 卡座提成记录表
 
@@ -1087,7 +1091,8 @@ id, created_at, updated_at, deleted_at, created_by, updated_by, status, remark
 |---|---|---|---|
 | `GET` | `/api/v1/bar/bills/{id}` | 查询账单 | `bar.bill.read` |
 | `POST` | `/api/v1/bar/bills/{id}/recalculate` | 重算账单 | `bar.bill.calculate` |
-| `POST` | `/api/v1/bar/bills/{id}/discount` | 人工折扣 | `bar.bill.discount` |
+| `POST` | `/api/v1/bar/bills/{id}/adjustments`（`adjustment_type=on_site_discount`） | 现场整单打折、改折、撤销（第十八批 GV 段第 1122 条） | 看岗位，见酒吧基础经营 PRD §11B.2；营销负责人和项目负责人及更高层级按 `bar.bill.on_site_discount` |
+| `GET` | `/api/v1/bar/bills/{id}/discount-options` | 本人能打几折、还能减多少（第十八批 GV 段第 1122 条） | `bar.order.view` |
 | `POST` | `/api/v1/bar/bills/{id}/payment-qr` | 生成客人扫码支付二维码 | `bar.bill.pay` |
 | `POST` | `/api/v1/bar/bills/{id}/scan-pay` | 平板扫描客人付款码支付 | `bar.bill.pay` |
 | `POST` | `/api/v1/bar/bills/{id}/pay` | 支付结果记录；门店统一支持客人扫码、扫客人付款码、现金、POS、储值卡 | `bar.bill.pay` |
@@ -1238,6 +1243,7 @@ id, created_at, updated_at, deleted_at, created_by, updated_by, status, remark
 | `payment.cash_received` | 现金进账 | 账单、金额、收款人、设备、点位 |
 | `payment.pos_received` | POS（银行卡）进账 | 账单、金额、POS 流水号、收款人 |
 | `bar.bill_voided` | 作废账单 | 原因、审批人 |
+| `bar.bill_on_site_discounted` | 现场打折、改折、撤销 | 岗位、原因分类、打几折、当时下限、规则编号、折前金额、减或加回的数、内部成本、责任人与批准人 |
 | `bar.order_suspended` | 正式挂起包厢未付款订单 | 账单号、金额、桌台、责任人、原因、班次 |
 | `bar.order_suspension_settled` | 挂起订单账单全部结清 | 订单、结清的账单 |
 | `bar.order_suspension_cancel_requested` | 收银员发起取消挂起订单 | 所列明细、原因、原因码 |
@@ -1570,7 +1576,7 @@ P0 完成时必须能演示：
   - 出品前撤单（`pending`/cancel）：不产生出酒消耗、不回写库存损耗；
   - 出品后退品（`served`/return）：须经仓库或厨房核实接收（酒水及库房物料由仓库核实，餐食小吃由厨房核实）并必选分档。未开封合格商品核实后退回可售库存，记 `inventory_movement_id`；已开封商品一律不允许退品，属我方质量或出品问题的除外；因我方问题退回的已开封或受损商品必须隔离，不得退回可售库存（BSM「退菜退酒」条）。
   - **实现差距**：现行代码由发起人勾选 `return_to_stock` 决定回补或记损耗，没有核实接收、必选分档和隔离（待开发清单第 777 条）。
-- **账单扣减（第十八批 GG 段第 1170、1172 条，`BarItemReturnBilling`）**：退一件先减所选账单，再减其余没付清的，最后退已付清的，各张记一条减项，用同一个撤单键；没有账单在收的部分先抵。驳回时按撤单键找齐，原样加回，再按这张订单的合计补一次服务费差额。服务费按这张订单剩下的消费重算（消费＝在收的商品额＋退品留在台上不退的－拿留款抵的－账单上先退过的商品－事故免单免掉的），多收的从收着它的账单上一起减，减项金额含这部分；快照有服务费变动时记 `service_fee_cent`，并同时记 `returned_goods_cent`。`bar_payroll_bill_components` 的服务费分项可以是负数（退品退回的），小费分项只能是正数，两种都不许为 0，原来那条不改。撤单以后才开账单、加回去的账单又都已付清的，差的服务费并进同一笔补收应收（第十八批 GP 段第 1191、1192 条，`BarPayrollSourceService.feeExcess`、`moveServiceFee`，`BarItemReturnBilling.lateFee`）。
+- **账单扣减（第十八批 GG 段第 1170、1172 条，`BarItemReturnBilling`）**：退一件先减所选账单，再减其余没付清的，最后退已付清的，各张记一条减项，用同一个撤单键；没有账单在收的部分先抵。打过折或用过券的账单减的是折后实付：按「退到这次为止」与「退到上次为止」两个折后累计数的差算，分次退完正好退到实付，留款先扣、仍按折前记；合过单的按这件商品所在那桌的折算（第十八批 GV 段第 1122 条 1122-R4，`BarItemReturnBilling.cuts`、`BarBillStanding.paidPart`）。驳回时按撤单键找齐，原样加回，再按这张订单的合计补一次服务费差额。服务费按这张订单剩下的消费重算（消费＝在收的商品额＋退品留在台上不退的－拿留款抵的－账单上先退过的商品－事故免单免掉的），多收的从收着它的账单上一起减，减项金额含这部分；快照有服务费变动时记 `service_fee_cent`，并同时记 `returned_goods_cent`。`bar_payroll_bill_components` 的服务费分项可以是负数（退品退回的），小费分项只能是正数，两种都不许为 0，原来那条不改。撤单以后才开账单、加回去的账单又都已付清的，差的服务费并进同一笔补收应收（第十八批 GP 段第 1191、1192 条，`BarPayrollSourceService.feeExcess`、`moveServiceFee`，`BarItemReturnBilling.lateFee`）。
 - **权限**：`bar.order_item.void`（GuardedAction）；高价值退酒须主管审批，`approval_required=true`；有一张账单要真退钱的，另须 `bar.bill.refund`。
 - **事件**：`bar.order.item_returned`（出品后退酒）/ 出品前撤单可复用撤单流水；退酒资金回退联动 §6 退款/冲正事件。
 - **R6-D14 默认值（现行代码，待按上面的分档改）**：`served/delivered` 默认 `return_to_stock=false`（计损耗，需显式勾选回库）；`approval_required` 默认 `true`。
@@ -1630,6 +1636,7 @@ P0 完成时必须能演示：
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | §6.9、§7.3、§9.2、§16.1 | V0.30。第十八批 GV 段第 1122 条：现场整单打折的规则表、两种调整类型与快照新键，账单口径统一由一处算；接口表去掉没有做过的 `/discount`，改写实际接口；退品按折后实付减，拆单带走优惠 | BSM:1070；BSM:1080；ENUM:83；待开发清单第 1122 条 |
 | 2026-12-25 | 改 | §6.9、§16.1 | V0.29。第十八批 GR 段第 609、745、885 条：储值只扣通用卡；事故免单与留款抵用的快照新键；付款会员记在每一笔收款流水上；退品重算服务费时减掉事故免单免掉的 | BSM:822；BSM:1065；BSM:1067；BSM:1070；待开发清单第 609、745、885 条 |
 | 2026-12-25 | 改 | §16.1 | V0.28。第十八批 GP 段第 1191、1192 条：退品时服务费按剩下的消费一起退，服务费分项可以是负数，减项快照记其中的服务费；付清后才驳回的并进补收 | BSM:1065；BSM:1071；BSM:1077；待开发清单第 1191、1192 条 |
 | 2026-12-25 | 改 | §5.3.4、§5.4.3.1、§6.12、§6.13、§8.2、§13.1、§14、§15.1 | V0.27。第十八批 GL 段第 1217 条：存酒作废不分价值高低，都须照片加视频、主管复核通过后才作废 | BSM:1197；ENUM:164；规矩 119；待开发清单第 1217 条 |

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V2.16
+  version: V2.17
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -3809,7 +3809,7 @@ paths:
         - bar
         - finance
       operationId: settleBarBill
-      description: "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 O 段第 127 条 127-R3：收款人（cashier_staff_id，各支付渠道）取执行结账的那一次登录会话的操作人，不收请求填写，交班对账按它归入收银员（BSM 第 940、1066、1081 行）。第十八批 T 段第 157 条 157-R2：本次结账使挂起订单的账单（本单除已合并、作废外的全部账单，含合单后改指本账单的挂起）全部结清时，同一事务内挂起置已结清（settled）并写审计 bar.order_suspension_settled；应付为 0 的关单同样联动。第十八批 T 段第 157 条 157-R6（BSM:1108「取消后迟到到账进入待退款，不得恢复订单或继续出品」；DEC-R8-94-37「迟到到账须进入待退款并按原支付路径退款」）：账单所属订单的挂起已取消（cancelled）或已待退款（pending_refund）时为迟到到账——不判低消与账单状态，照常落该笔收款流水（payment_channel、POS 必填 pos_transaction_no、收款人同正常结账；settlement_amount_cent 必填且大于 0，否则 400 VALIDATION_FAILED），同一事务按作废并冲正同一口径（后收的先退、储值部分回原卡，其余挂一笔退款应付，source_id 为该笔收款流水编号）原路待退并把该笔流水置冲正；账单不改（仍作废）、不进营业额与分红；挂起置待退款（pending_refund），记 refund_ar_ap_item_id，审计 bar.order_suspension_late_payment；返回仍作废的账单。第十八批 AU 段第 328 条 328-R1：payment_channel=stored_value 时手机号不是会员或短信验证码不正确、已过期 409 CUSTOMER_OTP_INVALID（员工侧核客人验证码不回 401，401 只表示员工自己的登录会话失效），不扣储值、账单不变。第十八批 GR 段第 609 条 609-R1（BSM:1067「储值卡（酒吧仅使用综合体通用卡，先扣本金后扣赠送金且不可配置，无商户级卡）」）：payment_channel=stored_value 时只扣账单所在综合体（桌台所挂铺位的项目，没挂铺位的取酒吧商户所属项目）的通用卡，请求没有选卡字段，取代第 367 条的按客人指定选卡；收银为酒吧商户账号也可扣、不过商户范围闸；客人名下没有这张卡 404 STORED_VALUE_ACCOUNT_NOT_FOUND，不扣储值、账单不变。反结与退款回冲按该笔消费流水回到原扣的那张卡。第十八批 GP 段第 956 条 956-R1（BSM:1060；BSM:1080；BSM:833）：同一张账单可以由几位会员各用自己的储值卡分笔付，不限订台客人，凭持卡人手机收到的验证码扣他自己的卡。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按先后追加一条差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1）。 第十八批 FF 段第 819、822、823 条。可计提金额变了，或按现在归属人的岗位费率算出的提成变了，都记差额，只改派销售的同样重算。账单那天的日结已锁定的，差额计入本次变动的月份，原月工资和拨付不动。这单执行过提成费率追溯的，再按追溯费率补一条。第十八批 FD 段第 803 条。派驻提成的这笔补付或追收按本次结清时刻另排付款日，不沿用原月结的付款日，应付可逐笔改期。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不结清。第十八批 EI 段第 741 条 741-R2（BSM:1063「消费达到该台位适用的最低消费，且该台位优惠后的应付款已全部结清后，定金原路退回」；「账单转入坏账的，对应定金先冻结」）：账单结清后按所在台组重判订台定金——台组消费达到最低消费、每张有消费的订单都有账单在收且这桌的钱全部付清（拆出的、并到别桌的账单都算，账单上只剩别桌没付的钱不算，第 1168 条；营业中账单作废还没重开的算没付清，关台时才按作废算清）、又没有转坏账的账单，才逐笔挂原路退款应付，每笔订台只挂一次；下单、加单与补足低消差额不再触发退回。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，带来抵账单 409 VOUCHER_PARKING_ONLY，账单不变。 第十八批 GG 段第 1167 条（BSM:1065「不足最低消费的要补足」）：合过单的账单，合进来的每一桌各看自己的最低消费，各桌差额合计大于 0 时 409 BAR_MIN_CONSUMPTION_NOT_MET（「该账单（含合进来的各桌）还差最低消费 X 元，请先补足再结账」），不收款；补足见 adjustBarBill。 第十八批 GG 段第 1168 条（BSM:1063「该台位优惠后的应付款已全部结清后，定金原路退回」）：这桌有钱在别桌名下的账单上没付清的，定金先留着，那张账单结清时这桌一并重判。 第十八批 GR 段第 885 条 885-R1（BSM:822「卡座消费的积分和成长值只归实际付款人」「POS、现金等其他付款方式，由收银在收款时现场录入会员号累计」）：付款会员记在每一笔收款上——储值按持卡人，其余按 member_phone，没填的那一笔谁也不累计，不再算给下单客人；怎么分见 listBarBillMerchantRewards。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。"
+      description: "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 O 段第 127 条 127-R3：收款人（cashier_staff_id，各支付渠道）取执行结账的那一次登录会话的操作人，不收请求填写，交班对账按它归入收银员（BSM 第 940、1066、1081 行）。第十八批 T 段第 157 条 157-R2：本次结账使挂起订单的账单（本单除已合并、作废外的全部账单，含合单后改指本账单的挂起）全部结清时，同一事务内挂起置已结清（settled）并写审计 bar.order_suspension_settled；应付为 0 的关单同样联动。第十八批 T 段第 157 条 157-R6（BSM:1108「取消后迟到到账进入待退款，不得恢复订单或继续出品」；DEC-R8-94-37「迟到到账须进入待退款并按原支付路径退款」）：账单所属订单的挂起已取消（cancelled）或已待退款（pending_refund）时为迟到到账——不判低消与账单状态，照常落该笔收款流水（payment_channel、POS 必填 pos_transaction_no、收款人同正常结账；settlement_amount_cent 必填且大于 0，否则 400 VALIDATION_FAILED），同一事务按作废并冲正同一口径（后收的先退、储值部分回原卡，其余挂一笔退款应付，source_id 为该笔收款流水编号）原路待退并把该笔流水置冲正；账单不改（仍作废）、不进营业额与分红；挂起置待退款（pending_refund），记 refund_ar_ap_item_id，审计 bar.order_suspension_late_payment；返回仍作废的账单。第十八批 AU 段第 328 条 328-R1：payment_channel=stored_value 时手机号不是会员或短信验证码不正确、已过期 409 CUSTOMER_OTP_INVALID（员工侧核客人验证码不回 401，401 只表示员工自己的登录会话失效），不扣储值、账单不变。第十八批 GR 段第 609 条 609-R1（BSM:1067「储值卡（酒吧仅使用综合体通用卡，先扣本金后扣赠送金且不可配置，无商户级卡）」）：payment_channel=stored_value 时只扣账单所在综合体（桌台所挂铺位的项目，没挂铺位的取酒吧商户所属项目）的通用卡，请求没有选卡字段，取代第 367 条的按客人指定选卡；收银为酒吧商户账号也可扣、不过商户范围闸；客人名下没有这张卡 404 STORED_VALUE_ACCOUNT_NOT_FOUND，不扣储值、账单不变。反结与退款回冲按该笔消费流水回到原扣的那张卡。第十八批 GP 段第 956 条 956-R1（BSM:1060；BSM:1080；BSM:833）：同一张账单可以由几位会员各用自己的储值卡分笔付，不限订台客人，凭持卡人手机收到的验证码扣他自己的卡。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按先后追加一条差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1）。 第十八批 FF 段第 819、822、823 条。可计提金额变了，或按现在归属人的岗位费率算出的提成变了，都记差额，只改派销售的同样重算。账单那天的日结已锁定的，差额计入本次变动的月份，原月工资和拨付不动。这单执行过提成费率追溯的，再按追溯费率补一条。第十八批 FD 段第 803 条。派驻提成的这笔补付或追收按本次结清时刻另排付款日，不沿用原月结的付款日，应付可逐笔改期。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不结清。第十八批 EI 段第 741 条 741-R2（BSM:1063「消费达到该台位适用的最低消费，且该台位优惠后的应付款已全部结清后，定金原路退回」；「账单转入坏账的，对应定金先冻结」）：账单结清后按所在台组重判订台定金——台组消费达到最低消费、每张有消费的订单都有账单在收且这桌的钱全部付清（拆出的、并到别桌的账单都算，账单上只剩别桌没付的钱不算，第 1168 条；营业中账单作废还没重开的算没付清，关台时才按作废算清）、又没有转坏账的账单，才逐笔挂原路退款应付，每笔订台只挂一次；下单、加单与补足低消差额不再触发退回。第十八批 FQ 段第 886 条 886-R8（BSM:1437「停车费只能用停车抵免券抵扣」）：停车抵免券只在停车缴费时使用，带来抵账单 409 VOUCHER_PARKING_ONLY，账单不变。 第十八批 GG 段第 1167 条（BSM:1065「不足最低消费的要补足」）：合过单的账单，合进来的每一桌各看自己的最低消费，各桌差额合计大于 0 时 409 BAR_MIN_CONSUMPTION_NOT_MET（「该账单（含合进来的各桌）还差最低消费 X 元，请先补足再结账」），不收款；补足见 adjustBarBill。 第十八批 GG 段第 1168 条（BSM:1063「该台位优惠后的应付款已全部结清后，定金原路退回」）：这桌有钱在别桌名下的账单上没付清的，定金先留着，那张账单结清时这桌一并重判。 第十八批 GR 段第 885 条 885-R1（BSM:822「卡座消费的积分和成长值只归实际付款人」「POS、现金等其他付款方式，由收银在收款时现场录入会员号累计」）：付款会员记在每一笔收款上——储值按持卡人，其余按 member_phone，没填的那一笔谁也不累计，不再算给下单客人；怎么分见 listBarBillMerchantRewards。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GV 段第 1122 条 1122-R3（BSM:1070「现场打折与优惠券可同单使用，合并后的客人实付不得低于折扣下限」；规矩 124）：带券结账连同现场打折一起核综合体折扣下限。账单或合进来的任一桌是卡座、包厢、散台的，券最多抵到折扣下限为止，也不超过应付减已付，多出的面额不找零、不退券；抵用进来的留款在来源账单上打掉过的也算进折扣。还有没付的而账单已经打到下限的 409 BAR_DISCOUNT_BELOW_FLOOR「这张账单已打到最低折扣，不能再用券」，券不消耗。全是吧台位的不核下限，照旧抵到应付减已付为止。实际抵了多少看返回账单的 discount_amount_cent。"
       summary: 账单结清（可带一张本商户折扣券：核销并原子抵扣应付，一次结账一张）
       x-failure-codes:
         - VOUCHER_NOT_FOUND
@@ -3826,6 +3826,7 @@ paths:
         - CUSTOMER_OTP_INVALID
         - STORED_VALUE_ACCOUNT_NOT_FOUND
         - BAR_MIN_CONSUMPTION_NOT_MET
+        - BAR_DISCOUNT_BELOW_FLOOR
       x-permission: finance.payment.register
       x-data-scope: project-bar-table
       x-terminal-allowed:
@@ -25744,7 +25745,7 @@ paths:
         - bar
       operationId: voidBarOrderItem
       summary: 退菜退酒
-      description: "第十八批 T 段第 157 条 157-R6（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：订单挂起为已挂起待付款或取消审批中时，已出品明细不能经本接口退（409 BAR_ORDER_SUSPENDED_USE_CANCEL），须走 POST /api/v1/bar/orders/{order_id}/suspension/cancel 经理审批取消或确认坏账；未出品明细照旧。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，订单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 FF 段第 819 条。已计提的已结账单退品，退款入账时同一事务重算提成并追加差额，口径同 adjustBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GE 段第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录」）：合单后退酒，按退酒那一桌的最低消费判，留下不退的钱记在那一桌的原账单上。 第十八批 GE 段第 1106 条（BSM:1080）：合单又拆开的，退的比这一桌在所选账单里剩的多时，差额和还在收这一桌的别张账单对调份额，各张应付不变，提成只少退酒那一桌的；对方已结清的，提成同一事务重算。 第十八批 GE 段第 1108 条（PGM:303）：账单作废了还没重开就退的，这张订单没有账单在收的消费抵得过这次退的，只撤这件商品，不减任何账单、不挂退款，响应 bill_id 为空，重新生成账单时不含这件。 第十八批 GG 段第 1170 条（BSM:1080「未支付、未结算账单可按金额拆出子账单供客人分别付款」；BSM:1070「分次退款累计不超过原实付」）：这张订单的消费分在几张账单上收的，先拿没有账单在收的部分抵，再减所选账单，不够的接着减其余还在收这张订单的账单，没付清的在前、付清的在后；没付清的减应付，付清的各自退款。低消留款一次退品只算一次；券抵掉、免掉的部分不退现金。bill_id 只决定先减哪张，可不填，不填时由系统找出还在收这张订单的账单。其中任一张已付清、要真退钱的，操作人须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不动；先审后退的，申请时和批准时都判。响应 bill_id、bill_adjustment_id 是减到的第一张账单和它的那条记录；没有账单在收的，两个都为空。 第十八批 GP 段第 1191 条 1191-R1（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」；BSM:1071「一律按订单最终保留收入重新计算并冲回差额」「所有冲回都生成一笔反向结算记录」；BSM:1065「该笔金额留在本台位账上」）：收过服务费的订单退品，减掉或退掉的金额含服务费——按这张订单剩下的消费重算（账单上先退过的、事故免单免掉的商品不算剩下的），多收的从收着它的账单上减，和商品合成一笔；留在台上不退的那部分不退服务费，应付不够减的最多减到 0，有留款的减到只剩留款。退的这件全由没有账单在收的部分抵掉、服务费却多收着的，照样从收着它的账单上减，响应取那张账单和它的那条记录。减项记录的快照 snapshot_json 有服务费变动时另记 service_fee_cent（其中的服务费），并同时记 returned_goods_cent（退掉的商品额）。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。"
+      description: "第十八批 T 段第 157 条 157-R6（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：订单挂起为已挂起待付款或取消审批中时，已出品明细不能经本接口退（409 BAR_ORDER_SUSPENDED_USE_CANCEL），须走 POST /api/v1/bar/orders/{order_id}/suspension/cancel 经理审批取消或确认坏账；未出品明细照旧。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，订单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 FF 段第 819 条。已计提的已结账单退品，退款入账时同一事务重算提成并追加差额，口径同 adjustBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GE 段第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录」）：合单后退酒，按退酒那一桌的最低消费判，留下不退的钱记在那一桌的原账单上。 第十八批 GE 段第 1106 条（BSM:1080）：合单又拆开的，退的比这一桌在所选账单里剩的多时，差额和还在收这一桌的别张账单对调份额，各张应付不变，提成只少退酒那一桌的；对方已结清的，提成同一事务重算。 第十八批 GE 段第 1108 条（PGM:303）：账单作废了还没重开就退的，这张订单没有账单在收的消费抵得过这次退的，只撤这件商品，不减任何账单、不挂退款，响应 bill_id 为空，重新生成账单时不含这件。 第十八批 GG 段第 1170 条（BSM:1080「未支付、未结算账单可按金额拆出子账单供客人分别付款」；BSM:1070「分次退款累计不超过原实付」）：这张订单的消费分在几张账单上收的，先拿没有账单在收的部分抵，再减所选账单，不够的接着减其余还在收这张订单的账单，没付清的在前、付清的在后；没付清的减应付，付清的各自退款。低消留款一次退品只算一次；券抵掉、免掉的部分不退现金。bill_id 只决定先减哪张，可不填，不填时由系统找出还在收这张订单的账单。其中任一张已付清、要真退钱的，操作人须有 bar.bill.refund，没有就 403 PERMISSION_DENIED，整笔不动；先审后退的，申请时和批准时都判。响应 bill_id、bill_adjustment_id 是减到的第一张账单和它的那条记录；没有账单在收的，两个都为空。 第十八批 GP 段第 1191 条 1191-R1（BSM:1077「服务费按每笔账单打折、扣券之前的消费额的固定比例收取」；BSM:1071「一律按订单最终保留收入重新计算并冲回差额」「所有冲回都生成一笔反向结算记录」；BSM:1065「该笔金额留在本台位账上」）：收过服务费的订单退品，减掉或退掉的金额含服务费——按这张订单剩下的消费重算（账单上先退过的、事故免单免掉的商品不算剩下的），多收的从收着它的账单上减，和商品合成一笔；留在台上不退的那部分不退服务费，应付不够减的最多减到 0，有留款的减到只剩留款。退的这件全由没有账单在收的部分抵掉、服务费却多收着的，照样从收着它的账单上减，响应取那张账单和它的那条记录。减项记录的快照 snapshot_json 有服务费变动时另记 service_fee_cent（其中的服务费），并同时记 returned_goods_cent（退掉的商品额）。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GV 段第 1122 条 1122-R4（BSM:1070「部分退品仅退对应明细尚未退回的原实付，不把被退明细已分摊的优惠转给其他商品」「券抵扣部分不折现、不因此返券」）：打过折或用过券的账单，退的是这件商品折后的实付，分几次退完合计正好等于实付；合过单、各桌折得不一样的，按这件商品所在那桌的折算。留在台上的低消留款照旧按折前金额记。没打过折也没用过券的结果不变。"
       x-permission: bar.order_item.void
       x-data-scope: project-bar-table
       x-terminal-allowed:
@@ -29403,13 +29404,103 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/v1/bar/bills/{bill_id}/discount-options:
+    get:
+      tags:
+        - bar
+      operationId: getBarBillDiscountOptions
+      summary: 查询本人能给这张账单打几折
+      description: 第十八批 GV 段第 1122 条 1122-R1（BSM:1070「现场打折，由店长、主理人、营销负责人、夜班值班经理、娱乐平台公司负责人、项目负责人及更高层级当场给予」）：收银处打折前读。岗位认法与能不能改同 adjustBarBill 的 on_site_discount；本人不占打折岗位的只返回 allowed 为 false，其余各项为空。
+      x-auth-context: staff-token
+      x-permission: bar.order.view
+      x-data-scope: project-bar-table
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: bar.discount_options.viewed
+      x-audit-event-failure: bar.discount_options.view_failed
+      x-failure-codes:
+        - BAR_BILL_NOT_FOUND
+      parameters:
+        - name: bill_id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 酒水账单 ID。
+      responses:
+        "200":
+          description: 成功；data 为本人能打的折。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required:
+                          - allowed
+                        properties:
+                          allowed:
+                            type: boolean
+                            description: 本人占不占能给这张账单打折的岗位。
+                          lowest_ratio_bps:
+                            type:
+                              - integer
+                              - "null"
+                            description: 本人岗位最低能让客人付几成，万分比，八折为 8000。
+                          goods_amount_cent:
+                            type:
+                              - integer
+                              - "null"
+                            description: 折前商品额，含补足的低消差额和用留款抵付的部分，不含服务费和小费（单位分）。
+                            format: int64
+                          on_site_discount_cent:
+                            type:
+                              - integer
+                              - "null"
+                            description: 这张账单现场打折已经减了多少，不含券抵掉的，也不含 retained_discount_cent（单位分）。
+                            format: int64
+                          retained_discount_cent:
+                            type:
+                              - integer
+                              - "null"
+                            description: 抵用进来的留款当初打掉的，加上自己的留款抵给别的账单后在那边打掉的；整单打几折连它一起算，不重复减（单位分）。
+                            format: int64
+                          remaining_discount_cent:
+                            type:
+                              - integer
+                              - "null"
+                            description: 本人最多还能再减多少，已按岗位最低折、综合体折扣下限和还没付的钱取最小（单位分）。
+                            format: int64
+                          reason_categories:
+                            type:
+                              - array
+                              - "null"
+                            description: 这个综合体在用的打折原因分类。
+                            items:
+                              type: string
+                          locked_reason:
+                            type:
+                              - string
+                              - "null"
+                            description: 现在不能打或不能改的原因；能打的为空。
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/bar/bills/{bill_id}/adjustments:
     post:
       tags:
         - bar
       operationId: adjustBarBill
       summary: 对酒水账单应用调整
-      description: 第十八批 AY 段第 346 条 346-R1（BSM:1064「结账补足的差额按普通消费计入」；BSM:1069「账单调整只用于纠正漏记、多记的数量，不得改单价，也不得绕过折扣下限。」）：adjustment_type=min_spend_top_up（补足低消差额）不经账单调整准入复核（bar.bill_waiver），提交即生效；amount_cent 须等于当前低消差额（与结账闸同一算法，同 listBarOrders 的 min_spend_gap_cent，合过单的是合进来各桌差额的合计），不等时 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH（「补足金额须等于当前低消差额 X 元，请刷新后重试」），应付不变。第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费。」）：账单已结清、所在开台会话仍开台且有差额时，补足在本单另开一张补足账单（应付即补足额，台位取会话当前台位，转台后为目标台），返回的调整记录 bill_id 为新账单，新账单结清后才能关台（见 closeBarServiceResponsibility）；会话已关台或无会话归属的已结账单照旧 409 BAR_BILL_NOT_ADJUSTABLE。退款、挂账、服务费照旧经 bar.bill_waiver 准入闸（409 ADMISSION_BLOCKED）；免单走自己的准入动作 bar.bill_accident_waiver，见下文第 745 条。第十八批 AZ 段第 284 条 284-R1（BSM:1064「因退品形成的留款在原台位账单中分别记录留款金额、已抵用金额与未抵用余额」「该笔金额留在本台位账上，客人可继续点其他产品」）：adjustment_type=refund 时账单级可退额扣除本账单已留在台位账上的退款额（min_spend_retained 已生效留款合计，见 getBarBillRefundContext 的 retained_goods_cent）——小费以外的退款合计不超过应付减已留款，商品分项不超过应付减服务费剩余减已留款，超出 400 BAR_PAYROLL_INVALID（「退款分项超过账单尚可退的小费、服务费或商品金额，不能改名挪用其他分项额度」）；同额重办或分次退款的留款合计不超过商品实收。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，账单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 FF 段第 819 条（BSM:1071 退款时提成按最终保留收入重算并冲回差额）。已计提的已结账单退款，同一事务按退后的商品金额重算提成并追加一条差额，退的服务费和小费不减提成。口径同 settleBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GB 段第 1100 条 1100-R12（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核（业务参数，按酒吧可配，须同时配置上下限）」）：经 bar.bill_waiver 准入闸送审的账单调整，按账单所属酒吧配置的复核层级（见 configureAdjustmentReviewLevel）逐级复核，没配按上一级；已送出的单按送审时的层级走完。补足低消差额不送审，事故免单固定由三方批（见下文第 745 条），都不受这个层级影响。 第十八批 GE 段第 1137 条 1137-R1、1137-R3（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核」；BSM:806）：退款经主管复核批准后，按批准的账单、金额和理由办一次，不再判申请人的退款额度；账单、金额或理由改了的不能用这次批准，要重新送审。最高权限本人直接办，不建复核单，不判额度和商户范围。没经复核放行的退款照旧判本人在酒吧域的退款额度，没有额度或超额 403 REFUND_REVIEW_REQUIRED。送审的复核单原因写明要办什么，如「退款 200.00 元，理由：酒水洒了」。 第十八批 GE 段第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录」）：合单后退款，各桌各看自己的最低消费，留下不退的钱记在那一桌的原账单上。 第十八批 GE 段第 1106 条（BSM:1080）：合单又拆开的，某桌退的比它在这张账单里剩的多时，份额对调同 voidBarOrderItem。 第十八批 GE 段第 1108 条：加收服务费（service_fee）的金额须正好等于这张订单还没收的服务费，否则 409 BAR_SERVICE_FEE_RULE_MISMATCH。 第十八批 GG 段第 1167 条（BSM:1065「不足最低消费的要补足」；BSM:1080「合单时，销售提成归订台人员、小费归服务人员，依据各付款客人各自所属的台位分别确定」）：合过单、还没结清的账单，合进来的每一桌各看自己的最低消费，一桌多出来的不抵另一桌。补足一次收合计，应付加在路径里这张账单上；补足记录按桌各记一条，记在差额那桌自己的账单名下，提成归那桌的订台人。返回第一条，bill_id 是差额那桌的账单号，不一定等于路径里的。同一提交编号重提返回第一条，不再加收。 第十八批 GK 段第 1213 条 1213-R1（BSM:1065「不足最低消费的要补足」；PGM:303「两个操作同时发生冲突时，一律以“先处理成功”的那个为准」）：同一桌两张账单同时补低消差额的只收一次，先提交的算数；后到的按最新差额重判，金额对不上照样 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH、应付不变。已结账单另开补足账单的同样算在内。 第十八批 GR 段第 745 条 745-R1、745-R2、745-R3（BSM:1070「免单只有以下三种情形，除此之外不得免单」「发生重大责任事故，或客人在店内受伤、遭受严重骚扰的，可以考虑免单，须经店长、夜班值班经理与娱乐平台公司负责人三方批准」）：adjustment_type=waiver 只办事故免单，circumstance 必填，没填或不是所列三种 400 BAR_WAIVER_CASE_REQUIRED；amount_cent 须等于应付减已付，只能把还没付的全部免掉，不等或已付清 409 BAR_WAIVER_AMOUNT_MISMATCH；已结清、已合并、已挂账的 409 BAR_BILL_NOT_ADJUSTABLE；还差最低消费的先补足，否则 409 BAR_WAIVER_MIN_SPEND_FIRST。这几项在送审前先判，办不了的不建复核单。首次提交 409 ADMISSION_BLOCKED 并建主管复核单（单号在提示里），由店长、此刻在班的夜班值班经理（有人顶班的是顶班人）、本店所属娱乐平台公司负责人依次审批，三位互不相同、都不是提交人，缺一位 409 BAR_WAIVER_APPROVER_MISSING（写明缺谁）、不建复核单；批准后以同样内容原样再提交才生效，没有三方批准的 403 BAR_WAIVER_APPROVAL_REQUIRED，最高权限本人直接办。服务费按免掉的比例一起冲掉（BSM:1077「服务费由商户代收」），之后退品、驳回撤单都不把它收回来；免后应付等于已付，仍要结账关单。返回记录的快照 snapshot_json 另记 circumstance、service_fee_cent（冲掉的服务费）、internal_cost_cent（按内部结算价计算的成本）、review_id（复核单号），留痕 bar.bill_accident_waived。 第十八批 GR 段整张酒吧账单退款带服务费 NEW1-R1（BSM:1071「凡属于服务费、小费与表演报酬的部分，因退款均发生在发放之前，一律按订单最终保留收入重新计算并冲回差额，不由酒吧承担」；BSM:1065「该笔金额留在本台位账上」）：adjustment_type=refund 退商品的，每张原账单的服务费至少要一并退「还收着的服务费×本次退的商品÷现净商品额」（四舍五入到分，现净商品额见 getBarBillRefundContext 的 net_goods_cent），退少了 409 BAR_REFUND_SERVICE_FEE_SHORT，可以多退；因低消留在台上的商品没退，服务费改按实际退的商品算，实际退款以返回的 amount_cent 为准。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。
+      description: 第十八批 AY 段第 346 条 346-R1（BSM:1064「结账补足的差额按普通消费计入」；BSM:1069「账单调整只用于纠正漏记、多记的数量，不得改单价，也不得绕过折扣下限。」）：adjustment_type=min_spend_top_up（补足低消差额）不经账单调整准入复核（bar.bill_waiver），提交即生效；amount_cent 须等于当前低消差额（与结账闸同一算法，同 listBarOrders 的 min_spend_gap_cent，合过单的是合进来各桌差额的合计），不等时 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH（「补足金额须等于当前低消差额 X 元，请刷新后重试」），应付不变。第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费。」）：账单已结清、所在开台会话仍开台且有差额时，补足在本单另开一张补足账单（应付即补足额，台位取会话当前台位，转台后为目标台），返回的调整记录 bill_id 为新账单，新账单结清后才能关台（见 closeBarServiceResponsibility）；会话已关台或无会话归属的已结账单照旧 409 BAR_BILL_NOT_ADJUSTABLE。退款、挂账、服务费照旧经 bar.bill_waiver 准入闸（409 ADMISSION_BLOCKED）；免单走自己的准入动作 bar.bill_accident_waiver，见下文第 745 条。第十八批 AZ 段第 284 条 284-R1（BSM:1064「因退品形成的留款在原台位账单中分别记录留款金额、已抵用金额与未抵用余额」「该笔金额留在本台位账上，客人可继续点其他产品」）：adjustment_type=refund 时账单级可退额扣除本账单已留在台位账上的退款额（min_spend_retained 已生效留款合计，见 getBarBillRefundContext 的 retained_goods_cent）——小费以外的退款合计不超过应付减已留款，商品分项不超过应付减服务费剩余减已留款，超出 400 BAR_PAYROLL_INVALID（「退款分项超过账单尚可退的小费、服务费或商品金额，不能改名挪用其他分项额度」）；同额重办或分次退款的留款合计不超过商品实收。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，账单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。 第十八批 FF 段第 819 条（BSM:1071 退款时提成按最终保留收入重算并冲回差额）。已计提的已结账单退款，同一事务按退后的商品金额重算提成并追加一条差额，退的服务费和小费不减提成。口径同 settleBarBill。已月结的派驻提成另挂所属主体的补付或追收（所属公司就是这家酒吧自己结算公司的不挂，第十八批 GP 段第 1194 条 1194-R1），按本次操作时刻另排付款日，缺付账日规则返回 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历返回 400 WORKING_CALENDAR_MISSING，整笔不办理。 第十八批 GB 段第 1100 条 1100-R12（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核（业务参数，按酒吧可配，须同时配置上下限）」）：经 bar.bill_waiver 准入闸送审的账单调整，按账单所属酒吧配置的复核层级（见 configureAdjustmentReviewLevel）逐级复核，没配按上一级；已送出的单按送审时的层级走完。补足低消差额不送审，事故免单固定由三方批（见下文第 745 条），都不受这个层级影响。 第十八批 GE 段第 1137 条 1137-R1、1137-R3（BSM:2019「免单、需业务审批的退款、调账按可配置层级主管复核」；BSM:806）：退款经主管复核批准后，按批准的账单、金额和理由办一次，不再判申请人的退款额度；账单、金额或理由改了的不能用这次批准，要重新送审。最高权限本人直接办，不建复核单，不判额度和商户范围。没经复核放行的退款照旧判本人在酒吧域的退款额度，没有额度或超额 403 REFUND_REVIEW_REQUIRED。送审的复核单原因写明要办什么，如「退款 200.00 元，理由：酒水洒了」。 第十八批 GE 段第 1107 条（BSM:1065「因退品形成的留款在原台位账单中分别记录」）：合单后退款，各桌各看自己的最低消费，留下不退的钱记在那一桌的原账单上。 第十八批 GE 段第 1106 条（BSM:1080）：合单又拆开的，某桌退的比它在这张账单里剩的多时，份额对调同 voidBarOrderItem。 第十八批 GE 段第 1108 条：加收服务费（service_fee）的金额须正好等于这张订单还没收的服务费，否则 409 BAR_SERVICE_FEE_RULE_MISMATCH。 第十八批 GG 段第 1167 条（BSM:1065「不足最低消费的要补足」；BSM:1080「合单时，销售提成归订台人员、小费归服务人员，依据各付款客人各自所属的台位分别确定」）：合过单、还没结清的账单，合进来的每一桌各看自己的最低消费，一桌多出来的不抵另一桌。补足一次收合计，应付加在路径里这张账单上；补足记录按桌各记一条，记在差额那桌自己的账单名下，提成归那桌的订台人。返回第一条，bill_id 是差额那桌的账单号，不一定等于路径里的。同一提交编号重提返回第一条，不再加收。 第十八批 GK 段第 1213 条 1213-R1（BSM:1065「不足最低消费的要补足」；PGM:303「两个操作同时发生冲突时，一律以“先处理成功”的那个为准」）：同一桌两张账单同时补低消差额的只收一次，先提交的算数；后到的按最新差额重判，金额对不上照样 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH、应付不变。已结账单另开补足账单的同样算在内。 第十八批 GR 段第 745 条 745-R1、745-R2、745-R3（BSM:1070「免单只有以下三种情形，除此之外不得免单」「发生重大责任事故，或客人在店内受伤、遭受严重骚扰的，可以考虑免单，须经店长、夜班值班经理与娱乐平台公司负责人三方批准」）：adjustment_type=waiver 只办事故免单，circumstance 必填，没填或不是所列三种 400 BAR_WAIVER_CASE_REQUIRED；amount_cent 须等于应付减已付，只能把还没付的全部免掉，不等或已付清 409 BAR_WAIVER_AMOUNT_MISMATCH；已结清、已合并、已挂账的 409 BAR_BILL_NOT_ADJUSTABLE；还差最低消费的先补足，否则 409 BAR_WAIVER_MIN_SPEND_FIRST。这几项在送审前先判，办不了的不建复核单。首次提交 409 ADMISSION_BLOCKED 并建主管复核单（单号在提示里），由店长、此刻在班的夜班值班经理（有人顶班的是顶班人）、本店所属娱乐平台公司负责人依次审批，三位互不相同、都不是提交人，缺一位 409 BAR_WAIVER_APPROVER_MISSING（写明缺谁）、不建复核单；批准后以同样内容原样再提交才生效，没有三方批准的 403 BAR_WAIVER_APPROVAL_REQUIRED，最高权限本人直接办。服务费按免掉的比例一起冲掉（BSM:1077「服务费由商户代收」），之后退品、驳回撤单都不把它收回来；免后应付等于已付，仍要结账关单。返回记录的快照 snapshot_json 另记 circumstance、service_fee_cent（冲掉的服务费）、internal_cost_cent（按内部结算价计算的成本）、review_id（复核单号），留痕 bar.bill_accident_waived。 第十八批 GR 段整张酒吧账单退款带服务费 NEW1-R1（BSM:1071「凡属于服务费、小费与表演报酬的部分，因退款均发生在发放之前，一律按订单最终保留收入重新计算并冲回差额，不由酒吧承担」；BSM:1065「该笔金额留在本台位账上」）：adjustment_type=refund 退商品的，每张原账单的服务费至少要一并退「还收着的服务费×本次退的商品÷现净商品额」（四舍五入到分，现净商品额见 getBarBillRefundContext 的 net_goods_cent），退少了 409 BAR_REFUND_SERVICE_FEE_SHORT，可以多退；因低消留在台上的商品没退，服务费改按实际退的商品算，实际退款以返回的 amount_cent 为准。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GV 段第 1122 条 1122-R1（BSM:1070「现场打折，由店长、主理人、营销负责人、夜班值班经理、娱乐平台公司负责人、项目负责人及更高层级当场给予」「现场打折按整单执行，不提供单品打折」「现场打折的让利一律由该商户自行承担，不得转嫁平台或其他主体」）：adjustment_type=on_site_discount 为现场整单打折，提交即生效，不送审。这一类不要求 bar.bill.adjust，看本人占不占能打折的岗位——本店店长（本店账号且持 bar.bill.hang_escalation）、主理人（酒吧没有生效分红方案的，取商户档案里指定的老板账号）、营销负责人（本店账号且持 bar.bill.on_site_discount）、此刻当班的夜班值班经理（有人顶班的是顶班人）、本店所属娱乐平台公司负责人、项目负责人及更高层级（不挂商户、持 bar.bill.on_site_discount 且够得着账单所在综合体），以及最高权限；都不占的 403 BAR_DISCOUNT_POSITION_REQUIRED，在幂等之前判。店长、营销负责人、项目负责人及更高层级凭单次授权认的，打成一次扣一次，被拒的不扣，同一幂等键重放返回第一次的结果。payable_ratio_bps 填客人付几成，10000 为撤销打折；reason_category 从本综合体在用的原因分类里选，撤销时可不填；reason 为选填说明，与分类合起来不超过 500 字；填了 amount_cent 的 400 VALIDATION_FAILED。折按折前商品额算，含补足的低消差额和用留款抵付的部分，不含服务费和小费；抵用进来的留款在来源账单上打掉过的，算在这一折里，不重复减。同一张账单再打一次以新的为准，不是折上折；算下来没有变化的 400 VALIDATION_FAILED。低于本人岗位最低折的 409 BAR_DISCOUNT_BELOW_POSITION，占几个岗位的取能打得最低的，最高权限按综合体折扣下限。账单或合进来的任一桌是卡座、包厢、散台的，连同用过的券和留款里打过的折不得低于综合体折扣下限，否则 409 BAR_DISCOUNT_BELOW_FLOOR，message 写明最多还能减多少；全是吧台位的只看岗位最低折（BSM:1070「本下限只适用于卡座与散台的现场消费折扣」）。已结清、已并入别的账单、已挂账、挂单没处理完、要减的超过还没付的 409 BAR_BILL_NOT_ADJUSTABLE；异常、作废的 409 BAR_BILL_ABNORMAL、BAR_BILL_VOIDED。打过折又收过款的 409 BAR_DISCOUNT_LOCKED，要先结清、反结再改；收过款还没打过折的能打一次。返回的 adjustment_type 为 on_site_discount，改回或撤销的为 on_site_discount_reversal；amount_cent 为这一次多减或加回的数，approval_required 为 false，reason 为「分类：说明」。snapshot_json 另记 bar_id、position（store_manager 店长、owner 主理人、marketing_head 营销负责人、night_duty_manager 夜班值班经理、entertainment_company_head 娱乐平台公司负责人、project_head_or_above 项目负责人及更高层级，最高权限也记这一项）、reason_category、payable_ratio_bps、floor_bps（全是吧台位的为空）、rule_id、goods_amount_cent（折前商品额）、internal_cost_cent（按内部结算价计算的成本）、responsible_user_id 与 approved_by（都是本人），另留痕 bar.bill_on_site_discounted。服务费、最低消费按打折前的消费额算，提成、营业额、积分与成长值按折后实付算。能不能打、最低几折先读 getBarBillDiscountOptions，规则见 settlementConfigSaveBarDiscountRule。
       x-auth-context: staff-token
       x-permission: bar.bill.adjust
       x-data-scope: project-bar-table
@@ -29436,6 +29527,12 @@ paths:
         - BAR_WAIVER_AMOUNT_MISMATCH
         - BAR_WAIVER_APPROVER_MISSING
         - BAR_REFUND_SERVICE_FEE_SHORT
+        - BAR_DISCOUNT_POSITION_REQUIRED
+        - BAR_DISCOUNT_BELOW_POSITION
+        - BAR_DISCOUNT_BELOW_FLOOR
+        - BAR_DISCOUNT_LOCKED
+        - BAR_BILL_ABNORMAL
+        - BAR_BILL_VOIDED
       parameters:
         - name: bill_id
           in: path
@@ -29454,7 +29551,6 @@ paths:
               required:
                 - idempotency_key
                 - adjustment_type
-                - reason
               properties:
                 idempotency_key:
                   type: string
@@ -29468,7 +29564,7 @@ paths:
                     maxLength: 64
                 adjustment_type:
                   type: string
-                  description: 调整类型。
+                  description: 调整类型；现场整单打折为 on_site_discount（第十八批 GV 段第 1122 条 1122-R1）。
                   maxLength: 255
                 circumstance:
                   type:
@@ -29480,14 +29576,23 @@ paths:
                     - severe_harassment
                     - null
                   description: 事故免单的情形：major_accident 重大责任事故、guest_injury 客人在店内受伤、severe_harassment 客人遭受严重骚扰；adjustment_type=waiver 时必填，其余调整不看（第十八批 GR 段第 745 条 745-R1）。
+                payable_ratio_bps:
+                  type: integer
+                  description: 客人付几成，万分比，九折填 9000，10000 为撤销打折；adjustment_type=on_site_discount 时必填，其余调整不看（第十八批 GV 段第 1122 条 1122-R1）。
+                  minimum: 1
+                  maximum: 10000
+                reason_category:
+                  type: string
+                  description: 打折原因分类，从 getBarBillDiscountOptions 的 reason_categories 里选；adjustment_type=on_site_discount 时必填，撤销时可不填，其余调整不看（第十八批 GV 段第 1122 条 1122-R1）。
+                  maxLength: 500
                 amount_cent:
                   type: integer
-                  description: 调整金额。（单位：分，禁止浮点）
+                  description: 调整金额。（单位：分，禁止浮点）；adjustment_type=on_site_discount 时不填。
                   minimum: -999999999999
                   maximum: 999999999999
                 reason:
                   type: string
-                  description: 调整原因。
+                  description: 调整原因；adjustment_type=on_site_discount 时为选填说明，其余调整必填。
                   maxLength: 4000
                 refund_lines:
                   type: array
@@ -29574,7 +29679,7 @@ paths:
         - bar
       operationId: splitBarBill
       summary: 拆分酒水账单
-      description: "第十八批 AU 段第 282 条 282-R1（PGM:303「两个操作同时发生冲突时，一律以“先处理成功”的那个为准」）：先锁账单行再判，与结账同时发生时按结账后的账单处理，已有支付、已结或已合并 409 BAR_BILL_NOT_SPLITTABLE。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。"
+      description: "第十八批 AU 段第 282 条 282-R1（PGM:303「两个操作同时发生冲突时，一律以“先处理成功”的那个为准」）：先锁账单行再判，与结账同时发生时按结账后的账单处理，已有支付、已结或已合并 409 BAR_BILL_NOT_SPLITTABLE。 第十八批 GR 段第 680 条 680-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人可以对任一酒吧办理，不核商户；别家酒吧的账号照旧 403 CROSS_MERCHANT_FORBIDDEN。 第十八批 GV 段第 1122 条 1122-R4（BSM:1080「未支付、未结算账单可按金额拆出子账单供客人分别付款」；BSM:1070）：打过折或用过券的账单，拆出去的那张按金额比例带走自己那份优惠，两张还是原来那个折；合过单、各桌折得不一样的，先拿自己那桌、再按开单先后拿别桌，拿哪桌的就带哪桌的优惠。新账单 subtotal_amount_cent 为折前小计，discount_amount_cent 为带走的优惠，payable_amount_cent 等于拆出金额。"
       x-auth-context: staff-token
       x-permission: bar.bill.split_merge
       x-data-scope: project-bar-table
@@ -56709,7 +56814,7 @@ paths:
         - settlement
       operationId: settlementConfigOverview
       summary: 结算配置中心总览
-      description: "平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。 第十八批 DZ 段第 727 条。commission_notice_periods 列出正常营业酒吧的 merchant_id、merchant_name、notice_days、min_days、max_days，未配置时天数及上下限为空。待复核通告期草案的 config_group 为 commission_notice_period。 第十八批 FY 段第 1091 条 1091-R8：platform_defaults 里 key 为 commission_rate_sales、commission_rate_non_sales 的两项，value 写成「提成率（下限 a，上限 b）」，没填过的写「提成率（上下限未配置）」，数都是万分比；草案队列 config_group 为 commission_rate 的 summary 同样带「（下限 a，上限 b）」。 第十八批 GB 段第 1100 条 1100-R4、1100-R5：platform_defaults 里 key 为 comprehensive_service_fee 的一项，value 带单位和上下限，如「700 万分比（下限 a 万分比～上限 b 万分比）」「固定额 N 分（下限 a 分～上限 b 分）」，没填过的写「（上下限未配置）」；草案队列 config_group 为 comprehensive_service_fee、channel_fee 的 summary 带「（下限 a，上限 b）」。 第十八批 GD 段第 1139 条 1139-R1：新增 effective_date_ranges，列出在用的各综合体生效日期范围，每条 project_id、project_name、earliest_days、latest_days、effective_from。第 1135 条 1135-R8（PGM:659）：effective_date_ranges、commission_notice_periods 与 pending_drafts 都只列 settlement.config.view 够得着的综合体，全国通用的草案有查看权限就列出；pending_drafts 每条另带 project_id（空为全国通用）与 can_handle（本人能否转正，与转正接口同一判断，内部结算价按域主管公司判、能办的就列出），pending_draft_count 为过滤后的条数。第 1136 条 1136-R1：草案队列的 config_group 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），都给生效时机四键。"
+      description: "平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。 第十八批 DZ 段第 727 条。commission_notice_periods 列出正常营业酒吧的 merchant_id、merchant_name、notice_days、min_days、max_days，未配置时天数及上下限为空。待复核通告期草案的 config_group 为 commission_notice_period。 第十八批 FY 段第 1091 条 1091-R8：platform_defaults 里 key 为 commission_rate_sales、commission_rate_non_sales 的两项，value 写成「提成率（下限 a，上限 b）」，没填过的写「提成率（上下限未配置）」，数都是万分比；草案队列 config_group 为 commission_rate 的 summary 同样带「（下限 a，上限 b）」。 第十八批 GB 段第 1100 条 1100-R4、1100-R5：platform_defaults 里 key 为 comprehensive_service_fee 的一项，value 带单位和上下限，如「700 万分比（下限 a 万分比～上限 b 万分比）」「固定额 N 分（下限 a 分～上限 b 分）」，没填过的写「（上下限未配置）」；草案队列 config_group 为 comprehensive_service_fee、channel_fee 的 summary 带「（下限 a，上限 b）」。 第十八批 GD 段第 1139 条 1139-R1：新增 effective_date_ranges，列出在用的各综合体生效日期范围，每条 project_id、project_name、earliest_days、latest_days、effective_from。第 1135 条 1135-R8（PGM:659）：effective_date_ranges、commission_notice_periods 与 pending_drafts 都只列 settlement.config.view 够得着的综合体，全国通用的草案有查看权限就列出；pending_drafts 每条另带 project_id（空为全国通用）与 can_handle（本人能否转正，与转正接口同一判断，内部结算价按域主管公司判、能办的就列出），pending_draft_count 为过滤后的条数。第 1136 条 1136-R1：草案队列的 config_group 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），都给生效时机四键。 第十八批 GV 段第 1122 条 1122-R2：新增 bar_discount_rules，列出在用的现场打折规则。出厂那一份排最前，project_id、project_name、min_floor_bps、max_floor_bps、effective_from 为空；其余只列 settlement.config.view 够得着的综合体。每条 id、project_id、project_name、floor_bps、min_floor_bps、max_floor_bps、position_floors（六个岗位各自的最低折）、reason_categories、effective_from，折数都是客人最低付几成的万分比。草案队列的 config_group 新增 bar_discount_rule（现场打折），给生效时机四键；动了折扣下限或它的上下限的，summary 末尾写「，须最高权限批准」。"
       x-auth-context: staff-token
       x-permission: settlement.config.view
       x-data-scope: platform
@@ -57230,7 +57335,7 @@ paths:
         - settlement
       operationId: settlementConfigSaveEffectiveDateRange
       summary: 维护某综合体的结算规则生效日期范围(草案)
-      description: 第十八批 GD 段第 1139 条 1139-R1（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」；BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」）：填结算规则的生效起始日期时，最早、最晚能填到距今天多少天，一个综合体一份。earliest_days、latest_days 同时填写，满足 0 ≤ 最早 ≤ 最晚，否则 400 VALIDATION_FAILED；综合体不存在 400 VALIDATION_FAILED「综合体不存在，请从下拉中选择」。这份范围自己的 effective_from 只要求不早于该综合体当前营业日，否则 400 VALIDATION_FAILED。保存只落草案，同一综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=effective_date_range）转正后按生效起始日期起用，旧版留库；起草人可用 settlementConfigWithdrawDraft 撤回；最高权限本人提交的在同一事务里即转正。没有出厂值，没配的综合体不限最晚日期。受它限制的是通票分配方式、门票综合服务费、凑整允许误差、渠道费、销售提成费率与其通告期、赠送权益预估成本、高价值判定阈值、内部结算价、通票分账通告期、钱路指派、发薪日与账单异议期；改了范围不影响已提交的草案。须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN。成功响应 data 为 null。
+      description: 第十八批 GD 段第 1139 条 1139-R1（PGM:743「切换日期由后台配置（业务参数，按综合体统一可配，须同时配置上下限）」；BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」）：填结算规则的生效起始日期时，最早、最晚能填到距今天多少天，一个综合体一份。earliest_days、latest_days 同时填写，满足 0 ≤ 最早 ≤ 最晚，否则 400 VALIDATION_FAILED；综合体不存在 400 VALIDATION_FAILED「综合体不存在，请从下拉中选择」。这份范围自己的 effective_from 只要求不早于该综合体当前营业日，否则 400 VALIDATION_FAILED。保存只落草案，同一综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=effective_date_range）转正后按生效起始日期起用，旧版留库；起草人可用 settlementConfigWithdrawDraft 撤回；最高权限本人提交的在同一事务里即转正。没有出厂值，没配的综合体不限最晚日期。受它限制的是通票分配方式、门票综合服务费、凑整允许误差、渠道费、销售提成费率与其通告期、赠送权益预估成本、高价值判定阈值、内部结算价、通票分账通告期、钱路指派、发薪日、账单异议期与现场打折规则（第十八批 GV 段第 1122 条 1122-R2）；改了范围不影响已提交的草案。须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN。成功响应 data 为 null。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: project
@@ -57276,6 +57381,129 @@ paths:
                 - project_id
                 - earliest_days
                 - latest_days
+                - effective_from
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/config/bar-discount-rule:
+    post:
+      tags:
+        - settlement
+      operationId: settlementConfigSaveBarDiscountRule
+      summary: 维护某综合体的现场打折规则(草案)
+      description: 第十八批 GV 段第 1122 条 1122-R2（BSM:1070「安全阈值，按项目可配，调整须最高权限审批并留痕，出厂默认八折，须同时配置上下限」「最高折扣额度可按岗位分档配置」「现场打折必须选择原因分类」；BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」）：折扣下限、六个岗位各自的最低折和原因分类放在一份里，一个综合体一份。折数都填客人最低付几成的万分比，八折为 8000；须满足 1 ≤ min_floor_bps ≤ floor_bps ≤ 各岗位 ≤ max_floor_bps ≤ 10000，六个岗位都要填，原因分类至少一项、不空不重，否则 400 VALIDATION_FAILED；综合体不存在 400 VALIDATION_FAILED「综合体不存在，请从下拉中选择」。没有自己规则的综合体按出厂那一份，下限与各岗位都是八折，原因分类为招待、客诉补偿、活动执行、员工亲友、其他。effective_from 不早于该综合体当前营业日，并受生效日期范围限制（见 settlementConfigSaveEffectiveDateRange）。保存只落草案，同一综合体只有一份在审草案，后交的覆盖先交的；由另一人经 settlementConfigActivateDraft（configType=bar_discount_rule）转正，动了折扣下限或它的上下限的只能由最高权限批；起草人可用 settlementConfigWithdrawDraft 撤回；最高权限本人提交的在同一事务里即转正。新规则只管起用以后的打折和用券，已经打好的折不动。须够得着该综合体，否则 403 CROSS_PROJECT_FORBIDDEN。成功响应 data 为 null。
+      x-auth-context: staff-token
+      x-permission: settlement.config.manage
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.config.bar_discount_rule.updated
+      x-audit-event-failure: settlement.config.bar_discount_rule.update_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - CROSS_PROJECT_FORBIDDEN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                idempotency_key:
+                  type: string
+                  minLength: 1
+                  description: 操作幂等键。
+                project_id:
+                  type: string
+                  minLength: 1
+                  description: 综合体编号。
+                floor_bps:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                  description: 折扣下限，万分比，八折为 8000。
+                min_floor_bps:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                  description: 折扣下限最低能填到多少，万分比。
+                max_floor_bps:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                  description: 折扣下限和各岗位最低折最高能填到多少，万分比。
+                position_floors:
+                  type: object
+                  additionalProperties: false
+                  description: 六个岗位各自最低能打到几折，都要填。
+                  required:
+                    - store_manager
+                    - owner
+                    - marketing_head
+                    - night_duty_manager
+                    - entertainment_company_head
+                    - project_head_or_above
+                  properties:
+                    store_manager:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                      description: 店长最低能打到几折，万分比。
+                    owner:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                      description: 主理人最低能打到几折，万分比。
+                    marketing_head:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                      description: 营销负责人最低能打到几折，万分比。
+                    night_duty_manager:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                      description: 夜班值班经理最低能打到几折，万分比。
+                    entertainment_company_head:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                      description: 娱乐平台公司负责人最低能打到几折，万分比。
+                    project_head_or_above:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                      description: 项目负责人及更高层级最低能打到几折，万分比。
+                reason_categories:
+                  type: array
+                  minItems: 1
+                  description: 打折原因分类，至少一项，不空不重。
+                  items:
+                    type: string
+                    minLength: 1
+                effective_from:
+                  type: string
+                  format: date
+                  description: 生效起始日期。
+              required:
+                - idempotency_key
+                - project_id
+                - floor_bps
+                - min_floor_bps
+                - max_floor_bps
+                - position_floors
+                - reason_categories
                 - effective_from
       responses:
         "200":
@@ -58929,7 +59157,7 @@ paths:
         - settlement
       operationId: settlementConfigActivateDraft
       summary: 复核转正:单行/归属/归因规则草案转正
-      description: "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，原规则起日更晚、还没起用的，从原规则起日起（第十八批 FF 段第 824 条），当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司的，收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，业态为其他而商户档案没有主管公司 409 MERCHANT_SUPERVISING_COMPANY_MISSING（第十八批 EN 段第 762 条）。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准时生效起始日期等于提供方当前营业日的在批准事务内当场转正（旧生效行软替换 inactive、本行生效、同步四处业务快照，留痕 settlement.config.internal_price_catalog.effective），晚于的批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于提供方当前营业日（已过）409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准时生效起始日期等于该范围当前营业日的当场生效（本操作在批准事务内转正），晚于的批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（生效日晚于当天的由系统作业留痕、无对应接口操作，等于当天的由本操作在批准事务内留痕；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：等于当天的批准即生效，晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已过 409 时一并回滚）。 第十八批 DR 段第 622 条 622-R1、622-R2、622-R8（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席自定「当天批准前已发生的单不回算」）：上列带生效起始日期的各类，生效起始日期等于该范围当前营业日的批准后状态即为生效（active），不再待生效，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（卡座提成费率实际有变化的按各店通告日期生效）；早于当天（已过）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 或 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，message 为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。是否已过与 settlementConfigOverview 草案队列、settlementConfigListInternalPriceItems 的 effective_timing=passed 同一判断，页面据此先把复核转正置灰。 第十八批 DU 段第 728 条（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187）：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。 第十八批 FF 段第 818 条。同一范围后批准的提成费率取代先批准的。先批准的那版申请日期不晚于新版、在某家店还没到期、到期日又不早于新版申请日期的，这家店的变更取消，并给商户专区和相关员工发取消通知。先批准的一家店都没换过的当场停用，已有店换过的留到新版生效时停用。费率比较计入还在等待生效的版本。通告里的原费率按这家店实际换版那天的取。那天已归店级特例或申请日更晚的同范围版本管，或费率本来就一样的店，只记生效日、不发通告。店级特例与上层版本同一天起用的，上层那份通告一并取消。没发过通告或通告已取消的版本，到期时因为管着这家店的版本后来取消、真会换费率的，先发通告，重新计通告期。后面还会轮到的版本因此才有变化的，一并按通告期补发通告。 commission_notice_period 按酒吧维护，批准当日已到生效日起点的即时生效，未来日期到日转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。内部结算价仍按域主管公司判。第 1136 条 1136-R1、第 1139 条 1139-R1（BSM:521）：configType 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），转正同样要 settlement.config.manage，生效起始日期等于当天的当场生效，晚于当天的批准后待生效、到日由系统转正，旧版留库；批准时已过的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：member_level 转正时只和已批准的各级比，倍率没有高于前一级、低于后一级，或两级排序相同的 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级，草案仍待复核。 第十八批 GF 段第 1114 条 1114-R2（看-6）：configType=revenue_stream_attribution 的草案把 table_dining、bar_service_fee 以外的收入流归给「各商户自己」的，复核转正也拦，400 VALIDATION_FAILED「这类收入只能归某一家公司」。"
+      description: "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，原规则起日更晚、还没起用的，从原规则起日起（第十八批 FF 段第 824 条），当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司的，收入归属未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，业态为其他而商户档案没有主管公司 409 MERCHANT_SUPERVISING_COMPANY_MISSING（第十八批 EN 段第 762 条）。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准时生效起始日期等于提供方当前营业日的在批准事务内当场转正（旧生效行软替换 inactive、本行生效、同步四处业务快照，留痕 settlement.config.internal_price_catalog.effective），晚于的批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于提供方当前营业日（已过）409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准时生效起始日期等于该范围当前营业日的当场生效（本操作在批准事务内转正），晚于的批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（生效日晚于当天的由系统作业留痕、无对应接口操作，等于当天的由本操作在批准事务内留痕；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：等于当天的批准即生效，晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已早于该范围当前营业日（已过）409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已过 409 时一并回滚）。 第十八批 DR 段第 622 条 622-R1、622-R2、622-R8（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席自定「当天批准前已发生的单不回算」）：上列带生效起始日期的各类，生效起始日期等于该范围当前营业日的批准后状态即为生效（active），不再待生效，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（卡座提成费率实际有变化的按各店通告日期生效）；早于当天（已过）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 或 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，message 为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。是否已过与 settlementConfigOverview 草案队列、settlementConfigListInternalPriceItems 的 effective_timing=passed 同一判断，页面据此先把复核转正置灰。 第十八批 DU 段第 728 条（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187）：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。 第十八批 FF 段第 818 条。同一范围后批准的提成费率取代先批准的。先批准的那版申请日期不晚于新版、在某家店还没到期、到期日又不早于新版申请日期的，这家店的变更取消，并给商户专区和相关员工发取消通知。先批准的一家店都没换过的当场停用，已有店换过的留到新版生效时停用。费率比较计入还在等待生效的版本。通告里的原费率按这家店实际换版那天的取。那天已归店级特例或申请日更晚的同范围版本管，或费率本来就一样的店，只记生效日、不发通告。店级特例与上层版本同一天起用的，上层那份通告一并取消。没发过通告或通告已取消的版本，到期时因为管着这家店的版本后来取消、真会换费率的，先发通告，重新计通告期。后面还会轮到的版本因此才有变化的，一并按通告期补发通告。 commission_notice_period 按酒吧维护，批准当日已到生效日起点的即时生效，未来日期到日转正。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。内部结算价仍按域主管公司判。第 1136 条 1136-R1、第 1139 条 1139-R1（BSM:521）：configType 新增 effective_date_range（生效日期范围）、property_fee_rate（物业费单价）、refund_authority_limit（退款额度）、member_level（会员等级）、check_in_tier（签到奖励）、birthday_rule（生日加倍规则），转正同样要 settlement.config.manage，生效起始日期等于当天的当场生效，晚于当天的批准后待生效、到日由系统转正，旧版留库；批准时已过的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。第 1140 条 1140-R1（BSM:821「积分获取倍率按等级递增」）：member_level 转正时只和已批准的各级比，倍率没有高于前一级、低于后一级，或两级排序相同的 409 MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING，message 写明和哪一级冲突、先办哪一级，草案仍待复核。 第十八批 GF 段第 1114 条 1114-R2（看-6）：configType=revenue_stream_attribution 的草案把 table_dining、bar_service_fee 以外的收入流归给「各商户自己」的，复核转正也拦，400 VALIDATION_FAILED「这类收入只能归某一家公司」。 第十八批 GV 段第 1122 条 1122-R2（BSM:1070「安全阈值，按项目可配，调整须最高权限审批并留痕，出厂默认八折，须同时配置上下限」）：configType 新增 bar_discount_rule（现场打折规则），生效时机同 effective_date_range。这份草案的折扣下限或它的上下限，与它起用时要替下的那一版不同的，只能由最高权限批，其他人 403 MASTER_APPROVAL_REQUIRED「折扣下限是安全阈值，调整须由最高权限批准」，草案保留；综合体还没有自己的规则的，一律算动了。只改岗位最低折或原因分类的，另一人转正即可。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -58952,6 +59180,7 @@ paths:
         - PLATFORM_SCOPE_REQUIRED
         - CROSS_PROJECT_FORBIDDEN
         - MEMBER_LEVEL_MULTIPLIER_NOT_ASCENDING
+        - MASTER_APPROVAL_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -58980,7 +59209,7 @@ paths:
         - settlement
       operationId: settlementConfigArchive
       summary: 软删结算配置(status→inactive)
-      description: "configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。 酒吧提成特例下线导致实际费率回落时，先逐店通告，期限届满才切换。未配通告期返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED。 第十八批 FF 段第 818 条。下线后还会轮到的待生效版本，与回落后的费率不同而没发过通告的，一并按通告期补发通告。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份配置所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的配置，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。internal_price_item 只能由对应域主管公司的人下线（ENUM:54），否则 403 INTERNAL_PRICE_APPROVER_SCOPE。生效日期范围、物业费单价、退款额度、会员三类不能下线，400 UNSUPPORTED_ARCHIVE，要改就再提一版。 第十八批 GF 段第 1114 条 1114-R1（看-6；规矩 112）：revenue_stream_attribution 的生效行，全平台默认的一律不能下线，综合体自己的只有全平台默认兜着时才能下线，否则 409 REVENUE_ATTRIBUTION_REQUIRED「下线后这类收入没有归属公司，要换公司请直接改归属」；草案照旧可下线。"
+      description: "configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。 酒吧提成特例下线导致实际费率回落时，先逐店通告，期限届满才切换。未配通告期返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED。 第十八批 FF 段第 818 条。下线后还会轮到的待生效版本，与回落后的费率不同而没发过通告的，一并按通告期补发通告。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份配置所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的配置，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。internal_price_item 只能由对应域主管公司的人下线（ENUM:54），否则 403 INTERNAL_PRICE_APPROVER_SCOPE。生效日期范围、物业费单价、退款额度、会员三类与现场打折规则（第十八批 GV 段第 1122 条 1122-R2）不能下线，400 UNSUPPORTED_ARCHIVE，要改就再提一版。 第十八批 GF 段第 1114 条 1114-R1（看-6；规矩 112）：revenue_stream_attribution 的生效行，全平台默认的一律不能下线，综合体自己的只有全平台默认兜着时才能下线，否则 409 REVENUE_ATTRIBUTION_REQUIRED「下线后这类收入没有归属公司，要换公司请直接改归属」；草案照旧可下线。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -59043,7 +59272,7 @@ paths:
         - settlement
       operationId: settlementConfigWithdrawDraft
       summary: 撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉）
-      description: "第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、commission_notice_period、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers、effective_date_range、property_fee_rate、refund_authority_limit、member_level、check_in_tier、birthday_rule，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；property_fee_rate 须 finance.property_fee.manage，refund_authority_limit 须 refund.authority.manage，member_level、check_in_tier、birthday_rule 须 customer.loyalty.manage，其余须 settlement.config.manage，都须平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。 第 727 条所设的 commission_notice_period 草案可由起草人或最高权限在批准前撤回。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。"
+      description: "第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、commission_notice_period、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers、effective_date_range、property_fee_rate、refund_authority_limit、member_level、check_in_tier、birthday_rule、bar_discount_rule，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；property_fee_rate 须 finance.property_fee.manage，refund_authority_limit 须 refund.authority.manage，member_level、check_in_tier、birthday_rule 须 customer.loyalty.manage，其余须 settlement.config.manage，都须平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。 第 727 条所设的 commission_notice_period 草案可由起草人或最高权限在批准前撤回。 第十八批 GD 段第 1135 条 1135-R2（PGM:659「普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总」）：按这份草案所属的综合体核（只带商户的按商户所属综合体，抽成规则按合同所属综合体），够不着 403 CROSS_PROJECT_FORBIDDEN；全国通用的草案，没有全部项目范围的 403 PLATFORM_SCOPE_REQUIRED。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -80039,7 +80268,7 @@ components:
           maxLength: 64
         voucher_code:
           type: string
-          description: 本次结账抵扣的本商户折扣券核销码（与 voucher_instance_id 二选一，可不填）；每次结账只能用一张折扣券，抵扣额＝min(面值, 应付−已付)，面值超出部分不找零，核销与结账同事务、任一失败整体回滚。
+          description: 本次结账抵扣的本商户折扣券核销码（与 voucher_instance_id 二选一，可不填）；每次结账只能用一张折扣券，抵扣额取面值、应付减已付、离折扣下限还差的三者中最小的（全是吧台位的账单不看折扣下限，第十八批 GV 段第 1122 条 1122-R3，见 settleBarBill），面值超出部分不找零，核销与结账同事务、任一失败整体回滚。
           maxLength: 64
         voucher_instance_id:
           type: string
@@ -103165,7 +103394,7 @@ components:
         remaining_goods_cent:
           type: integer
           format: int64
-          description: 可确认的原商品剩余额（已扣除已留在本台位账上的退款额，第十八批 AZ 段第 284 条 284-R1）；多来源未定时null
+          description: 可确认的原商品剩余额（已扣除已留在本台位账上的退款额，第十八批 AZ 段第 284 条 284-R1；打过折的账单扣的是它的实付，第十八批 GV 段第 1122 条 1122-R4）；多来源未定时null
           minimum: 0
           nullable: true
         net_goods_cent:
@@ -103236,7 +103465,7 @@ components:
         remaining_goods_and_service_fee_cent:
           type: integer
           format: int64
-          description: 本收款账单商品及服务费剩余可退额（已扣除已留在本台位账上的退款额 retained_goods_cent，第十八批 AZ 段第 284 条 284-R1）
+          description: 本收款账单商品及服务费剩余可退额（已扣除已留在本台位账上的退款额 retained_goods_cent，第十八批 AZ 段第 284 条 284-R1；打过折的账单扣的是它的实付，第十八批 GV 段第 1122 条 1122-R4）
           minimum: 0
         remaining_tip_cent:
           type: integer
@@ -103254,7 +103483,7 @@ components:
         retained_goods_cent:
           type: integer
           format: int64
-          description: 本账单已留在本台位账上的退款额（min_spend_retained 已生效留款合计，账单级与退品路径两种留款都算，合单的含并进来各桌的留款（第十八批 GE 段第 1107 条）；未退款，客人可继续点其他产品抵用），剩余可退额已扣除；第十八批 AZ 段第 284 条 284-R1（BSM:1064「因退品形成的留款在原台位账单中分别记录留款金额、已抵用金额与未抵用余额」「该笔金额留在本台位账上，客人可继续点其他产品」）
+          description: 本账单已留在本台位账上的退款额（min_spend_retained 已生效留款合计，账单级与退品路径两种留款都算，合单的含并进来各桌的留款（第十八批 GE 段第 1107 条）；未退款，客人可继续点其他产品抵用；打过折的账单是打折前的金额，第十八批 GV 段第 1122 条 1122-R4），剩余可退额已扣除；第十八批 AZ 段第 284 条 284-R1（BSM:1064「因退品形成的留款在原台位账单中分别记录留款金额、已抵用金额与未抵用余额」「该笔金额留在本台位账上，客人可继续点其他产品」）
           minimum: 0
       required:
         - bill_id

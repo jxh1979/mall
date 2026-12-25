@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarEntryService;
@@ -64,6 +64,7 @@ class SiteGoLiveChecks implements GoLiveChecks {
                     + " AND (project_id = :p OR project_id IS NULL) ORDER BY (project_id IS NULL) LIMIT 1"},
             {"账单异议期", scoped("settlement_objection_period_policy", "min_days", " AND status = 'active' AND NOT is_draft")},
             {"结算规则生效日期范围", scoped("settlement_effective_date_ranges", "earliest_days", " AND status = 'active' AND NOT is_draft")},
+            {"现场打折下限", scoped("bar_discount_rules", "min_floor_bps", " AND status = 'active' AND NOT is_draft")},
             {"对账差异停留时限", "SELECT count(*) = 2 FROM finance_reconciliation_stage_limits WHERE project_id = :p"},
             {"会员等级滚动统计周期", level("level_rolling_months")},
             {"会员等级保护期", level("level_protection_months")},

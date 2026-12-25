@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -185,11 +185,29 @@ abstract class BarDepositProdHttpSupport {
     /** 本酒吧发的一张满减券。 */
     String voucher(long faceCent) {
         Instant now = Instant.now();
-        vouchers.insertDefinition(new VoucherDefinitionRecord("vdef_dep_" + s, "满减券" + s, "merchant_discount", "in_store_staff", "none", bar,
+        String id = s + "_" + seq.incrementAndGet();
+        vouchers.insertDefinition(new VoucherDefinitionRecord("vdef_dep_" + id, "满减券" + id, "merchant_discount", "in_store_staff", "none", bar,
                 faceCent, null, null, null, null, 30, null, "active", true, now, now));
-        vouchers.insertInstance(new VoucherInstanceRecord("vi_dep_" + s, "vdef_dep_" + s, "cus_dep_" + s, "VCDEP" + s, "marketing_grant", "vgrant_dep_" + s,
+        vouchers.insertInstance(new VoucherInstanceRecord("vi_dep_" + id, "vdef_dep_" + id, "cus_dep_" + s, "VCDEP" + id, "marketing_grant", "vgrant_dep_" + id,
                 "issued", now, now.plusSeconds(86_400L), null, null, null, false, now, now));
-        return "vi_dep_" + s;
+        return "vi_dep_" + id;
+    }
+
+    /** 由一名销售现场带来的一桌客人，提成 15%。 */
+    Seat sold(int... bottles) throws Exception {
+        grant("bar.table_commission.calculate");
+        String sales = "usr_dep_sales_" + s;
+        jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)"
+                + " VALUES (?, ?, 'staff', ?, ?, 'active', now())", sales, sales, project, bar);
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,"
+                + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active','employed',true,now(),now())",
+                "pro_sales_" + s, project, bar, sales, "销售员工" + s, company);
+        jdbc.update("INSERT INTO bar_commission_rate_configs(id,project_id,merchant_id,role_type,rate_bp,effective_from,status,is_draft)"
+                + " VALUES(?,?,?,'sales',1500,DATE '2020-01-01','active',false)", "dep_rate_" + s, project, bar);
+        String table = table(0);
+        JsonNode opened = ok(send(clerk, "/api/v1/bar/table-sessions", Map.of("idempotency_key", key("open"), "bar_id", bar, "table_id", table,
+                "guest_count", 2, "items", items(bottles), "sales_staff_id", sales, "customer_phone", "13600000000")));
+        return new Seat(table, null, opened.path("id").asText(), opened.path("first_order_id").asText());
     }
 
     // ---------- 收银 ----------
@@ -211,6 +229,32 @@ abstract class BarDepositProdHttpSupport {
         String key = key("settle");
         return send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key,
                 "settlement_amount_cent", amountCent, "payment_channel", "cash"));
+    }
+
+    /** 带一张券结账，另付 amountCent 现金。 */
+    MockHttpServletResponse settleWith(String bill, String voucher, long amountCent) throws Exception {
+        String key = key("settle");
+        return send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key,
+                "settlement_amount_cent", amountCent, "payment_channel", "cash", "voucher_instance_id", voucher));
+    }
+
+    /** 本店店长：能当场打折（第 1122 条）。 */
+    RequestPostProcessor manager() throws Exception {
+        return web.staff(storeManager, "staff", project, bar, "bar.bill.hang_escalation");
+    }
+
+    /** 整单现场打折，付的比例按万分比：九折 9000，撤销 10000。 */
+    MockHttpServletResponse discount(RequestPostProcessor who, String bill, int payableRatioBps) throws Exception {
+        return send(who, adjustments(bill), discountBody(payableRatioBps));
+    }
+
+    Map<String, Object> discountBody(int payableRatioBps) {
+        return Map.of("idempotency_key", key("discount"), "adjustment_type", "on_site_discount", "payable_ratio_bps", payableRatioBps,
+                "reason_category", "招待", "reason", "老客人生日");
+    }
+
+    static String adjustments(String bill) {
+        return "/api/v1/bar/bills/" + bill + "/adjustments";
     }
 
     /** 补足低消差额，返回补足记录。 */
@@ -429,6 +473,21 @@ abstract class BarDepositProdHttpSupport {
 
     long payable(String bill) {
         return jdbc.queryForObject("SELECT payable_amount_cent FROM bar_bills WHERE id = ?", Long.class, bill);
+    }
+
+    /** 账单的小计、优惠、应付。 */
+    Map<String, Object> amounts(String bill) {
+        return jdbc.queryForMap("SELECT subtotal_amount_cent, discount_amount_cent, payable_amount_cent FROM bar_bills WHERE id = ?", bill);
+    }
+
+    static Map<String, Object> amounts(long subtotalCent, long discountCent, long payableCent) {
+        return Map.of("subtotal_amount_cent", subtotalCent, "discount_amount_cent", discountCent, "payable_amount_cent", payableCent);
+    }
+
+    /** 计提一次，返回这张账单的提成基数。 */
+    long commissionBase(String bill) throws Exception {
+        ok(send(clerk, "/api/v1/bar/bills/" + bill + "/commissions/calculate", Map.of("idempotency_key", key("commission"))));
+        return jdbc.queryForObject("SELECT commission_base_cent FROM bar_commission_current WHERE bill_id = ?", Long.class, bill);
     }
 
     /** 须主管复核的动作：首次提交 409 建复核单，批准后原样再提交。 */

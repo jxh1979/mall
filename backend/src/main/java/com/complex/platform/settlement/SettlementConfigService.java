@@ -1,9 +1,10 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AuthorizationService.ProjectReach;
+import com.complex.platform.bar.BarDiscountRules;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.evidence.AuditDisplayNames;
@@ -43,6 +44,7 @@ public class SettlementConfigService {
     private final AuthorizationService auth;
     private final BusinessDayResolver businessDays;
     private final InternalPriceScope internalPrices;
+    private final BarDiscountRules barDiscounts;
 
     public SettlementConfigService(JdbcSettlementBillRepository configRepository,
                                    JdbcSettlementConfigWriteRepository writeRepository,
@@ -51,7 +53,7 @@ public class SettlementConfigService {
                                    SettlementConfigScheduledActivationService scheduledActivation,
                                    InternalPriceScheduledActivationService internalPriceActivation,
                                    JdbcTemplate jdbcTemplate, AuditDisplayNames displayNames, PiiCipher pii, AuthorizationService auth,
-                                   BusinessDayResolver businessDays, InternalPriceScope internalPrices) {
+                                   BusinessDayResolver businessDays, InternalPriceScope internalPrices, BarDiscountRules barDiscounts) {
         this.configRepository = configRepository;
         this.writeRepository = writeRepository;
         this.commissionPointsConfigRepository = commissionPointsConfigRepository;
@@ -64,6 +66,7 @@ public class SettlementConfigService {
         this.auth = auth;
         this.businessDays = businessDays;
         this.internalPrices = internalPrices;
+        this.barDiscounts = barDiscounts;
     }
 
     /** 平台默认口径概览 + 待复核草案队列(批1 起草案源=全部结算配置表 UNION,见 {@link JdbcSettlementConfigWriteRepository#listPendingConfigDrafts})。 */
@@ -140,7 +143,10 @@ public class SettlementConfigService {
                   JOIN projects p ON p.id = r.project_id WHERE r.status = 'active' AND NOT r.is_draft ORDER BY p.name, p.id
                 """, (r, n) -> new EffectiveDateRange(r.getString(1), r.getString(2), r.getInt(3), r.getInt(4), r.getObject(5, LocalDate.class)))
                 .stream().filter(range -> reach.covers(range.projectId())).toList();
-        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods, ranges);
+        // 1122-R2：各综合体在用的现场打折规则，只给本人看得到的综合体；出厂那一份都给，没配过的照它带出。
+        List<BarDiscountRules.Rule> discounts = barDiscounts.inUse().stream()
+                .filter(rule -> rule.projectId() == null || reach.covers(rule.projectId())).toList();
+        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods, ranges, discounts);
     }
 
     /** 一份草案所属的综合体（空＝全国通用）与本人能不能办。 */
@@ -213,7 +219,7 @@ public class SettlementConfigService {
     /** 结算配置总览投影(批0)。 */
     public record SettlementConfigOverview(List<ConfigItem> platformDefaults, int pendingDraftCount,
                                            List<DraftItem> pendingDrafts, List<CommissionNoticePeriod> commissionNoticePeriods,
-                                           List<EffectiveDateRange> effectiveDateRanges) {
+                                           List<EffectiveDateRange> effectiveDateRanges, List<BarDiscountRules.Rule> barDiscountRules) {
     }
 
     /** 单个配置项当前生效值(展示用)。 */

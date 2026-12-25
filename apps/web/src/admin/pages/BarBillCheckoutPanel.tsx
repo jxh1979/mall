@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
@@ -6,6 +6,7 @@ import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps, BarBillRow, BarOrderRow } from "../types";
+import { BarOnSiteDiscountSection } from "./BarOnSiteDiscountSection";
 
 // 第十八批 AU 段第 282 条 282-R2（BSM:1077「小费是客人在服务费之外额外给的钱，结账可录（按额或按比例），计入账单并归属该桌台的主责服务提供人」；
 // BSM:1079「未支付、未结算账单可按金额拆出子账单供客人分别付款，也可将同一酒吧内另一张未支付、未结算账单合入主账单……合单时，销售提成归订台人员、
@@ -192,6 +193,10 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
         ) : null}
         <PermissionButton permissionsState={effectivePermissions} permissions={["bar.bill.tip"]} data-testid="bar-bill-tip-submit" disabled={busy || !tippable} onClick={() => void addTip()}>录入小费</PermissionButton>
       </div>
+      {bill?.id ? (
+        <BarOnSiteDiscountSection key={bill.id} api={api} bill={bill} busy={busy} onInvalid={fail}
+          onSubmit={(body, done) => void submit("discount", "adjustments", { adjustmentType: "on_site_discount", ...body }, done)} />
+      ) : null}
       <div className="admin-form-row" data-testid="bar-bill-split-form">
         <label>拆出金额（元）<input aria-label="拆出金额" inputMode="decimal" value={splitAmount} onChange={(e) => setSplitAmount(e.target.value)} /></label>
         <label>拆单原因<input aria-label="拆单原因" value={splitReason} onChange={(e) => setSplitReason(e.target.value)} placeholder="例如：客人分开付" /></label>

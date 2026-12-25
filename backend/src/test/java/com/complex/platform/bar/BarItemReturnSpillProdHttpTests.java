@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -175,22 +175,22 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(collected()).isEqualTo(70_000L);
     }
 
-    /** ENUM:83「券抵扣部分不折现」：200 元用券抵了 50、付 150，全退只退 150 元；驳回后回到 150 元。 */
+    /** ENUM:83「券抵扣部分不折现」：200 元用券抵了 40、付 160，全退只退 160 元；驳回后回到 160 元。 */
     @Test
     void theVoucherPartIsNotPaidOutInCash() throws Exception {
         allowRefunds();
         String order = seat(0, 2).order();
         String bill = bill(order);
         String key = key("settle");
-        ok(send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key, "settlement_amount_cent", 15_000,
-                "payment_channel", "cash", "voucher_instance_id", voucher(5_000L))));
+        ok(send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key, "settlement_amount_cent", 16_000,
+                "payment_channel", "cash", "voucher_instance_id", voucher(4_000L))));
         String request = voidLine(order, bill, 2);
 
         assertThat(payable(bill)).isZero();
-        assertThat(refundDue()).as("退款应付").isEqualTo(15_000L);
+        assertThat(refundDue()).as("退款应付").isEqualTo(16_000L);
         rejectVoid(request);
-        assertThat(payable(bill)).as("驳回后").isEqualTo(15_000L);
-        assertThat(clawedBack()).isEqualTo(15_000L);
+        assertThat(payable(bill)).as("驳回后").isEqualTo(16_000L);
+        assertThat(clawedBack()).isEqualTo(16_000L);
     }
 
     /** BSM:1065「该笔金额留在本台位账上」：低消 500 元，1000 元拆两张都付清，退 800 元：退 500、留 300；驳回后留款一起撤。 */

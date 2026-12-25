@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -32,13 +32,14 @@ public class BarController {
     private final BarVoidReasonCodeDirectory voidReasonCodeDirectory;
     private final AuditedOperationExecutor operations;
     private final AuditEventService audit;
+    private final BarOnSiteDiscountService onSiteDiscounts;
 
     public BarController(
             BarService service,
             BarEntitlementRedemptionService entitlementRedemptionService,
             AuthorizationService authorizationService
     ) {
-        this(service, entitlementRedemptionService, authorizationService, null, null, null);
+        this(service, entitlementRedemptionService, authorizationService, null, null, null, null);
     }
 
     // 第十八批 N 段第 124 条 124-R5（PGM L966「已拍板：所有有过程的业务动作都必须留痕……」、L738「访问被拒绝也要留痕……」）：写口任一步失败
@@ -53,7 +54,8 @@ public class BarController {
             @org.springframework.beans.factory.annotation.Autowired(required = false)
             BarVoidReasonCodeDirectory voidReasonCodeDirectory,
             AuditedOperationExecutor operations,
-            AuditEventService audit
+            AuditEventService audit,
+            BarOnSiteDiscountService onSiteDiscounts
     ) {
         this.service = service;
         this.entitlementRedemptionService = entitlementRedemptionService;
@@ -61,6 +63,7 @@ public class BarController {
         this.voidReasonCodeDirectory = voidReasonCodeDirectory;
         this.operations = operations;
         this.audit = audit;
+        this.onSiteDiscounts = onSiteDiscounts;
     }
 
     // ==================== V351 退酒原因码字典（出厂八条，后台可增删改）====================
@@ -190,6 +193,11 @@ public class BarController {
             @PathVariable("bill_id") String billId,
             @RequestBody(required = false) @jakarta.validation.Valid BarBillAdjustmentRequest request
     ) {
+        // 第 1122 条：现场打折看岗位，不看收银员的账单调整权限（主理人、夜班值班经理没有这个权限）。
+        if (request != null && "on_site_discount".equals(request.adjustmentType())) {
+            requireIdempotencyKey(request.idempotencyKey());
+            return ApiResponse.ok(onSiteDiscounts.apply(billId, request));
+        }
         authorizationService.requirePermission("bar.bill.adjust");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         // 第十八批 AY 段第 346 条 346-R1：补足低消差额是结账补收，不走账单调整准入闸 bar.bill_waiver；其余调整类型照旧。
@@ -201,6 +209,13 @@ public class BarController {
             return ApiResponse.ok(service.applyAccidentWaiver(billId, request));
         }
         return ApiResponse.ok(service.applyBillAdjustment(billId, request));
+    }
+
+    /** 第 1122 条：本人能不能给这张账单打折、最低几折、还能减多少。 */
+    @GetMapping("/bills/{bill_id}/discount-options")
+    public ApiResponse<BarOnSiteDiscountService.Options> discountOptions(@PathVariable("bill_id") String billId) {
+        authorizationService.requirePermission("bar.order.view");
+        return ApiResponse.ok(onSiteDiscounts.options(billId));
     }
 
     @GetMapping("/bills/{bill_id}/operations")

@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 package com.complex.platform.bar;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -104,6 +104,7 @@ class BarControllerTests {
             "POST,/api/v1/bar/bills/bill_1/split,bar.bill.split_merge",
             "POST,/api/v1/bar/bills/bill_1/merge,bar.bill.split_merge",
             "GET,/api/v1/bar/bills/bill_1/operations,bar.bill.split_merge",
+            "GET,/api/v1/bar/bills/bill_1/discount-options,bar.order.view",
             "GET,/api/v1/bar/orders,bar.order.view",
             "POST,/api/v1/bar/orders,bar.order.create",
             "POST,/api/v1/bar/orders/order_1/bill,bar.order.create",
@@ -592,6 +593,11 @@ class BarControllerTests {
 
     @TestConfiguration
     static class TestBeans {
+        @Bean
+        BarOnSiteDiscountService barOnSiteDiscountService() {
+            return Mockito.mock(BarOnSiteDiscountService.class);
+        }
+
         // 第十八批 N 段第 124 条 124-R5：退酒原因码写口经 AuditedOperationExecutor.recordingFailure 落失败事件、成功后落成功事件，切片里给桩
         @Bean
         com.complex.platform.evidence.AuditEventService auditEventService() {

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -198,6 +198,18 @@ public class SettlementConfigController {
                 null, request == null ? null : request.idempotencyKey(), () -> {
                     boolean unscoped = request == null || com.complex.platform.common.Strings.trimToNull(request.projectId()) == null;
                     writeService.saveEffectiveDateRange(request, unscoped ? requireManageActor() : writeService.requireManage(request.projectId(), null));
+                    return null;
+                });
+        return ApiResponse.ok(null);
+    }
+
+    /** 第 1122 条 1122-R2：某综合体的现场打折规则（折扣下限、岗位分档、原因分类）落草案。没带综合体的由服务报 400，出厂那一份不在这里改。 */
+    @PostMapping("/bar-discount-rule")
+    public ApiResponse<Void> saveBarDiscountRule(@RequestBody SettlementConfigWriteRequests.BarDiscountRuleRequest request) {
+        auditFailure("settlement.config.bar_discount_rule.update_failed", "settlement.config.manage", "bar_discount_rules",
+                null, request == null ? null : request.idempotencyKey(), () -> {
+                    boolean unscoped = request == null || com.complex.platform.common.Strings.trimToNull(request.projectId()) == null;
+                    writeService.saveBarDiscountRule(request, unscoped ? requireManageActor() : writeService.requireManage(request.projectId(), null));
                     return null;
                 });
         return ApiResponse.ok(null);

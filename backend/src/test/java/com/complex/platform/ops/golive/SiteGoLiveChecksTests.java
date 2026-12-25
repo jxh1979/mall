@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -440,6 +440,19 @@ class SiteGoLiveChecksTests {
         assertThat(blank()).doesNotContain(range);
     }
 
+    /** 1122-R2（BSM:1070「须同时配置上下限」）：出厂那一份没有上下限不算定了，别的综合体的、在审的、批准了还没到日的也不算。 */
+    @Test
+    void onSiteDiscountFloorMustBeInUseForThisComplex() {
+        String floor = "现场打折下限";
+        assertThat(blank()).contains(floor);
+        discountRule(elsewhere(), "active", false);
+        discountRule(project, "active", true);
+        discountRule(project, "scheduled", false);
+        assertThat(blank()).contains(floor);
+        jdbc.update("UPDATE bar_discount_rules SET status = 'active' WHERE project_id = ? AND status = 'scheduled'", project);
+        assertThat(blank()).doesNotContain(floor);
+    }
+
     /** 1091-R9（PGM:502、BSM:1834）：出厂只有数值、没有上下限；原数不动、只补上下限也算有人定过。 */
     @Test
     void reminderDaysAndAnomalySensitivityNeedBounds() {
@@ -613,6 +626,7 @@ class SiteGoLiveChecksTests {
         energySettings(project, "approved", 1, THRESHOLDS);
         propertyFeeRate(null, 1500);
         effectiveDateRange(project, "active", false);
+        discountRule(project, "active", false);
         expiryColour(project, true);
         priceRule(ticket, "student", true);
         priceRule(ticket, "member", false);
@@ -698,6 +712,12 @@ class SiteGoLiveChecksTests {
     private void effectiveDateRange(String projectId, String status, boolean draft) {
         jdbc.update("INSERT INTO settlement_effective_date_ranges(id,project_id,earliest_days,latest_days,effective_from,status,is_draft)"
                 + " VALUES(?,?,0,30,CURRENT_DATE,?,?)", "b200_edr_" + System.nanoTime(), projectId, status, draft);
+    }
+
+    private void discountRule(String projectId, String status, boolean draft) {
+        jdbc.update("INSERT INTO bar_discount_rules(id,project_id,floor_bps,min_floor_bps,max_floor_bps,store_manager_bps,owner_bps,marketing_head_bps,"
+                + "night_duty_manager_bps,entertainment_company_head_bps,project_head_or_above_bps,reason_categories,effective_from,status,is_draft)"
+                + " VALUES(?,?,8000,6000,10000,8000,8000,8000,8000,8000,8000,ARRAY['招待'],CURRENT_DATE,?,?)", "b224_bdr_" + System.nanoTime(), projectId, status, draft);
     }
 
     private void expiryColour(String projectId, boolean active) {
