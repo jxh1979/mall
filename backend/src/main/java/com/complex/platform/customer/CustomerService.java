@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarRepository;
@@ -230,7 +230,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
 
     private CustomerRecord requireStoredValueCustomer(String expectedCustomerId, String number) {
         CustomerRecord customer = repository.findCustomerByPhone(number)
-                .orElseThrow(() -> ApiException.unauthorized("CUSTOMER_OTP_INVALID", "手机号或短信验证码不正确"));
+                .orElseThrow(() -> ApiException.conflict("CUSTOMER_OTP_INVALID", "手机号或短信验证码不正确"));
         customer = enforceUsableAccount(customer, clock.instant());
         if (expectedCustomerId != null && !expectedCustomerId.equals(customer.id())) {
             throw ApiException.forbidden("STORED_VALUE_CUSTOMER_MISMATCH", "手机号与本次付款客人不一致");

@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import type { AdminPageProps } from "../types";
 import { BarVenueSelect } from "../components/BarVenueSelect";
@@ -139,9 +139,10 @@ function DailyClosePanel({ api, user, effectivePermissions, setGlobalError, onGe
   }
   async function loadSummaries(id: string) {
     const rows = await api.get<Summary[]>(`/api/v1/finance/daily-closes/${encodeURIComponent(id)}/summaries`);
-    setSummaries(Array.isArray(rows) ? rows : []); setOpenId(id);
-    // E1-R16、E1-R17（ENUM:190「……两边互相可查。」）：只展示、不改锁定金额；读不到（无 finance.daily_close.manage）即不显示。
-    const retro = await api.get<RetroAdjustment[]>(`/api/v1/finance/daily-closes/${encodeURIComponent(id)}/retro-adjustments`).catch(() => []);
+    setSummaries(Array.isArray(rows) ? rows : []); setRetroRows([]); setOpenId(id);
+    // E1-R16、E1-R17（ENUM:190「……两边互相可查。」）：只展示、不改锁定金额；1325-R1：读不到时由 run 报出原因，不当成没有。
+    const retro = await api.get<RetroAdjustment[]>(`/api/v1/finance/daily-closes/${encodeURIComponent(id)}/retro-adjustments`)
+      .catch((e: unknown) => { throw new Error(`追溯差额读取失败：${e instanceof Error ? e.message : "请稍后再试"}`); });
     setRetroRows(Array.isArray(retro) ? retro : []);
   }
   // 同一请求（同一请求体、同一行同一动作）重用同一个幂等键：响应丢失后重试不会另生成一张日结或重复办理。

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -81,6 +81,26 @@ describe("LeasingWorkbenchPage 黑名单例外放行与意向关键阶段", () =
 
     await waitFor(() => expect(postedTo(post, "/api/v1/leasing/blacklist-exceptions")).toBeDefined());
     expect(postedTo(post, "/api/v1/leasing/blacklist-exceptions")).toMatchObject({ targetType: "lead_create", brandId: "br-black", reason: "品牌整改完毕" });
+  });
+
+  // 第十八批 GZ 段 1309-R1：看不了账号清单只影响负责人、最终审批人两个下拉，铺位、商户、经营主体照常可选。
+  it("没有账号清单权限：铺位、商户、经营主体下拉照常，负责人下拉写明没有权限", async () => {
+    const api = makeApi(vi.fn());
+    const base = api.get;
+    api.get = vi.fn(async (url: string) => {
+      if (url === "/api/v1/access/users") throw apiErrorFromResponse(url, 403, JSON.stringify({ success: false, code: "FORBIDDEN", message: "无权限" }));
+      if (url === "/api/v1/platform/spaces") return [{ id: "sp-1", spaceName: "一层甲铺" }];
+      if (url === "/api/v1/platform/merchants") return [{ id: "mer-1", displayName: "商户甲" }];
+      if (url === "/api/v1/platform/business-entities") return [{ id: "be-1", entityName: "主体甲", status: "active" }];
+      return base(url);
+    }) as AdminApiClient["get"];
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-owner")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("leasing-intent-space")?.textContent ?? "").toContain("一层甲铺"));
+    expect(screen.getByTestId("leasing-sign-merchant").textContent).toContain("商户甲");
+    expect(screen.getByTestId("leasing-sign-subject").textContent).toContain("主体甲");
+    expect(screen.queryByTestId("leasing-users-notice")?.textContent ?? "").toBe("当前账号无权查看该数据");
+    expect(screen.queryByTestId("leasing-spaces-notice")).toBeNull();
   });
 
   it("已批准的例外放行单「按批准转意向」提交带放行单号", async () => {

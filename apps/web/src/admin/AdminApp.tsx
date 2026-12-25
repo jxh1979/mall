@@ -1,4 +1,4 @@
-// 文件版本：V0.32
+// 文件版本：V0.33
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -700,8 +700,11 @@ export default function AdminApp() {
     // 第十八批 BC 段 365-R1（BSM:833「账户可冻结/解冻。」）、CT 段第 424 条：储值开卡与退卡页持退卡、冻结、充值任一码即可进入。
     // 第十八批 BE 段 343-R1（BSM:569「按分类查阅」）：已存档内容页持任一分类的查看码即可进入，页内只列有查看码的分类。
     // 第十八批 EP 段 664-R3（PGM:681「能做什么由管理员分配」）：外包工单页持物业工单查看码或商户工单外包处理码任一即可进入，两个区块各看各的码。
+    // 第十八批 GZ 段 1293-R1：薪酬与请假页持薪资管理或排班管理任一（请假由主管批，BSM:1480、ENUM:281）、停车场工作台持四个停车权限任一（BSM:1439）
+    // 即可进入，页内各区块各看各的权限。商户账号登记员工车牌用商户专区的员工车辆页，不因那一个权限多出停车场工作台。
     if (target.pageId === "ADM-VND-001" || target.pageId === "ADM-AMU-008" || target.pageId === "ADM-INV-004" || target.pageId === "ADM-ANA-003"
-      || target.pageId === "ADM-STL-003" || target.pageId === "ADM-CUS-006" || target.pageId === "ADM-OPS-003") {
+      || target.pageId === "ADM-STL-003" || target.pageId === "ADM-CUS-006" || target.pageId === "ADM-OPS-003" || target.pageId === "ADM-STF-002"
+      || (target.pageId === "ADM-PARK-001" && accountForm !== "merchant")) {
       const held = target.requiredPermissions.find((code) => hasPermissions(effectivePermissions, [code]));
       return held ? [held] : target.requiredPermissions;
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -390,12 +390,12 @@ class ContractCloseoutProdHttpTests {
         sale(shop, 5_000_000L, "2026-07-15 12:00:00+08");
         String review = exit(LocalDate.of(2026, 8, 31));
 
-        assertThat(missingDocuments()).endsWith("：2026-07:rent、2026-08:rent");
+        assertThat(missingDocuments()).endsWith("：2026-07 租金、2026-08 租金");
 
         var finance = flow.staff("bill", "finance.ar_ap.manage");
         var july = flow.post(finance, "/api/v1/contracts/" + contract + "/period-bills", Map.of("idempotency_key", flow.key("jul"), "period", "2026-07"));
         assertThat(july.path(0).path("amount_cent").asLong()).isEqualTo(400_000L);
-        assertThat(missingDocuments()).endsWith("：2026-08:rent");
+        assertThat(missingDocuments()).endsWith("：2026-08 租金");
         var august = flow.post(finance, "/api/v1/contracts/" + contract + "/period-bills", Map.of("idempotency_key", flow.key("aug"), "period", "2026-08"));
         assertThat(august.path(0).path("amount_cent").asLong(-1)).isZero();
         assertThat(august.path(0).path("ar_ap_item_id").isNull()).as("0 元不挂应收").isTrue();
@@ -413,7 +413,7 @@ class ContractCloseoutProdHttpTests {
         turnoverRule(shop, LocalDate.of(2026, 7, 16));
         exit(LocalDate.of(2026, 8, 31));
 
-        assertThat(missingDocuments()).endsWith("：2026-07:rent、2026-08:rent");
+        assertThat(missingDocuments()).endsWith("：2026-07 租金、2026-08 租金");
     }
 
     /** 只收抽成的合同改面积：没有预排的费用要作废，照常生效；抽成规则挂在原合同上，新合同退租照样列出没出账的月份。 */
@@ -427,7 +427,7 @@ class ContractCloseoutProdHttpTests {
         String child = jdbc.queryForObject("SELECT id FROM contracts WHERE rent_terms->>'parentContractId' = ?", String.class, contract);
 
         assertThat(contracts.listMissingTerminationDocuments(contracts.findContractById(child).orElseThrow(), java.time.YearMonth.of(2026, 8)))
-                .containsExactly("2026-07:rent", "2026-08:rent");
+                .containsExactly("2026-07 租金", "2026-08 租金");
     }
 
     /** 自 from 起租到 2027 年底；只收抽成的押金按约定金额，有月租的按公式、不传。 */

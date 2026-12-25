@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -105,6 +105,18 @@ class ContractOneShotConcurrencyJdbcIntegrationTests {
         assertThat(jdbc.queryForList("SELECT id FROM contract_settlements WHERE contract_id = ?", String.class, contract)).containsExactly(id);
     }
 
+    /** 第 1289 条：两个人各开各的（请求编号不同），后到的等先到的办完，被告知已有办着的那张。改前后到的不等、另开一张。 */
+    @Test
+    void twoPeopleOpeningAtOnceGetOneSettlement() throws Exception {
+        String url = "/api/v1/contracts/" + contract + "/settle";
+        List<MockHttpServletResponse> both = race(url, "{\"idempotency_key\":\"b16c-pa-" + s + "\",\"trigger_type\":\"move_out\"}",
+                "{\"idempotency_key\":\"b16c-pb-" + s + "\",\"trigger_type\":\"move_out\"}");
+        String opened = JsonPath.read(json(both.get(0)), "$.data.id");
+        assertThat(both.get(1).getStatus()).isEqualTo(409);
+        assertThat(both.get(1).getContentAsString(StandardCharsets.UTF_8)).contains("CONTRACT_SETTLEMENT_IN_PROGRESS", opened, "待结算");
+        assertThat(jdbc.queryForList("SELECT id FROM contract_settlements WHERE contract_id = ?", String.class, contract)).containsExactly(opened);
+    }
+
     @Test
     void doubleClickedColorRuleSavesOneRule() throws Exception {
         String id = race("/api/v1/contracts/expiry-color-rules", "{\"idempotency_key\":\"b16c-clr-" + s + "\",\"project_id\":\"" + project
@@ -113,27 +125,33 @@ class ContractOneShotConcurrencyJdbcIntegrationTests {
                 .containsExactly(id);
     }
 
-    /** 同一请求体两条线程各提交一次，先到者持事务不提交直到观测到后到者在等。返回两次共同的对象编号。 */
+    /** 同一请求体两条线程各提交一次，返回两次共同的对象编号。 */
     private String race(String url, String body) throws Exception {
-        CountDownLatch held = new CountDownLatch(1);
-        Future<MockHttpServletResponse> first = pool.submit(() -> new TransactionTemplate(txManager).execute(status -> {
-            MockHttpServletResponse response = send(url, body);
-            held.countDown();
-            await(release);
-            return response;
-        }));
-        assertThat(held.await(20, TimeUnit.SECONDS)).as("先到者已在事务内办完").isTrue();
-        Future<MockHttpServletResponse> second = pool.submit(() -> send(url, body));
-        awaitLockWaiter();
-        release.countDown();
-
-        Map<String, Object> won = json(first.get(30, TimeUnit.SECONDS));
-        Map<String, Object> waited = json(second.get(30, TimeUnit.SECONDS));
+        List<MockHttpServletResponse> both = race(url, body, body);
+        Map<String, Object> won = json(both.get(0));
+        Map<String, Object> waited = json(both.get(1));
         assertThat(won.get("replayed")).as("先到者是第一次办理").isNull();
         assertThat(waited.get("replayed")).as("后到者拿到已完成标记").isEqualTo(true);
         String id = JsonPath.read(won, "$.data.id");
         assertThat(JsonPath.<String>read(waited, "$.data.id")).isEqualTo(id);
         return id;
+    }
+
+    /** 先到者持事务不提交，直到观测到后到者在等才放行；返回两次的结果。 */
+    private List<MockHttpServletResponse> race(String url, String firstBody, String secondBody) throws Exception {
+        CountDownLatch held = new CountDownLatch(1);
+        Future<MockHttpServletResponse> first = pool.submit(() -> new TransactionTemplate(txManager).execute(status -> {
+            MockHttpServletResponse response = send(url, firstBody);
+            held.countDown();
+            await(release);
+            return response;
+        }));
+        assertThat(held.await(20, TimeUnit.SECONDS)).as("先到者已在事务内办完").isTrue();
+        Future<MockHttpServletResponse> second = pool.submit(() -> send(url, secondBody));
+        awaitLockWaiter();
+        release.countDown();
+
+        return List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
     }
 
     private MockHttpServletResponse send(String url, String body) {

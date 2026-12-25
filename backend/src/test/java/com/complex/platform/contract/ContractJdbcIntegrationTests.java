@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -463,8 +463,8 @@ class ContractJdbcIntegrationTests {
 
     /**
      * HP-C02-R1（V495）：BSM L1352／ENUM L252「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」——
-     * 缺单判定真库对拍（相关单据按 ENUM L256 租金/能源费逐月，物业费见 PropertyFeeProrationProdHttpTests）：合同 2026-07～08 只出 07 租金 → 缺 2026-08:rent；
-     * energy_fee_basis=by_contract + 商户计量表、08 实际费用已登记未出账 → 缺 2026-08:energy_fee；补齐后为空。齐单核对事实三列随结算单往返。
+     * 缺单判定真库对拍（相关单据按 ENUM L256 租金/能源费逐月，物业费见 PropertyFeeProrationProdHttpTests）：合同 2026-07～08 只出 07 租金 → 缺「2026-08 租金」；
+     * energy_fee_basis=by_contract + 商户计量表、08 实际费用已登记未出账 → 缺「2026-08 能源费」；补齐后为空。齐单核对事实三列随结算单往返。
      */
     @Test
     void listMissingTerminationDocumentsFindsUnbilledPeriodAndUnsettledEnergy() {
@@ -494,7 +494,7 @@ class ContractJdbcIntegrationTests {
                 null, null);
         ContractRecord c = repository.findContractById(cid).orElseThrow();
         assertThat(repository.listMissingTerminationDocuments(c, YearMonth.of(2026, 8)))
-                .containsExactly("2026-08:rent", "2026-08:energy_fee");
+                .containsExactly("2026-08 租金", "2026-08 能源费");
         // 补齐：08 租金出账 + 08 实际能源费出账 → 无缺项。
         repository.insertRentBill(new ContractRentBillRecord("crb_docs_08r", cid, "mch_docs_b07", "proj_docs_b07",
                 "2026-08", "rent", 100000L, "arap_docs_08r", now, null), LocalDate.parse("2026-08-01"));
@@ -872,7 +872,7 @@ class ContractJdbcIntegrationTests {
      * 第十八批 Q 段第 138 条 138-R5 复核修正（ENUM:257「营业额抽成账单在该账期的薪资月结完成、该账期月结定格时确定的服务费应发数与扣留数定数之后出账，账单一次出准，
      * 不使用预估数、不在下期补差」；ENUM:252「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」；决策台账第七批合同裁决
      * 第 2 条「合同到期走到期日所在月」）：保底与抽成取高合同（2098-01～2098-03，月租 100000）按前端请求形状生效、按期出 1、2 月租金；到期作业把合同转为已到期后，
-     * 到期月 2098-03 的租金仍经 period-bills 出账，到期结算齐单核对不再缺「2098-03:rent」；到期日所在月之后的账期仍 409 CONTRACT_NOT_EFFECTIVE。
+     * 到期月 2098-03 的租金仍经 period-bills 出账，到期结算齐单核对不再缺「2098-03 租金」；到期日所在月之后的账期仍 409 CONTRACT_NOT_EFFECTIVE。
      */
     @Test
     void expiredHigherOfContractStillBillsItsExpiryMonthSoExpirySettlementDocumentsComplete() throws Exception {
@@ -918,7 +918,7 @@ class ContractJdbcIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT lifecycle_status FROM contracts WHERE id = ?", String.class, contractId))
                 .isEqualTo("expired");
         assertThat(repository.listMissingTerminationDocuments(repository.findContractById(contractId).orElseThrow(), YearMonth.parse("2098-03")))
-                .containsExactly("2098-03:rent");
+                .containsExactly("2098-03 租金");
         mockMvc.perform(post("/api/v1/contracts/" + contractId + "/period-bills").with(admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idempotency_key\":\"r5x_bill_2098-03_" + s + "\",\"period\":\"2098-03\"}"))

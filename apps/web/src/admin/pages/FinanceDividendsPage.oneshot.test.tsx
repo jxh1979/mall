@@ -88,7 +88,7 @@ describe("FinanceDividendsPage 同一次审批／释放没拿到结果再点", (
     const { setGlobalError } = renderPage();
     await waitFor(() => expect(screen.getByTestId("dividend-approve-divs_pending")).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByTestId("dividend-approve-divs_pending"));
-    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("网络连接失败，请检查网络后重试。请先刷新确认是否已办成"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
     await waitFor(() => expect(screen.getByTestId("dividend-approve-divs_pending")).not.toBeDisabled(), { timeout: 5000 });
 
@@ -104,7 +104,7 @@ describe("FinanceDividendsPage 同一次审批／释放没拿到结果再点", (
     const { setGlobalError } = renderPage();
     await waitFor(() => expect(screen.getByTestId("dividend-reserve-release-divs_pending_res")).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByTestId("dividend-reserve-release-divs_pending_res"));
-    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("网络连接失败，请检查网络后重试。请先刷新确认是否已办成"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
     await waitFor(() => expect(screen.getByTestId("dividend-reserve-release-divs_pending_res")).not.toBeDisabled(), { timeout: 5000 });
 

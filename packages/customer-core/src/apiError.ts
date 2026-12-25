@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 // 两端（后台 adminClient / 客人端 customerClient）共用的接口错误翻译层。
 // 目标：err.message 一律是中文业务话术（62 页现有 err.message 渲染点自动受益），
 // 技术信息（path/status/request_id/原始报文）收进 err.detail；UI 折叠块只显示状态码（第 193 条 193-R2，PGM:287 不用中文的例外只有四样），
@@ -34,6 +34,15 @@ export function formatApiErrorDetail(error: unknown): string | null {
 
 function hasChinese(text: string | null | undefined): boolean {
   return Boolean(text && /[一-鿿]/.test(text));
+}
+
+/** 第 1312 条（PGM:287、291）：断网、超时时运行环境只给英文，换成中文；写操作不知道办没办成，另提示先刷新确认，免得重复办。 */
+export async function explainNetworkFailure<T>(work: () => Promise<T>, write: boolean): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new Error(`网络连接失败，请检查网络后重试${write ? "。请先刷新确认是否已办成" : ""}`);
+  }
 }
 
 // 后端 PARAM_INVALID/VALIDATION_FAILED 报错里实际出现的字段名 → 中文业务名。
@@ -171,19 +180,24 @@ function translateFieldErrors(backendMessage: string | null): string {
   return parts.length ? parts.join("；") : "提交内容有误，请检查后重新提交";
 }
 
-// 第十八批 ES 段第 750 条：钥匙没通过是当场核验的结果，不是登录过期、也不是没有权限，原样显示后端中文提示。
-const MASTER_KEY_CODES = new Set([
+// 原样显示后端中文提示的细码：
+// 第十八批 ES 段第 750 条：钥匙没通过是当场核验的结果，不是登录过期、也不是没有权限；
+// 第 1214 条：客人故障当天到场登记被拒的原因，不套「操作冲突」；
+// 第 1292 条：账号锁定、停用不是登录过期；第 1290 条：验证码错，登录时（401）、付款时（409）都只说验证码不对。
+const AS_IS_CODES = new Set([
   "MASTER_CHALLENGE_INVALID", "MASTER_SIGNATURE_INVALID", "MASTER_ACTION_CHALLENGE_INVALID", "MASTER_AUTHORITY_DISABLED", "MASTER_KEY_VERIFY_FAILED",
   "MASTER_KEY_NOT_ON_SERVER", "MASTER_KEY_NEW_USB_NOT_READY", "MASTER_KEY_SERVER_USB_FAILED",
   "MASTER_KEY_CHANGE_CONFLICT", "MASTER_KEY_CHANGE_NOT_READY", "MASTER_KEY_ALREADY_USED",
+  "PARK_FAULT_ARRIVAL_RANGE_MISSING", "PARK_FAULT_ARRIVAL_NOT_ELIGIBLE",
+  "ACCOUNT_LOCKED", "USER_NOT_ACTIVE", "CUSTOMER_OTP_INVALID",
 ]);
 
-// 第十八批 N 段第 123 条 123-R3：定位闸拒绝原样显示后端中文提示（未取得定位、不在授权范围内），不套「无权」；
-// 第 1214 条：客人故障当天到场登记被拒的原因同样原样显示，不套「无权」「操作冲突」。
-const LOCATION_CODES = new Set([
-  "SENSITIVE_OPERATION_LOCATION_REQUIRED", "SENSITIVE_OPERATION_OUT_OF_RANGE",
-  "CUSTOMER_LOCATION_REQUIRED", "CUSTOMER_LOCATION_OUT_OF_RANGE", "PARK_FAULT_ARRIVAL_RANGE_MISSING", "PARK_FAULT_ARRIVAL_NOT_ELIGIBLE",
-]);
+/** 第 1291 条：403、404 后端写好的中文原因给人看；句尾的权限码、内部编号去掉，去掉后仍夹着机器码的、无权限码的返回 null（用固定句）。 */
+function businessReason(detailCode: string | null, backendMessage: string | null): string | null {
+  if (detailCode === "PERMISSION_DENIED") return null;
+  const reason = backendMessage?.replace(/[：:]\s*\[?[a-z]\w*[._][\x20-\x7e]*$/i, "");
+  return reason && hasChinese(reason) && !/[a-z]\w*[._]\w/i.test(reason) ? reason : null;
+}
 
 function translate(
   status: number,
@@ -193,7 +207,7 @@ function translate(
   method: string,
 ): string {
   if (detailCode === "INVALID_CREDENTIALS") return "账号或密码不正确";
-  if (detailCode && MASTER_KEY_CODES.has(detailCode) && hasChinese(backendMessage)) return backendMessage as string;
+  if (detailCode && AS_IS_CODES.has(detailCode) && hasChinese(backendMessage)) return backendMessage as string;
 
   // 参数/校验错误：始终展示字段级中文，绝不套笼统兜底吞掉字段信息。
   if (code === "PARAM_INVALID" || detailCode === "VALIDATION_FAILED") {
@@ -201,9 +215,8 @@ function translate(
   }
 
   if (status === 401 || code === "UNAUTHORIZED") return "登录已过期，请重新登录";
-  if (detailCode && LOCATION_CODES.has(detailCode) && hasChinese(backendMessage)) return backendMessage as string;
-  if (status === 403 || code === "FORBIDDEN") return "当前账号无权进行此操作";
-  if (status === 404 || code === "NOT_FOUND") return "数据不存在或已被删除";
+  if (status === 403 || code === "FORBIDDEN") return businessReason(detailCode, backendMessage) ?? "当前账号无权进行此操作";
+  if (status === 404 || code === "NOT_FOUND") return businessReason(detailCode, backendMessage) ?? "数据不存在或已被删除";
 
   // 409 冲突：区别于「读取失败」，明确是并发/状态/重复提交冲突。
   if (status === 409 || code === "STATE_CONFLICT" || code === "IDEMPOTENCY_CONFLICT" || detailCode === "IDEMPOTENCY_CONFLICT") {

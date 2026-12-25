@@ -1,11 +1,11 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { EnergyWorkflowPanel } from "./EnergyWorkflowPanel";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { shortId } from "../format/ids";
 import { formatBusinessStatus } from "../i18n/statusLabels";
-import { useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { PermissionButton } from "../security/Can";
 import { IconButton } from "../components/IconButton";
 import { SelectOutlined } from "@ant-design/icons";
@@ -87,6 +87,9 @@ export function EnergyWorkbenchPage({ api, setActionResult, setGlobalError, effe
   const [spaces, setSpaces] = React.useState<GovernanceSpaceRow[]>([]);
   const [merchants, setMerchants] = React.useState<Array<{ id: string; displayName?: string; companyName?: string }>>([]);
   const [projects, setProjects] = React.useState<GovernanceProjectRow[]>([]);
+  const [optionNotices, setOptionNotices] = React.useState<Record<string, string | null>>({});
+  const optionNotice = (source: string) => (optionNotices[source]
+    ? <span className="admin-inline-error" data-testid={`energy-${source}-notice`}>{optionNotices[source]}</span> : null);
   const [difference, setDifference] = React.useState<EnergyDifferenceRow | null>(null);
   const [settlements, setSettlements] = React.useState<EnergySettlementRow[]>([]);
   const [period, setPeriod] = React.useState("2026-06");
@@ -113,15 +116,14 @@ export function EnergyWorkbenchPage({ api, setActionResult, setGlobalError, effe
       ]);
       setMeters(meterRows ?? []);
       setReadings(readingRows ?? []);
-      // 归属下拉字典（失败不阻断主流程）。
-      try {
-        const [sp, mc, pj] = await Promise.all([
-          api.get<GovernanceSpaceRow[]>("/api/v1/platform/spaces"),
-          api.get<Array<{ id: string; displayName?: string; companyName?: string }>>("/api/v1/platform/merchants"),
-          api.get<GovernanceProjectRow[]>("/api/v1/platform/projects"),
-        ]);
-        setSpaces(sp ?? []); setMerchants(mc ?? []); setProjects(pj ?? []);
-      } catch { /* 无权限→保持空字典，降级为无选项 */ }
+      // 归属下拉字典（失败不阻断主流程）；1309-R1 同根：三个各要各的权限，哪个读不到只影响哪个下拉，并在旁边写明。
+      const [sp, mc, pj] = await Promise.all([
+        loadSecondary(() => api.get<GovernanceSpaceRow[]>("/api/v1/platform/spaces"), []),
+        loadSecondary(() => api.get<Array<{ id: string; displayName?: string; companyName?: string }>>("/api/v1/platform/merchants"), []),
+        loadSecondary(() => api.get<GovernanceProjectRow[]>("/api/v1/platform/projects"), []),
+      ]);
+      setSpaces(sp.data); setMerchants(mc.data); setProjects(pj.data);
+      setOptionNotices({ spaces: sp.notice, merchants: mc.notice, projects: pj.notice });
     },
     { onError: setGlobalError, fallbackMessage: "能源抄表数据读取失败", onStart: () => setGlobalError(null) },
   );
@@ -342,9 +344,9 @@ export function EnergyWorkbenchPage({ api, setActionResult, setGlobalError, effe
               content: (
                 <>
                   <label><span>上级总表编号（可空）</span><select data-testid="energy-meter-guided-parent" value={meterForm.parentMeterId} onChange={(event) => setMeterForm({ ...meterForm, parentMeterId: event.target.value })}><option value="">— 不选 —</option>{meters.map((m) => <option key={m.id} value={m.id}>{(m.name ?? m.id)}（{shortId(m.id)}）</option>)}</select></label>
-                  <label><span>空间编号（可空）</span><select data-testid="energy-meter-guided-space" value={meterForm.spaceId} onChange={(event) => setMeterForm({ ...meterForm, spaceId: event.target.value })}><option value="">— 不选 —</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
-                  <label><span>商户编号（可空）</span><select data-testid="energy-meter-guided-merchant" value={meterForm.merchantId} onChange={(event) => setMeterForm({ ...meterForm, merchantId: event.target.value })}><option value="">— 不选 —</option>{merchants.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
-                  <label><span>项目编号（必填）</span><select data-testid="energy-meter-guided-project" value={meterForm.projectId} onChange={(event) => setMeterForm({ ...meterForm, projectId: event.target.value })}><option value="">— 不选 —</option>{projects.map((x) => <option key={x.id} value={x.id}>{(x.name ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
+                  <label><span>空间编号（可空）</span><select data-testid="energy-meter-guided-space" value={meterForm.spaceId} onChange={(event) => setMeterForm({ ...meterForm, spaceId: event.target.value })}><option value="">— 不选 —</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("spaces")}</label>
+                  <label><span>商户编号（可空）</span><select data-testid="energy-meter-guided-merchant" value={meterForm.merchantId} onChange={(event) => setMeterForm({ ...meterForm, merchantId: event.target.value })}><option value="">— 不选 —</option>{merchants.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("merchants")}</label>
+                  <label><span>项目编号（必填）</span><select data-testid="energy-meter-guided-project" value={meterForm.projectId} onChange={(event) => setMeterForm({ ...meterForm, projectId: event.target.value })}><option value="">— 不选 —</option>{projects.map((x) => <option key={x.id} value={x.id}>{(x.name ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("projects")}</label>
                   <label><span>读数方式</span><select data-testid="energy-meter-guided-readmode" value={meterForm.readMode} onChange={(event) => setMeterForm({ ...meterForm, readMode: event.target.value })}><option value="remote">远程</option><option value="manual">人工</option></select></label>
                   <label className="admin-inline-check"><Switch size="default" data-testid="energy-meter-guided-active" checked={meterForm.active} onChange={(checked) => setMeterForm({ ...meterForm, active: checked })} /><span>启用</span></label>
                 </>
@@ -366,9 +368,9 @@ export function EnergyWorkbenchPage({ api, setActionResult, setGlobalError, effe
           <select aria-label="表计类型" value={meterForm.meterType} onChange={(event) => setMeterForm({ ...meterForm, meterType: event.target.value })}>{METER_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           <select aria-label="上级总表编号" value={meterForm.parentMeterId} onChange={(event) => setMeterForm({ ...meterForm, parentMeterId: event.target.value })}><option value="">上级总表（可空）</option>{meters.map((m) => <option key={m.id} value={m.id}>{(m.name ?? m.id)}（{shortId(m.id)}）</option>)}</select>
           <select aria-label="归集对象" value={meterForm.gatherObject} onChange={(event) => setMeterForm({ ...meterForm, gatherObject: event.target.value })}>{GATHER_OBJECTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          <select aria-label="空间编号" value={meterForm.spaceId} onChange={(event) => setMeterForm({ ...meterForm, spaceId: event.target.value })}><option value="">空间（可空）</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select>
-          <select aria-label="商户编号" value={meterForm.merchantId} onChange={(event) => setMeterForm({ ...meterForm, merchantId: event.target.value })}><option value="">商户（可空）</option>{merchants.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.id)}（{shortId(x.id)}）</option>)}</select>
-          <select aria-label="项目编号" value={meterForm.projectId} onChange={(event) => setMeterForm({ ...meterForm, projectId: event.target.value })}><option value="">项目（可空）</option>{projects.map((x) => <option key={x.id} value={x.id}>{(x.name ?? x.id)}（{shortId(x.id)}）</option>)}</select>
+          <select aria-label="空间编号" value={meterForm.spaceId} onChange={(event) => setMeterForm({ ...meterForm, spaceId: event.target.value })}><option value="">空间（可空）</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("spaces")}
+          <select aria-label="商户编号" value={meterForm.merchantId} onChange={(event) => setMeterForm({ ...meterForm, merchantId: event.target.value })}><option value="">商户（可空）</option>{merchants.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("merchants")}
+          <select aria-label="项目编号" value={meterForm.projectId} onChange={(event) => setMeterForm({ ...meterForm, projectId: event.target.value })}><option value="">项目（可空）</option>{projects.map((x) => <option key={x.id} value={x.id}>{(x.name ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("projects")}
           <select aria-label="读数方式" value={meterForm.readMode} onChange={(event) => setMeterForm({ ...meterForm, readMode: event.target.value })}><option value="remote">远程</option><option value="manual">人工</option></select>
           <label className="admin-inline-check"><Switch size="default" checked={meterForm.active} onChange={(checked) => setMeterForm({ ...meterForm, active: checked })} /><span>启用</span></label>
           <PermissionButton permissionsState={effectivePermissions} permissions={METER} data-testid="energy-meter-update" onClick={() => void saveMeter()}>保存表计</PermissionButton>

@@ -1,5 +1,5 @@
 package com.complex.platform.access;
-// 文件版本：V0.27
+// 文件版本：V0.28
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 class JdbcAccessRepository implements AccessRepository {
@@ -1306,6 +1307,7 @@ class JdbcAccessRepository implements AccessRepository {
     @Transactional
     public List<PermissionEffect> findPermissionEffects(String userId, Instant checkedAt) {
         expireLapsedEffects(userId, checkedAt);
+        MapSqlParameterSource unexpired = new MapSqlParameterSource("user_id", userId).addValue("checked_at", timestampWithTimeZone(checkedAt));
         List<PermissionEffect> effects = new ArrayList<>();
         effects.addAll(jdbcTemplate.query("""
                 SELECT ur.user_id, rp.permission_code, 'grant' AS effect, 'ROLE' AS source,
@@ -1336,7 +1338,8 @@ class JdbcAccessRepository implements AccessRepository {
                  WHERE pta.target_type = 'user'
                    AND pta.target_id = :user_id
                    AND pta.status = 'active'
-                """, Map.of("user_id", userId), this::mapPermissionEffect));
+                   AND COALESCE(LEAST(pta.valid_until, pt.valid_to), 'infinity') > :checked_at
+                """, unexpired, this::mapPermissionEffect));
         effects.addAll(jdbcTemplate.query("""
                 SELECT subject_id AS user_id, permission_code, 'grant' AS effect, 'TEMPORARY_GRANT' AS source,
                        grant_group_id::text AS source_id, valid_from, expires_at AS valid_until,
@@ -1345,7 +1348,8 @@ class JdbcAccessRepository implements AccessRepository {
                  WHERE subject_type = 'user'
                    AND subject_id = :user_id
                    AND status = 'active'
-                """, Map.of("user_id", userId), this::mapPermissionEffect));
+                   AND expires_at > :checked_at
+                """, unexpired, this::mapPermissionEffect));
         effects.addAll(jdbcTemplate.query("""
                 SELECT user_id, permission_code, effect,
                        CASE origin WHEN 'position_hold' THEN 'POSITION_HOLD' ELSE 'USER_OVERRIDE' END AS source,
@@ -1361,7 +1365,11 @@ class JdbcAccessRepository implements AccessRepository {
     // M006-G-06（PGM-1.10.1「到期、单次消耗、失效全部留痕」）：读取有效权限前，把本人已到期仍标 active 的
     // 临时授权 / 模板应用置为 expired 并各写一条用量日志；UPDATE 只命中 active 行，重复读取不再写，幂等。
     // ponytail: 读时顺带清理、只扫本人行；模板套用的按时全量到期由 PermissionExpiryJob 复用 expireTemplateApplications（M001-F03）。
+    // 1325-R1：只读事务里写不了库，留给下一次可写的判断清理；到期的由 findPermissionEffects 的查询条件自己排除。
     private void expireLapsedEffects(String userId, Instant checkedAt) {
+        if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            return;
+        }
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("user_id", userId)
                 .addValue("checked_at", timestampWithTimeZone(checkedAt));

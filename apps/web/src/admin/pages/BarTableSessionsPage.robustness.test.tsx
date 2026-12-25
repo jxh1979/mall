@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -81,7 +81,7 @@ describe("BarTableSessionsPage 新建订台没拿到结果再点", () => {
     fireEvent.change(screen.getByTestId("bar-new-reservation-table"), { target: { value: "t-1" } });
     fillReservationRequiredFields();
     fireEvent.click(screen.getByTestId("bar-new-reservation-submit"));
-    await waitFor(() => expect(screen.getByTestId("bar-create-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("bar-create-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     fireEvent.click(screen.getByTestId("bar-new-reservation-submit"));
@@ -119,7 +119,7 @@ describe("BarTableSessionsPage 新建订台没拿到结果再点", () => {
     fireEvent.change(screen.getByTestId("bar-new-reservation-table"), { target: { value: "t-7" } });
     fillReservationRequiredFields();
     fireEvent.click(screen.getByTestId("bar-new-reservation-submit"));
-    await waitFor(() => expect(screen.getByTestId("bar-create-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("bar-create-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     // 切到别的菜单再回来：页面重新挂载。

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -121,6 +121,8 @@ class BarBillReopenJdbcIntegrationTests {
         jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
                 + " VALUES (?, 'staff', ?, 'bar', 100000000)", "ral_rb_" + s, refunderId);
         resolver = staffs.staff("usr_rb_res_" + s, "staff", project, bar, "bar.bill.anomaly.resolve");
+        // 1288-R1：生产用 complex_app 连库，储值流水表对它没有修改权限（V140）；测试的库主账号测不出来。
+        jdbc.execute("SET LOCAL ROLE complex_app");
     }
 
     /**

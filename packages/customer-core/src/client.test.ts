@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -147,7 +147,7 @@ describe("CustomerApi requests", () => {
   // 只有服务端明确判会话失效（401）或匿名（204）才返回空、由外壳清令牌；断网、超时与 5xx 不算失效，往外抛，外壳留着令牌下次再试。
   it("restoreSessionThrowsOnNetworkErrorOr5xx：断网或服务端异常不当作会话失效", async () => {
     const offline = transportMock().mockRejectedValue(new TypeError("Failed to fetch"));
-    await expect(makeService(offline, "tok").restoreSession()).rejects.toThrow("Failed to fetch");
+    await expect(makeService(offline, "tok").restoreSession()).rejects.toThrow("网络连接失败，请检查网络后重试");
     const down = transportMock().mockResolvedValue(failure(502, "bad gateway"));
     await expect(makeService(down, "tok").restoreSession()).rejects.toBeInstanceOf(ApiError);
   });
@@ -218,6 +218,16 @@ describe("customer session expiry redirect", () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
+  // 第 1290 条：付款核码错是 409，不当登录失效、不送回登录页，页面拿到的是验证码不对。
+  it("a wrong payment code keeps the customer signed in", async () => {
+    const expired = vi.fn();
+    setCustomerSessionExpiredHandler(expired);
+    const wrong = transportMock().mockResolvedValue(failure(409, { code: "STATE_CONFLICT", detail_code: "CUSTOMER_OTP_INVALID", message: "短信验证码不正确或已过期" }));
+    await expect(makeService(wrong, "tok").payTicketOrderWithStoredValue("order-1", { accountId: "card-1", phone: "10000000001", smsCode: "111111" }))
+      .rejects.toThrow(/^短信验证码不正确或已过期$/);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
   it("fires only once for concurrent 401s", async () => {
     const expired = vi.fn();
     setCustomerSessionExpiredHandler(expired);
@@ -268,9 +278,9 @@ describe("客人端同一次操作的请求编号", () => {
       .mockResolvedValueOnce(ok({ ...record, id: "redemption_2" }));
     const service = makeService(transport);
 
-    await expect(service.redeemPoints("ri-1", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-1", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     // 第二次还能过吗：连续两次都没拿到结果，第三次仍沿用首发的编号。
-    await expect(service.redeemPoints("ri-1", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-1", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(service.redeemPoints("ri-1", 1)).resolves.toMatchObject({ id: "redemption_1", itemName: "精酿啤酒" });
     const first = sent(transport, 0);
     expect(first.header).toMatch(/^customer-app-/);
@@ -328,7 +338,7 @@ describe("客人端同一次操作的请求编号", () => {
       .mockResolvedValueOnce(ok({ id: "redemption_5" }));
     const service = makeService(transport);
 
-    await expect(service.redeemPoints("ri-4", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-4", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(service.redeemPoints("ri-4", 1)).rejects.toThrow("登录已过期");
     await expect(service.redeemPoints("ri-4", 1)).resolves.toMatchObject({ id: "redemption_4" });
     expect(sent(transport, 1)).toEqual(sent(transport, 0));
@@ -357,10 +367,10 @@ describe("客人端同一次操作的请求编号", () => {
     const service = makeService(transport);
 
     await service.phoneLogin({ phone: "13800000001", smsCode: "123456" });
-    await expect(service.redeemPoints("ri-9", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-9", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await service.logout();
     await service.phoneLogin({ phone: "13800000002", smsCode: "123456" });
-    await expect(service.redeemPoints("ri-9", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-9", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(service.redeemPoints("ri-9", 1)).resolves.toMatchObject({ id: "redemption_b" });
     expect(sent(transport, 4).header).not.toBe(sent(transport, 1).header);
     // 第二次还能过吗：清过一次之后，B 自己没拿到结果再点，照常沿用 B 的首发编号。
@@ -383,7 +393,7 @@ describe("客人端同一次操作的请求编号", () => {
     await service.logout();
     await service.phoneLogin({ phone: "13800000002", smsCode: "123456" });
     dropA(networkDown());
-    await expect(redeemA).rejects.toThrow("Failed to fetch");
+    await expect(redeemA).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(service.redeemPoints("ri-10", 1)).resolves.toMatchObject({ id: "redemption_b" });
     expect(sent(transport, 4).header).not.toBe(sent(transport, 1).header);
   });
@@ -410,14 +420,14 @@ describe("客人端同一次操作的请求编号", () => {
     };
 
     await service.phoneLogin({ phone: "13800000001", smsCode: "123456" });
-    await expect(service.redeemPoints("ri-11", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-11", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await logoutAndLoginAgain();
     await expect(service.redeemPoints("ri-11", 1)).resolves.toMatchObject({ id: "redemption_a1" });
     expect(sent(transport, 4)).toEqual(sent(transport, 1));
     expect(notices[notices.length - 1]).toBe(REPLAYED_NOTICE);
 
     // 第二次还能过吗：拿到结果后再兑是新的一笔（新编号）；这一笔又没拿到结果，再登出、再以 A 登录，仍沿用这一笔的首发编号。
-    await expect(service.redeemPoints("ri-11", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-11", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await logoutAndLoginAgain();
     await expect(service.redeemPoints("ri-11", 1)).resolves.toMatchObject({ id: "redemption_a2" });
     expect(sent(transport, 5).header).not.toBe(sent(transport, 1).header);
@@ -441,7 +451,7 @@ describe("客人端同一次操作的请求编号", () => {
     await service.logout();
     await service.phoneLogin({ phone: "13800000001", smsCode: "123456" });
     dropA(networkDown());
-    await expect(redeemA).rejects.toThrow("Failed to fetch");
+    await expect(redeemA).rejects.toThrow("网络连接失败，请检查网络后重试");
     await expect(service.redeemPoints("ri-12", 1)).resolves.toMatchObject({ id: "redemption_a3" });
     expect(sent(transport, 4)).toEqual(sent(transport, 1));
   });
@@ -457,7 +467,7 @@ describe("客人端同一次操作的请求编号", () => {
 
     await service.phoneLogin({ phone: "13800000009", smsCode: "123456" });
     await expect(service.restoreSession()).resolves.toMatchObject({ customerId: "c-q" });
-    await expect(service.redeemPoints("ri-13", 1)).rejects.toThrow("Failed to fetch");
+    await expect(service.redeemPoints("ri-13", 1)).rejects.toThrow("网络连接失败，请检查网络后重试");
     await service.phoneLogin({ phone: "13900000000", smsCode: "123456" });
     await expect(service.redeemPoints("ri-13", 1)).resolves.toMatchObject({ id: "redemption_q" });
     expect(sent(transport, 4)).toEqual(sent(transport, 2));
@@ -493,7 +503,7 @@ describe("客人端同一次操作的请求编号", () => {
       .mockResolvedValueOnce(replayed({ id: "t-1" }));
     const api = makeApi(transport);
 
-    await expect(api.post("/api/v1/customer/ticket-transfers", { ticketId: "tk-1", idempotencyKey: "caller-key-1" })).rejects.toThrow("Failed to fetch");
+    await expect(api.post("/api/v1/customer/ticket-transfers", { ticketId: "tk-1", idempotencyKey: "caller-key-1" })).rejects.toThrow("网络连接失败，请检查网络后重试");
     expect(sent(transport, 0)).toEqual({ header: "caller-key-1", body: "caller-key-1" });
     await expect(api.post("/api/v1/customer/ticket-transfers", { ticketId: "tk-1", idempotencyKey: "caller-key-2" })).resolves.toEqual({ id: "t-1" });
     expect(sent(transport, 1)).toEqual({ header: "caller-key-1", body: "caller-key-1" });

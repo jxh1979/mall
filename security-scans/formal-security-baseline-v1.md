@@ -4,7 +4,7 @@
 
 - Generated from deterministic workspace inputs; execution time is captured by the verification logs.
 - OpenAPI operation count: 1580
-- OpenAPI SHA-256: `60345353205c2f88c4ab74db92e99f34c57d04e89537ddc19911b5fb7d9dff94`
+- OpenAPI SHA-256: `e63d9967c7a3d3640d934bee6730fac33e3d4f46d0863b733b1a0560a5390874`
 - Java version: `21`
 - Spring Boot version: `4.1.0`
 - springdoc-openapi version: `3.0.3`

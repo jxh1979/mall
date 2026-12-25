@@ -1,8 +1,10 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { Tabs } from "antd";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { ApiError } from "../../shared/apiError";
 import { PermissionButton } from "../security/Can";
+import { hasPermissions } from "../security/PermissionGate";
 import type { AdminPageProps, GovernanceProjectRow } from "../types";
 import { SOURCE_LABELS, STATUS_LABELS } from "./VoucherLedgerPage";
 
@@ -83,7 +85,12 @@ function PolicyPanel({ props, project }: { props: AdminPageProps; project: strin
       next.vendorEndpointKey = String(policy.vendorEndpointKey ?? "");
       setForm(next);
       setNotice("");
-    }).catch(() => { setForm({}); setNotice("本项目尚未配置停车业务参数：停车业务暂不可用，须由本项目配齐八项参数后才能使用（不设出厂默认值）。"); });
+    }).catch((err: unknown) => {
+      setForm({});
+      // 1293-R1：只有配置权限、没有查看权限的读不到现值，不能说成还没配置。
+      setNotice(err instanceof ApiError && err.detail.status === 403 ? "没有权限查看本项目现行的停车业务参数；保存会整份替换现行参数。"
+        : "本项目尚未配置停车业务参数：停车业务暂不可用，须由本项目配齐八项参数后才能使用（不设出厂默认值）。");
+    });
   }, [props.api, project]);
   React.useEffect(load, [load]);
   const write = useWrite(props, load);
@@ -350,6 +357,7 @@ export function ParkingWorkbenchPage(props: AdminPageProps) {
       setProject((current) => current || rows?.[0]?.id || "");
     }).catch(() => setProjects([]));
   }, [props.api]);
+  const may = (...codes: string[]) => codes.some((code) => hasPermissions(props.effectivePermissions, [code]));
   return (
     <section data-testid="parking-workbench-page">
       <AdminPageHeader title="停车场工作台" description="停车业务参数按项目配置并下发给第三方停车系统；在场记录、缴费结果与车位占用由停车系统回传；月租车牌、员工车辆与人工放行在此登记。" />
@@ -359,13 +367,13 @@ export function ParkingWorkbenchPage(props: AdminPageProps) {
       </select></label>
       {project ? (
         <Tabs key={project} items={[
-          { key: "policy", label: "参数配置", children: <PolicyPanel props={props} project={project} /> },
-          { key: "overview", label: "在场与记录", children: <OverviewPanel props={props} project={project} /> },
-          { key: "vouchers", label: "停车抵免券台账", children: <VouchersPanel props={props} project={project} /> },
-          { key: "vehicles", label: "月租与员工车辆", children: (<>
+          { key: "policy", label: "参数配置", shown: may("parking.ops.view", "parking.config.manage"), children: <PolicyPanel props={props} project={project} /> },
+          { key: "overview", label: "在场与记录", shown: may("parking.ops.view"), children: <OverviewPanel props={props} project={project} /> },
+          { key: "vouchers", label: "停车抵免券台账", shown: may("parking.ops.view"), children: <VouchersPanel props={props} project={project} /> },
+          { key: "vehicles", label: "月租与员工车辆", shown: may("parking.vehicle.manage"), children: (<>
             <MonthlyVehiclesPanel props={props} project={project} /><ParkingStaffVehiclesPanel props={props} project={project} /></>) },
-          { key: "release", label: "人工放行", children: <ReleasePanel props={props} project={project} /> },
-        ]} />
+          { key: "release", label: "人工放行", shown: may("parking.release.record"), children: <ReleasePanel props={props} project={project} /> },
+        ].filter((tab) => tab.shown).map(({ key: id, label, children }) => ({ key: id, label, children }))} />
       ) : null}
     </section>
   );

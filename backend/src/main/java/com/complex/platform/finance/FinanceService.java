@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.88
+// 文件版本：V0.89
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
@@ -119,9 +119,9 @@ public class FinanceService implements TerminationSettlementPort {
     private static final Set<String> DIFFERENCE_SOURCES = Set.of("system", "manual");
 
     // i18n：AR/AP 台账 CSV 数据行的用户可见枚举列（收付方向/来源类型/状态）后端翻中文；未知值原样输出不吞值（ponytail: 就近小映射，非全域枚举表）。
-    private static final Map<String, String> AR_AP_DIRECTION_LABELS = Map.of(
+    static final Map<String, String> AR_AP_DIRECTION_LABELS = Map.of(
             "receivable", "应收", "payable", "应付", "internal_accounting", "内部核算");
-    private static final Map<String, String> AR_AP_STATUS_LABELS = Map.of(
+    static final Map<String, String> AR_AP_STATUS_LABELS = Map.of(
             "pending_collection", "待收款", "pending_payment", "待付款",
             "partial_paid", "部分收付", "settled", "已结清",
             // P0-B（V344）锁定后补录红冲：冲正行状态（原行金额的严格取反凭证，不参与收付）。
@@ -3813,11 +3813,13 @@ public class FinanceService implements TerminationSettlementPort {
      * (payable, counterparty=主理人账户, source_type='dividend_payout', source_id=计算单 id——
      * (direction,source_type,source_id) 部分唯一索引防一单重挂；幂等键取计算单 id 使派生 id 确定)。
      * 211-R2：到期日 dueDate＝方案发放付账日（第十八批裁决 44「审批通过后给主理人的应付……落在当天或之后第一个该付账日」）。
+     * 第 1322 条（BSM:1673）：三类分红应付（主理人、其他股东、留存）都挂酒吧所在综合体，那个项目的财务才看得到、付得了。
      */
     public String createDividendPayoutPayable(
             String principalUserId, String merchantId, long netAmountCent, String statementId, LocalDate dueDate) {
         ArApItemRecord item = persistDerivedArApItem(
-                "payable", principalUserId, "dividend_payout", statementId, netAmountCent, statementId, merchantId, null, dueDate);
+                "payable", principalUserId, "dividend_payout", statementId, netAmountCent, statementId, merchantId, null, dueDate,
+                businessDayResolver.projectOfMerchant(merchantId));
         return item.id();
     }
 
@@ -3833,7 +3835,8 @@ public class FinanceService implements TerminationSettlementPort {
      */
     public String createShareholderDividendPayable(String lineId, String merchantId, long amountCent, LocalDate dueDate) {
         String key = UUID.nameUUIDFromBytes(lineId.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
-        return persistDerivedArApItem("payable", lineId, "dividend_payout", lineId, amountCent, key, merchantId, null, dueDate).id();
+        return persistDerivedArApItem("payable", lineId, "dividend_payout", lineId, amountCent, key, merchantId, null, dueDate,
+                businessDayResolver.projectOfMerchant(merchantId)).id();
     }
 
     /** 第十八批 AQ 段第 234 条 234-R2：分红标记发放前读其他股东分红应付（来源＝计算单股东实发行 id）的未付额合计。 */
@@ -3850,7 +3853,7 @@ public class FinanceService implements TerminationSettlementPort {
             String principalUserId, String merchantId, long reserveCent, String statementId) {
         ArApItemRecord item = persistDerivedArApItem(
                 "payable", principalUserId, "dividend_reserve_withheld", statementId, reserveCent, statementId,
-                merchantId);
+                merchantId, null, null, businessDayResolver.projectOfMerchant(merchantId));
         return item.id();
     }
 

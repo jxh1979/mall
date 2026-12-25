@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -60,7 +60,7 @@ describe("FinanceDividendsPage 外审与只授查看权的平台财务（第十�
     expect(screen.getByTestId("dividend-statement-row-divs_audit_1").textContent).toContain("merchant-9");
     const degraded = screen.getByTestId("finance-dividends-merchants-degraded").textContent ?? "";
     expect(degraded).toContain("商户名单读取失败");
-    expect(degraded).toContain("当前账号无权进行此操作");
+    expect(degraded).toContain("外包供应商无权查看平台级数据");
     expect(degraded).toContain("商户一栏先显示编号");
     expect(setGlobalError.mock.calls.filter(([value]) => value)).toEqual([]);
   });

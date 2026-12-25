@@ -83,7 +83,7 @@ describe("FloorPlanImportPage 创建导入的请求编号跟着一次操作走",
   it("没拿到结果再点创建：沿用首发编号，拿到第一次的结果并提示已完成", async () => {
     await openImport(["lost", "replayed"], "<svg viewBox=\"0 0 10 10\"></svg>");
     fireEvent.click(screen.getByTestId("floor-plan-import-create"));
-    await waitFor(() => expect(screen.getByTestId("floor-plan-import-guided-error").textContent).toContain("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("floor-plan-import-guided-error").textContent).toContain("网络连接失败"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
 
     await waitFor(() => expect(screen.getByTestId("floor-plan-import-create").className).not.toContain("ant-btn-loading"), { timeout: 5000 });

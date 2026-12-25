@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -341,6 +341,13 @@ class ContractServiceTests {
         return repo.findSettlementById(settlementId).orElseThrow();
     }
 
+    /** 第 1289 条起不能再开第二张，旧数据里多出来的那张直接写进库。 */
+    private ContractSettlementRecord anotherOpen(ContractSettlementRecord first) {
+        return repo.saveSettlement(new ContractSettlementRecord(first.id() + "_old", first.contractId(), first.triggerType(),
+                "pending_settlement", first.settlementItems(), null, null, null, first.projectId(), first.createdAt(), first.updatedAt(),
+                null, null, null, null, "review_old_" + first.id()));
+    }
+
     private ContractSettlementRecord approveExpiry(String settlementId) {
         return decideExpiry(settlementId, "approved");
     }
@@ -643,7 +650,7 @@ class ContractServiceTests {
     void documentsCheckRejectsWhenPeriodBillMissing() {
         ContractRecord c = effectiveContract();
         ContractSettlementRecord opened = service.settle(c.id(), settleReq("k_dc1", "move_out", null));
-        repo.missingDocuments = List.of("2026-08:rent", "2026-08:energy_fee");
+        repo.missingDocuments = List.of("2026-08 租金", "2026-08 能源费");
         // HP-C02-R6：手动开的退租单尚无退租变更（退租日未定）→ 无从确定截止月，保持待处理。
         assertThatThrownBy(() -> service.checkSettlementDocuments(opened.id(),
                 new ContractResolveDisputeRequest("k_dc1n", null)))
@@ -656,7 +663,7 @@ class ContractServiceTests {
                 new ContractResolveDisputeRequest("k_dc1c", null)))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.code()).isEqualTo("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE");
-                    assertThat(e.getMessage()).contains("2026-08:rent", "2026-08:energy_fee");
+                    assertThat(e.getMessage()).contains("2026-08 租金", "2026-08 能源费");
                 });
         ContractSettlementRecord still = repo.findSettlementById(opened.id()).orElseThrow();
         assertThat(still.status()).isEqualTo("pending_settlement");
@@ -1152,11 +1159,11 @@ class ContractServiceTests {
         assertThat(repo.listSettlementsByContract(c.id())).extracting(ContractSettlementRecord::status)
                 .containsExactly("pending_settlement");
         checkDocuments(c.id(), "k_r2a_dc");
-        repo.missingDocuments = List.of("2026-09:rent");
+        repo.missingDocuments = List.of("2026-09 租金");
         assertThatThrownBy(() -> approveTerminationChain(ch.id()))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.code()).isEqualTo("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE");
-                    assertThat(e.getMessage()).contains("2026-09:rent");
+                    assertThat(e.getMessage()).contains("2026-09 租金");
                 });
         assertThat(repo.findChangeById(ch.id()).orElseThrow().approvalStatus()).isEqualTo("pending");
         assertThat(terminationPort.depositCalls).isZero();
@@ -1376,7 +1383,7 @@ class ContractServiceTests {
     void secondManualSettlementVoidedAfterFirstAlreadySettled() {
         ContractRecord c = effectiveContractRecord("ctr_u7", 500000L, Map.of());
         ContractSettlementRecord s1 = service.settle(c.id(), settleReq("k_u7a", "expiry", null));
-        ContractSettlementRecord s2 = service.settle(c.id(), settleReq("k_u7b", "expiry", null));
+        ContractSettlementRecord s2 = anotherOpen(s1);
         service.checkSettlementDocuments(s1.id(), new ContractResolveDisputeRequest("k_u7a_dc", null));
         approveExpiry(s1.id());
         assertThat(terminationPort.depositCalls).isEqualTo(1);
@@ -1495,11 +1502,11 @@ class ContractServiceTests {
         assertThat(terminationPort.depositCalls).isZero();
         assertThat(repo.findContractById(c.id()).orElseThrow().lifecycleStatus()).isEqualTo("effective");
         checkDocuments(c.id(), "k_r3b_dc");
-        repo.missingDocuments = List.of("2026-09:rent");
+        repo.missingDocuments = List.of("2026-09 租金");
         assertThatThrownBy(() -> approveExpiry(opened.id()))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.code()).isEqualTo("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE");
-                    assertThat(e.getMessage()).contains("2026-09:rent");
+                    assertThat(e.getMessage()).contains("2026-09 租金");
                 });
         assertThat(terminationPort.depositCalls).isZero();
         assertThat(repo.findSettlementById(opened.id()).orElseThrow().status()).isEqualTo("pending_settlement");
@@ -2777,7 +2784,7 @@ class ContractServiceTests {
                         new com.fasterxml.jackson.databind.ObjectMapper()));
         ContractRecord c = effectiveContractRecord("ctr_s4f", 500000L, Map.of());
         ContractSettlementRecord first = service.settle(c.id(), settleReq("k_s4f1", "expiry", null));
-        ContractSettlementRecord second = service.settle(c.id(), settleReq("k_s4f2", "expiry", null));
+        ContractSettlementRecord second = anotherOpen(first);
         service.checkSettlementDocuments(first.id(), new ContractResolveDisputeRequest("k_s4f1_dc", null));
         assertThat(approveExpiry(first.id()).status()).isEqualTo("deposit_offsetting");
         assertThatThrownBy(() -> portal.submitSettlementDispute(first.id(),
@@ -2906,7 +2913,7 @@ class ContractServiceTests {
         ContractRecord c = effectiveContractRecord("ctr_dck2", 500000L, Map.of());
         ContractChangeRecord ch = service.raiseChange(c.id(), change("k_dck2", "move_out", Map.of()));
         String sid = "cst_" + sha48(ch.id());
-        repo.missingDocuments = List.of("2026-08:rent");
+        repo.missingDocuments = List.of("2026-08 租金");
         assertThatThrownBy(() -> service.checkSettlementDocuments(sid, new ContractResolveDisputeRequest("k_dck2_dc", null)))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE"));
@@ -3196,7 +3203,7 @@ class ContractServiceTests {
         // 退租结算测试：可控未清应收合计（unpaidArById 有条目则按合同覆盖，否则回退 unpaidAr）。
         long unpaidAr = 0L;
         final java.util.Map<String, Long> unpaidArById = new java.util.HashMap<>();
-        // HP-C02 齐单核对测试：可控缺单清单（「yyyy-MM:fee_type」）。
+        // HP-C02 齐单核对测试：可控缺单清单（「yyyy-MM 费用名」）。
         List<String> missingDocuments = List.of();
         // HP-C02-R6：记录服务传入的截止月（齐单/缺单判定 lastThrough；欠费口径逐次 unpaidThrough）。
         YearMonth lastThrough;
@@ -3388,6 +3395,11 @@ class ContractServiceTests {
         public boolean rentBillExists(String contractId, String period, String feeType) {
             return rentBills.stream().anyMatch(b -> b.contractId().equals(contractId) && b.period().equals(period)
                     && b.feeType().equals(feeType) && !voidedBills.containsKey(b.id()));
+        }
+
+        @Override
+        public List<String> voidUnpaidDeposits(List<String> contractIds) {
+            return List.of();   // 押金应收在财务台账，真库用例见 ContractExitOnceProdHttpTests
         }
 
         @Override

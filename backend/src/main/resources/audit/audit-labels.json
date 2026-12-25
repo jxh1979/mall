@@ -1263,6 +1263,7 @@
     "contract.submit_failed": "提交进统一审批失败",
     "contract.submitted": "提交进统一审批",
     "contract.termination_settled": "合同退租结算落账",
+    "contract.unpaid_deposit_voided": "作废没收到的合同押金",
     "customer.account.blacklist_failed": "客人账号拉黑失败",
     "customer.account.blacklist_release_failed": "解除客人黑名单失败",
     "customer.account.blacklist_released": "解除客人黑名单",
