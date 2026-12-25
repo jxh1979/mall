@@ -1,6 +1,6 @@
 package com.complex.platform.governance.chain;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -223,6 +223,13 @@ public class ApprovalChainService {
             }
         }
         return new ArrayList<>(current.values());
+    }
+
+    /** 轮到最高权限：主线走到他那一步，且各部门平行线都已通过。 */
+    public static boolean masterTurn(List<ApprovalChainNode> nodes) {
+        return currentNodes(nodes).stream().anyMatch(node -> ApprovalChainNode.KIND_MASTER.equals(node.approverKind()))
+                && nodes.stream().allMatch(node -> ApprovalChainNode.MAIN_LINE.equals(node.lineCode())
+                        || ApprovalChainNode.APPROVED.equals(node.status()));
     }
 
     /** 主线与各平行线全部节点通过（PGM-1.7.1「全部通过……才生效」）。 */

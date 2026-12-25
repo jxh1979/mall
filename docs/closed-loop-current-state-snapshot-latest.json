@@ -129,10 +129,10 @@
       "reason": "current live mount is usable, but production manifest still needs IT owner, reviewer, approval, scheduled backup, alert and cadence evidence"
     },
     "runtime_acceptance": {
-      "backend_tests": 10850,
+      "backend_tests": 10867,
       "backend_failures": 0,
       "backend_errors": 0,
-      "web_unit_tests": 3046,
+      "web_unit_tests": 3065,
       "ui_tests": 49,
       "real_backend_ui_tests": 3,
       "last_run_passed": true,

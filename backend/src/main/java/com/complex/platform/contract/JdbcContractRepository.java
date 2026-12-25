@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -687,6 +687,30 @@ class JdbcContractRepository implements ContractRepository {
         return voided;
     }
 
+    @Override
+    public List<String> voidUnpaidDeposits(List<String> contractIds) {
+        // 锁住原行再取未收额，和同时登记的收款排队。
+        return jdbcTemplate.queryForList("""
+                INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id,
+                        amount_cent, paid_amount_cent, unpaid_amount_cent, currency, due_date, accounting_period,
+                        status, created_at, updated_at, merchant_id, project_id, origin_item_id)
+                SELECT 'arap_void_' || md5(a.id), 'CZ-' || md5(a.id), a.direction, a.counterparty_id, a.source_type, a.source_id,
+                       -a.unpaid_amount_cent, 0, -a.unpaid_amount_cent, a.currency,
+                       CASE WHEN a.locked_day_close_id IS NULL THEN a.due_date ELSE CAST(:today AS DATE) END, a.accounting_period,
+                       'reversed', now(), now(), a.merchant_id, a.project_id, a.id
+                  FROM ar_ap_items a
+                 WHERE a.direction = 'receivable' AND a.origin_item_id IS NULL AND a.unpaid_amount_cent > 0
+                   AND (a.source_type = 'contract_deposit' AND a.source_id IN (:ids)
+                        OR a.source_type = 'deposit_adjustment'
+                           AND a.source_id IN (SELECT id FROM contract_changes WHERE contract_id IN (:ids)))
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = a.id)
+                   FOR UPDATE OF a
+                ON CONFLICT (id) DO NOTHING
+                RETURNING origin_item_id
+                """, new MapSqlParameterSource().addValue("ids", contractIds)
+                .addValue("today", LocalDate.now(com.complex.platform.common.LocalZone.ID)), String.class);
+    }
+
     private void insertReceivable(ContractRentBillRecord b, LocalDate dueDate, Instant now) {
         String sourceType = "contract_" + b.feeType();          // contract_rent / contract_parking_monthly
         // 第五轮裁决第 2 条：租金调整在同一合同上重排——该 (合同,期,费目) 已有作废账单时，新应收的来源单号/单据号带重排序号，避开被作废原行仍占着的
@@ -778,16 +802,16 @@ class JdbcContractRepository implements ContractRepository {
             String period = ym.toString();
             if ((ContractRentMath.periodAmountCent(rt, c.effectiveDate(), period) > 0 || !fixedRent && turnoverRuleCovers(chain, c.merchantId(), ym))
                     && !billExistsInChain(chain, period, "rent")) {
-                missing.add(period + ":rent");
+                missing.add(period + " 租金");
             }
             if (standalonePropertyFeeUnbilled(c, chain, ym)) {
-                missing.add(period + ":property_fee");
+                missing.add(period + " 物业费");
             }
             if (parkingMonthly > 0 && !billExistsInChain(chain, period, "parking_monthly")) {
-                missing.add(period + ":parking_monthly");
+                missing.add(period + " 车位月租");
             }
             if (energyByContract && merchantEnergyChargeUnbilled(c.merchantId(), c.projectId(), period)) {
-                missing.add(period + ":energy_fee");
+                missing.add(period + " 能源费");
             }
         }
         // 第 814 条：月应收为 0（全退款、封顶 0）的月结过账本来就不挂应收，不算缺单。

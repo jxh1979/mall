@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { describe, expect, it } from "vitest";
 import { apiErrorFromResponse, formatApiErrorDetail } from "./apiError";
 
@@ -101,7 +101,36 @@ describe("apiError translate — 字段级报错", () => {
       "MASTER_KEY_CHANGE_CONFLICT", "MASTER_KEY_CHANGE_NOT_READY", "MASTER_KEY_ALREADY_USED"]) {
       expect(msgFor(409, { code: "STATE_CONFLICT", detail_code: code, message: "服务器上没有插盘" })).toBe("服务器上没有插盘");
     }
-    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "MASTER_AUTHORITY_REQUIRED", message: "只有最高权限能撤销转坏账" })).toBe("当前账号无权进行此操作");
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "MASTER_AUTHORITY_REQUIRED", message: "只有最高权限能撤销转坏账" })).toBe("只有最高权限能撤销转坏账");
+  });
+
+  // 第 1291 条（PGM:287「提示、报错……必须全部为中文」）：403、404 后端写好的中文原因给人看，不再一律说成没有权限或数据不存在。
+  it.each([
+    [403, "FORBIDDEN", "DEALER_SOD_SAME_PERSON", "报价人与报价审批人不得为同一人", "当前账号无权进行此操作"],
+    [404, "NOT_FOUND", "PARKING_VEHICLE_NOT_FOUND", "没有查到这辆车的在场记录", "数据不存在或已被删除"],
+  ])("%i 带中文原因的原样显示；无权限码、英文说明仍是固定句", (status, code, detailCode, reason, fixed) => {
+    expect(msgFor(status, { code, detail_code: detailCode, message: reason })).toBe(reason);
+    expect(msgFor(status, { code, detail_code: "PERMISSION_DENIED", message: "没有操作权限：finance.payment.register" })).toBe(fixed);
+    expect(msgFor(status, { code, detail_code: detailCode, message: "not allowed" })).toBe(fixed);
+    expect(msgFor(status, { code })).toBe(fixed);
+  });
+
+  it("403、404 说明里的权限码、内部编号不上屏：在句尾的去掉，夹在句中的用固定句", () => {
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "GRANT_REQUIRES_APPROVAL", message: "以下权限的授予需要审批：[finance.payment.register, staff.view]" }))
+      .toBe("以下权限的授予需要审批");
+    expect(msgFor(404, { code: "NOT_FOUND", detail_code: "USER_NOT_FOUND", message: "账号不存在：usr_a1b2" })).toBe("账号不存在");
+    expect(msgFor(404, { code: "NOT_FOUND", detail_code: "USER_NOT_FOUND", message: "账号 usr_9f3e 不存在" })).toBe("数据不存在或已被删除");
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "X", message: "售票能力开关（integration.ticket_channel.sync）为关闭状态" })).toBe("当前账号无权进行此操作");
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "DEVICE_BLOCKED", message: "设备已被封禁或挂失：SN-2041" })).toBe("设备已被封禁或挂失：SN-2041");
+  });
+
+  // 第 1292 条：登录没成功说真正的原因；别的 401 仍提示重新登录。第 1290 条：付款核码错（409）同样只说验证码不对。
+  it("账号锁定、停用、验证码错原样显示后端中文原因，普通 401 仍提示重新登录", () => {
+    expect(msgFor(401, { code: "UNAUTHORIZED", detail_code: "ACCOUNT_LOCKED", message: "账号已被临时锁定，请稍后再试" })).toBe("账号已被临时锁定，请稍后再试");
+    expect(msgFor(401, { code: "UNAUTHORIZED", detail_code: "USER_NOT_ACTIVE", message: "该账号已停用" })).toBe("该账号已停用");
+    expect(msgFor(401, { code: "UNAUTHORIZED", detail_code: "CUSTOMER_OTP_INVALID", message: "短信验证码不正确或已过期" })).toBe("短信验证码不正确或已过期");
+    expect(msgFor(409, { code: "STATE_CONFLICT", detail_code: "CUSTOMER_OTP_INVALID", message: "短信验证码不正确或已过期" })).toBe("短信验证码不正确或已过期");
+    expect(msgFor(401, { code: "UNAUTHORIZED", detail_code: "ACCESS_TOKEN_INVALID", message: "登录凭证无效，请重新登录" })).toBe("登录已过期，请重新登录");
   });
 
   it("GET 读取失败与提交错误区分：404 读取语义", () => {

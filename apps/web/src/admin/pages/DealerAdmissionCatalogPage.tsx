@@ -1,8 +1,8 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
-import { useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { PermissionButton, useCan } from "../security/Can";
 import { shortId } from "../format/ids";
 import type { AccessUserRow, AdminPageProps, GovernanceProjectRow } from "../types";
@@ -57,7 +57,9 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
   const [inquiries, setInquiries] = React.useState<InquiryRow[]>([]);
   const [stock, setStock] = React.useState<StockRow[]>([]);
   const [portalAccounts, setPortalAccounts] = React.useState<PortalAccountRow[]>([]);
+  const [portalNotice, setPortalNotice] = React.useState<string | null>(null);
   const [staffUsers, setStaffUsers] = React.useState<AccessUserRow[]>([]);
+  const [staffNotice, setStaffNotice] = React.useState<string | null>(null);
   const [handlerUserId, setHandlerUserId] = React.useState("");
   const [admission, setAdmission] = React.useState<Admission | null>(null);
   const [documents, setDocuments] = React.useState<Documents>(emptyDocuments);
@@ -99,7 +101,8 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
     async () => {
       const rows = await api.get<DealerRow[]>("/api/v1/dealers");
       setDealers(rows ?? []);
-      try { setStaffUsers((await api.get<AccessUserRow[]>("/api/v1/access/users")) ?? []); } catch { setStaffUsers([]); }
+      const staff = await loadSecondary(() => api.get<AccessUserRow[]>("/api/v1/access/users"), []);
+      setStaffUsers(staff.data); setStaffNotice(staff.notice);
       try { setProjects((await api.get<GovernanceProjectRow[]>("/api/v1/platform/projects")) ?? []); } catch { setProjects([]); }
     },
     { onError: setGlobalError, fallbackMessage: "经销商列表读取失败", onStart: () => setGlobalError(null) },
@@ -138,7 +141,8 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
       const [cs, qs, pa, submitted] = await Promise.all([
         api.get<ContractRow[]>(`/api/v1/dealers/${encodeURIComponent(row.id)}/contracts`),
         api.get<InquiryRow[]>(`/api/v1/dealers/${encodeURIComponent(row.id)}/inquiries`),
-        api.get<PortalAccountRow[]>(`/api/v1/dealers/${encodeURIComponent(row.id)}/portal-accounts`),
+        // 1309-R1：门户账号另有权限，看不了只影响那一块，合同、询价、准入资料照常。
+        loadSecondary(() => api.get<PortalAccountRow[]>(`/api/v1/dealers/${encodeURIComponent(row.id)}/portal-accounts`), []),
         api.get<Admission | null>(`/api/v1/dealers/${encodeURIComponent(row.id)}/admission`),
       ]);
       if (selectedId.current !== row.id) return;
@@ -146,7 +150,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
       setDocuments(submitted ?? emptyDocuments());
       setContracts(cs ?? []);
       setInquiries(qs ?? []);
-      setPortalAccounts(pa ?? []);
+      setPortalAccounts(pa.data); setPortalNotice(pa.notice);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : "经销商资料读取失败");
     }
@@ -405,7 +409,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
             <PermissionButton permissionsState={effectivePermissions} permissions={["dealer.portal_account.manage"]} data-testid="portal-account-create" onClick={() => void createPortalAccount()}>预建或开通门户账号</PermissionButton>
             <span className="admin-muted-action">未审核通过的账号保持禁用、不能登录；门户账号与员工端、商户门户隔离，只见本企业数据；停用经销商时立即终止其全部门户会话。</span>
           </div>
-          <div className="admin-table-scroll">
+          {portalNotice ? <div className="admin-state" data-testid="dealer-portal-accounts-notice">{portalNotice}</div> : <div className="admin-table-scroll">
             <table className="admin-table" data-testid="dealer-portal-account-table">
               <thead><tr><th>登录名</th><th>状态</th><th>开通时间</th><th>撤权时间</th></tr></thead>
               <tbody>
@@ -414,7 +418,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
 
           <h3>经销合同：{selected.dealerName}</h3>
           <div className="admin-form-grid" data-testid="dealer-contract-form">
@@ -428,6 +432,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
           <div className="admin-form-grid" data-testid="dealer-contract-handler-form">
             <label>指定经办人<select data-testid="contract-handler-user" value={handlerUserId} onChange={(e) => setHandlerUserId(e.target.value)}><option value="">请选择员工</option>{staffUsers.map((x) => <option key={x.id} value={x.id}>{x.username}（{shortId(x.id)}）</option>)}</select></label>
             <span className="admin-muted-action">选好员工后在合同行点「指定经办人」。</span>
+            {staffNotice ? <span className="admin-inline-error" data-testid="dealer-staff-notice">{staffNotice}</span> : null}
           </div>
           <div className="admin-table-scroll">
             <table className="admin-table" data-testid="dealer-contract-table">

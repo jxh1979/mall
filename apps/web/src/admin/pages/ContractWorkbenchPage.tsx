@@ -1,4 +1,4 @@
-// 文件版本：V0.35
+// 文件版本：V0.36
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
@@ -497,13 +497,17 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     const triggerType = forceTrigger ?? settleTrigger;
     const approvalFor = triggerType === "expiry" ? approvalBody("expiry_termination") : {};
     if (!approvalFor) return;
-    await api.post(`/api/v1/contracts/${row.id}/settle`, {
-      triggerType, disputeReason: disputeReason.trim() || null, ...approvalFor,
-    });
-    setActionResult({ action: "contract_settle_opened", contractId: row.id });
-    setDisputeReason("");
-    await selectContract(row.id);
-    reload();
+    try {
+      await api.post(`/api/v1/contracts/${row.id}/settle`, {
+        triggerType, disputeReason: disputeReason.trim() || null, ...approvalFor,
+      });
+      setActionResult({ action: "contract_settle_opened", contractId: row.id });
+      setDisputeReason("");
+      await selectContract(row.id);
+      reload();
+    } catch (e) {
+      setGlobalError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async function selectContract(id: string) {
@@ -609,7 +613,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   // HP-C02 齐单核对（BSM「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」）：
-  // 缺项 409 直接把缺单明细（yyyy-MM:fee_type）展示出来，结算单保持原态。
+  // 缺项 409 直接把缺单明细（年月＋费用名）展示出来，结算单保持原态。
   async function checkSettlementDocuments(st: SettlementRow) {
     try {
       await api.post(`/api/v1/contracts/settlements/${st.id}/documents-check`, {});

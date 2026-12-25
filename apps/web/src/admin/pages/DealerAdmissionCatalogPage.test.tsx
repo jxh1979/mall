@@ -1,8 +1,9 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DealerAdmissionCatalogPage } from "./DealerAdmissionCatalogPage";
+import { apiErrorFromResponse } from "../../shared/apiError";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "../types";
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
@@ -103,6 +104,23 @@ describe("DealerAdmissionCatalogPage 经销商准入与价格目录（ADM-DLR-00
     fireEvent.change(screen.getByTestId("portal-password-input"), { target: { value: "Portal#2026" } });
     fireEvent.click(screen.getByTestId("portal-account-create"));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(expect.stringMatching(/\/api\/v1\/dealers\/.+\/portal-accounts$/), expect.objectContaining({ username: "dealer_new", password: "Portal#2026" })));
+  });
+  // 第十八批 GZ 段 1309-R1：门户账号、员工清单是附带数据，没权限看时只在那一块说明，合同、询价照常。
+  it("没有门户账号和账号清单权限：合同、询价照常显示，两块各写明没有权限", async () => {
+    const api = makeApi();
+    const base = api.get;
+    api.get = vi.fn(async (url: string) => {
+      if (url.endsWith("/portal-accounts") || url === "/api/v1/access/users") throw apiErrorFromResponse(url, 403, JSON.stringify({ success: false, code: "FORBIDDEN", message: "无权限" }));
+      return base(url);
+    }) as AdminApiClient["get"];
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("dealer-select-dlr_2")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("dealer-select-dlr_2"));
+    await waitFor(() => expect(screen.queryByTestId("dealer-contract-table")?.textContent ?? "").toContain("DC-2026-001"));
+    expect(screen.queryByTestId("inquiry-status-dqi_1")).not.toBeNull();
+    expect(screen.queryByTestId("dealer-portal-accounts-notice")?.textContent ?? "").toBe("当前账号无权查看该数据");
+    expect(screen.queryByTestId("dealer-staff-notice")?.textContent ?? "").toBe("当前账号无权查看该数据");
+    expect(screen.queryByTestId("dealer-error")).toBeNull();
   });
   it("四类真实上传资料绑定当前经销商，缺任一类不能送审", async () => {
     const api = makeApi();

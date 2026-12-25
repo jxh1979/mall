@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
@@ -138,6 +138,14 @@ public class ContractFeePlans {
                 "退租结算办结，冲回 " + reversed.stream().map(Reversed::month).distinct().collect(Collectors.joining("、")) + " "
                         + reversed.stream().map(Reversed::fee).distinct().collect(Collectors.joining("、")) + "，不用再付",
                 null, now.atZone(LocalZone.ID).toLocalDate(), contract.projectId(), "contract-exit:" + contract.id());
+    }
+
+    /** 没收到的押金随退租办结作废，也告诉商户不用再交（BSM:1598）。参考号与冲回租金的分开，不然按请求号去重只发得出一条。 */
+    void notifyDepositsDropped(ContractRecord contract, List<String> droppedItems, Instant now) {
+        long cent = jdbc.queryForObject("SELECT sum(unpaid_amount_cent) FROM ar_ap_items WHERE id=ANY(?)", Long.class,
+                (Object) droppedItems.toArray(String[]::new));
+        notifier.notifyAfterCommit(contract.merchantId(), "adjustment", cent, "退租结算办结，没收到的押金不用再交", null,
+                now.atZone(LocalZone.ID).toLocalDate(), contract.projectId(), "contract-exit-deposit:" + contract.id());
     }
 
     private ContractRentBillRecord post(ContractRentBillRecord bill, boolean turnover) {

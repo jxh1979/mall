@@ -171,12 +171,12 @@ describe("AccessGovernancePage 装配角色、员工单独授予预先变灰（6
     expect(overrideHint()).toContain("起草合同条款");
   });
 
-  it("没有 access.permission.view：不读字典、不变灰，点了由后端拒绝、照旧提示无权", async () => {
+  it("没有 access.permission.view：不读字典、不变灰，点了由后端拒绝、显示后端给的原因", async () => {
     const { props, posts, reads } = await open(PLATFORM_ADMIN, CODES.filter((code) => code !== "access.permission.view"));
     pick("u-1", "role-gated");
     expect(button("access-role-assign").disabled).toBe(false);
     fireEvent.click(button("access-role-assign"));
-    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith("当前账号无权进行此操作"));
+    await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith("以下权限的授予需要审批"));
     expect(posts).toHaveLength(1);
     expect(reads.some((url) => url.includes("access/permissions"))).toBe(false);
   });

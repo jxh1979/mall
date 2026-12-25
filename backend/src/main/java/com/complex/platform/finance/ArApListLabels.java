@@ -1,10 +1,30 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+// 文件版本：V0.03
 
 /** 第 508 条。先按原商户、项目、工资权限和时段取本页，再取相关档案。来源号可能由手工录入，不能单凭它关联其他商户。 */
 final class ArApListLabels {
     private ArApListLabels() {}
+
+    /** 台账页面与导出叫法不同的三个：页面叫法 → 代码。 */
+    private static final Map<String, String> PAGE_WORDING = Map.of(
+            "部分支付", "partial_paid", "已冲正", "reversed", "门票分销", "ticket_distribution");
+
+    /** 1318-R1（PGM:287 界面全中文）：中文名里含关键词的方向、状态、类别代码；关键词本身也在内，集合不为空。 */
+    static Set<String> codesNamed(String keyword) {
+        Set<String> codes = new HashSet<>(Set.of(keyword));
+        for (Map<String, String> labels : List.of(FinanceService.AR_AP_DIRECTION_LABELS, FinanceService.AR_AP_STATUS_LABELS,
+                FinanceService.AR_AP_SOURCE_TYPE_LABELS)) {
+            labels.forEach((code, name) -> { if (name.contains(keyword)) codes.add(code); });
+        }
+        PAGE_WORDING.forEach((name, code) -> { if (name.contains(keyword)) codes.add(code); });
+        return codes;
+    }
 
     static final String SELECT = """
             SELECT a.*,

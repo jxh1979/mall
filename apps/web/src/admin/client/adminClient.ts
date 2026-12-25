@@ -1,5 +1,5 @@
-// 文件版本：V0.10
-import { apiErrorFromResponse } from "../../shared/apiError";
+// 文件版本：V0.11
+import { apiErrorFromResponse, explainNetworkFailure } from "../../shared/apiError";
 import { announceReplayed, beginWriteOperation } from "../../shared/operationKey";
 import type { DownloadedFile } from "../types";
 import { currentPosition, isSensitiveOperation, type GeoPosition } from "../security/geoGate";
@@ -231,14 +231,15 @@ export class AdminApi {
       this.applyAuth(headers, "POST");
       return { method: "POST", headers, body: form, credentials: credentialsMode() };
     };
-    let response = await fetch(`${this.apiBaseUrl}${path}`, buildInit());
+    const send = () => explainNetworkFailure(() => fetch(`${this.apiBaseUrl}${path}`, buildInit()), true);
+    let response = await send();
     if (response.status === 401 && !path.includes("/auth/")) {
       if (await this.tryRefresh()) {
-        response = await fetch(`${this.apiBaseUrl}${path}`, buildInit());
+        response = await send();
       }
       if (response.status === 401) this.notifySessionExpired();
     }
-    const text = await response.text();
+    const text = await explainNetworkFailure(() => response.text(), true);
     if (!response.ok) throw apiErrorFromResponse(path, response.status, text, "POST");
     return (text ? unwrap(JSON.parse(text)) : null) as T;
   }
@@ -251,16 +252,17 @@ export class AdminApi {
     if (merchantApp && MERCHANT_APP_EXPORT_ENDPOINTS.has(path.split("?")[0]!.split("/").pop() ?? "")) {
       throw new Error("导出文件请在商户网页门户办理");
     }
-    let response = await fetch(`${this.apiBaseUrl}${path}`, this.buildInit("GET", undefined));
+    const send = () => explainNetworkFailure(() => fetch(`${this.apiBaseUrl}${path}`, this.buildInit("GET", undefined)), false);
+    let response = await send();
     if (response.status === 401) {
       if (await this.tryRefresh()) {
-        response = await fetch(`${this.apiBaseUrl}${path}`, this.buildInit("GET", undefined));
+        response = await send();
       }
       if (response.status === 401) this.notifySessionExpired();
     }
     if (!response.ok) throw apiErrorFromResponse(path, response.status, await response.text(), "GET");
     const name = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get("content-disposition") ?? "")?.[1];
-    return { blob: await response.blob(), fileName: name ? decodeURIComponent(name) : "导出文件.pdf" };
+    return { blob: await explainNetworkFailure(() => response.blob(), false), fileName: name ? decodeURIComponent(name) : "导出文件.pdf" };
   }
 
   /** 写请求带 CSRF 双提交头（X-XSRF-TOKEN = XSRF-TOKEN Cookie）；读请求不需要。商户手机应用不用 Cookie 与 CSRF，改带访问令牌与 App 版本号（PGM:736 版本档）。 */
@@ -297,14 +299,15 @@ export class AdminApi {
   /** 与 request 同管线(401 刷新重放),但返回 unwrap 前的原始 JSON,供 getPaged 保留分页字段。 */
   private async requestRaw(path: string): Promise<unknown> {
     const isAuthEndpoint = path.includes("/auth/");
-    let response = await fetch(`${this.apiBaseUrl}${path}`, this.buildInit("GET", undefined));
+    const send = () => explainNetworkFailure(() => fetch(`${this.apiBaseUrl}${path}`, this.buildInit("GET", undefined)), false);
+    let response = await send();
     if (response.status === 401 && !isAuthEndpoint) {
       if (await this.tryRefresh()) {
-        response = await fetch(`${this.apiBaseUrl}${path}`, this.buildInit("GET", undefined));
+        response = await send();
       }
       if (response.status === 401) this.notifySessionExpired();
     }
-    const text = await response.text();
+    const text = await explainNetworkFailure(() => response.text(), false);
     if (!response.ok) throw apiErrorFromResponse(path, response.status, text, "GET");
     return text ? JSON.parse(text) : null;
   }
@@ -316,21 +319,23 @@ export class AdminApi {
     const stableBody = body && operation ? { ...body, idempotencyKey: operation.key } : body;
     // 认证域自身（登录/刷新/登出）失败不再走刷新，避免自递归。
     const isAuthEndpoint = path.includes("/auth/");
+    const write = method !== "GET" && !isAuthEndpoint && !NOT_WRITE_OPERATION_PATHS.has(path);
     let response: Response;
     let text: string;
     try {
       // 第 123 条 123-R3（BSM:1876「Web 端同样适用」）：现场动作闭集带上当下位置，不论终端（后端定位闸不按终端分支）；
       // 取不到照常发出，由后端拒绝并给中文提示。
       const position = isSensitiveOperation(method, path) ? await currentPosition() : null;
-      response = await fetch(`${this.apiBaseUrl}${path}`, this.buildInit(method, stableBody, position));
+      const send = () => explainNetworkFailure(() => fetch(`${this.apiBaseUrl}${path}`, this.buildInit(method, stableBody, position)), write);
+      response = await send();
       if (response.status === 401 && !isAuthEndpoint) {
         // 先静默续期重放一次；刷新失败 / 重放仍 401 → 会话失效回登录页。
         if (await this.tryRefresh()) {
-          response = await fetch(`${this.apiBaseUrl}${path}`, this.buildInit(method, stableBody, position));
+          response = await send();
         }
         if (response.status === 401) this.notifySessionExpired();
       }
-      text = await response.text();
+      text = await explainNetworkFailure(() => response.text(), write);
     } catch (networkError) {
       // 网络中断、超时：这次提交是否已生效不知道，结果未明，请求编号留给再次提交。
       operation?.settle(null);
@@ -372,7 +377,8 @@ export class AdminApi {
     const path = "/api/v1/auth/refresh";
     const headers = new Headers({ "content-type": "application/json", "x-terminal-type": this.terminalType });
     this.applyAuth(headers, "POST");
-    const response = await fetch(`${this.apiBaseUrl}${path}`, { method: "POST", headers, body, credentials: credentialsMode() });
+    const response = await explainNetworkFailure(
+      () => fetch(`${this.apiBaseUrl}${path}`, { method: "POST", headers, body, credentials: credentialsMode() }), false);
     if (response.status === 429 || response.status >= 500) throw apiErrorFromResponse(path, response.status, await response.text());
     return response;
   }

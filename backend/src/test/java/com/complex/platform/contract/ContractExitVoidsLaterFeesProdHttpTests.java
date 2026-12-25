@@ -1,12 +1,13 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -96,8 +97,8 @@ class ContractExitVoidsLaterFeesProdHttpTests {
         assertThat(billed(exit.plusMonths(2))).isEmpty();
         assertThat(billed(exit)).as("退租当月照旧").hasSize(2);
         assertThat(statementPlanMonths()).as("商户费用总表").isNotEmpty().containsOnly(exit.toString());
-        verify(notifier, never().description("只作废计划、没有红冲的不发调整短信"))
-                .notifyAfterCommit(any(), eq("adjustment"), anyLong(), any(), any(), any(), any(), any());
+        verify(notifier, never().description("只作废计划、没有红冲的不发冲回租金的短信"))
+                .notifyAfterCommit(any(), eq("adjustment"), anyLong(), any(), any(), any(), any(), startsWith("contract-exit:"));
     }
 
     @Test

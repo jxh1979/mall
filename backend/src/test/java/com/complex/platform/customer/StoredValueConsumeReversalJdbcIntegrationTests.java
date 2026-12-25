@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -53,6 +53,8 @@ class StoredValueConsumeReversalJdbcIntegrationTests {
         customerRepository.saveCustomer(new CustomerRecord(
                 customerId, phone, "139****" + phone.substring(7), "active", null, null, now, now));
         TestSecurityActors.asPlatformAdmin();
+        // 1288-R1：生产用 complex_app 连库，储值流水表对它没有修改权限（V140）；测试的库主账号测不出来。
+        jdbcTemplate.execute("SET LOCAL ROLE complex_app");
     }
 
     @AfterEach

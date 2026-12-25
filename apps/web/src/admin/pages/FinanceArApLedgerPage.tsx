@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import React from "react";
 import { FinancePayrollPaymentPanel } from "./FinancePayrollPaymentPanel";
 import { FinanceRefundPanel } from "./FinanceRefundPanel";
@@ -164,11 +164,11 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
     setFormError("");
     setGlobalError(null);
     try {
-      const result = await api.post(`/api/v1/finance/ar-ap-items/${selected.id}/payments`, {
+      const result = await api.post<{ item?: { status?: string } }>(`/api/v1/finance/ar-ap-items/${selected.id}/payments`, {
         amountCent: Math.round(numericAmount * 100),
         paymentMethod,
       });
-      setActionResult({ action: "ledger_payment", status: "partial", ledgerItemId: selected.id, result });
+      setActionResult({ action: "ledger_payment", status: result?.item?.status, ledgerItemId: selected.id, result });
       ledger.reload();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : "核销/调账登记失败";
@@ -265,8 +265,8 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") submitSearch(); }}
-            aria-label="搜索凭证 / 方向 / 状态 / 来源（回车查询）"
-            placeholder="搜索凭证 / 方向 / 状态 / 来源（回车查询）"
+            aria-label="搜索凭证 / 往来单位 / 方向 / 状态 / 来源（回车查询）"
+            placeholder="搜索凭证 / 往来单位 / 方向 / 状态 / 来源（回车查询）"
           />
           <button type="button" data-testid="finance-ledger-search-submit" onClick={submitSearch}>查询</button>
           <span className="admin-muted-action" data-testid="finance-ledger-filter-count">{ledger.keyword ? `"${ledger.keyword}" 命中 ${ledger.total} 条` : `共 ${ledger.total} 条`}</span>
@@ -276,7 +276,7 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
         ) : (
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="finance-ledger-table">
-            <thead><tr><th>选择</th><th>付款确认</th><th className="admin-sort-th" data-testid="finance-ledger-sort-voucher" onClick={() => sort.toggle("voucher")} {...sort.thProps("voucher")}>凭证{sort.indicator("voucher")}</th><th className="admin-sort-th" data-testid="finance-ledger-sort-direction" onClick={() => sort.toggle("direction")} {...sort.thProps("direction")}>方向{sort.indicator("direction")}</th><th>金额（未收 / 总额，元）</th><th className="admin-sort-th" data-testid="finance-ledger-sort-due-date" onClick={() => sort.toggle("dueDate")} {...sort.thProps("dueDate")}>到期日{sort.indicator("dueDate")}</th><th className="admin-sort-th" data-testid="finance-ledger-sort-status" onClick={() => sort.toggle("status")} {...sort.thProps("status")}>状态{sort.indicator("status")}</th><th>详情</th></tr></thead>
+            <thead><tr><th>选择</th><th>付款确认</th><th className="admin-sort-th" data-testid="finance-ledger-sort-voucher" onClick={() => sort.toggle("voucher")} {...sort.thProps("voucher")}>凭证{sort.indicator("voucher")}</th><th>往来单位</th><th className="admin-sort-th" data-testid="finance-ledger-sort-direction" onClick={() => sort.toggle("direction")} {...sort.thProps("direction")}>方向{sort.indicator("direction")}</th><th>金额（未收 / 总额，元）</th><th className="admin-sort-th" data-testid="finance-ledger-sort-due-date" onClick={() => sort.toggle("dueDate")} {...sort.thProps("dueDate")}>到期日{sort.indicator("dueDate")}</th><th className="admin-sort-th" data-testid="finance-ledger-sort-status" onClick={() => sort.toggle("status")} {...sort.thProps("status")}>状态{sort.indicator("status")}</th><th>详情</th></tr></thead>
             <tbody>{sort.sorted.map((row) => (
               <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`finance-ledger-row-${row.id}`}
                 onClick={() => openLedgerDetail(row)}
@@ -285,6 +285,7 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
                 <td onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`勾选凭证 ${voucherNo(row)} 发起付款确认`} data-testid={`finance-ledger-confirm-${row.id}`}
                   checked={picked.some((item) => item.id === row.id)} disabled={!pickable(row)} onChange={() => togglePick(row)} /></td>
                 <td>{voucherNo(row)}{row.displayLabel ? <div className="admin-muted-action">{row.displayLabel}</div> : null}</td>
+                <td data-testid={`finance-ledger-counterparty-${row.id}`}>{row.counterparty ?? row.counterpartyId ?? "—"}</td>
                 <td>{formatBusinessStatus(row.direction ?? "receivable")}</td>
                 <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(row.unpaidAmountCent)} / {centToYuan(row.amountCent)}</td>
                 <td>{row.dueDate ?? (row.sourceType === "dealer_order" ? "待合同约定事件确定" : "—")}</td>

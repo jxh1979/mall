@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.46
+// 文件版本：V0.47
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -134,27 +134,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public com.complex.platform.common.api.PageResponse<ArApItemRecord> listArApItemsPaged(
             String merchantId, String keyword, int page, int size) {
-        int safePage = page < 1 ? 1 : page;
-        int safeSize = size < 1 ? 20 : Math.min(size, 200);
-        String trimmed = keyword == null ? "" : keyword.trim();
-        // 租户隔离谓词与 listArApItems/ByMerchant 完全同口径:merchantId 非空才加 merchant_id 过滤(平台口径不加)。
-        // 关键词跨 单号/方向/状态 服务端过滤,ILIKE 大小写不敏感;参数化绑定,无拼接注入。
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("merchant_id", merchantId, java.sql.Types.VARCHAR)
-                .addValue("kw", trimmed.isEmpty() ? null : "%" + trimmed + "%", java.sql.Types.VARCHAR);
-        String where = """
-                 WHERE (:merchant_id IS NULL OR merchant_id = :merchant_id)
-                   AND (:kw IS NULL OR item_no ILIKE :kw OR direction ILIKE :kw OR status ILIKE :kw OR source_type ILIKE :kw)
-                """;
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM ar_ap_items" + where, params, Long.class);
-        params.addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);
-        List<ArApItemRecord> items = jdbcTemplate.query(AR_AP_ITEM_SELECT + where + """
-                 ORDER BY created_at DESC, id
-                 LIMIT :limit OFFSET :offset
-                """, params, this::mapArApItem);
-        return new com.complex.platform.common.api.PageResponse<>(
-                items, safePage, safeSize, total == null ? 0L : total);
+        return listArApItemsForProjects(merchantId, null, keyword, page, size);
     }
 
     @Override
@@ -183,11 +163,9 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("merchant_id", merchantId, java.sql.Types.VARCHAR)
                 .addValue("project_ids", projectIds)
                 .addValue("payee_company_id", payeeCompanyId, java.sql.Types.VARCHAR)
-                .addValue("kw", trimmed.isEmpty() ? null : "%" + trimmed + "%", java.sql.Types.VARCHAR)
                 .addValue("locked_day_close_id", lockedDayCloseId);
         String where = """
                  WHERE (:merchant_id IS NULL OR merchant_id = :merchant_id)
-                   AND (:kw IS NULL OR item_no ILIKE :kw OR direction ILIKE :kw OR status ILIKE :kw OR source_type ILIKE :kw)
                 """ + (projectIds == null ? "" : """
                    AND (project_id IN (:project_ids)
                         OR (project_id IS NULL AND direction = 'payable' AND counterparty_id = :payee_company_id
@@ -205,6 +183,15 @@ class JdbcFinanceRepository implements FinanceRepository {
         }
         // 第十八批 BX 段 372-R4（第十八批裁决 77）：外审数据时段按挂账时间 created_at，行与总数共用同一 where
         where += com.complex.platform.access.AuditDataWindow.andInstant("created_at");
+        if (!trimmed.isEmpty()) {
+            // 1318-R1：往来单位名称与列表显示的同一取法，且只在已按项目、商户、时段收窄的行里找。
+            params.addValue("kw", "%" + trimmed + "%").addValue("kw_codes", ArApListLabels.codesNamed(trimmed));
+            where += """
+                     AND (item_no ILIKE :kw OR direction ILIKE :kw OR status ILIKE :kw OR source_type ILIKE :kw
+                          OR direction IN (:kw_codes) OR status IN (:kw_codes) OR source_type IN (:kw_codes)
+                          OR id IN (SELECT named.id FROM (%s) named WHERE named.counterparty ILIKE :kw))
+                    """.formatted(ArApListLabels.SELECT.formatted(AR_AP_ITEM_SELECT + where));
+        }
         Long total = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM ar_ap_items" + where, params, Long.class);
         params.addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);

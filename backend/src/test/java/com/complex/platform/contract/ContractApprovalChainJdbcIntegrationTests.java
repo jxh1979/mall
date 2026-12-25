@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -299,7 +299,7 @@ class ContractApprovalChainJdbcIntegrationTests {
                 new ContractResolveDisputeRequest(key("dc6a"), null)))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.code()).isEqualTo("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE");
-                    assertThat(e.getMessage()).contains("2026-08:rent").doesNotContain("2026-09");
+                    assertThat(e.getMessage()).contains("2026-08 租金").doesNotContain("2026-09");
                 });
         repository.insertRentBill(new ContractRentBillRecord("crb_hpc01_08_" + suffix, contract.id(), contract.merchantId(),
                 projectId, "2026-08", "rent", 100000L, "arap_hpc01_08_" + suffix, Instant.now(), null), LocalDate.parse("2026-08-01"));

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -86,6 +86,24 @@ class StoredValueRefundConfirmProdHttpTests {
     @AfterEach
     void restoreSms() {
         smsSender.reset();
+    }
+
+    /**
+     * 第 1290 条（PGM:287「提示、报错……必须全部为中文」；同第 328 条员工侧口径）：已登录客人付款核码错、报的手机号不是会员，都回 409 带中文原因，订单与卡不变；
+     * 登录核码错仍回 401。修复前付款也回 401，客人端当成登录失效，把人送回登录页。
+     */
+    @Test
+    void aWrongPaymentCodeIsAConflictWhileAWrongLoginCodeStaysUnauthorized() throws Exception {
+        String order = f.createOrderId(1);
+        f.payWithStoredValue(order, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("CUSTOMER_OTP_INVALID"))
+                .andExpect(jsonPath("$.message").value("短信验证码不正确或已过期"));
+        assertThat(f.order(order)).containsEntry("pay_status", "unpaid");
+        f.customerPost("/api/v1/customer/stored-value/sms", Map.of("phone", "10000000001")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("CUSTOMER_OTP_INVALID"));
+        f.customerPost("/api/v1/customer/auth/phone-login", Map.of("phone", f.phone, "sms_code", "000000")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail_code").value("CUSTOMER_OTP_INVALID"))
+                .andExpect(jsonPath("$.message").value("短信验证码不正确或已过期"));
     }
 
     /** 637-R1：客人取到 svrf_ 开头的动态码与失效时间；再取一枚，旧码作废、拿旧码退卡 409；库里只存摘要。 */

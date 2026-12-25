@@ -1,4 +1,4 @@
-// 文件版本：V0.41
+// 文件版本：V0.42
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -846,7 +846,7 @@ async function handleWrite(route: Route, pathname: string, state: MockState, opt
   if (/^\/api\/v1\/ticketing\/orders\/[^/]+\/issue$/.test(pathname)) return json(route, { id: pathname.split("/").at(-2), issueStatus: "issued", status: "issued" });
   if (pathname === "/api/v1/finance/ar-ap-items") return json(route, { id: "bill-created", billNo: "BILL-CREATED", merchantId: "merchant-1", totalAmount: 9900, status: "pending", createdAt: now });
   if (pathname === "/api/v1/integration/polling-checks") return json(route, { id: "polling-check-1", status: "recorded", operatorNote: String(bodyValue(body, "operatorNote", "operator_note") ?? ""), checkedEndpoints: bodyValue(body, "checkedEndpoints", "checked_endpoints") ?? [], pendingCount: bodyValue(body, "pendingCount", "pending_count") ?? 0, sourceCount: bodyValue(body, "sourceCount", "source_count") ?? 0, productionBoundary: "platform_task_status_only_not_supplier_execution", checkedAt: now });
-  if (/^\/api\/v1\/finance\/ar-ap-items\/[^/]+\/payments$/.test(pathname)) return json(route, { id: "payment-1", status: "partial", amount: bodyValue(body, "amount"), reason: bodyValue(body, "reason") });
+  if (/^\/api\/v1\/finance\/ar-ap-items\/[^/]+\/payments$/.test(pathname)) return json(route, { payment: { id: "payment-1", amountCent: bodyValue(body, "amountCent", "amount_cent") }, item: { id: pathname.split("/").at(-2), status: "partial_paid" } });
   if (pathname === "/api/v1/bar/tables") return json(route, { id: "table-created", tableCode: "A02", tableName: "A02", capacity: 4, minSpendAmount: 10000, status: "active" });
   if (pathname === "/api/v1/bar/products") return json(route, { id: "drink-created", barId: "bar-main", productName: "Mock Drink", productType: "spirit", priceCent: 3000, internalSettlementPriceCent: 1200, status: "active", soldOut: false });
   if (pathname === "/api/v1/bar/orders") return json(route, { id: "order-created", tableId: "table-created", status: "ordered", totalAmount: 3000, createdAt: now, items: [], bills: [] });

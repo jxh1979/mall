@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -383,7 +383,7 @@ class PropertyFeeProrationProdHttpTests {
         assertThat(area(contract)).isEqualTo("100");
         flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/settle", Map.of("idempotency_key", flow.key("settle"), "trigger_type", "expiry",
                 "final_approver_id", flow.gm, "parallel_lines", flow.parallelLines(), "reason", "到期结算"));
-        assertThat(missingDocuments(contract)).endsWith("：2026-06:property_fee");
+        assertThat(missingDocuments(contract)).endsWith("：2026-06 物业费");
         assertThat(amounts(bill("2026-06", flow.merchant))).containsExactly(250000L);
         flow.post(flow.drafter, documentsCheck(contract), Map.of("idempotency_key", flow.key("docs")));
     }
@@ -481,7 +481,7 @@ class PropertyFeeProrationProdHttpTests {
         lease(flow.merchant, "b", LocalDate.of(2026, 7, 1), 80);
         feePlans.issueDue(LocalDate.of(2026, 7, 3).atTime(18, 0).atZone(LocalZone.ID).toInstant());
         String review = exitContract(leaving, LocalDate.of(2026, 6, 15));
-        assertThat(missingDocuments(leaving)).isEqualTo("退租对应期间相关单据未收齐，保持待处理：2026-06:property_fee");
+        assertThat(missingDocuments(leaving)).isEqualTo("退租对应期间相关单据未收齐，保持待处理：2026-06 物业费");
 
         long before = contracts.sumUnpaidArForContract(leaving, null);
         String fee = bill("2026-06", flow.merchant).path(0).path("ar_ap_item_id").asText();
@@ -505,7 +505,7 @@ class PropertyFeeProrationProdHttpTests {
     void anUnregisteredAreaKeepsTheExitWaiting() throws Exception {
         String leaving = unmeasured(flow.merchant, "a", END);
         exitContract(leaving, LocalDate.of(2026, 6, 15));
-        assertThat(missingDocuments(leaving)).endsWith("：2026-06:property_fee");
+        assertThat(missingDocuments(leaving)).endsWith("：2026-06 物业费");
 
         flow.approveAll(change(leaving, "area_change", Map.of("correction", true, "resolved_area_sqm", 100)));
 

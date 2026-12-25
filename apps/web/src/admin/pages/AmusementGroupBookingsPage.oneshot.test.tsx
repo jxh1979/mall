@@ -71,7 +71,7 @@ describe("AmusementGroupBookingsPage 同一次释放没拿到结果再点", () =
     fireEvent.change(screen.getByTestId("amusement-group-booking-release-reason"), { target: { value: "验收释放团体容量" } });
 
     fireEvent.click(screen.getByTestId("amusement-group-booking-release"));
-    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("Failed to fetch"), { timeout: 5000 });
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("网络连接失败，请检查网络后重试。请先刷新确认是否已办成"), { timeout: 5000 });
     expect(posts).toHaveLength(1);
     await waitFor(() => expect(screen.getByTestId("amusement-group-booking-release")).not.toBeDisabled(), { timeout: 5000 });
 

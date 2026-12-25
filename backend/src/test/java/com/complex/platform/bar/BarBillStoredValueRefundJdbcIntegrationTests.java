@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -85,6 +85,8 @@ class BarBillStoredValueRefundJdbcIntegrationTests {
         customerRepository.saveStoredValueAccount(new CustomerStoredValueAccountRecord(
                 "svacc_tk20r2_" + suffix, customerId, "prj_tk20r2_" + suffix, null, 8_000L, "active", Instant.now(), Instant.now(),
                 null, 8_000L, 0L));
+        // 1288-R1：生产用 complex_app 连库，储值流水表对它没有修改权限（V140）；测试的库主账号测不出来。
+        jdbcTemplate.execute("SET LOCAL ROLE complex_app");
     }
 
     @AfterEach

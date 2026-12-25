@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StaffPayrollLeavePage } from "./StaffPayrollLeavePage";
@@ -54,5 +54,40 @@ describe("StaffPayrollLeavePage 副资源降级（副资源加载健壮性批）
     const row = await screen.findByTestId("leave-row-lv_revoked");
     expect(row.textContent).toContain("已销假");
     expect(row.textContent).not.toContain("revoked");
+  });
+
+  // 第十八批 GZ 段 1293-R1（BSM:1480、ENUM:281 请假、销假由主管批）：店经理只有排班权限，能批请假和销假；薪资区不显示，也不发薪资、提成请求。
+  it("只有排班权限：能批请假和销假，没有薪资区，也没有发薪资请求", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/staff/leaves?status=pending")) return Promise.resolve(listEnvelope([{ id: "lv_1", user_id: "u-9", leave_type: "personal", start_date: "2026-11-10", end_date: "2026-11-11", reason: "家中有事", status: "pending" }]));
+      if (url.includes("/staff/leaves?status=revoke_requested")) return Promise.resolve(listEnvelope([{ id: "lv_2", user_id: "u-9", leave_type: "annual", start_date: "2026-11-12", end_date: "2026-11-12", status: "revoke_requested", revoke_request_reason: "行程取消" }]));
+      if (url.includes("/shift-staff-options")) return Promise.resolve(dataEnvelope([{ user_id: "u-9", name: "店员甲" }]));
+      if (url.includes("/staff/payroll") || url.includes("commission-settlements")) return Promise.resolve(forbidden());
+      return Promise.resolve(listEnvelope([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const setGlobalError = vi.fn();
+    const props: AdminPageProps = { api: new AdminApi("test-token"), user: { id: "mgr", username: "店经理", accountType: "staff" }, setActionResult: vi.fn(), setGlobalError,
+      effectivePermissions: { status: "ready", value: { grants: ["staff.shift.manage"], denies: [], wildcard: false } } };
+    render(<StaffPayrollLeavePage {...props} />);
+
+    await waitFor(() => expect(screen.queryByTestId("leave-row-lv_1")?.textContent ?? "").toContain("店员甲"));
+    expect(screen.queryByTestId("staff-leave-kpi-pending")).not.toBeNull();
+    for (const id of ["payroll-table", "commission-settlement-table", "payroll-commission-close", "payroll-month", "payroll-adj-editor", "payroll-appeal-editor",
+      "payroll-approved-basis", "staff-payroll-kpi-total", "staff-payroll-kpi-count"]) expect(screen.queryByTestId(id), id).toBeNull();
+    fireEvent.click(screen.getByTestId("leave-actions-lv_1"));
+    await waitFor(() => expect(screen.queryByTestId("leave-approve-lv_1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("leave-approve-lv_1"));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/staff/leaves/lv_1/review") && init?.method === "POST")).toBe(true));
+    // 批完会重读清单：等重读回来再点下一张，免得菜单刚打开就随表格重画没了。
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("status=revoke_requested")).length).toBeGreaterThan(1));
+    await waitFor(() => expect(screen.queryByTestId("leave-actions-lv_2")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("leave-actions-lv_2"));
+    await waitFor(() => expect(screen.queryByTestId("leave-revoke-approve-lv_2")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("leave-revoke-approve-lv_2"));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/staff/leaves/lv_2/revoke") && init?.method === "POST")).toBe(true));
+    expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => /staff\/payroll|commission-settlements|staff\.payroll_/.test(url))).toEqual([]);
+    expect(setGlobalError).not.toHaveBeenCalledWith(expect.any(String));
   });
 });

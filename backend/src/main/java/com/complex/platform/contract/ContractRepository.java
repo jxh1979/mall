@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -176,6 +176,12 @@ public interface ContractRepository {
     List<String> voidUnpaidRentBills(List<String> contractIds, String fromPeriod, List<String> feeTypes, String reason);
 
     /**
+     * 第 1317 条：退租或到期结算办结时，作废合同链上没收到的押金（生效时挂的与变更、续租补缴的），写法同 {@link #voidUnpaidRentBills} 的冲正行，
+     * 只冲未收部分、已收的不动。返回被冲的台账项 id。
+     */
+    List<String> voidUnpaidDeposits(List<String> contractIds);
+
+    /**
      * 逐期挂账：联动建 ar_ap_items 应收(direction=receivable/status=pending_collection/source=contract_rent)
      * + ar_ap_item_sources + contract_rent_bills。原子。已有出账计划的回填该计划行，抽成账单没有计划、直接建行。
      * dueDate＝本次已审批排期的到期日，不沿用以前冲正行的日期。
@@ -236,7 +242,7 @@ public interface ContractRepository {
     }
 
     /**
-     * HP-C02（BSM L1352「退租对应期间的全部相关单据收齐并核对完成」）：生效月→through 逐月核「相关单据」，返回缺项「yyyy-MM:fee_type」。
+     * HP-C02（BSM L1352「退租对应期间的全部相关单据收齐并核对完成」）：生效月→through 逐月核「相关单据」，返回缺项「yyyy-MM 费用名」。
      * 相关单据按 ENUM L256 租金/账单类型取合同期内按月出账的三类：rent（ContractRentMath 当期应收&gt;0，或按抽成收租且当月有生效的抽成规则〔第 1212 条〕，
      * 而还没出账；抽成算出 0 元、只留一行的算出过）、property_fee（按单价该出而没出，1116-R5）、energy_fee（energy_fee_basis=by_contract 且商户有计量表时，该月每只表的实际费用须已登记并已出账）。
      * 账单查重沿变更子合同链（与 rentBillExists 同口径）。违约金由结算自身生成、押金抵扣按台账余额算，不属「收齐」。

@@ -1,11 +1,12 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -25,6 +26,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -109,6 +111,12 @@ class DividendOtherShareholdersJdbcIntegrationTests {
         finLine = staffs.staff(finLineId, "staff", project, null, "governance.supervisor_review.view", "governance.supervisor_review.approve");
         legalLine = staffs.staff(legalLineId, "staff", project, null, "governance.supervisor_review.view", "governance.supervisor_review.approve");
         jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", payerId, mainId);
+    }
+
+    /** 本类真提交：停用自建综合体，免得影响后面按综合体汇总的类。 */
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("UPDATE projects SET status='inactive' WHERE id IN (?, ?)", project, "dos_q_" + s);
     }
 
     /**
@@ -242,6 +250,39 @@ class DividendOtherShareholdersJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("DIVIDEND_PAYOUT_NOT_PAID"));
         confirmAndPay((String) payables.get(1).get("id"), "c");
         markPaid(statement, "done").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("paid"));
+    }
+
+    /**
+     * ③b 第 1322 条（BSM:1673）：主理人、其他股东、发放保护线留存三类应付都归酒吧所在综合体。主理人税后 200,002 分留一成 20,000 分、应付 180,002 分，
+     * 股东乙 80,001 分、丙公司 50,000 分，本项目财务共见 330,003 分，并能付出去；别的项目看不见、也付不了。改前应付不带综合体，本项目财务一笔都看不到。
+     */
+    @Test
+    void dividendPayablesBelongToTheBarsProjectSoItsFinanceSeesAndPaysThem() throws Exception {
+        plan("individual", false);
+        jdbc.update("UPDATE dividend_plans SET payout_floor_enabled = TRUE, payout_floor_bps = 1000 WHERE id = ?", plan);
+        StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
+        String projectFinanceId = "usr_dos_pjf_" + s;
+        RequestPostProcessor projectFinance = staffs.staff(projectFinanceId, "staff", project, null, "finance.payment.register", "finance.ar_ap.view");
+        jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", projectFinanceId, mainId);
+        String otherProject = "dos_q_" + s;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','别的综合体','active',now(),now())", otherProject);
+        RequestPostProcessor outsider = staffs.staff("usr_dos_out_" + s, "staff", otherProject, null, "finance.payment.register", "finance.ar_ap.view");
+
+        String statement = approved("6");
+
+        assertThat(visibleDividends(projectFinance)).containsExactlyInAnyOrder(180_002, 20_000, 80_001, 50_000);
+        assertThat(visibleDividends(outsider)).isEmpty();
+        String shareholderB = (String) shareholderPayables(statement).get(0).get("id");
+        payer = outsider;
+        pay(shareholderB, "out", 80_001L).andExpect(status().isForbidden());
+        payer = projectFinance;
+        confirmAndPay(shareholderB, "pjf");
+    }
+
+    /** 该账号在应收应付台账里看得到的分红类应付金额。 */
+    private List<Integer> visibleDividends(RequestPostProcessor who) throws Exception {
+        return JsonPath.read(mockMvc.perform(get("/api/v1/finance/ar-ap-items").param("keyword", "dividend").param("size", "200").with(who))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.items[*].amount_cent");
     }
 
     /**

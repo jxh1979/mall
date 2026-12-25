@@ -1,6 +1,6 @@
-# 客人购票 App/小程序开发设计 V0.21
+# 客人购票 App/小程序开发设计 V0.22
 
-> 版本：V0.21 ｜ 最后更新：2026-12-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.22 ｜ 最后更新：2026-12-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -183,7 +183,7 @@ flowchart TB
 | 票务详情 | `GET /api/v1/customer/ticket-products` | 通过列表结果或查询参数返回票种详情、权益组成、使用限制 | P0 |
 | 下单确认 | `POST /api/v1/customer/ticket-orders` | 创建订单（含游客信息、新人/学生/多人资格校验，D9）。第十三批 ROOT-03-R27：不收 `price_rule_id`（带即 400），价格由服务端按本人资格自动取最低（会员价对全部会员、新人价仅首单且非注销后一年内重新注册、学生价须学生资格、多人票价按票面人数乘张数达到「满几人可用」（第十八批 GI 段第 1138 条）、渠道价不对客人开放），订单另存全部命中资格价 | P0 |
 | 支付 | `POST /api/v1/customer/orders/{order_id}/payments`、`POST /api/v1/customer/orders/{order_id}/payments/{payment_intent_id}/confirm` | 第十三批 ROOT-03 clients-R4／R18：客人本人订单发起在线付款（金额＝服务端算的待付金额；小程序只能 wechat，App 可选 wechat、alipay），响应带渠道按付款端签发的 `launch` 拉起参数（`h5_url`／`app_wechat`／`app_alipay`／`miniapp_wechat`，参数原样交给 SDK）；回前台调确认接口，服务端向渠道查单成功才记已付并自动出票（R17）；渠道未启用 409 `PAYMENT_GATEWAY_UNAVAILABLE`、出票失败 409 `TICKET_ISSUE_FAILED_REFUNDING`（款项原路退回）。不回前台也由服务端结算作业查单入账出票 | P0 |
-| 储值付款 | `POST /api/v1/customer/orders/{order_id}/stored-value/pay` | 本人卡＋手机号短信验证码付款；第十三批 ROOT-03-R20：可带 `amount_cent` 只付一部分、其余在线补足，合计足额才完成并出票；付足同事务出票，出票失败整笔回滚不扣款 | P0 |
+| 储值付款 | `POST /api/v1/customer/orders/{order_id}/stored-value/pay` | 本人卡＋手机号短信验证码付款；第十三批 ROOT-03-R20：可带 `amount_cent` 只付一部分、其余在线补足，合计足额才完成并出票；付足同事务出票，出票失败整笔回滚不扣款；验证码不对 409 `CUSTOMER_OTP_INVALID`，留在付款框（第十八批 GZ 段第 1290 条） | P0 |
 | 出示退卡码 | `GET /api/v1/customer/stored-value/accounts/{account_id}/refund-code` | 本人未销户的储值卡取动态退卡码（`customer-core` 的 `getStoredValueRefundCode`，App 钱包页与小程序 `pages/wallet` 点开才取）；显示、到期换码与隐藏复用三端共用动态码控制（§4.4），只画二维码；按卡所属综合体判客人端开关（第十八批 EC 段第 637 条） | P0 |
 | 支付结果/我的订单 | `GET /api/v1/customer/orders` | 查询本人订单、出票、退款、第三方回流来源标识。第十三批：每单另带 `paid_amount_cent`、`remaining_cent`、`payments`（已收各笔）与 `price_hits`（命中资格价）。第十八批 GI 段第 1145 条：另带 `close_reason`，超过支付时限系统关闭的为 `timeout`、页面写「已关闭」，其余取消的为空、写「已取消」 | P0 |
 | 改期 | OpenAPI 后续扩展字段/流程 | 申请改期，P1 不进入 MVP 接口开发 | P1 |
@@ -401,6 +401,7 @@ flowchart TB
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-25 | 改 | 版本、§4.2 | V0.22：第十八批 GZ 段第 1290 条——储值付款的验证码不对由 401 改 409；第 1291、1292、1312 条——错误提示统一在 `packages/customer-core` 的 `apiError` 翻译，后端的中文原因照原样显示，断网写中文 | PGM「用户看到的每一处文字都是中文」；待开发清单第 1290、1291、1292、1312 条 |
 | 2026-12-25 | 改 | 版本、§4.4、§4.5 | V0.21：第十八批 GY 段第 1239、1261 条：我的票作废标注扩到入过场的单次票剩下的权益；停车页离场宽限内不出付款按钮，写几点前离场 | BSM:800；BSM:1436；待开发清单第 1239、1261 条 |
 | 2026-12-25 | 改 | 版本、§4.5 | V0.20：第十八批 GN 段第 1186 条与第 703 条查费按钮——查费返回加 `free_until`、`new_voucher_included`，写明缴费按钮条件、抵扣行三种写法、付完提示与券包里获赠停车抵免券的写法 | BSM:1437；待开发清单第 703、1186 条 |
 | 2026-12-25 | 改 | 版本、§1.4、§4.4 | V0.19：第十八批 GJ 段第 1214 条——加「到场登记」接口与我的票延期标注；两个 App 与小程序只在点登记时取前台定位 | ENUM:148；BSM:801；规矩 117；待开发清单第 1214 条 |

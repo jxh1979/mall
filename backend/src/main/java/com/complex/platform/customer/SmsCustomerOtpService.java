@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.crypto.BlindIndex;
@@ -128,7 +128,7 @@ public class SmsCustomerOtpService implements CustomerOtpVerifier {
                 ORDER BY created_at DESC LIMIT 1
                 """, params);
         if (rows.isEmpty()) {
-            throw invalid();
+            throw CustomerOtpVerifier.invalid(scene);
         }
         String id = (String) rows.get(0).get("id");
         params.addValue("id", id).addValue("max_failed", MAX_FAILED_ATTEMPTS);
@@ -142,7 +142,7 @@ public class SmsCustomerOtpService implements CustomerOtpVerifier {
                         invalidated_at = CASE WHEN failed_attempts + 1 >= :max_failed THEN :now ELSE invalidated_at END
                     WHERE id = :id
                     """, params));
-            throw invalid();
+            throw CustomerOtpVerifier.invalid(scene);
         }
         // 一次性消费随调用方事务：调用方后续失败回滚则该码未被消费。
         int consumed = jdbc.update("""
@@ -150,11 +150,7 @@ public class SmsCustomerOtpService implements CustomerOtpVerifier {
                 WHERE id = :id AND consumed_at IS NULL AND invalidated_at IS NULL
                 """, params);
         if (consumed == 0) {
-            throw invalid();
+            throw CustomerOtpVerifier.invalid(scene);
         }
-    }
-
-    private static ApiException invalid() {
-        return ApiException.unauthorized("CUSTOMER_OTP_INVALID", "短信验证码不正确或已过期");
     }
 }

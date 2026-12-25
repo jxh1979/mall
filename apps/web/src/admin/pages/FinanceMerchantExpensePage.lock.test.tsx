@@ -110,7 +110,7 @@ describe("FinanceMerchantExpensePage 分红期间关账锁", () => {
     expect(screen.getByTestId("merchant-expense-row-mex_m_1").textContent).toContain("merchant-1");
     const degraded = screen.getByTestId("finance-merchant-expense-merchants-degraded").textContent ?? "";
     expect(degraded).toContain("商户名单读取失败");
-    expect(degraded).toContain("当前账号无权进行此操作");
+    expect(degraded).toContain("外包供应商无权查看平台级数据");
     expect(degraded).toContain("商户一栏先显示编号");
     expect(setGlobalError.mock.calls.filter(([value]) => value)).toEqual([]);
   });

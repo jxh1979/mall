@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.46
+// 文件版本：V0.47
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -107,6 +107,8 @@ public class ContractService implements com.complex.platform.finance.Termination
      * 2026-10-18 裁决第 5 条「最后审批不得通过」）：退租变更与到期终止复核单的最后审批一律 409，待主管裁决／录入诉讼仲裁结果回待结算。
      */
     private static final Set<String> DISPUTED_SETTLEMENT_STATUSES = Set.of("disputed", "disputed_litigation");
+    private static final Map<String, String> SETTLEMENT_STATUS_NAMES = Map.of("pending_settlement", "待结算", "disputed", "有争议",
+            "disputed_litigation", "有争议，诉讼/仲裁", "deposit_offsetting", "押金抵扣中", "arrears_collecting", "欠费追缴中", "settled", "已结清");
     /** HP-C06 押金退还等待期配置权限（V499）。 */
     private static final String DEPOSIT_REFUND_WAIT_MANAGE = "contract.deposit_refund_wait.manage";
     /** HP-C06 顺延原因（BSM L1352「算账晚于等待期完成的顺延至算账完成之日支付，顺延原因与预计时间在商户专区对商户可见」）。 */
@@ -818,7 +820,9 @@ public class ContractService implements com.complex.platform.finance.Termination
             // scope_grant 只从专用申请入口(requestScopeGrant)发起，通用变更入口拒收(避免缺 requestedCategory 载荷)。
             throw ApiException.badRequest("VALIDATION_FAILED", "超范围经营申请请走 scope-requests 入口");
         }
-        ContractRecord contract = requireContractInReach(contractId, "contract.change.manage");
+        // 第 1289 条：退租发起时也开结算单，先锁合同，和同时来的退租开账排队，不各开一张。
+        ContractRecord contract = TERMINATION_CHANGE_TYPES.contains(type) ? lockContract(contractId)
+                : requireContractInReach(contractId, "contract.change.manage");
         // 经营范围变更载荷规范化：web 客户端会把嵌套键蛇形化（allowed_categories），统一归一到
         // rent_terms 既有的 camel 键 allowedCategories 并做词表校验，approveChange→applyChange putAll 后即生效。
         Map<String, Object> payload = new HashMap<>(actual.payload() == null ? Map.of() : actual.payload());
@@ -1037,7 +1041,7 @@ public class ContractService implements com.complex.platform.finance.Termination
 
     private ContractSettlementRecord settleOnce(String contractId, ContractSettleRequest actual) {
         String trigger = requireEnum(actual.triggerType(), SETTLE_TRIGGERS, "trigger_type");
-        ContractRecord contract = requireContractInReach(contractId, "contract.settlement.manage");
+        ContractRecord contract = lockContract(contractId);   // 两人同时开账的，后到的等先到的办完再看有没有在办单
         if (!Set.of("effective", "expired").contains(contract.lifecycleStatus())) {
             throw ApiException.conflict("CONTRACT_NOT_SETTLEABLE", "合同不在生效或到期状态");
         }
@@ -1049,6 +1053,22 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         String dispute = trimToNull(actual.disputeReason());
         Instant now = Instant.now();
+        // 第 1289 条（BSM:1353「有争议进「有争议」状态挂起、由主管裁决后继续」）：没作废的结算单一份合同只有一张，不能另开一张绕过争议。
+        for (ContractSettlementRecord open : repository.listSettlementsByContract(contractId)) {
+            if ("voided".equals(open.status())) {
+                continue;
+            }
+            // 开了退租账、没等退租变更批下来合同就到期了：到期合同只走到期结算，那张单再也到不了终审，作废后改开这张。
+            if ("expired".equals(contract.lifecycleStatus()) && "pending_settlement".equals(open.status())
+                    && TERMINATION_CHANGE_TYPES.contains(open.triggerType())) {
+                repository.saveSettlement(open.withStatus("voided", open.settlementItems(), now));
+                auditEventService.recordSuccess("contract.settlement_voided", "contract.settlement.manage", "contract_settlement", open.id(),
+                        null, actual.idempotencyKey(), Map.of("trigger", open.triggerType(), "reason", "contract_expired"));
+                continue;
+            }
+            throw ApiException.conflict("CONTRACT_SETTLEMENT_IN_PROGRESS",
+                    "这份合同已有结算单 " + open.id() + "（" + SETTLEMENT_STATUS_NAMES.get(open.status()) + "），不能再开一张");
+        }
         // 开账即算结算清单（押金退还净额/违约金/未清清算），但不落账——落账只在终审回写时发生。
         String status = dispute != null ? "disputed" : "pending_settlement";
         List<Map<String, Object>> items = dispute != null ? List.of()
@@ -1199,7 +1219,8 @@ public class ContractService implements com.complex.platform.finance.Termination
      * 抛出即随 SupervisorReviewService.approve 整笔回滚：末节点裁决不写、复核单与变更保持待审、不落账；非末阶段事件不到此处。
      */
     private void requireSettlementReadyForFinalApproval(ContractRecord contract, ContractSettlementRecord live, YearMonth through, LocalDate exitDate) {
-        requireNotDisputed(live);
+        // 第 1289 条：旧数据里可能不止一张在办，任一张有争议都不放行。
+        repository.listSettlementsByContract(contract.id()).forEach(ContractService::requireNotDisputed);
         if (live == null || live.documentsCheckedAt() == null) {
             throw ApiException.conflict("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE",
                     "退租对应期间相关单据尚未核对完成，最后审批保持待处理");
@@ -2607,8 +2628,16 @@ public class ContractService implements com.complex.platform.finance.Termination
 
     private void finalizeContractAfterSettlement(ContractRecord contract, String trigger, YearMonth through, Instant now) {
         // 换约时车位月租的计划仍留在原合同上，须按整条变更链作废；押金只抵到截止月，故放在落账之后。
-        feePlans.notifyReversed(contract, repository.voidUnpaidRentBills(repository.contractChainIds(contract), through.plusMonths(1).toString(),
+        List<String> chain = repository.contractChainIds(contract);
+        feePlans.notifyReversed(contract, repository.voidUnpaidRentBills(chain, through.plusMonths(1).toString(),
                 List.of("rent", "parking_monthly"), "退租或到期结算办结，" + through + " 之后不再计费"), now);
+        // 第 1317 条（BSM:1353「一次算清押金怎么处置」）：没收到的押金不再收。
+        List<String> droppedDeposits = repository.voidUnpaidDeposits(chain);
+        if (!droppedDeposits.isEmpty()) {
+            auditEventService.recordSuccess("contract.unpaid_deposit_voided", "governance.supervisor_review.approve", "contract", contract.id(),
+                    null, null, Map.of("trigger", trigger, "ar_ap_item_ids", droppedDeposits));
+            feePlans.notifyDepositsDropped(contract, droppedDeposits, now);
+        }
         String status = "expiry".equals(trigger) ? "expired" : "terminated";
         repository.saveContract(new ContractRecord(contract.id(), contract.merchantId(), contract.contractSubjectId(),
                 contract.operationSubjectId(), contract.settlementSubjectId(), contract.effectiveDate(),

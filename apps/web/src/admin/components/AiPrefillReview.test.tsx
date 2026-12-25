@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -317,7 +317,7 @@ describe("AI 预填逐条复核（888-R3）", () => {
     fireEvent.click(button("1", /^确认/)!);
     await waitFor(() => expect(submitButton().disabled).toBe(false));
     fireEvent.click(submitButton());
-    await waitFor(() => expect(row("1")!.textContent).toContain("网络断开"));
+    await waitFor(() => expect(row("1")!.textContent).toContain("网络连接失败"));
     await waitFor(() => expect(submitButton().disabled).toBe(false));
     offline = false;
     fireEvent.click(submitButton());
@@ -345,7 +345,7 @@ describe("AI 预填逐条复核（888-R3）", () => {
     offline = false;
     fireEvent.click(button("1", /^改回未确认/)!);
     await waitFor(() => expect(row("1")!.textContent).toContain("已提交"));
-    expect(row("1")!.textContent).not.toContain("网络断开");
+    expect(row("1")!.textContent).not.toContain("网络连接失败");
     expect(server.sent("PUT", "/b1/rows/1")).toHaveLength(1);
     fireEvent.click(button("2", /^改回未确认/)!);
     await waitFor(() => expect(progress()).toBe("已确认 1 条，还有 1 条没确认"));
@@ -522,7 +522,7 @@ describe("AI 预填底座扩展（888-R9）", () => {
       suggest: async () => { times += 1; if (times === 2) throw new TypeError("网络断开"); } });
     mount();
     await openPanel();
-    await waitFor(() => expect(screen.queryByTestId("ai-prefill-error")?.textContent).toContain("网络断开"));
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-error")?.textContent).toContain("网络连接失败"));
     fireEvent.click(button("1", /^确认/)!);
     await waitFor(() => expect(progress()).toBe("已确认 1 条，20 条还没问过 AI"));
     expect(submitButton().disabled).toBe(true);

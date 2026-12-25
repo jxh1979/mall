@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -97,7 +97,7 @@ describe("InventoryLedgerPage 单页表单登记库存移动", () => {
     };
     await open();
     fireEvent.click(screen.getByTestId("inventory-movement-submit"));
-    await waitFor(() => expect(screen.getByTestId("inventory-movement-guided-error").textContent).toContain("未收到登记结果"));
+    await waitFor(() => expect(screen.getByTestId("inventory-movement-guided-error").textContent).toContain("网络连接失败"));
     await waitFor(() => expect((screen.getByTestId("inventory-movement-submit") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId("inventory-movement-submit"));
     await waitFor(() => expect(screen.queryByTestId("inventory-movement-guided")).toBeNull());

@@ -1,9 +1,9 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
-import { useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { useAdminAction } from "../hooks/useAdminAction";
 import { useSelectedRow } from "../hooks/useSelectedRow";
 import { rowMatchesKeyword } from "../components/rowSearch";
@@ -230,6 +230,9 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
   const [merchantList, setMerchantList] = React.useState<Array<{ id: string; displayName?: string; companyName?: string; merchantName?: string }>>([]);
   const [entities, setEntities] = React.useState<BusinessEntityRow[]>([]);
   const [salesUsers, setSalesUsers] = React.useState<AccessUserRow[]>([]);
+  const [optionNotices, setOptionNotices] = React.useState<Record<string, string | null>>({});
+  const optionNotice = (source: string) => (optionNotices[source]
+    ? <span className="admin-inline-error" data-testid={`leasing-${source}-notice`}>{optionNotices[source]}</span> : null);
   const [signEffectiveDate, setSignEffectiveDate] = React.useState("");
   const [signExpiryDate, setSignExpiryDate] = React.useState("");
   // 第三轮裁决第 1 条「纯提成合同的押金由招商按合同约定金额直接录入」：选中纯提成意向时签约表单录入约定押金（元）。
@@ -292,15 +295,15 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       try {
         setExceptions((await api.get<LeasingBlacklistExceptionRow[]>("/api/v1/leasing/blacklist-exceptions")) ?? []);
       } catch { setExceptions([]); }
-      try {
-        const [sp, mc, en, us] = await Promise.all([
-          api.get<GovernanceSpaceRow[]>("/api/v1/platform/spaces"),
-          api.get<Array<{ id: string; displayName?: string; companyName?: string; merchantName?: string }>>("/api/v1/platform/merchants"),
-          api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities"),
-          api.get<AccessUserRow[]>("/api/v1/access/users"),
-        ]);
-        setSpaces(sp ?? []); setMerchantList(mc ?? []); setEntities((en ?? []).filter((x) => x.status === "active")); setSalesUsers(us ?? []);
-      } catch { /* 无权限→保持空字典 */ }
+      // 1309-R1：四个下拉的数据各要各的权限，哪个读不到只影响哪个下拉，并在旁边写明。
+      const [sp, mc, en, us] = await Promise.all([
+        loadSecondary(() => api.get<GovernanceSpaceRow[]>("/api/v1/platform/spaces"), []),
+        loadSecondary(() => api.get<Array<{ id: string; displayName?: string; companyName?: string; merchantName?: string }>>("/api/v1/platform/merchants"), []),
+        loadSecondary(() => api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities"), []),
+        loadSecondary(() => api.get<AccessUserRow[]>("/api/v1/access/users"), []),
+      ]);
+      setSpaces(sp.data); setMerchantList(mc.data); setEntities(en.data.filter((x) => x.status === "active")); setSalesUsers(us.data);
+      setOptionNotices({ spaces: sp.notice, merchants: mc.notice, entities: en.notice, users: us.notice });
       try {
         setProjects((await api.get<GovernanceProjectRow[]>("/api/v1/platform/projects")) ?? []);
       } catch { setProjects([]); }
@@ -778,7 +781,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
 
             {/* 线索动作 */}
             <div className="admin-form-grid" data-testid="leasing-lead-action-form">
-              <label>负责人<select data-testid="leasing-lead-owner" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}><option value="">请选择负责人（可空）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
+              <label>负责人<select data-testid="leasing-lead-owner" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}><option value="">请选择负责人（可空）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("users")}</label>
               <label>线索状态<select data-testid="leasing-lead-status" value={leadStatus} onChange={(e) => setLeadStatus(e.target.value)}><option value="following_up">跟进中</option><option value="converted_to_intent">已转意向</option><option value="negotiating">洽谈中</option><option value="lost">已流失</option><option value="on_hold">已搁置</option></select></label>
               <label>原因<input data-testid="leasing-lead-status-reason" value={leadStatusReason} placeholder="转为已流失或已搁置必填" onChange={(e) => setLeadStatusReason(e.target.value)} /></label>
               <label>跟进方式<select data-testid="leasing-follow-method" value={followMethod} onChange={(e) => setFollowMethod(e.target.value)}><option value="phone">电话</option><option value="visit">拜访</option><option value="wechat">微信</option></select></label>
@@ -792,19 +795,19 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
 
             {/* 意向 + 签约 */}
             <div className="admin-form-grid" data-testid="leasing-intent-form">
-              <label>意向空间<select data-testid="leasing-intent-space" value={intentSpaceId} onChange={(e) => setIntentSpaceId(e.target.value)}><option value="">请选择空间</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
+              <label>意向空间<select data-testid="leasing-intent-space" value={intentSpaceId} onChange={(e) => setIntentSpaceId(e.target.value)}><option value="">请选择空间</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("spaces")}</label>
               <label>推进阶段<select data-testid="leasing-intent-stage" value={targetStage} onChange={(e) => setTargetStage(e.target.value)}><option value="requirement_confirmed">需求确认</option><option value="proposal_quoted">方案报价</option><option value="negotiation">商务谈判</option><option value="pending_signing">待签约</option></select></label>
               {KEY_STAGES.includes(targetStage) ? <label>最终审批人<select data-testid="leasing-intent-final-approver" value={intentApprover} onChange={(e) => setIntentApprover(e.target.value)}><option value="">不指定（直接上级确认）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select></label> : null}
               {signIntentId ? <label>签约铺位{intent.selected?.intendedSpaceId
                 ? <span data-testid="leasing-sign-space-name">{signSpaceLabel(intent.selected.intendedSpaceId) || "已选定意向铺位"}</span>
                 : <select data-testid="leasing-sign-space" value={signSpaceId} onChange={(e) => setSignSpaceId(e.target.value)}><option value="">请选择签约铺位</option>{signSpaces.map((x) => <option key={x.spaceId} value={x.spaceId}>{signSpaceLabel(x.spaceId)}（{statusOf(x)}）</option>)}</select>}
                 {signSpacesError ? <span className="admin-inline-error" data-testid="leasing-sign-space-error">{signSpacesError}</span> : null}</label> : null}
-              <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.merchantName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
+              <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.merchantName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("merchants")}</label>
               {signMerchantId ? null : <label>合作方式<select data-testid="leasing-sign-cooperation-form" value={signCooperationForm} onChange={(e) => setSignCooperationForm(e.target.value)}><option value="">未定</option>{Object.entries(COOPERATION_FORM_LABELS).map(([code, text]) => <option key={code} value={code}>{text}</option>)}</select></label>}
               <label>合同主体<select data-testid="leasing-sign-subject" value={signSubjectId} onChange={(e) => setSignSubjectId(e.target.value)}><option value="">请选择经营主体</option>{entities.map((x) => {
                 const own = !signMerchantId && signCooperationForm !== "self_operated" && isPlatformOwnCompany(x);
                 return <option key={x.id} value={x.id} disabled={own}>{(x.entityName ?? x.id)}（{shortId(x.id)}）{own ? `（${OWN_COMPANY_REASON}）` : ""}</option>;
-              })}</select></label>
+              })}</select>{optionNotice("entities")}</label>
               <label>合同生效日<CnDatePicker data-testid="leasing-sign-effective-date" value={signEffectiveDate} onChange={setSignEffectiveDate} /></label>
               <label>合同到期日<CnDatePicker data-testid="leasing-sign-expiry-date" value={signExpiryDate} onChange={setSignExpiryDate} /></label>
               {signTurnoverOnly ? <label>押金（元）<input data-testid="leasing-sign-deposit" type="number" min="0" placeholder="纯提成合同约定押金（元）" value={signDepositYuan} onChange={(e) => setSignDepositYuan(e.target.value)} /></label> : null}
