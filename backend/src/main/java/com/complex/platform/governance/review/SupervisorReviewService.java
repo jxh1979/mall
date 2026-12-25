@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.58
+// 文件版本：V0.59
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -50,6 +50,9 @@ public class SupervisorReviewService {
     @Autowired
     @org.springframework.context.annotation.Lazy
     private com.complex.platform.governance.TicketPrincipalReview ticketReview;
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.governance.BarAccidentWaiverApprovers accidentWaiverApprovers;
     // U09-005：事件发布器必填注入——批准后的员工落地（U05 StaffApprovalService.afterDecision）依赖该事件，不得静默不发。
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -932,7 +935,9 @@ public class SupervisorReviewService {
                                                   String finalApproverId, List<ApprovalChainService.ParallelLine> lines, int requiredLevel,
                                                   String actionType, boolean submitting, String reviewBar) {
         List<ApprovalChainNode> nodes;
-        if (reviewBar != null) {
+        if (com.complex.platform.governance.BarAccidentWaiverApprovers.ACTION.equals(actionType)) {
+            nodes = accidentWaiverApprovers.nodes(reviewId, initiatedBy);
+        } else if (reviewBar != null) {
             if (textPresent(finalApproverId)) {
                 requireTicketReviewer(reviewBar, actionType, finalApproverId, requiredLevel);
                 if (finalApproverId.equals(initiatedBy)) {
@@ -1166,7 +1171,7 @@ public class SupervisorReviewService {
         // 出厂按涉钱 1 个工作日；第十八批 AJ 段 236-R3 跨域组合通票票种规则发布（定价与域间分账）同按涉钱。
         return type.startsWith("finance.") || type.startsWith("staff.payroll.") || type.startsWith("ticket.reward.")
                 || type.equals("dealer.delivery_resolution") || type.equals("inventory.quarantine_disposition") || type.endsWith(".money")
-                || List.of("bill_waiver", "refund", "ar_ap_adjustment", "bar.bill_waiver",
+                || List.of("bill_waiver", "refund", "ar_ap_adjustment", "bar.bill_waiver", "bar.bill_accident_waiver",
                 "ticketing.refund_approve", "ticketing.verification_reverse",
                 BAR_UNPAID_CLOSE_ACTION, "parking.release.waive", "bar.bill_reopen", "ticket.type.rule.publish",
                 // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「本金与赠送金一并扣回，钱当面退还」）：柜台充值撤销涉钱；第 1184 条更正同。

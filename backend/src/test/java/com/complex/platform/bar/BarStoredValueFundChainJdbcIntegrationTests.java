@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -81,7 +81,7 @@ class BarStoredValueFundChainJdbcIntegrationTests {
         String customerId = seedCustomer("svchain1");
         asMerchantOperator("merchant_svchain1");
         String billId = seedUnpaidBill("svchain1", customerId, "merchant_svchain1", 5000L);
-        seedAccount(customerId, null, "merchant_svchain1", 8000L, null);
+        seedAccount(customerId, PROJECT_ID, null, 8000L, null);
 
         BarBillRecord settled = billingService.settleBill(billId, new BarBillSettleRequest(
                 "svchain1key", null, null, "pay_svchain1", null, "stored_value", null, null,
@@ -93,7 +93,7 @@ class BarStoredValueFundChainJdbcIntegrationTests {
         String channel = jdbcTemplate.queryForObject(
                 "SELECT settle_channel FROM bar_bill_settlements WHERE bill_id = ?", String.class, billId);
         assertThat(channel).isEqualTo("stored_value");
-        assertThat(accountBalance(customerId, "merchant_svchain1")).isEqualTo(3000L);
+        assertThat(projectCardBalance(customerId, PROJECT_ID)).isEqualTo(3000L);
     }
 
     @Test
@@ -115,9 +115,9 @@ class BarStoredValueFundChainJdbcIntegrationTests {
         String customerId = seedCustomer("svchain3");
         asMerchantOperator("merchant_svchain3");
         String billId = seedUnpaidBill("svchain3", customerId, "merchant_svchain3", 5000L);
-        seedAccount(customerId, null, "merchant_svchain3", 8000L, null);
+        seedAccount(customerId, PROJECT_ID, null, 8000L, null);
         // 预占键：同客户先以 barsv_k3attack 做了一笔小额消费（历史数据/内部键碰撞）。
-        storedValueService.consumeInternal(customerId, null, "merchant_svchain3", 100L,
+        storedValueService.consumeInternal(customerId, PROJECT_ID, null, 100L,
                 "earlier small consume", "barsv_k3attack");
 
         // 结账幂等键派生出同一个 barsv_k3attack——AUD-002 之前返回旧流水不扣本次应付仍标已支付；
@@ -271,6 +271,11 @@ class BarStoredValueFundChainJdbcIntegrationTests {
         barRepository.saveTable(new BarTableRecord(
                 tableId, "bar_" + prefix, merchantId, "T-" + prefix.toUpperCase(), "储值链测试桌", "card_seat",
                 4, 1, 0L, "CNY", "active", now, now));
+        jdbcTemplate.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','储值链综合体','active',now(),now())"
+                + " ON CONFLICT DO NOTHING", PROJECT_ID);
+        jdbcTemplate.update("INSERT INTO spaces(id,project_id,space_name,space_type,status,created_at,updated_at)"
+                + " VALUES(?,?,'卡座区','unit','active',now(),now())", "space_" + prefix, PROJECT_ID);
+        barRepository.assignTableSpace(tableId, "space_" + prefix);
         barRepository.saveOrder(new BarOrderRecord(
                 "order_" + prefix, "bar_" + prefix, merchantId, tableId, null, customerId,
                 "staff", "created", payableCent, "CNY", "web", null, null, now, now));

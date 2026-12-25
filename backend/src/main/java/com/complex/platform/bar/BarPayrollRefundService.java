@@ -1,10 +1,13 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.bar.BarBillAdjustmentRequest.RefundLine;
+import com.complex.platform.common.money.MoneyRounding;
+import java.math.BigDecimal;
 import java.util.*;
+import java.util.function.Function;
 import org.springframework.stereotype.Service;
 
 /** B01：真实原账单和分项经原退款审批核实；不从总退款猜比例。 */
@@ -12,11 +15,12 @@ import org.springframework.stereotype.Service;
 public class BarPayrollRefundService {
     private final BarPayrollSupport p;
     BarPayrollRefundService(BarPayrollSupport p){this.p=p;}
-    public record RefundSource(String sourceBillId,String tableId,Long remainingGoodsCent,long remainingServiceFeeCent,long remainingTipCent) {}
+    /** netGoodsCent＝这张原账单现在的净商品额（{@link BarBillingService#orderNets}），退款页按它算服务费一并退多少。 */
+    public record RefundSource(String sourceBillId,String tableId,Long remainingGoodsCent,long netGoodsCent,long remainingServiceFeeCent,long remainingTipCent) {}
     public record PriorLine(String adjustmentId,String sourceBillId,String componentType,long amountCent,String paymentStatus) {}
     /** 第十八批 AZ 段 284-R1（BSM:1064「该笔金额留在本台位账上」「因退品形成的留款在原台位账单中分别记录留款金额」）：retainedGoodsCent＝本账单已留在台位账上的退款额，剩余可退已扣除。 */
     public record RefundContext(String billId,long remainingGoodsAndServiceFeeCent,long remainingTipCent,List<RefundSource> sources,List<PriorLine> priorLines,long retainedGoodsCent) {}
-    public RefundContext context(String billId) {
+    public RefundContext context(String billId,Function<String,Map<String,Long>> orderNets) {
         var bill=p.jdbc.queryForMap("SELECT * FROM bar_bills WHERE id=?",billId);
         var scope=p.tableScope((String)bill.get("table_id"));
         p.requireReadScope(scope.project(),scope.merchant(),"bar.bill.refund");
@@ -24,12 +28,13 @@ public class BarPayrollRefundService {
         var ids=p.jdbc.queryForList("SELECT source_bill_id FROM bar_payroll_collection_links WHERE collection_bill_id=? AND active ORDER BY source_bill_id",String.class,billId);
         if(ids.isEmpty())ids=List.of(billId);
         long kept=retained(billId);
+        var nets=orderNets.apply(billId);
         List<RefundSource> sources=new ArrayList<>();
         for(String source:ids) {
             String table=p.jdbc.queryForObject("SELECT table_id FROM bar_bills WHERE id=?",String.class,source);
             long fee=remaining(source,"service_fee",billId),tip=remaining(source,"tip",billId);
             Long goods=ids.size()==1 ? Math.max(0L,((Number)bill.get("payable_amount_cent")).longValue()-fee-kept) : null;
-            sources.add(new RefundSource(source,table,goods,fee,tip));
+            sources.add(new RefundSource(source,table,goods,nets.getOrDefault(source,0L),fee,tip));
         }
         var prior=p.jdbc.query("""
             SELECT r.*,CASE WHEN r.ar_ap_item_id IS NULL OR (SELECT COALESCE(sum(p.amount_cent),0) FROM ar_ap_payments p WHERE p.ar_ap_item_id=r.ar_ap_item_id)
@@ -93,6 +98,27 @@ public class BarPayrollRefundService {
         if(tip>collection.tipAmountCent() || total-tip>collection.payableAmountCent()-retained(collection.id()) || goods>refundableGoods(collection))
             throw invalid("退款分项超过账单尚可退的小费、服务费或商品金额，不能改名挪用其他分项额度");
         return lines;
+    }
+    /** 退掉 goods 的商品，这张原账单至少要一并退多少服务费（BSM:1071「按订单最终保留收入重新计算并冲回差额」）；没收过、已退光的为 0。 */
+    private long feeDue(String source,String collection,long goods,Map<String,Long> nets) {
+        if(goods<=0)return 0L;
+        long held=remaining(source,"service_fee",collection),net=nets.getOrDefault(source,0L);
+        return net<=goods?held:MoneyRounding.prorate(held,goods,net);
+    }
+    /** 服务费退少了，员工月结会多发、客人会少退；多退照旧允许。 */
+    void requireFee(String collection,List<RefundLine> lines,Map<String,Long> nets) {
+        for(var goods:lines)if("goods".equals(goods.componentType())) {
+            long due=feeDue(goods.sourceBillId(),collection,goods.amountCent(),nets);
+            long fee=lines.stream().filter(l->"service_fee".equals(l.componentType())&&l.sourceBillId().equals(goods.sourceBillId())).mapToLong(RefundLine::amountCent).sum();
+            if(fee<due)throw conflict("BAR_REFUND_SERVICE_FEE_SHORT","退掉这些商品后，服务费至少要一并退 "+BigDecimal.valueOf(due,2).toPlainString()+" 元（原账单 "+goods.sourceBillId()+"）");
+        }
+    }
+    /** 留款从对应原账单的商品分项扣掉，那张的服务费改按实际退的商品重算（BSM:1065：留在台上的商品没退，服务费也不退）；分项合计＝实际退款额。 */
+    List<RefundLine> withoutRetained(String collection,List<RefundLine> lines,Map<String,Long> retained,Map<String,Long> nets) {
+        Map<String,Long> goods=new HashMap<>();
+        for(var l:lines)if("goods".equals(l.componentType())&&retained.containsKey(l.sourceBillId()))goods.put(l.sourceBillId(),l.amountCent()-retained.get(l.sourceBillId()));
+        return lines.stream().map(l->"tip".equals(l.componentType())||!goods.containsKey(l.sourceBillId())?l:new RefundLine(l.sourceBillId(),l.componentType(),
+            "goods".equals(l.componentType())?goods.get(l.sourceBillId()):feeDue(l.sourceBillId(),collection,goods.get(l.sourceBillId()),nets))).filter(l->l.amountCent()>0).toList();
     }
     void record(BarBillAdjustmentRecord adjustment,List<RefundLine> lines) {
         for(var line:lines)p.jdbc.update("INSERT INTO bar_payroll_refund_lines(id,adjustment_id,collection_bill_id,source_bill_id,component_type,amount_cent,ar_ap_item_id) VALUES(?,?,?,?,?,?,?)",

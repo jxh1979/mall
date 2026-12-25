@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -410,6 +410,28 @@ class TerminalFieldWorkflowTest {
       ),
       paths,
     )
+  }
+
+  @Test
+  fun barScanSettlementCarriesThePayersMemberPhone() {
+    // 第 885 条（BSM:822「卡座消费的积分和成长值只归实际付款人」）：按桌结账屏录的付款会员手机号随结账带上；留款抵完关单的也一样带，不填就没有这个键。
+    val settles = mutableListOf<String>()
+    val api = newApi { req ->
+      if (req.path.endsWith("/pay-intents")) {
+        okJson("""{"id":"intent-1","status":"created"}""")
+      } else {
+        settles += req.body
+        okJson("""{"id":"bill-1","payment_status":"paid","settlement_status":"settled"}""")
+      }
+    }
+    val workflow = TerminalWorkflow(api, storeWithSessionAndBinding())
+
+    workflow.settleBarBillByScan(BarBillRecord(id = "bill-1", payableAmountCent = 9900), "wechat", "19900010001")
+    workflow.settleBarBillByScan(BarBillRecord(id = "bill-2", payableAmountCent = 0), "wechat", "19900010001")
+    workflow.settleBarBillByScan(BarBillRecord(id = "bill-3", payableAmountCent = 9900), "wechat")
+
+    assertEquals(listOf(true, true, false), settles.map { "\"member_phone\":\"19900010001\"" in it })
+    assertFalse("member_phone" in settles[2])
   }
 
   @Test

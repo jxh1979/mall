@@ -856,6 +856,7 @@
     "bar.bill.split": "拆分酒水账单",
     "bar.bill.split_failed": "拆分酒水账单失败",
     "bar.bill.voucher_deducted": "酒吧账单券码抵扣",
+    "bar.bill_accident_waived": "事故免单",
     "bar.bill_anomaly_raise_failed": "登记账单争议失败",
     "bar.bill_anomaly_raised": "登记账单争议",
     "bar.bill_anomaly_resolve_failed": "主管处置异常账单失败",

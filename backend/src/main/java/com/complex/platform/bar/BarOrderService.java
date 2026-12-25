@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -499,8 +499,13 @@ public class BarOrderService {
         BarBillRecord bill = repository.saveBill(new BarBillRecord("bill_" + slug(order.id()), "BILL" + now.toEpochMilli(),
                 order.id(), order.barId(), order.merchantId(), order.tableId(), order.reservationId(), total, 0L, 0L, total, total,
                 CURRENCY_CNY, "paid", "settled", order.salesStaffId(), billing.resolveSalesRoleType(order.salesStaffId()), now, now, false, null, null, null, 0, 0L, now));
-        repository.saveBillSettlement(new BarBillSettlementRecord("settle_" + slug(order.id()), bill.id(), "aggregate_pay",
+        String settlementId = "settle_" + slug(order.id());
+        repository.saveBillSettlement(new BarBillSettlementRecord(settlementId, bill.id(), "aggregate_pay",
                 null, null, total, order.merchantId(), now));
+        // 第 885 条（BSM:822「卡座消费的积分和成长值只归实际付款人」）：客人自己在线付的，归他本人。
+        if (customerId != null && merchantRewards != null) {
+            merchantRewards.bindPayer(com.complex.platform.customer.MerchantConsumptionRewardService.BAR_SETTLEMENT, settlementId, customerId);
+        }
         if (depositSettlements != null) depositSettlements.evaluate(sessionId);
         return repository.saveOrder(new BarOrderRecord(order.id(), order.barId(), order.merchantId(), order.tableId(),
                 order.reservationId(), order.customerId(), order.orderSource(), order.status(), total, order.currency(),
@@ -1557,7 +1562,7 @@ public class BarOrderService {
     }
 
     private void checkMerchantOwnership(String resourceMerchantId) {
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        Optional<String> scope = authorizationService.currentMerchantReadScope();
         if (scope.isPresent() && !scope.get().equals(resourceMerchantId)) {
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "无权操作其他商户的数据");
         }

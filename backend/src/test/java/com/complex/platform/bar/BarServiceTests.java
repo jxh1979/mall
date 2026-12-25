@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -724,12 +724,12 @@ class BarServiceTests {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    void waiverRejectsNegativeAmountWithValidationFailed() {
-        // P1-13：金额下界负向测试——免单(waiver)负数金额必须被 positive() 拒绝（防负额免单=变相加钱）。
-        BarBillRecord bill = billForOrder("neg-waiver", "staff_sales");
+    void billAdjustmentRejectsNegativeAmountWithValidationFailed() {
+        // P1-13：金额下界负向测试——负数金额必须被拒绝。
+        BarBillRecord bill = billForOrder("neg-amount", "staff_sales");
         assertThatThrownBy(() -> service.applyBillAdjustment(
                 bill.id(),
-                new BarBillAdjustmentRequest("bill-neg-waiver", "neg", List.of(), "waiver", -5000L, "neg waiver", null)))
+                new BarBillAdjustmentRequest("bill-neg-amount", "neg", List.of(), "on_account", -5000L, "负数金额", null)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("VALIDATION_FAILED");
@@ -2054,10 +2054,9 @@ class BarServiceTests {
 
     @Test
     void zeroRemainingBillSettlesAsCloseWithoutNewSettlementRow() {
-        // 复核修正(P2):全额减免后应收=0 的账单必须能关——结账=关单,不产生收款流水。
+        // 复核修正(P2):全额免单后应收=0 的账单必须能关——结账=关单,不产生收款流水。
         BarBillRecord bill = billForOrder("waived-close", "staff_sales");
-        service.applyBillAdjustment(bill.id(), new BarBillAdjustmentRequest(
-                "bill-waived-close", "full waiver", List.of(), "waiver", 128800L, "全额减免", null));
+        waiveUnpaid(bill.id(), 128800L);
         BarBillRecord closed = service.settleBill(bill.id(), new BarBillSettleRequest(
                 "wc-settle", null, List.of(), "pay_wc", null, "aggregate_pay"));
         assertThat(closed.settlementStatus()).isEqualTo("settled");
@@ -2347,19 +2346,9 @@ class BarServiceTests {
     @Test
     void waiverReducesPayableBeforeSettlementAndDoesNotRecordRefundTimestamp() {
         BarBillRecord bill = billForOrder("waiver-pre-settle", "staff_sales");
+        service.settleBill(bill.id(), new BarBillSettleRequest("waiver-part", null, List.of(), "pay_part", 100000L, "cash"));
 
-        BarBillAdjustmentRecord adjustment = service.applyBillAdjustment(
-                bill.id(),
-                new BarBillAdjustmentRequest(
-                        "bill-adjust-waiver",
-                        "waive part of the bill",
-                        List.of("att_waiver"),
-                        "waiver",
-                        28800L,
-                        "goodwill waiver before checkout",
-                        "supervisor_1"
-                )
-        );
+        BarBillAdjustmentRecord adjustment = waiveUnpaid(bill.id(), 28800L);
 
         // 免单是结账前减项：after = before - amount；refundedAt 为空（不计入 net 退款冲减）。
         assertThat(adjustment)
@@ -2375,28 +2364,33 @@ class BarServiceTests {
         assertThat(barRepository.findBillById(bill.id()))
                 .get()
                 .extracting(BarBillRecord::payableAmountCent, BarBillRecord::paymentStatus, BarBillRecord::settlementStatus)
-                .containsExactly(100000L, "unpaid", "unsettled");
+                .containsExactly(100000L, "partial_paid", "partial_settled");
     }
 
+    /** 第 745 条（BSM:1070「除此之外不得免单」）：一般的账单调整不收免单，免一部分的老做法没有了。 */
     @Test
-    void waiverRejectsAmountExceedingPayable() {
-        BarBillRecord bill = billForOrder("waiver-too-big", "staff_sales");
+    void theGeneralAdjustmentNoLongerTakesAWaiver() {
+        BarBillRecord bill = billForOrder("waiver-general", "staff_sales");
 
-        assertThatThrownBy(() -> service.applyBillAdjustment(
-                bill.id(),
-                new BarBillAdjustmentRequest(
-                        "bill-adjust-waiver-too-big",
-                        "waive more than payable",
-                        List.of(),
-                        "waiver",
-                        128801L,
-                        "cannot waive beyond payable",
-                        "supervisor_1"
-                )
-        ))
+        assertThatThrownBy(() -> service.applyBillAdjustment(bill.id(),
+                new BarBillAdjustmentRequest("bill-waiver-general", null, List.of(), "waiver", 28800L, "服务问题减免", null)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("VALIDATION_FAILED");
+        assertThat(barRepository.findBillById(bill.id())).get().extracting(BarBillRecord::payableAmountCent).isEqualTo(128800L);
+    }
+
+    /** 三方批过的事故免单：把还没付的全部免掉。 */
+    private BarBillAdjustmentRecord waiveUnpaid(String billId, long amountCent) {
+        String key = "waive-" + billId + amountCent;
+        var outer = com.complex.platform.common.idempotency.IdempotentReplayContext.enter(key, "digest");
+        com.complex.platform.common.idempotency.IdempotentReplayContext.current().markConsumed("usr_admin", "admission_release:review_" + key);
+        try {
+            return service.applyAccidentWaiver(billId, new BarBillAdjustmentRequest(key, null, List.of("att_waiver"), "waiver", amountCent,
+                    "客人在店内受伤", null, List.of(), "guest_injury"));
+        } finally {
+            com.complex.platform.common.idempotency.IdempotentReplayContext.restore(outer);
+        }
     }
 
     @Test
@@ -4199,9 +4193,8 @@ class BarServiceTests {
         assertThat(original.commissionAmountCent()).isEqualTo(19_320L);
         service.reopenBill(bill.id(),new BarBillReopenRequest("dz-open","反结",List.of(),"更正减免"));
         commissionRateStub.salesBp = 2500;
-        service.applyBillAdjustment(bill.id(),new BarBillAdjustmentRequest("dz-waiver","减免",List.of("att_waiver"),
-                "waiver",28_800L,"重结减免","supervisor_1"));
-        service.settleBill(bill.id(),new BarBillSettleRequest("dz-part","分次支付",List.of(),"dz-p1",20_000L,"cash"));
+        service.settleBill(bill.id(),new BarBillSettleRequest("dz-part","分次支付",List.of(),"dz-p1",100_000L,"cash"));
+        waiveUnpaid(bill.id(),28_800L);
         assertThat(barRepository.listCommissionsByBillIds(List.of(bill.id()))).containsExactly(original);
         service.settleBill(bill.id(),new BarBillSettleRequest("dz-final","付清",List.of(),"dz-p2",null,"cash"));
         var now = barRepository.listCommissionsByBillIds(List.of(bill.id())).getFirst();
@@ -4212,8 +4205,7 @@ class BarServiceTests {
         assertThat(service.calculateCommission(bill.id(),new CommissionCalculateRequest("dz-replay",bill.id(),true,false))).isEqualTo(now);
         assertThat(barRepository.commissions).hasSize(1);
         service.reopenBill(bill.id(),new BarBillReopenRequest("dz-open2","反结",List.of(),"整单减免"));
-        service.applyBillAdjustment(bill.id(),new BarBillAdjustmentRequest("dz-waiver2","减免",List.of("att_waiver"),
-                "waiver",100_000L,"重结免单","supervisor_1"));
+        waiveUnpaid(bill.id(),100_000L);
         service.settleBill(bill.id(),new BarBillSettleRequest("dz-zero","零元结清",List.of(),"dz-p3",0L,"cash"));
         assertThat(barRepository.listCommissionsByBillIds(List.of(bill.id())).getFirst().commissionAmountCent()).isZero();
         assertThat(barRepository.commissions).hasSize(1);

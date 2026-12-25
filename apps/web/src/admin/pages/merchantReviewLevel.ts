@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import type { AdminApiClient } from "../types";
 
 /**
@@ -9,7 +9,7 @@ export async function promptAdjustmentReviewLevel(api: AdminApiClient, id: strin
   const url = `/api/v1/platform/merchants/${id}/adjustment-review-level`;
   const current = await api.get<{ level?: number | null; minLevel?: number | null; maxLevel?: number | null }>(url);
   const configured = current.level != null;
-  const value = window.prompt(`账单调整复核层级（填 1＝上一级，2＝上两级，3＝最高权限）；${configured ? "当前已配置" : "未配置，按上一级"}。免单、账单退款、挂账等账单调整按这个层级逐级复核；退酒退款和超过个人额度的退款不按这个层级：`, String(current.level ?? 1));
+  const value = window.prompt(`账单调整复核层级（填 1＝上一级，2＝上两级，3＝最高权限）；${configured ? "当前已配置" : "未配置，按上一级"}。账单退款、挂账等账单调整按这个层级逐级复核；退酒退款和超过个人额度的退款不按这个层级，事故免单固定由店长、夜班值班经理、娱乐平台公司负责人三方批：`, String(current.level ?? 1));
   if (value === null) return false;
   const min = window.prompt("复核层级的下限（1～3，须与层级、上限同时配置）：", configured ? String(current.minLevel) : "");
   if (min === null) return false;

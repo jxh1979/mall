@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BarRefundBreakdownPanel } from "./BarRefundBreakdownPanel";
@@ -6,9 +6,9 @@ import { formatActionResult } from "../components/ActionResultView";
 import { AdminApi } from "../client/adminClient";
 import type { AdminApiClient } from "../types";
 const context = { billId: "combined", remainingGoodsAndServiceFeeCent: 11000, remainingTipCent: 2000,
-  sources: [{ sourceBillId: "original-a", tableId: "table-a", remainingGoodsCent: 10000, remainingServiceFeeCent: 1000, remainingTipCent: 2000 }], priorLines: [] };
-function setup(post = vi.fn().mockResolvedValue({ status: "applied" })) {
-  const props = { api: { get: vi.fn().mockResolvedValue(context), post } as unknown as AdminApiClient, billId: "combined",
+  sources: [{ sourceBillId: "original-a", tableId: "table-a", remainingGoodsCent: 10000, netGoodsCent: 10000, remainingServiceFeeCent: 1000, remainingTipCent: 2000 }], priorLines: [] };
+function setup(post = vi.fn().mockResolvedValue({ status: "applied" }), data = context) {
+  const props = { api: { get: vi.fn().mockResolvedValue(data), post } as unknown as AdminApiClient, billId: "combined",
     effectivePermissions: { status: "ready" as const, value: { grants: ["bar.bill.adjust", "bar.bill.refund"], denies: [], wildcard: false } },
     setActionResult: vi.fn(), setGlobalError: vi.fn(), onChanged: vi.fn().mockResolvedValue(undefined) };
   render(<BarRefundBreakdownPanel {...props} />); return props;
@@ -19,16 +19,40 @@ async function load() {
 }
 function input(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
 describe("原账单真实分项退款", () => {
-  it("不从总额猜分项，合计不等就阻止提交", async () => {
-    const { api } = setup(); await load();
-    input("original-a商品退款", "30"); input("本次实际退款额", "50"); input("退款原因", "按实际退回原件");
+  // 整张退款带服务费（BSM:1071「一律按订单最终保留收入重新计算并冲回差额」；BSM:1634）：1000 元商品收了 100 元服务费。
+  const thousand = { ...context, remainingGoodsAndServiceFeeCent: 110000, remainingTipCent: 0,
+    sources: context.sources.map(source => ({ ...source, remainingGoodsCent: 100000, netGoodsCent: 100000, remainingServiceFeeCent: 10000, remainingTipCent: 0 })) };
+  it("填商品额自动带出要一并退的服务费，退款额直接取合计", async () => {
+    const { api } = setup(undefined, thousand); await load();
+    input("original-a商品退款", "200");
+    await waitFor(() => expect((screen.getByLabelText("original-a服务费退款") as HTMLInputElement).value).toBe("20.00"));
+    expect(screen.getByText("本次分项合计：220.00 元")).toBeTruthy();
+    expect(screen.queryByLabelText("本次实际退款额")).toBeNull();
+    input("退款原因", "客人退两瓶");
     fireEvent.click(screen.getByText("按原流程提交退款"));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("明细合计必须等于"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/bar/bills/combined/adjustments", expect.objectContaining({ amountCent: 22000,
+      refundLines: [{ sourceBillId: "original-a", componentType: "goods", amountCent: 20000 }, { sourceBillId: "original-a", componentType: "service_fee", amountCent: 2000 }] })));
+  });
+  it("服务费改低了提示、不发请求，改高照发", async () => {
+    const { api } = setup(undefined, thousand); await load();
+    input("original-a商品退款", "200"); input("original-a服务费退款", "10"); input("退款原因", "客人退两瓶");
+    fireEvent.click(screen.getByText("按原流程提交退款"));
+    await waitFor(() => expect(screen.queryByRole("alert")?.textContent ?? "").toContain("服务费至少要一并退 20.00 元"));
+    expect(api.post).not.toHaveBeenCalled();
+    input("original-a服务费退款", "30");
+    fireEvent.click(screen.getByText("按原流程提交退款"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/bar/bills/combined/adjustments", expect.objectContaining({ amountCent: 23000 })));
+  });
+  it("一格都没填：不发请求", async () => {
+    const { api } = setup(); await load();
+    input("退款原因", "按实际退回原件");
+    fireEvent.click(screen.getByText("按原流程提交退款"));
+    await waitFor(() => expect(screen.queryByRole("alert")?.textContent ?? "").toContain("请填写退款金额"));
     expect(api.post).not.toHaveBeenCalled();
   });
   it("原服务费退款不能超过扣除待退款后的剩余额度", async () => {
     const { api } = setup(); await load();
-    input("original-a服务费退款", "11"); input("本次实际退款额", "11"); input("退款原因", "分项退款");
+    input("original-a服务费退款", "11"); input("退款原因", "分项退款");
     fireEvent.click(screen.getByText("按原流程提交退款"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("累计超出"));
     expect(api.post).not.toHaveBeenCalled();
@@ -36,7 +60,7 @@ describe("原账单真实分项退款", () => {
   it("提交真实原单分项，响应丢失后重试原请求，不宣称退款到账", async () => {
     const post = vi.fn().mockRejectedValueOnce(new Error("响应未收到")).mockResolvedValueOnce({ status: "applied" });
     setup(post); await load();
-    input("original-a商品退款", "30"); input("original-a小费退款", "20"); input("本次实际退款额", "50"); input("退款原因", "客人确认实际分项");
+    input("original-a商品退款", "30"); input("original-a小费退款", "20"); input("退款原因", "客人确认实际分项");
     fireEvent.click(screen.getByText("按原流程提交退款"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("响应未收到"));
     fireEvent.click(screen.getByText("按原流程提交退款"));
@@ -45,6 +69,7 @@ describe("原账单真实分项退款", () => {
     const submitted = post.mock.calls[0] as unknown as [string, { refundLines: unknown[] }];
     expect(submitted[1].refundLines).toEqual([
       { sourceBillId: "original-a", componentType: "goods", amountCent: 3000 },
+      { sourceBillId: "original-a", componentType: "service_fee", amountCent: 300 },
       { sourceBillId: "original-a", componentType: "tip", amountCent: 2000 }]);
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("不表示客人已收到退款"));
   });
@@ -53,7 +78,7 @@ describe("原账单真实分项退款", () => {
     const post = vi.fn().mockResolvedValue({ id: "adj-1", adjustmentType: "refund", amountCent: 5000, status: "applied",
       snapshotJson: '{"bill_id":"combined","payment_status_before":"paid","payment_status_after":"partially_refunded"}' });
     const { setActionResult } = setup(post); await load();
-    input("original-a商品退款", "50"); input("本次实际退款额", "50"); input("退款原因", "客人确认退回");
+    input("original-a商品退款", "50"); input("退款原因", "客人确认退回");
     fireEvent.click(screen.getByText("按原流程提交退款"));
     await waitFor(() => expect(setActionResult).toHaveBeenCalled());
     const shown = formatActionResult(vi.mocked(setActionResult).mock.calls.at(-1)?.[0]);
@@ -70,7 +95,7 @@ describe("退款整笔或部分留在台位账上如实显示", () => {
     vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const data = init?.method === "POST" ? adjustment : { bill_id: "combined", remaining_goods_and_service_fee_cent: 20000, remaining_tip_cent: 0,
         retained_goods_cent: 10000, prior_lines: [],
-        sources: [{ source_bill_id: "original-a", table_id: "table-a", remaining_goods_cent: 20000, remaining_service_fee_cent: 0, remaining_tip_cent: 0 }] };
+        sources: [{ source_bill_id: "original-a", table_id: "table-a", remaining_goods_cent: 20000, net_goods_cent: 20000, remaining_service_fee_cent: 0, remaining_tip_cent: 0 }] };
       return new Response(JSON.stringify({ success: true, code: "OK", data }));
     }));
     render(<BarRefundBreakdownPanel api={new AdminApi("test")} billId="combined"
@@ -81,7 +106,7 @@ describe("退款整笔或部分留在台位账上如实显示", () => {
     await waitFor(() => expect(screen.getByText("读取退款原账单与历史")).toBeTruthy());
     fireEvent.click(screen.getByText("读取退款原账单与历史"));
     await waitFor(() => expect(screen.queryByLabelText("original-a商品退款")).not.toBeNull());
-    input("original-a商品退款", yuanText); input("本次实际退款额", yuanText); input("退款原因", "客人退回未开瓶酒水");
+    input("original-a商品退款", yuanText); input("退款原因", "客人退回未开瓶酒水");
     fireEvent.click(screen.getByText("按原流程提交退款"));
   }
   it("读取后显示已留在本台位账上的金额", async () => {
@@ -101,6 +126,6 @@ describe("退款整笔或部分留在台位账上如实显示", () => {
     stub({ id: "adj-f", adjustment_type: "refund", amount_cent: 3000, status: "applied" });
     await loadAndSubmitGoods("50");
     await waitFor(() => expect(screen.queryByRole("status")?.textContent ?? "").toContain("本次实际退款 30.00 元"));
-    expect(screen.getByRole("status").textContent).toContain("20.00 元因退后低于最低消费留在本台位账上");
+    expect(screen.getByRole("status").textContent).toContain("20.00 元因退后低于最低消费不退，其中的商品金额留在本台位账上");
   });
 });

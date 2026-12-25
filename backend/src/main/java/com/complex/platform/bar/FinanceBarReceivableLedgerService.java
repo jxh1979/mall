@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceService;
@@ -40,7 +40,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.complex.platform.common.BusinessDayResolver businessDays = new com.complex.platform.common.BusinessDayResolver();
 
-    // 第十八批 AK 段第 225 条 225-R1：认出没有商户号的平台侧财务 BP（字段注入免改构造点；旧构造/单测未注入即照旧）。
+    // 认出没有商户号的办理人，见 post（字段注入免改构造点；旧构造/单测未注入即照旧）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.complex.platform.access.AuthorizationService authorizationService;
 
@@ -67,7 +67,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
             List<String> evidenceAttachmentIds
     ) {
         LocalDate today = today(bill.barId());
-        ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
+        return post(bill, new ArApItemRequest(
                 "bar-on-account-" + bill.id(),
                 "bar bill on account receivable: " + bill.id(),
                 List.of(),
@@ -79,7 +79,19 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
                 today.plusDays(30),
                 YearMonth.from(today).toString()
         ));
-        return item.id();
+    }
+
+    /**
+     * 第十八批 AK 段第 225 条 225-R1、GR 段第 680 条：没有商户号的平台侧财务 BP 与最高权限办的，按账单所属酒吧及其综合体落账（商户侧办理时落的同一归属）；
+     * 有商户号的和平台管理员照旧。
+     */
+    private String post(BarBillRecord bill, ArApItemRequest request) {
+        boolean withoutMerchant = authorizationService != null
+                && !authorizationService.isPlatformAdmin(authorizationService.currentActor())
+                && authorizationService.currentMerchantIdQuietly().isEmpty();
+        return (withoutMerchant
+                ? financeService.createArApItem(request, bill.merchantId(), businessDays.projectOfMerchant(bill.barId()))
+                : financeService.createArApItem(request)).id();
     }
 
     @Override
@@ -148,7 +160,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
         // source_id 取退款调整记录 id（唯一），与 V008 唯一索引 (direction, source_type, source_id) 对齐，幂等。
         // 退款过账与退款主流程（V079 减项）同事务执行（applyBillAdjustment @Transactional / createArApItem @Transactional
         // 复用同一外层事务）：过账失败将回滚退款，保证财务台账与账单减项强一致，不出现"退了钱但台账无记录"。
-        ArApItemRequest payable = new ArApItemRequest(
+        return post(bill, new ArApItemRequest(
                 "bar-refund-" + adjustmentId,
                 "bar bill refund payable: " + bill.id() + " (" + reason + ")",
                 evidenceAttachmentIds == null ? List.of() : List.copyOf(evidenceAttachmentIds),
@@ -159,16 +171,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
                 otherChannelsCent,
                 today,
                 YearMonth.from(today).toString()
-        );
-        // 第十八批 AK 段第 225 条 225-R1（PGM:664「异常单据处置……由该酒吧对应的财务 BP 负责」）：没有商户号的平台侧财务 BP 处置异常账单
-        // 「作废并冲正」——退款应付按账单所属酒吧及其综合体落账（商户侧主管办理时落的同一归属）。其余退款入口都限商户账号与平台管理员，照旧。
-        boolean platformSideStaff = authorizationService != null
-                && !authorizationService.isPlatformAdmin(authorizationService.currentActor())
-                && authorizationService.currentMerchantIdQuietly().isEmpty();
-        ArApItemRecord item = platformSideStaff
-                ? financeService.createArApItem(payable, bill.merchantId(), businessDays.projectOfMerchant(bill.barId()))
-                : financeService.createArApItem(payable);
-        return item.id();
+        ));
     }
 
     @Override
@@ -233,7 +236,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
         // 延期项④：驳回冲销过账为 direction='receivable'、source_type='refund' 的对冲应收项。
         // source_id 取驳回冲销调整记录 id（与原退款应付项 source_id 不同），direction 亦不同，
         // 与 V008 唯一索引 (direction, source_type, source_id) 对齐，冲销项与原退款项净额相抵。
-        ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
+        return post(bill, new ArApItemRequest(
                 "bar-refund-reversal-" + reversalAdjustmentId,
                 "bar bill refund reversal (void rejected): " + bill.id() + " (" + reason + ")",
                 evidenceAttachmentIds == null ? List.of() : List.copyOf(evidenceAttachmentIds),
@@ -245,7 +248,6 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
                 today,
                 YearMonth.from(today).toString()
         ));
-        return item.id();
     }
 
     @Override

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -561,8 +561,8 @@ class BarMergedBillReissueProdHttpTests extends BarDepositProdHttpSupport {
     void theWaivedAmountIsNotBilledAgain() throws Exception {
         String order = seat(0, 10).order();
         String original = bill(order);
-        waive(original, 20_000L);
         settle(original, 80_000L);
+        waive(original);
 
         assertThat(bill(order)).isEqualTo(original);
         assertThat(collected()).isEqualTo(80_000L);

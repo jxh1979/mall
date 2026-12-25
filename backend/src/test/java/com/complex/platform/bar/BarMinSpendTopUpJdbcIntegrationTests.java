@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -105,7 +105,7 @@ class BarMinSpendTopUpJdbcIntegrationTests {
      * 补足 300 元后差额 0、应付 400 元，全额结账成功；结清后摘要不带差额。
      * 第十八批 AY 段第 346 条 346-R1（BSM:1064「不足最低消费的要补足」「结账时累计消费多出的不退」；BSM:1069「账单调整只用于纠正漏记、多记的数量」）：
      * 补足不经账单调整准入复核（bar.bill_waiver），首次提交即生效、不建复核单；金额须等于当前差额，补 200 元 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH、
-     * 应付不变；同账单免单照旧 409 ADMISSION_BLOCKED。修复前红：补足首次提交得 409 ADMISSION_BLOCKED。
+     * 应付不变；同账单挂账照旧 409 ADMISSION_BLOCKED。修复前红：补足首次提交得 409 ADMISSION_BLOCKED。
      */
     @Test
     void transferToHigherMinimumShowsGapBlocksSettleAndTopUpClearsIt() throws Exception {
@@ -130,12 +130,12 @@ class BarMinSpendTopUpJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.adjustment_type").value("min_spend_top_up"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_decisions WHERE action_type = 'bar.bill_waiver' AND object_id = ?",
                 Integer.class, bill)).isZero();
-        Map<String, Object> waiver = new LinkedHashMap<>();
-        waiver.put("idempotency_key", "mst-waiver-" + s);
-        waiver.put("adjustment_type", "waiver");
-        waiver.put("amount_cent", 1000);
-        waiver.put("reason", "老客减免");
-        post(clerk, "/api/v1/bar/bills/" + bill + "/adjustments", waiver).andExpect(status().isConflict())
+        Map<String, Object> onAccount = new LinkedHashMap<>();
+        onAccount.put("idempotency_key", "mst-account-" + s);
+        onAccount.put("adjustment_type", "on_account");
+        onAccount.put("amount_cent", 0);
+        onAccount.put("reason", "老客挂账");
+        post(clerk, "/api/v1/bar/bills/" + bill + "/adjustments", onAccount).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED"));
         summary = summary(order);
         assertThat(summary.path("min_spend_gap_cent").asLong(-1)).isEqualTo(0L);

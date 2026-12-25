@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BarOrdersPage } from "./BarOrdersPage";
@@ -30,6 +30,8 @@ describe("酒吧结账录入会员手机号", () => {
     fireEvent.click(screen.getByTestId("bar-order-select-ord-1"));
     fireEvent.change(screen.getByLabelText("本次付款凭据编号"), { target: { value: "pay-1" } });
     await waitFor(() => expect(screen.queryByLabelText("会员手机号（选填）")).not.toBeNull());
+    // 第 885 条（BSM:822「卡座消费的积分和成长值只归实际付款人」）：每一笔各记各的付款人。
+    expect(screen.getByLabelText("会员手机号（选填）").getAttribute("placeholder")).toBe("这一笔由谁付就填谁的注册手机号；分开付的每笔各填各的");
     fireEvent.change(screen.getByLabelText("会员手机号（选填）"), { target: { value: " 13900001111 " } });
     fireEvent.click(screen.getByTestId("bar-order-settle"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/bar/bills/bill-1/settle",

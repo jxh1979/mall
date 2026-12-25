@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -347,7 +347,7 @@ class BarVoidRejectRevenueProdHttpTests {
         jdbc.update("INSERT INTO customer_otp_codes (id, phone_index, scene, code_hash, expires_at, send_status, created_at)"
                 + " VALUES (?, ?, 'customer.stored_value.consume', ?, now() + interval '5 minutes', 'sent', now())",
                 id, blindIndex.hash(phone), blindIndex.hash(id + ":000000"));
-        settle(bill, tag, Map.of("payment_channel", "stored_value", "stored_value_card", "general", "phone", phone, "sms_code", "000000"));
+        settle(bill, tag, Map.of("payment_channel", "stored_value", "phone", phone, "sms_code", "000000"));
         assertThat(cardBalance()).as("前置：通用卡扣 300 元").isEqualTo(CARD - SALE);
         return bill;
     }

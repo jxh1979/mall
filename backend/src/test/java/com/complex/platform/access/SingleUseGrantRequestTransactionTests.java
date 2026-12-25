@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,7 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 真实库、真实接口回归。单次临时授权只在请求成功时消耗一次：缺幂等键、业务校验失败都不留消耗与消耗日志，失败留痕照常；
  * 同一单次来源两笔并发最多一笔成功；幂等重放不再消耗。另以非 access 包的风险预警上报接口证明对全平台生效。
  * 闸口链「先写入、再拒绝」的产物（准入拦截复核单与 admission.blocked、terminal.access_rejected）走独立事务，
- * 请求事务回滚单次消耗时它们仍在（酒吧免单接口，V068 种子策略 bar_bill_waiver_block 恒拦截）。
+ * 请求事务回滚单次消耗时它们仍在（酒吧账单调整接口，V068 种子策略 bar_bill_waiver_block 恒拦截）。
  * V0.02（操作员 2026-09-25 答复：单次授权只在业务成功并返回结果时才算用掉，同一请求编号重放应返回第一次的结果）：
  * 同一操作人以同一幂等键重放成功的请求 → 返回第一次的结果、不再消耗、业务不再执行；换幂等键 403、改正文 409、
  * 换操作人：同项目同商户且自己持未用掉来源的返回第一次的结果（见 M723-F04），已无可用来源的 403；幂等记录不在时 403；

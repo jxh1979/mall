@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -1003,6 +1003,26 @@ public class BarService {
                 BarWriteOperation.APPLY_BILL_ADJUSTMENT,
                 () -> minSpendTopUps == null ? billingService.applyBillAdjustment(id, request) : minSpendTopUps.topUp(id, request)
         );
+    }
+
+    /** 第 745 条（BSM:1070）：事故免单走自己的准入动作，由店长、夜班值班经理与娱乐平台公司负责人先后批完才生效。 */
+    @com.complex.platform.gate.GuardedAction(capability = "bar.bill.adjust", admissionAction = "bar.bill_accident_waiver", objectType = "bar_bill")
+    @Transactional
+    public BarBillAdjustmentRecord applyAccidentWaiver(String billId, BarBillAdjustmentRequest request) {
+        String id = operations.requireText(billId, "bill_id");
+        return operations.executeWrite(
+                "adjustBarBill:" + id,
+                request == null ? null : request.idempotencyKey(),
+                request,
+                BarBillAdjustmentRecord.class,
+                BarWriteOperation.APPLY_BILL_ADJUSTMENT,
+                () -> billingService.accidentWaivers().apply(id, request)
+        );
+    }
+
+    /** 过准入闸之前先核一遍，见 {@link BarAccidentWaiverBilling#precheck}。 */
+    public void requireAccidentWaivable(String billId, BarBillAdjustmentRequest request) {
+        billingService.accidentWaivers().precheck(billId, request);
     }
 
     public PageResponse<BarBillOperationRecord> listBillOperations(String billId) {

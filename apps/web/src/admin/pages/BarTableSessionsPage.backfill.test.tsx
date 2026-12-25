@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -63,6 +63,13 @@ describe("卡座与订台页人工补录（第十八批 F 段第 14 条 14-R7）
     expect(row).toContain("rev-1");
     expect(screen.getByTestId("bar-sales-current").textContent).toContain("客人来源：自来客；销售：无");
     expect(screen.getByTestId("bar-sales-current").textContent).not.toContain("人工补录");
+  });
+
+  // 第 1247 条（BSM:1021）：平台自有渠道、回流渠道的客人不能人工补选营销带客。
+  it.each(["platform_own", "channel_reflow"])("来源是 %s：没有补录按钮，写明补不了的原因", async (guestSource) => {
+    renderPage({ ...SESSION, guestSource });
+    await waitFor(() => expect(screen.queryByText("客人来源已由门票或订台定下，不能补成营销带客")).not.toBeNull());
+    expect(screen.queryByTestId("bar-sales-backfill-open")).toBeNull();
   });
 
   it("补录已通过：销售现值旁标「人工补录」，补录行的原记录仍显示『无销售（自来客）』", async () => {

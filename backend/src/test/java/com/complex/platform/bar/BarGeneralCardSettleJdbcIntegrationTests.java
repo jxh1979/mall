@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -46,11 +46,11 @@ import org.springframework.transaction.annotation.Transactional;
  * 「消费时按客人指定的某一张卡扣减，不自动跨卡」；BSM:868「每笔扣款（商户、扣减的本金与赠送金各多少）」；ENUM:86「在商户处消费商品或服务的，按该商户给客人的
  * 成交价格、扣除该笔消费所对应的通路费后与该商户结算」；BSM:704「独立酒吧商户负责自己的经营、人员、设备、单一酒吧门票和店内收入。」；BSM:1704「长沙项目公司
  * 就通用卡余额的实际消费向各业态的经营主体直接付款结算，按三个付账日结清」）：
- * 367-R1 酒吧结账储值按客人指定扣综合体通用卡（账单桌台所在铺位的项目那张），客人逐笔显示扣款酒吧；367-R2 酒吧账单通用卡消费并入月度结算，
+ * 367-R1 与第 609 条：酒吧结账储值只扣综合体通用卡（账单桌台所在铺位的项目那张），客人逐笔显示扣款酒吧；367-R2 酒吧账单通用卡消费并入月度结算，
  * 挂长沙项目公司对该酒吧商户的应付。
  *
  * <p>真库、真实入口、真实授权链、蛇形键，随测试事务回滚。酒吧商户 M 在综合体 P，账单桌台绑 P 的铺位；客人通用卡先充一批 20000 分本金（通路费率 1%）。
- * 修复前：结账请求的 stored_value_card 被忽略、只找本酒吧商户卡，客人只有通用卡时 404 STORED_VALUE_ACCOUNT_NOT_FOUND；月度入账不取酒吧账单消费。</p>
+ * 修复前：只找本酒吧商户卡，客人只有通用卡时 404 STORED_VALUE_ACCOUNT_NOT_FOUND；月度入账不取酒吧账单消费。</p>
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -107,13 +107,13 @@ class BarGeneralCardSettleJdbcIntegrationTests {
         SecurityContextHolder.clearContext();
     }
 
-    /** ① 客人只有 P 的通用卡：结账指定 general 扣通用卡 10000，消费流水键以 barsv_ 开头（修复前 404 STORED_VALUE_ACCOUNT_NOT_FOUND）。 */
+    /** ① 客人只有 P 的通用卡：结账扣通用卡 10000，消费流水键以 barsv_ 开头。 */
     @Test
     void generalCardPaysBarBillOfItsComplex() throws Exception {
         String card = generalCard(projectP);
         String bill = deliveredBill();
 
-        settle(bill, ",\"stored_value_card\":\"general\"").andExpect(status().isOk())
+        settle(bill).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.payment_status").value("partial_paid"));
 
         assertThat(principal(card)).isEqualTo(10_000L);
@@ -121,29 +121,31 @@ class BarGeneralCardSettleJdbcIntegrationTests {
                 String.class, card)).startsWith("barsv_");
     }
 
-    /** ② 客人同时有本酒吧商户卡与通用卡：不指定扣哪张时只扣本酒吧商户卡，通用卡不动（BSM:833「不自动跨卡」）。 */
+    /** ② 第 609 条（FPM:142、BSM:833）：客人还留着旧的本酒吧商户卡，结账不带任何卡字段也只扣本综合体通用卡，商户卡不动；付清即结。 */
     @Test
-    void withoutChoiceStillChargesTheBarMerchantCard() throws Exception {
+    void withoutAnyCardFieldTheGeneralCardIsCharged() throws Exception {
         String general = generalCard(projectP);
         String merchantCard = "svacc_r367_m_" + suffix;
         Instant now = Instant.now();
         customers.saveStoredValueAccount(new CustomerStoredValueAccountRecord(merchantCard, customer, null, merchant, 20_000L,
                 "active", now, now, "merchant_prepaid", 20_000L, 0L));
-        String bill = deliveredBill();
 
-        settle(bill, "").andExpect(status().isOk());
+        settle(deliveredBill(bar, space, "card_seat", 10_000L)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.settlement_status").value("settled"));
 
-        assertThat(principal(merchantCard)).isEqualTo(10_000L);
-        assertThat(principal(general)).isEqualTo(20_000L);
+        assertThat(principal(general)).isEqualTo(10_000L);
+        assertThat(principal(merchantCard)).isEqualTo(20_000L);
+        assertThat(jdbc.queryForList("SELECT idempotency_key FROM customer_stored_value_transactions WHERE customer_id = ? AND txn_type = 'consume'",
+                String.class, customer)).singleElement().asString().startsWith("barsv_");
     }
 
-    /** ③ 客人只有别的综合体 Q 的通用卡：指定 general 结账 404 STORED_VALUE_ACCOUNT_NOT_FOUND，账单仍待结、卡不动。 */
+    /** ③ 客人只有别的综合体 Q 的通用卡：结账 404 STORED_VALUE_ACCOUNT_NOT_FOUND，账单仍待结、卡不动。 */
     @Test
     void generalCardOfAnotherComplexIsNotUsed() throws Exception {
         String other = generalCard(projectQ);
         String bill = deliveredBill();
 
-        settle(bill, ",\"stored_value_card\":\"general\"").andExpect(status().isNotFound())
+        settle(bill).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail_code").value("STORED_VALUE_ACCOUNT_NOT_FOUND"));
 
         assertThat(jdbc.queryForObject("SELECT payment_status FROM bar_bills WHERE id = ?", String.class, bill)).isEqualTo("unpaid");
@@ -154,7 +156,7 @@ class BarGeneralCardSettleJdbcIntegrationTests {
     @Test
     void customerSeesTheBarOnGeneralCardDebit() throws Exception {
         String card = generalCard(projectP);
-        settle(deliveredBill(), ",\"stored_value_card\":\"general\"").andExpect(status().isOk());
+        settle(deliveredBill()).andExpect(status().isOk());
 
         mockMvc.perform(get("/api/v1/customer/stored-value/accounts/" + card + "/transactions")
                         .header("X-Terminal-Type", "miniapp").header("X-Customer-Token", token))
@@ -177,7 +179,7 @@ class BarGeneralCardSettleJdbcIntegrationTests {
                 VALUES (?, 'route', ?, 1, 1, DATE '2000-01-01', 'approved', '测试夹具', 'fixture-finance', 'fixture-approver', now())
                 """, "ipdr_r367_" + suffix, SOURCE);
         String card = generalCard(projectP);
-        settle(deliveredBill(), ",\"stored_value_card\":\"general\"").andExpect(status().isOk());
+        settle(deliveredBill()).andExpect(status().isOk());
         String consume = jdbc.queryForObject("SELECT id FROM customer_stored_value_transactions WHERE account_id = ? AND txn_type = 'consume'"
                 + " AND idempotency_key LIKE 'barsv\\_%'", String.class, card);
         TestSecurityActors.asPlatformAdmin("usr_r367_rf_" + suffix);
@@ -207,16 +209,15 @@ class BarGeneralCardSettleJdbcIntegrationTests {
     }
 
     /**
-     * 修复项 F06（BSM:833「①综合体通用卡：综合体内各商户通用」）：没挂空间的吧台位（建台位必选空间之前建的，或不经后台接口写入的），吧台直点（无开台会话）的账单指定
-     * general 结清，扣酒吧商户所属综合体 P 的那张通用卡（酒吧 id 即商户 id，V267；修复前只按桌台铺位取项目，取不到即 404
-     * STORED_VALUE_ACCOUNT_NOT_FOUND）。
+     * 修复项 F06（BSM:833「①综合体通用卡：综合体内各商户通用」）：没挂空间的吧台位（建台位必选空间之前建的，或不经后台接口写入的），吧台直点（无开台会话）的账单
+     * 储值结清，扣酒吧商户所属综合体 P 的那张通用卡（酒吧 id 即商户 id，V267）。
      */
     @Test
     void generalCardSettlesCounterBillWhoseTableHasNoSpace() throws Exception {
         String card = generalCard(projectP);
         String bill = deliveredBill(merchant, null, "bar_counter", 10_000L);
 
-        settle(bill, ",\"stored_value_card\":\"general\"").andExpect(status().isOk())
+        settle(bill).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.payment_status").value("paid"));
 
         assertThat(principal(card)).isEqualTo(10_000L);
@@ -268,11 +269,11 @@ class BarGeneralCardSettleJdbcIntegrationTests {
         return bill;
     }
 
-    /** 储值支付 10000 分（手机号＋短信验证码），extra 为追加的请求字段。 */
-    private ResultActions settle(String bill, String extra) throws Exception {
+    /** 储值支付 10000 分（手机号＋短信验证码）。 */
+    private ResultActions settle(String bill) throws Exception {
         int n = seq.incrementAndGet();
         String body = "{\"payment_id\":\"psv_r367_" + suffix + "_" + n + "\",\"payment_channel\":\"stored_value\",\"settlement_amount_cent\":10000,"
-                + "\"phone\":\"" + phone + "\",\"sms_code\":\"000000\",\"idempotency_key\":\"ssv_r367_" + suffix + "_" + n + "\"" + extra + "}";
+                + "\"phone\":\"" + phone + "\",\"sms_code\":\"000000\",\"idempotency_key\":\"ssv_r367_" + suffix + "_" + n + "\"}";
         return mockMvc.perform(post(BILLS + bill + "/settle").with(cashier).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

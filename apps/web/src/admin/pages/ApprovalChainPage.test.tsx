@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -380,7 +380,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       // 第十八批 CR 段第 395 条：结算配置追溯适用申请。
       "settlement.config.retroactive_apply",
       "finance.four_flow_config.adjust"];   // 第十八批 ET 段第 753 条 753-R1：调整封账四流核对配置。
-    const admissionActions = ["bar.bill_waiver", "amusement.reopen", "bar.bill_reopen", "amusement.incident_close", "amusement.group_booking_approve",
+    const admissionActions = ["bar.bill_waiver", "bar.bill_accident_waiver", "amusement.reopen", "bar.bill_reopen", "amusement.incident_close", "amusement.group_booking_approve",
       "bar.order_item_void", "bar.shift_close", "ticketing.refund_approve", "ticketing.dynamic_pricing_publish", "ticketing.verification_reverse",
       "inventory.stock_adjust", "inventory.purchase_receive", "inventory.saved_bottle_claim", "finance.refund", "finance.offline_payment_confirm",
       "customer.home_content.publish",
@@ -423,7 +423,8 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       expect(objectId).toBe(`obj_${i}`);
     });
     expect(cells(`rv87_${actions.indexOf("staff.shift.publish")}`)[1]).toBe("发布排班");
-    expect(cells(`rv87_${actions.indexOf("bar.bill_waiver")}`)[1]).toBe("酒吧账单免单"); // 第十八批裁决 47
+    expect(cells(`rv87_${actions.indexOf("bar.bill_waiver")}`)[1]).toBe("酒吧账单调整");
+    expect(cells(`rv87_${actions.indexOf("bar.bill_accident_waiver")}`)[1]).toBe("酒吧账单免单"); // 第十八批裁决 47、第 745 条
     expect(cells(`rv87_${actions.indexOf("merchant.project.add")}`)[1]).toBe("商户加经营项目");
     // 第十八批 AJ 段 236-R5⑤：票种规则审批与票种规则版本（第十八批 BP 段 300-R2 起名称不再限定跨域组合通票）。
     expect(cells(`rv87_${actions.indexOf("ticket.type.rule.publish")}`)[1]).toBe("票种规则审批");

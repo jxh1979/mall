@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -277,7 +277,7 @@ class BarSalesAttributionJdbcTests {
         assertThat(jdbc.queryForObject("SELECT sales_staff_id FROM bar_bills WHERE id=?", String.class, seated[2])).isEqualTo(user("a"));
     }
 
-    /** 直接到店不补选（自来客）：改营销带客属补记销售、走补录 409；改平台自有渠道 200，销售仍为空。 */
+    /** 直接到店不补选（自来客）：改营销带客属补记销售、走补录 409；改平台自有渠道 200，销售仍为空；之后改不成营销带客（第 1247 条），改回自来客照旧。 */
     @Test
     void walkInToMarketingGoesThroughBackfillButPlatformOwnIsReassigned() throws Exception {
         String table = table("loose_table");
@@ -290,6 +290,9 @@ class BarSalesAttributionJdbcTests {
                 .andExpect(jsonPath("$.data.guest_source").value("platform_own"));
         assertThat(sessionOf(table, "guest_source")).isEqualTo("platform_own");
         assertThat(sessionOf(table, "sales_staff_id")).isNull();
+        reassign(managerM, session, "marketing", user("c")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("SALES_BACKFILL_SOURCE_FIXED"));
+        reassign(managerM, session, "walk_in", null).andExpect(status().isOk());
     }
 
     /** 改自来客：会话、订单、未结清账单销售置空（岗位档非销售）、提成行作废；再改回营销带客 A（其订台有销售，不属补录）：提成行恢复、归 A。 */

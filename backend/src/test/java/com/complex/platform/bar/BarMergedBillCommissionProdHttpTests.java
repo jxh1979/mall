@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,12 +43,12 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
 
     // ── 1106-R1 计提按来源账单 ───────────────────────────────────────────────────────
 
-    /** B 桌合单前免 100 元：甲按 1000 元、乙按 500 元各拿 15%；点副单与点主单一样，重复点不多出行。 */
+    /** B 桌合单前退 1 瓶：甲按 1000 元、乙按 500 元各拿 15%；点副单与点主单一样，重复点不多出行。 */
     @Test
     void everyTablePaysItsOwnSalesAfterTheBillsAreMerged() throws Exception {
         Side a = side(jia, 0, 10);
-        Side b = side(yi, 0, 6);
-        waive(b.bill(), 10_000L);
+        Side b = side(yi, 0, 5, 1);
+        voidLine(b.order(), b.bill(), 1);
         mergeBills(a.bill(), b.bill());
         settle(a.bill(), 150_000L);
 
@@ -104,14 +104,15 @@ class BarMergedBillCommissionProdHttpTests extends BarDepositProdHttpSupport {
         assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 15_000L));
     }
 
-    /** 合单后整单免 160 元：按两桌净额比例摊，甲 900 元、乙 540 元。 */
+    /** 合单后付了 1440 元、剩下的 160 元免掉：按两桌净额比例摊，甲 900 元、乙 540 元。 */
     @Test
     void aWaiverOfTheWholeMergedBillIsSharedByNetAmount() throws Exception {
         Side a = side(jia, 0, 10);
         Side b = side(yi, 0, 6);
         mergeBills(a.bill(), b.bill());
-        waive(a.bill(), 16_000L);
         settle(a.bill(), 144_000L);
+        waive(a.bill());
+        ok(requestSettle(a.bill(), 0L));
         calculate(a.bill());
 
         assertThat(commissions()).containsExactlyInAnyOrderEntriesOf(Map.of(jia, 13_500L, yi, 8_100L));

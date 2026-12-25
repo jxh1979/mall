@@ -1,6 +1,8 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
+import { ApiError } from "../../shared/apiError";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
+import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps, BarBillRow, BarOrderRow } from "../types";
@@ -9,6 +11,7 @@ import type { AdminPageProps, BarBillRow, BarOrderRow } from "../types";
 // BSM:1079「未支付、未结算账单可按金额拆出子账单供客人分别付款，也可将同一酒吧内另一张未支付、未结算账单合入主账单……合单时，销售提成归订台人员、
 // 小费归服务人员，依据各付款客人各自所属的台位分别确定」）与第 283 条 283-R2（BSM:1064「不足最低消费的要补足」；BSM:1079「各结果台显示差额……结账补足」）：
 // 后台订单页对所选账单办理小费、拆单、合单与补足低消差额。每个动作一个请求编号：同内容重提沿用、成功即清。
+// 第 745 条（BSM:1070 免单情形二；BSM:1634「人工只在异常、退款、免单……时填写原因、照片、视频或复核意见」）：事故免单也在这里办。
 
 type Operation = { operationType?: string; primaryBillId?: string; secondaryBillId?: string };
 type Props = Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult" | "setGlobalError"> & {
@@ -35,6 +38,9 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
   const [splitReason, setSplitReason] = React.useState("");
   const [mergeBillId, setMergeBillId] = React.useState("");
   const [mergeReason, setMergeReason] = React.useState("");
+  const [waiverCase, setWaiverCase] = React.useState("");
+  const [waiverReason, setWaiverReason] = React.useState("");
+  const [waiverFiles, setWaiverFiles] = React.useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -43,7 +49,7 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
 
   React.useEffect(() => {
     setTipAmount(""); setTipRatio(""); setTipSource(""); setMergedSources([]); setSplitAmount(""); setSplitReason("");
-    setMergeBillId(""); setMergeReason(""); setError(""); setNote(""); keys.current = {};
+    setMergeBillId(""); setMergeReason(""); setWaiverCase(""); setWaiverReason(""); setWaiverFiles([]); setError(""); setNote(""); keys.current = {};
     if (!billId) return;
     let alive = true;
     // 合单后的收款账单：小费须选客人原账单（后端 BAR_TIP_SOURCE_REQUIRED）。读不到（无拆单合单权限）不显示，由后端中文提示兜住。
@@ -63,6 +69,7 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
   const tippable = bill?.status === "unpaid" || bill?.status === "partial_paid";
   const movable = bill?.status === "unpaid";
   const gap = bill?.minSpendGapCent ?? 0;
+  const unpaid = Math.max(0, (bill?.payableAmountCent ?? 0) - (bill?.paidAmountCent ?? 0));
 
   function fail(message: string) {
     setError(message);
@@ -81,14 +88,43 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
       setActionResult(result);
       // 第十八批 AY 段第 342 条 342-R2：账单已结清的，补足由后端另开一张补足账单，提示到「办理账单」里选中结账。没结清的合单账单返回的也可能是别桌的账单，那是记在差额那桌，没有另开。
       if (action === "topUp" && ["paid", "partial_refunded", "refunded"].includes(bill?.status ?? "") && (result as { billId?: unknown }).billId !== billId) setNote("已另开补足低消账单，请在「办理账单」下拉中选中后结账");
+      if (action === "waiver") setNote("已免单，请到办理账单里点结账关单");
       await onChanged();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : "账单操作失败";
+      if (action === "waiver" && actionError instanceof ApiError && actionError.detailCode === "ADMISSION_BLOCKED") {
+        setNote("已送审：店长、夜班值班经理、娱乐平台公司负责人依次批准后，请原样再点一次「事故免单」。");
+      }
       setError(message);
       setGlobalError(message);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function uploadWaiverFiles(input: FileList | null) {
+    if (!input?.length || !api.postForm) return;
+    setBusy(true); setError("");
+    try {
+      for (const file of Array.from(input)) {
+        const form = new FormData();
+        form.append("file", file); form.append("business_type", "bar_bill"); form.append("business_id", billId);
+        form.append("attachment_role", file.type.startsWith("video") ? "video" : "photo");
+        const saved = await api.postForm<{ id: string }>("/api/v1/evidence/attachments/upload", form);
+        setWaiverFiles((old) => [...old, { id: saved.id, name: file.name }]);
+      }
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "照片视频上传失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function validateWaiver() {
+    setError("");
+    if (!waiverCase) return fail("请选择免单情形。");
+    if (!waiverReason.trim()) return fail("请填写免单原因。");
+    return true;
   }
 
   async function addTip() {
@@ -188,6 +224,28 @@ export function BarBillCheckoutPanel({ api, effectivePermissions, setActionResul
           permissionsState={effectivePermissions}
           permissions={["bar.bill.split_merge"]}
           data-testid="bar-bill-merge"
+        />
+      </div>
+      <div className="admin-form-row" data-testid="bar-bill-waiver-form">
+        <label>免单情形<select aria-label="免单情形" value={waiverCase} onChange={(e) => setWaiverCase(e.target.value)}>
+          <option value="">请选择</option>
+          {Object.entries(KEY_VALUE_LABELS.circumstance ?? {}).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        <label>免单原因<input aria-label="免单原因" value={waiverReason} onChange={(e) => setWaiverReason(e.target.value)} placeholder="例如：客人在包厢里滑倒受伤" /></label>
+        <label>照片视频（可不传）<input type="file" aria-label="免单照片视频" accept="image/*,video/*" multiple disabled={busy || !billId} onChange={(e) => void uploadWaiverFiles(e.target.files)} /></label>
+        {waiverFiles.map((file) => <span key={file.id}>{file.name}</span>)}
+        <span data-testid="bar-bill-waiver-amount">免掉还没付的全部：{yuan(unpaid)}</span>
+        <HighRiskConfirm
+          label="事故免单"
+          impact={`把还没付的 ${yuan(unpaid)} 全部免掉，服务费按比例一起免，小费不免。须经店长、夜班值班经理、娱乐平台公司负责人依次批准，批准后原样再点一次才生效。`}
+          disabled={busy || !tippable || gap > 0 || unpaid === 0}
+          disabledHint={gap > 0 ? "请先补足最低消费再免单" : "只有还没付清的账单才能免单"}
+          precheck={validateWaiver}
+          onConfirm={() => void submit("waiver", "adjustments", { adjustmentType: "waiver", circumstance: waiverCase, amountCent: unpaid, reason: waiverReason.trim(),
+            evidenceAttachmentIds: waiverFiles.map((file) => file.id) }, () => { setWaiverCase(""); setWaiverReason(""); setWaiverFiles([]); })}
+          permissionsState={effectivePermissions}
+          permissions={["bar.bill.adjust"]}
+          data-testid="bar-bill-waiver"
         />
       </div>
       {note ? <p data-testid="bar-bill-checkout-note">{note}</p> : null}

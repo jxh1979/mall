@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -291,10 +291,15 @@ class BarBillAnomalyJdbcIntegrationTests {
     void voidReversedRefundsCollectionsAlongOriginalRoutesAndReversesRewardsAndCommission() throws Exception {
         String member = memberWithCard();
         String bill = deliveredBill(member);
+        // 储值只扣本综合体通用卡（第 609 条）：台位挂在这个综合体的铺位上。
+        String space = "bba_sp_" + suffix;
+        jdbc.update("INSERT INTO spaces(id,project_id,space_name,space_type,status,created_at,updated_at) VALUES(?,?,'冲回回归卡座区','unit','active',now(),now())",
+                space, project);
+        jdbc.update("UPDATE bar_tables SET space_id=? WHERE id=(SELECT table_id FROM bar_bills WHERE id=?)", space, bill);
         call(cashier, bill + "/settle", "{\"payment_id\":\"psv_%s\",\"payment_channel\":\"stored_value\",\"settlement_amount_cent\":5000,"
                 + "\"phone\":\"" + phone + "\",\"sms_code\":\"000000\",\"idempotency_key\":\"ssv_%s\"}").andExpect(status().isOk());
-        call(cashier, bill + "/settle", "{\"payment_id\":\"pcs_%s\",\"payment_channel\":\"cash\",\"idempotency_key\":\"scs_%s\"}")
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.payment_status").value("paid"));
+        call(cashier, bill + "/settle", "{\"payment_id\":\"pcs_%s\",\"payment_channel\":\"cash\",\"member_phone\":\"" + phone
+                + "\",\"idempotency_key\":\"scs_%s\"}").andExpect(status().isOk()).andExpect(jsonPath("$.data.payment_status").value("paid"));
         assertThat(cardBalance()).isEqualTo(3_000L);
         String reward = jdbc.queryForObject("SELECT id FROM merchant_consumption_rewards WHERE source_type='bar_bill' AND source_id=?",
                 String.class, bill);
@@ -405,7 +410,7 @@ class BarBillAnomalyJdbcIntegrationTests {
                         "amount_cent", 4_500L, "status", "pending_collection")));
     }
 
-    /** 本商户会员及其本商户储值卡（余额 8000）；商户入册，配全国参数与酒吧业态积分（每 10 元 1 分）、成长值（每 1 元 1 点）规则。 */
+    /** 会员及其本综合体通用卡（余额 8000）；商户入册，配全国参数与酒吧业态积分（每 10 元 1 分）、成长值（每 1 元 1 点）规则。 */
     private String memberWithCard() throws Exception {
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at)"
                 + " VALUES(?,'作废冲回酒吧','bar','active',?,now(),now())", merchant, project);
@@ -422,8 +427,8 @@ class BarBillAnomalyJdbcIntegrationTests {
         phone = "139" + String.format("%08d", Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 100_000_000L));
         Instant now = Instant.now();
         customers.saveCustomer(new CustomerRecord(member, phone, "139****" + phone.substring(7), "active", null, null, now, now));
-        customers.saveStoredValueAccount(new CustomerStoredValueAccountRecord("svacc_bba_" + suffix, member, null, merchant, 8_000L,
-                "active", now, now, "merchant_prepaid", 8_000L, 0L));
+        customers.saveStoredValueAccount(new CustomerStoredValueAccountRecord("svacc_bba_" + suffix, member, project, null, 8_000L,
+                "active", now, now, null, 8_000L, 0L));
         return member;
     }
 

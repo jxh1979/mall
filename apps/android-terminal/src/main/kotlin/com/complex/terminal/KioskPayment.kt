@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.util.UUID
 import kotlinx.serialization.json.Json
@@ -77,9 +77,10 @@ fun replayedNotice(response: JsonElement): String? =
  * 120-R3：订台返回登记后的订台记录——已保留台位（hold_status=held），或台位已被先付定金者占、本订台取消待原路退（status=cancelled）；其余返回空。
  * 261-B09-R1：酒吧账单的请求编号（同时作 payment_id）不在这里现取，用收款步骤传入的 [stepKey]——没拿到结果再按时沿用原编号；服务端返回的是第一次的结果时，
  * 「已完成」提示记到 [KioskPaymentKey.completedNotice]，照成功返回。票务单、订台定金仍每次提交新幂等键（订台定金由服务端按订台认重复提交，261-B10-R1）。
+ * 第 885 条（BSM:822）：[memberPhone] 是付这一笔的会员，只随酒吧账单带；不算进请求编号——没拿到结果时改了号再按仍是同一笔，由服务端拦住。
  */
 fun TerminalApiClient.registerKioskPayment(target: KioskPayTarget, amountCent: Long, channel: String, staff: LoginResponse,
-    posNo: String?, signOut: Boolean, stepKey: KioskPaymentKey): BarReservationRecord? =
+    posNo: String?, signOut: Boolean, stepKey: KioskPaymentKey, memberPhone: String? = null): BarReservationRecord? =
   asStaff(staff.accessToken) {
     try {
       val pos = posNo?.takeIf { channel == "pos" }
@@ -100,7 +101,8 @@ fun TerminalApiClient.registerKioskPayment(target: KioskPayTarget, amountCent: L
           val key = stepKey.keyFor(target, amountCent, channel, pos)
           runCatching {
             settleBarBill(target.billId, BarBillSettleRequest(
-              idempotencyKey = key, paymentId = key, settlementAmountCent = amountCent, paymentChannel = channel, posTransactionNo = pos))
+              idempotencyKey = key, paymentId = key, settlementAmountCent = amountCent, paymentChannel = channel, posTransactionNo = pos,
+              memberPhone = memberPhone))
           }.onFailure(stepKey::failed).getOrThrow()
           stepKey.succeeded(lastReplayedNotice.get())
           null

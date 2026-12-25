@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,8 +83,8 @@ class BarBillStoredValueRefundJdbcIntegrationTests {
         customerRepository.saveCustomer(new com.complex.platform.customer.CustomerRecord(
                 customerId, phone, "139****" + phone.substring(7), "active", null, null, Instant.now(), Instant.now()));
         customerRepository.saveStoredValueAccount(new CustomerStoredValueAccountRecord(
-                "svacc_tk20r2_" + suffix, customerId, null, merchantId, 8_000L, "active", Instant.now(), Instant.now(),
-                "merchant_prepaid", 8_000L, 0L));
+                "svacc_tk20r2_" + suffix, customerId, "prj_tk20r2_" + suffix, null, 8_000L, "active", Instant.now(), Instant.now(),
+                null, 8_000L, 0L));
     }
 
     @AfterEach
@@ -344,6 +344,11 @@ class BarBillStoredValueRefundJdbcIntegrationTests {
         barRepository.saveTable(new BarTableRecord(
                 tableId, "bar_tk20r2_" + suffix, merchantId, "T-" + suffix, "储值退款测试桌", "card_seat",
                 4, 1, 0L, "CNY", "active", now, now));
+        jdbcTemplate.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','储值退款综合体','active',now(),now())",
+                "prj_tk20r2_" + suffix);
+        jdbcTemplate.update("INSERT INTO spaces(id,project_id,space_name,space_type,status,created_at,updated_at)"
+                + " VALUES(?,?,'卡座区','unit','active',now(),now())", "space_tk20r2_" + suffix, "prj_tk20r2_" + suffix);
+        barRepository.assignTableSpace(tableId, "space_tk20r2_" + suffix);
         barRepository.saveOrder(new BarOrderRecord(
                 "order_tk20r2_" + suffix, "bar_tk20r2_" + suffix, merchantId, tableId, null, customerId,
                 "staff", "created", payableCent, "CNY", "web", null, null, now, now));

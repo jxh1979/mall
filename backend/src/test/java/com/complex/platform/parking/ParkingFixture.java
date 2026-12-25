@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -247,8 +247,10 @@ final class ParkingFixture {
                     payment_status,settlement_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'paid','settled',?,?)""",
                 bill, "PK-" + k, order, merchant, merchant, table, amountCent, amountCent, amountCent, at, at);
         if (member != null) {
-            jdbc.update("INSERT INTO merchant_consumption_members(source_type,source_id,customer_id,identified_at) VALUES('bar_bill',?,?,now())",
-                    bill, member);
+            jdbc.update("INSERT INTO bar_bill_settlements(id,bill_id,settle_channel,settlement_amount_cent,merchant_id,settled_at) VALUES(?,?,'aggregate_pay',?,?,?)",
+                    "settle_" + bill, bill, amountCent, merchant, at);
+            jdbc.update("INSERT INTO merchant_consumption_members(source_type,source_id,customer_id,identified_at) VALUES('bar_settlement',?,?,now())",
+                    "settle_" + bill, member);
         }
         return bill;
     }

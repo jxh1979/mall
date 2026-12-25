@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.common.money.MoneyRounding;
@@ -42,9 +42,17 @@ public class BarPayrollSourceService {
     /**
      * 第 1191 条（BSM:1065「该笔金额留在本台位账上」「以该笔留款抵付的部分不重复收款」）：服务费的消费基数＝在收的商品额 ＋ 退品留在台上不退的 − 拿留款抵的。
      * 账单级退款的留款不加：在收的商品额本来就没减它。
+     * 第 745 条：事故免掉的商品不是还收着的消费，它那份服务费也冲掉了，要减；不减的话再退品、驳回撤单会把免掉的服务费又收回来。
      */
     private long feeBase(String order) {
-        return collected(order)+p.jdbc.queryForObject("""
+        Map<String,Long> covered=covered(order);
+        long waived=covered.keySet().stream().mapToLong(bill->p.jdbc.queryForObject("""
+            SELECT COALESCE(sum(CASE WHEN jsonb_exists(a.snapshot_json,'goods_by_source') THEN (a.snapshot_json->'goods_by_source'->>s.id)::bigint
+                                     WHEN a.bill_id=s.id THEN a.amount_cent-(a.snapshot_json->>'service_fee_cent')::bigint END),0)
+            FROM bar_collection_adjustments(?) a CROSS JOIN bar_bills s
+            WHERE s.order_id=? AND a.status='applied' AND a.snapshot_json->>'circumstance' IS NOT NULL
+            """,Long.class,bill,order)).sum();
+        return covered.values().stream().mapToLong(Long::longValue).sum()-waived+p.jdbc.queryForObject("""
             SELECT COALESCE(sum(CASE WHEN a.adjustment_type='min_spend_retained_applied' THEN -a.amount_cent
                                      WHEN starts_with(a.id,'bill_adjustment_void_') THEN a.amount_cent ELSE 0 END),0)
             FROM bar_bill_adjustments a JOIN bar_bills b ON b.id=a.bill_id
@@ -77,7 +85,7 @@ public class BarPayrollSourceService {
         return Math.max(0L,held-MoneyRounding.bpsOf(Math.max(0L,feeBase(order)-refunded-goods),chargeRateBps(chargeRule(origin(order)))));
     }
     /**
-     * 退品退回（负）或驳回加回（正）的服务费，另记一条、不改原来那条；场次、规则和人员快照照抄原来那条，月结按它们分。
+     * 退品、事故免单退回（负）或驳回加回（正）的服务费，另记一条、不改原来那条；场次、规则和人员快照照抄原来那条，月结按它们分。
      * 退回时逐张原账单扣到 0 为止：哪张净额成了负数，整店月结都办不了。
      */
     void moveServiceFee(String order,String collection,long cent,String event) {
@@ -99,6 +107,18 @@ public class BarPayrollSourceService {
             FROM bar_payroll_bill_components WHERE source_bill_id=? AND collection_bill_id=? AND component_type='service_fee' AND amount_cent>0
             ORDER BY created_at DESC,id DESC LIMIT 1
             """,id("bpc"),part,eventKey(event+":"+source),source,collection));
+    }
+    /** 第 745 条：随事故免单冲掉的服务费＝这张收款账单还收着的服务费×免掉的÷免单前的应付，逐张原账单冲；返回合计，不会比免掉的多（用过券的应付可能比服务费还少）。 */
+    long waiveServiceFee(BarBillRecord bill,long waived,String event) {
+        long total=0;
+        for(String order:p.jdbc.queryForList("SELECT DISTINCT s.order_id FROM bar_payroll_bill_components c JOIN bar_bills s ON s.id=c.source_bill_id"
+                +" WHERE c.collection_bill_id=? AND c.component_type='service_fee' ORDER BY s.order_id",String.class,bill.id())) {
+            long cut=Math.min(waived-total,feeHeld(order).stream().filter(held->held.collection().equals(bill.id()))
+                .mapToLong(held->MoneyRounding.prorate(held.cent(),waived,bill.payableAmountCent())).sum());
+            moveServiceFee(order,bill.id(),-cut,event);
+            total+=cut;
+        }
+        return total;
     }
     /**
      * 第 1108 条：这张订单的消费，还在收的各张账单各收着多少（按开单先后）。没付、挂账、异常待处置的都还在收。

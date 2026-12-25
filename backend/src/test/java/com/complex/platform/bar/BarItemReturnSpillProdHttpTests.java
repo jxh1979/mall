@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -9,9 +9,6 @@ import com.complex.platform.bar.BarRevenueSourceService.GoodsRefund;
 import com.complex.platform.finance.ArApRouteFeeSources.FeeReceipt;
 import com.complex.platform.merchantexpense.RouteFeeExpenseRepository;
 import com.complex.platform.support.PaymentConfirmationFixture;
-import com.complex.platform.voucher.VoucherDefinitionRecord;
-import com.complex.platform.voucher.VoucherInstanceRecord;
-import com.complex.platform.voucher.VoucherRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.Arrays;
@@ -32,7 +29,6 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
 
     @Autowired private BarRevenueSourceService revenues;
-    @Autowired private VoucherRepository vouchers;
     @Autowired private RouteFeeExpenseRepository routeFees;
 
     // ── 1170-R1 先减所选，不够的接着减其余在收的 ───────────────────────────────────────
@@ -255,7 +251,7 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
     void aReturnOnAFullyWaivedBillMovesNoMoney() throws Exception {
         String order = seat(0, 8, 2).order();
         String original = bill(order);
-        waive(original, 100_000L);
+        waive(original);
         String request = voidLine(order, original, 8);
 
         assertThat(payable(original)).isZero();
@@ -418,16 +414,6 @@ class BarItemReturnSpillProdHttpTests extends BarDepositProdHttpSupport {
     }
 
     // ---------- 造数 ----------
-
-    /** 本酒吧发的一张满减券。 */
-    private String voucher(long faceCent) {
-        Instant now = Instant.now();
-        vouchers.insertDefinition(new VoucherDefinitionRecord("vdef_dep_" + s, "满减券" + s, "merchant_discount", "in_store_staff", "none", bar,
-                faceCent, null, null, null, null, 30, null, "active", true, now, now));
-        vouchers.insertInstance(new VoucherInstanceRecord("vi_dep_" + s, "vdef_dep_" + s, "cus_dep_" + s, "VCDEP" + s, "marketing_grant", "vgrant_dep_" + s,
-                "issued", now, now.plusSeconds(86_400L), null, null, null, false, now, now));
-        return "vi_dep_" + s;
-    }
 
     /** 干红改成扣库存的低价值商品（到货价 80 元，吧台 bottles 瓶），退掉的能回库、不用先审。 */
     private void stocked(int bottles) {
