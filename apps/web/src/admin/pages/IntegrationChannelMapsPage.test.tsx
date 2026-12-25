@@ -19,14 +19,19 @@ const STORE_MAPS = [
   },
   {
     id: "smap-2", providerCode: "meituan-groupbuy", channel: "douyin", externalStoreId: "dy-store-2",
-    merchantId: "mch_bar_2", status: "active",
+    merchantId: "mch_bar_2", projectId: "prj_b", status: "active",
+  },
+  {
+    id: "smap-3", providerCode: "meituan-groupbuy", channel: "douyin", externalStoreId: "dy-store-3",
+    merchantId: "mch_bar_3", projectId: "prj_gone", status: "active",
   },
 ];
 
 function makeApi(): AdminApiClient {
   return {
     get: vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(url.includes("channel-ticket-type-maps") ? TICKET_MAPS : STORE_MAPS)),
+      Promise.resolve(url === "/api/v1/platform/projects" ? [{ id: "prj_a", name: "城东综合体" }, { id: "prj_b", name: "城西综合体" }]
+        : url.includes("channel-ticket-type-maps") ? TICKET_MAPS : STORE_MAPS)),
     post: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue({}),
     patch: vi.fn().mockResolvedValue({}),
@@ -34,8 +39,7 @@ function makeApi(): AdminApiClient {
   } as unknown as AdminApiClient;
 }
 
-function renderPage(): AdminApiClient {
-  const api = makeApi();
+function renderPage(api: AdminApiClient = makeApi()): AdminApiClient {
   const props: AdminPageProps = {
     api,
     user: { id: "u1", username: "admin", accountType: "platform_admin" },
@@ -45,6 +49,20 @@ function renderPage(): AdminApiClient {
   } as unknown as AdminPageProps;
   render(<IntegrationChannelMapsPage {...props} />);
   return api;
+}
+
+/** 登记一条门店映射，返回发出去的内容。 */
+async function saveStoreMap(api: AdminApiClient, projectId?: string) {
+  fireEvent.change(screen.getByTestId("store-map-provider"), { target: { value: "meituan-groupbuy" } });
+  fireEvent.change(screen.getByTestId("store-map-store"), { target: { value: "dy-store-9" } });
+  fireEvent.change(screen.getByTestId("store-map-merchant"), { target: { value: "mch_chain" } });
+  if (projectId) {
+    fireEvent.change(screen.getByTestId("store-map-project"), { target: { value: projectId } });
+  }
+  fireEvent.click(screen.getByTestId("store-map-save"));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/integration/channel-store-maps",
+    expect.objectContaining({ external_store_id: "dy-store-9", merchant_id: "mch_chain" })));
+  return vi.mocked(api.post).mock.calls[0]?.[1] as Record<string, unknown>;
 }
 
 describe("IntegrationChannelMapsPage 渠道映射维护（批6）", () => {
@@ -81,6 +99,31 @@ describe("IntegrationChannelMapsPage 渠道映射维护（批6）", () => {
       "/api/v1/integration/channel-ticket-type-maps",
       expect.objectContaining({ external_product_id: "mt-prod-2", ticket_type_id: "tt_pass_v2" }),
     ));
+  });
+
+  // 第 1211 条（ENUM:257「在本综合体内」）：在几个综合体经营的商户，登记门店时选它在哪个综合体。
+  it("门店映射：选了所在综合体就随请求提交，表里显示名称、取不到名称的显示编号", async () => {
+    const api = renderPage();
+    await waitFor(() => expect(screen.queryByTestId("store-map-project")?.textContent ?? "").toContain("城西综合体"));
+    expect(screen.getByTestId("store-map-row-dy-store-2").textContent).toContain("城西综合体");
+    expect(screen.getByTestId("store-map-row-dy-store-3").textContent).toContain("prj_gone");
+    expect(await saveStoreMap(api, "prj_b")).toMatchObject({ project_id: "prj_b" });
+  });
+
+  it("门店映射：没选综合体，请求里没有这一项", async () => {
+    const api = renderPage();
+    await waitFor(() => expect(screen.queryByTestId("store-map-project")?.textContent ?? "").toContain("只在一个综合体经营的可不选"));
+    expect(await saveStoreMap(api)).not.toHaveProperty("project_id");
+  });
+
+  it("综合体清单取不到：页面照常用，照样登记", async () => {
+    const api = makeApi();
+    const get = vi.mocked(api.get).getMockImplementation()!;
+    vi.mocked(api.get).mockImplementation((url: string) => url === "/api/v1/platform/projects" ? Promise.reject(new Error("读取失败")) : get(url));
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("store-map-project")?.querySelectorAll("option").length).toBe(1));
+    expect(await saveStoreMap(api)).not.toHaveProperty("project_id");
+    expect(screen.queryByTestId("channel-maps-error")).toBeNull();
   });
 
   // 第十八批 AO 段第 251 条 251-R2（BSM:576「存档及删除都需要填写理由」）：停用理由由操作人填写，不再写死。

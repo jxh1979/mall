@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -75,6 +75,7 @@ class ChannelStoreMapMaintenanceEntryJdbcTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("active"))
                 .andExpect(jsonPath("$.data.merchant_id").value(merchant))
+                .andExpect(jsonPath("$.data.project_id").value(project))
                 .andReturn().getResponse().getContentAsString()).path("data").path("id").asText();
 
         mockMvc.perform(get(MAPS).with(admin))
@@ -84,6 +85,8 @@ class ChannelStoreMapMaintenanceEntryJdbcTests {
         send(MAPS + "/" + id + "/archive", Map.of("idempotency_key", "csme-archive-" + s, "reason", "门店闭店，停用映射"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("inactive"));
+        assertThat(jdbc.queryForObject("SELECT project_id FROM integration_channel_store_map WHERE id = ?", String.class, id))
+                .as("停用后仍记着是哪个综合体的门店").isEqualTo(project);
 
         assertThat(events("integration.channel_store_map.saved", id)).isEqualTo(1);
         assertThat(events("integration.channel_store_map.archived", id)).isEqualTo(1);

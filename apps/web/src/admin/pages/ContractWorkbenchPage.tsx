@@ -1,8 +1,8 @@
-// 文件版本：V0.33
+// 文件版本：V0.34
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
-import { BoundsInputs, boundsText, inWholeBounds } from "../components/BoundsInputs";
+import { BoundsInputs, boundsText, inBounds, inWholeBounds } from "../components/BoundsInputs";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { Tabs } from "antd";
@@ -185,7 +185,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [colorForm, setColorForm] = React.useState({ id: "", projectId: "", categoryName: "", color: "#F59E0B", thresholdDays: "30", minDays: "", maxDays: "" });
   // 批2b: 提成规则(阶梯超额累进)配置——填合同条款时建，挂 contract_id。
   const [turnoverForm, setTurnoverForm] = React.useState({ contractId: "", merchantId: "", ruleName: "", minYuan: "", effectiveFrom: "", effectiveTo: "",
-    months: "12", monthsMin: "", monthsMax: "" });   // 第 1120 条：没按约定回传时的参照期及上下限
+    months: "12", monthsMin: "", monthsMax: "",   // 第 1120 条：没按约定回传时的参照期及上下限
+    rateMin: "", rateMax: "", minYuanMin: "", minYuanMax: "", upperMin: "", upperMax: "" });   // 第 1210 条：比例、保底、分档金额的上下限
   const [turnoverTiers, setTurnoverTiers] = React.useState<Array<{ upperWan: string; ratePct: string }>>([{ upperWan: "", ratePct: "" }]);
   // 第 1120 条：餐饮、零售店的收银数据靠回传。名单里找不到的商户业态未知（undefined），照样让填、由后端核。
   const reflows = (merchantId: string) => {
@@ -197,7 +198,12 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       setGlobalError("建提成规则需填：合同编号、商户编号、规则名、生效日期");
       return;
     }
-    const { months, monthsMin, monthsMax } = turnoverForm;
+    const { months, monthsMin, monthsMax, minYuan, rateMin, rateMax, minYuanMin, minYuanMax, upperMin, upperMax } = turnoverForm;
+    const last = turnoverTiers.length - 1;
+    const wrong = turnoverTiers.flatMap((t, i) => [inBounds(t.ratePct, rateMin, rateMax) && Number(rateMax) <= 100 ? "" : `第 ${i + 1} 档抽成比例（%）`,
+      i === last || inBounds(t.upperWan, upperMin, upperMax) ? "" : `第 ${i + 1} 档分档金额（万元）`])
+      .concat(!minYuan.trim() || inBounds(minYuan, minYuanMin, minYuanMax) ? "" : "保底额（元）").find(Boolean);
+    if (wrong) return void setGlobalError(`${wrong}、下限、上限须同时填写，满足 0 ≤ 下限 ≤ 取值 ≤ 上限${wrong.includes("%") ? " ≤ 100" : ""}`);
     const reflow = reflows(turnoverForm.merchantId.trim());
     if (reflow && !inWholeBounds(months, monthsMin, monthsMax, 1)) {
       setGlobalError("没按约定回传时的参照期（月）、下限、上限须同时填写整数，满足 1 ≤ 下限 ≤ 取值 ≤ 上限");
@@ -205,7 +211,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     }
     const [referenceMonths, referenceMonthsMin, referenceMonthsMax] = [months, monthsMin, monthsMax].map((v) => (v.trim() ? Number(v) : null));
     const tiers = turnoverTiers.map((t, i) => ({
-      upperBoundCent: i === turnoverTiers.length - 1 ? null : Math.round(Number(t.upperWan) * 1_000_000),
+      upperBoundCent: i === last ? null : Math.round(Number(t.upperWan) * 1_000_000),
       rateBps: Math.round(Number(t.ratePct) * 100),
     }));
     try {
@@ -213,7 +219,9 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         contractId: turnoverForm.contractId.trim(),
         merchantId: turnoverForm.merchantId.trim(),
         ruleName: turnoverForm.ruleName.trim(),
-        minAmountCent: turnoverForm.minYuan.trim() ? Math.round(Number(turnoverForm.minYuan) * 100) : null,
+        rateBpsMin: Math.round(Number(rateMin) * 100), rateBpsMax: Math.round(Number(rateMax) * 100),
+        ...(minYuan.trim() ? { minAmountCent: Math.round(Number(minYuan) * 100), minAmountMinCent: Math.round(Number(minYuanMin) * 100), minAmountMaxCent: Math.round(Number(minYuanMax) * 100) } : {}),
+        ...(last ? { tierUpperMinCent: Math.round(Number(upperMin) * 1_000_000), tierUpperMaxCent: Math.round(Number(upperMax) * 1_000_000) } : {}),
         effectiveFrom: turnoverForm.effectiveFrom,
         effectiveTo: turnoverForm.effectiveTo || null,
         tiers,
@@ -1163,6 +1171,9 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           <input aria-label="提成-商户编号" placeholder="商户编号" value={turnoverForm.merchantId} onChange={(e) => setTurnoverForm({ ...turnoverForm, merchantId: e.target.value })} />
           <input aria-label="提成-规则名" placeholder="规则名" value={turnoverForm.ruleName} onChange={(e) => setTurnoverForm({ ...turnoverForm, ruleName: e.target.value })} />
           <input aria-label="提成-保底额（元，可空）" type="number" min="0" placeholder="保底额（元，可空）" value={turnoverForm.minYuan} onChange={(e) => setTurnoverForm({ ...turnoverForm, minYuan: e.target.value })} />
+          {turnoverForm.minYuan.trim() ? <BoundsInputs name="保底额" unit="元" testId="turnover-rule-minimum" min={turnoverForm.minYuanMin} max={turnoverForm.minYuanMax} onChange={(minYuanMin, minYuanMax) => setTurnoverForm({ ...turnoverForm, minYuanMin, minYuanMax })} /> : null}
+          <BoundsInputs name="抽成比例" unit="%" testId="turnover-rule-rate" min={turnoverForm.rateMin} max={turnoverForm.rateMax} onChange={(rateMin, rateMax) => setTurnoverForm({ ...turnoverForm, rateMin, rateMax })} />
+          {turnoverTiers.length > 1 ? <BoundsInputs name="分档金额" unit="万元" testId="turnover-rule-tier" min={turnoverForm.upperMin} max={turnoverForm.upperMax} onChange={(upperMin, upperMax) => setTurnoverForm({ ...turnoverForm, upperMin, upperMax })} /> : null}
           <label>生效起<CnDatePicker aria-label="提成生效起" value={turnoverForm.effectiveFrom} onChange={(v) => setTurnoverForm({ ...turnoverForm, effectiveFrom: v })} /></label>
           <label>生效止（可空）<CnDatePicker aria-label="提成生效止" value={turnoverForm.effectiveTo} onChange={(v) => setTurnoverForm({ ...turnoverForm, effectiveTo: v })} /></label>
           {reflows(turnoverForm.merchantId.trim()) !== false ? (<>

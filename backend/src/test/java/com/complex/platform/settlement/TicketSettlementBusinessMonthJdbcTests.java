@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -114,6 +114,7 @@ class TicketSettlementBusinessMonthJdbcTests {
         for (String id : templateIds) {
             jdbc.update("DELETE FROM entitlement_templates WHERE id = ?", id);
         }
+        jdbc.update("DELETE FROM amusement_business_day_configs WHERE project_id = ?", project);
         jdbc.update("DELETE FROM internal_price_catalog WHERE item_code = ?", catalogCode);
         jdbc.update("DELETE FROM ticket_types WHERE id = ?", typeId);
         jdbc.update("DELETE FROM terminal_devices WHERE id = ?", device);

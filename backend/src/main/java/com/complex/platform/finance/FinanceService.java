@@ -1,10 +1,11 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.86
+// 文件版本：V0.87
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.ConfigDraftSaved;
 import com.complex.platform.common.Hashing;
+import com.complex.platform.common.ParameterBounds;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.money.MoneyRounding;
@@ -194,8 +195,8 @@ public class FinanceService implements TerminationSettlementPort {
             Map.entry("inventory_lending", "商户借调货款与赔偿"),
             Map.entry("media_performance_settlement", "传媒演出结算"), Map.entry("stored_value_consume", "平台代收商户卡消费"),
             Map.entry("partner_voucher", "内部价券结算"),
-            // 第十八批 AV 段第 317 条 317-R1（PGM:287「界面全中文（所有终端零英文）」）：合同租金、合同物业费、能源费与采购两类退款，与前端 KEY_VALUE_LABELS.source_type 同名。
-            Map.entry("contract_rent", "合同租金"), Map.entry("contract_property_fee", "物业费"), Map.entry("energy_fee", "能源费"),
+            // 第十八批 AV 段第 317 条 317-R1（PGM:287「界面全中文（所有终端零英文）」）：合同租金、能源费与采购两类退款，与前端 KEY_VALUE_LABELS.source_type 同名。
+            Map.entry("contract_rent", "合同租金"), Map.entry("energy_fee", "能源费"),
             Map.entry("purchase_return_refund", "供应商退货退款"), Map.entry("purchase_prepayment_refund", "采购未用预付款退款"),
             // 第十八批 AV 段收尾复核（PGM:287「……枚举取值……导出文件表头与内容……必须全部为中文」）：正常业务写进台账、此前前后端都缺的五个来源，
             // 与前端 KEY_VALUE_LABELS.source_type 同名——楼宇设备报废残值应收与损失内部核算（BSM:1408「残值或损失由财务记录并关联原设备」）、
@@ -3502,10 +3503,7 @@ public class FinanceService implements TerminationSettlementPort {
         for (int i = 0; i < tierInputs.size(); i++) {
             TurnoverRentRuleRequest.TierInput t = tierInputs.get(i);
             boolean last = i == tierInputs.size() - 1;
-            Integer rate = t.rateBps();
-            if (rate == null || rate < 0 || rate > 10000) {
-                throw ApiException.badRequest("VALIDATION_FAILED", "阶梯费率（rate_bps）必须在 0 到 10000 之间");
-            }
+            ParameterBounds.require("第 " + (i + 1) + " 档抽成比例（万分比）", 0, actual.rateBpsMin(), t.rateBps(), actual.rateBpsMax(), 10000);
             if (last) {
                 if (t.upperBoundCent() != null) {
                     throw ApiException.badRequest("VALIDATION_FAILED", "最高阶梯不能设置上限");
@@ -3515,8 +3513,12 @@ public class FinanceService implements TerminationSettlementPort {
                 if (upper == null || upper <= prevUpper) {
                     throw ApiException.badRequest("VALIDATION_FAILED", "阶梯上限金额必须为正且逐级递增");
                 }
+                ParameterBounds.require("第 " + (i + 1) + " 档分档金额（分）", 0, actual.tierUpperMinCent(), upper, actual.tierUpperMaxCent(), null);
                 prevUpper = upper;
             }
+        }
+        if (actual.minAmountCent() != null || actual.minAmountMinCent() != null || actual.minAmountMaxCent() != null) {
+            ParameterBounds.require("保底额（分）", 0, actual.minAmountMinCent(), actual.minAmountCent(), actual.minAmountMaxCent(), null);
         }
         if (reflowMissing != null) {
             reflowMissing.requireReference(merchantId, actual);
@@ -3537,7 +3539,9 @@ public class FinanceService implements TerminationSettlementPort {
                 effectiveFrom,
                 effectiveTo,
                 "active",
-                now, actual.referenceMonths(), actual.referenceMonthsMin(), actual.referenceMonthsMax()), authorizationService.currentActor().id());
+                now, actual.referenceMonths(), actual.referenceMonthsMin(), actual.referenceMonthsMax(), actual.rateBpsMin(), actual.rateBpsMax(),
+                actual.minAmountMinCent(), actual.minAmountMaxCent(), tierInputs.size() > 1 ? actual.tierUpperMinCent() : null,
+                tierInputs.size() > 1 ? actual.tierUpperMaxCent() : null), authorizationService.currentActor().id());
         int seq = 1;
         for (TurnoverRentRuleRequest.TierInput t : tierInputs) {
             repository.saveTurnoverRentRuleTier(new TurnoverRentRuleTierRecord(
@@ -3607,7 +3611,7 @@ public class FinanceService implements TerminationSettlementPort {
                 continue;
             }
             FinanceRepository.BilledTurnoverSale origin = reversal.origin();
-            long amountCent = reversalCap.allowed(merchantId, reversal);
+            long amountCent = reversalCap.allowed(merchantId, projectId, reversal);
             if (amountCent > 0) {
                 ArApItemRecord item = persistDerivedArApItem("payable", merchantId, "turnover_rent_reversal", reversal.refundId(), amountCent,
                         derivedKeyDigest(reversal.refundId()), merchantId, period, null, projectId);
@@ -3652,24 +3656,25 @@ public class FinanceService implements TerminationSettlementPort {
         // 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；ENUM:257「营业额＝该商户当期在本综合体内
         // 含税实收成交总额，减去当期已成功的退款金额」）：取数之前，账期内该商户检查单位（酒吧按该店，其他商户按所属综合体）的「当日订单与核销记录」
         // 「当日退款与冲正记录」须已全部标记为最终；两个出账入口都经本方法，抛出时快照、冲正应付与账单都还没写。
-        List<String> notFinal = nonFinalDays(rule.merchantId(), null, periodStart, periodEnd,
+        // 第 1211 条：商户可在几个综合体经营，「本综合体」一律取这份合同的。
+        String project = repository.findContractProjectId(rule.contractId());
+        List<String> notFinal = nonFinalDays(rule.merchantId(), project, periodStart, periodEnd,
                 List.of("orders_verifications", "refunds_reversals"));
         if (!notFinal.isEmpty()) {
             throw ApiException.conflict("TURNOVER_DATA_NOT_FINAL",
                     "以下营业日数据尚未标记为最终，不能出营业额抽成账单：" + describeNonFinalDays(notFinal));
         }
         // 第十八批 Q 段第 140 条（BSM:1682「酒吧仍按每家酒吧配置」）：一次算窗口，酒吧商户的全部来源按该酒吧营业日窗，
-        // 其他商户按所属综合体（同 DividendService 三来源同窗）。
+        // 其他商户按合同所在综合体（同 DividendService 三来源同窗）。
         String bar = businessDayResolver.barOfMerchant(rule.merchantId());
-        String project = bar == null ? businessDayResolver.projectOfMerchant(rule.merchantId()) : null;
-        Instant from = businessDayResolver.start(project, bar, periodStart);
-        Instant to = businessDayResolver.end(project, bar, periodEnd);
+        Instant from = businessDayResolver.start(bar == null ? project : null, bar, periodStart);
+        Instant to = businessDayResolver.end(bar == null ? project : null, bar, periodEnd);
         List<TurnoverRentRuleTierRecord> tiers = repository.listTurnoverRentRuleTiers(rule.id());
         // 第十八批 U 段第 155 条 155-R3（ENUM:257「不论收款走平台还是走商户自有渠道、不论线上线下均计入」；BSM:1330「餐饮和零售商户的 POS 结果回流到平台」）：
         // 餐饮、零售回流订单与退款逐笔取（退款带所退原订单），与其他来源统一按时点累计定位。
         List<FinanceRepository.TurnoverSourceRow> rows = new java.util.ArrayList<>();
         List<FinanceRepository.TurnoverSourceRow> refunds = new java.util.ArrayList<>();
-        for (FinanceRepository.TurnoverSourceRow row : repository.listMerchantReflowTurnoverRows(rule.merchantId(), from, to)) {
+        for (FinanceRepository.TurnoverSourceRow row : repository.listMerchantReflowTurnoverRows(rule.merchantId(), project, from, to)) {
             ("reflow_refund".equals(row.kind()) ? refunds : rows).add(row);
         }
         // 第十八批 P 段第 131 条（ENUM:103、BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约发生当日所属的营业日归属账期」，
@@ -3700,7 +3705,7 @@ public class FinanceService implements TerminationSettlementPort {
             // 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：
             // 付款逐笔按付款编号留档位快照；追收的实际收回对得上原付款的（voucher_recovery）与退款同走下面的同期相减、跨期按原月快照冲回，对不上的照旧在收回当月相抵。
             // 第 1221 条（ENUM:257「追溯补得的差额，按执行当月的档位计入抽成」）：追溯补差按执行时点归期，不等付款；没付就撤销的同样按执行月快照冲回。
-            for (FinanceRepository.TurnoverSourceRow row : repository.listSettledVoucherSettlementRows(rule.merchantId(), from, to)) {
+            for (FinanceRepository.TurnoverSourceRow row : repository.listSettledVoucherSettlementRows(rule.merchantId(), project, from, to)) {
                 ("voucher_recovery".equals(row.kind()) ? refunds : rows).add(row);
             }
         }
@@ -3750,7 +3755,7 @@ public class FinanceService implements TerminationSettlementPort {
             }
             turnover = Math.addExact(turnover, row.amountCent());
         }
-        List<TurnoverReversal> reversals = reverseCrossPeriodRefunds(rule, crossPeriod);
+        List<TurnoverReversal> reversals = reverseCrossPeriodRefunds(rule, project, crossPeriod);
         turnover = Math.max(0L, turnover);
         long rent = tiers.isEmpty()
                 ? clampRent(turnover, rule.rateBps(), rule.minAmountCent(), rule.maxAmountCent())
@@ -3767,7 +3772,7 @@ public class FinanceService implements TerminationSettlementPort {
      * 不因冲正而重算」），能不能冲、冲到多少在挂账时定（第 1187 条）。没有快照而原账期有抽成规则的，原账期抽成还没出，409 先出原账期
      * （不拦则冲回静默丢失）；原账期没有抽成规则的，原月没按抽成计费，不冲回。
      */
-    private List<TurnoverReversal> reverseCrossPeriodRefunds(TurnoverRentRuleRecord rule,
+    private List<TurnoverReversal> reverseCrossPeriodRefunds(TurnoverRentRuleRecord rule, String project,
             List<FinanceRepository.TurnoverSourceRow> refunds) {
         List<TurnoverReversal> reversals = new java.util.ArrayList<>();
         for (FinanceRepository.TurnoverSourceRow refund : refunds.stream().sorted(java.util.Comparator.comparing(FinanceRepository.TurnoverSourceRow::at)
@@ -3779,7 +3784,7 @@ public class FinanceService implements TerminationSettlementPort {
                         TurnoverRentMath.reversalCent(-refund.amountCent(), sale.netAmountCent(), sale.segments()), billed.get()));
                 continue;
             }
-            LocalDate originDay = businessDayResolver.merchantBusinessDate(null, rule.merchantId(), refund.originAt());
+            LocalDate originDay = businessDayResolver.merchantBusinessDate(project, rule.merchantId(), refund.originAt());
             java.time.YearMonth origin = java.time.YearMonth.from(originDay);
             // 第 825 条：首版月中起用的那个月，起日之前的单没按抽成计费，同「原账期没有抽成规则」。
             if (repository.findTurnoverRentRulesForPeriod(rule.contractId(), rule.merchantId(), origin.atDay(1), origin.atEndOfMonth())

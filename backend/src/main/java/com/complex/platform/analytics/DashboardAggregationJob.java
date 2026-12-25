@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.11
+// 文件版本：V0.12
 import org.springframework.beans.factory.annotation.Value;
 
 import com.complex.platform.analytics.AnalyticsRecords.MetricSnapshotKey;
@@ -585,7 +585,7 @@ public class DashboardAggregationJob {
         Map<String, BigDecimal> barRefund = repository.sumBarRefundCentsByMerchant(businessDate, "platform");
         Map<String, BigDecimal> ticketAllocated = repository.sumTicketAllocatedRevenueByMerchant(businessDate, "platform");
         Map<String, BigDecimal> ticketRefundByMerchant = repository.sumTicketRefundByMerchant(businessDate, "platform");
-        // P1-C 收入闭环：合同租金、物业费、车位月租按账期首日确认（第 817 条），
+        // P1-C 收入闭环：合同租金、车位月租按账期首日确认（第 817 条），
         // 单列 revenue.contract_rent 展示行（平台+商户），并入商户行级 net 的租金分量。
         Map<String, BigDecimal> contractRent = repository.sumContractRentReceivableByMerchant(businessDate, "platform");
         upsertByMerchant(REVENUE_CONTRACT_RENT, "finance", businessDate,

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.45
+// 文件版本：V0.46
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -287,8 +287,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!ENERGY_BASES.contains(energyBasis)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "energy_fee_basis is invalid");
         }
-        // 公区水电损已包含物业费；独表仅凭能源域核实的实际账单代收。
-        rejectFixedEnergyCharge(actual.rentTerms());
+        // 物业费按单价乘计租面积出，独表能源费凭能源域核实的实际账单代收，合同里都不写死。
+        rejectFixedFees(actual.rentTerms());
         Map<String, Object> inTerms = camelKeys(actual.rentTerms());
         // 变更链键只由变更/续租终审写入：起草带入即拒收（同草稿编辑口径），否则伪造的链会让作废重排与退租押金抵扣触及别的合同台账。
         if (!java.util.Collections.disjoint(inTerms.keySet(), Set.of("parentContractId", "amendmentType", "depositAdjustment"))) {
@@ -419,7 +419,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                 || !java.util.Collections.disjoint(incoming.keySet(), CHAIN_RESERVED_KEYS)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "草稿编辑只开放租金条款，经营范围与变更链等系统维护项不在此修改");
         }
-        rejectFixedEnergyCharge(incoming);
+        rejectFixedFees(incoming);
         // 第十八批 DV 段 583-R3（JDV-19「草稿（含驳回退回起草）可以改所租铺位」；台账第 18 条草稿可编辑补录；规矩 32）：给了 space_ids 就整组替换，
         // 校验同起草（铺位存在、属合同所属项目、与生效合同租期不重叠）；不给不动。
         List<String> spaces = actual.spaceIds() == null ? null
@@ -787,10 +787,10 @@ public class ContractService implements com.complex.platform.finance.Termination
 
     /**
      * 自 from 月起至到期月逐期幂等挂账各费目；返回新挂账条数。生效自动调用（from＝生效月，整租期）；HP-C03-4 续租终审调用（from＝原到期月，补排延长期，
-     * 已出账期间由 billPeriodFees 去重跳过）；第四轮裁决第 2 条面积/位置变更子合同生效调用（from＝变更生效月，重排剩余租期；纯提成合同 withRent=false 只排物业费）；
+     * 已出账期间由 billPeriodFees 去重跳过）；第四轮裁决第 2 条面积/位置变更子合同生效调用（from＝变更生效月，重排剩余租期；纯提成合同 withRent=false，没有租金可排）；
      * 第五轮裁决第 2 条租金调整终审调用（from＝终审当月，同一合同按调整后月租重排剩余租期，被作废账单不再算已出账）。
      * 第十八批 Q 段第 138 条 138-R5（ENUM:257「营业额抽成账单在该账期的薪资月结完成、该账期月结定格时确定的服务费应发数与扣留数定数之后出账，账单一次出准，
-     * 不使用预估数、不在下期补差」）：只有固定租金合同预排租金；营业额抽成类收租方式（纯提成、保底与抽成取高、保底加抽成叠加）只预排物业费、车位月租，
+     * 不使用预估数、不在下期补差」）：只有固定租金合同预排租金；营业额抽成类收租方式（纯提成、保底与抽成取高、保底加抽成叠加）只预排车位月租，
      * 租金由财务在该账期月结定格后经按期出账（generatePeriodBills）或单期租金挂账（generateRentBill）一次出准。
      */
     private int scheduleTermBills(ContractRecord c, YearMonth from, String idemPrefix, boolean withRent) {
@@ -829,7 +829,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能变更");
         }
         Instant now = Instant.now();
-        rejectFixedEnergyCharge(payload);
+        rejectFixedFees(payload);
         // 租金调整/经营范围变更终审 putAll 载荷进 rent_terms：变更链等系统维护键（驼峰或蛇形）一律拒收，同草稿编辑口径。
         if (Set.of("rent_change", "business_scope_change").contains(type)
                 && !java.util.Collections.disjoint(camelKeys(payload).keySet(), CHAIN_RESERVED_KEYS)) {
@@ -1612,7 +1612,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     /**
-     * 生成当期租金和物业费；独表实际能源费由能源域核实账单后挂账。
+     * 生成当期租金和车位月租；物业费按单价另出，独表实际能源费由能源域核实账单后挂账。
      * 各费目幂等(合同,期,费目)；免租/0 金额跳过。
      */
     @Transactional
@@ -1648,7 +1648,7 @@ public class ContractService implements com.complex.platform.finance.Termination
 
     /**
      * 单期各费目幂等挂账核心（无权限校验，由调用方门控：generatePeriodBills 查 finance.ar_ap.manage，
-     * activate 已查 contract.lifecycle.activate）。租金（withRent=false 时不排）+ 物业费 + 车位月租 + 能源费(基非 none)；免租/0/已挂账跳过。
+     * activate 已查 contract.lifecycle.activate）。租金（withRent=false 时不排）+ 车位月租；免租/0/已挂账跳过。
      */
     private List<ContractRentBillRecord> billPeriodFees(ContractRecord c, String period, String idemKey, boolean withRent, boolean onlyPlan,
             String reflowMissingReason) {
@@ -1662,11 +1662,6 @@ public class ContractService implements com.complex.platform.finance.Termination
             if (rb != null) {
                 out.add(rb);
             }
-        }
-        var property = new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, numLong(rt.get("propertyFeeCent")));
-        ContractRentBillRecord pb = genFeeBill(c, period, "property_fee", property, onlyPlan, idemKey, "contract.fee_billed");
-        if (pb != null) {
-            out.add(pb);
         }
         // HP-P01（BSM L1437「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：合同约定车位月租（分/月）逐期出账，0 不出。
         ContractRentBillRecord parking = genFeeBill(c, period, "parking_monthly",
@@ -1792,7 +1787,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         return out;
     }
 
-    private String strVal(Object o) {
+    private static String strVal(Object o) {
         if (o == null) {
             return null;
         }
@@ -1800,9 +1795,9 @@ public class ContractService implements com.complex.platform.finance.Termination
         return s.isEmpty() ? null : s;
     }
 
-    private void rejectFixedEnergyCharge(Map<String, Object> terms) {
+    private void rejectFixedFees(Map<String, Object> terms) {
         if (terms == null) return;
-        for (String key : List.of("energyFeeCent", "energy_fee_cent")) {
+        for (String key : List.of("energyFeeCent", "energy_fee_cent", "propertyFeeCent", "property_fee_cent")) {
             Object value = terms.get(key);
             if (value == null) continue;
             try {
@@ -1810,7 +1805,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             } catch (NumberFormatException ignored) {
                 // 未知或无效金额也不能写成合同固定收费。
             }
-            throw ApiException.badRequest("VALIDATION_FAILED", "合同不可预设固定能源费，独表须核实实际费用后代收");
+            throw ApiException.badRequest("VALIDATION_FAILED", "合同不可预设固定能源费和物业费：物业费按单价乘计租面积另外出账，独表能源费核实实际费用后代收");
         }
     }
 
@@ -1901,7 +1896,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     private Map<String, Object> buildSnapshot(ContractRecord c, Integer depositMonths) {
-        // 固化 4 项：①租金规则 ②物业费+能源费口径 ③分成/抽成 ④保证金+违约金
+        // 固化 4 项：①租金规则 ②能源费口径 ③分成/抽成 ④保证金+违约金
         Map<String, Object> snap = new HashMap<>();
         snap.put("rentTerms", c.rentTerms() == null ? Map.of() : c.rentTerms());
         snap.put("energyFeeBasis", c.energyFeeBasis());
@@ -1942,7 +1937,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                         Instant.now(), contract.reviewId()));
                 if (rebillRent) {
                     // 「作废自生效月起尚未收款的预排租金应收（留痕），按调整后月租重排剩余租期」：复用面积/位置变更的作废＋重排例程，只作废租金
-                    // （裁决只写租金，物业费不动）；同一合同重排（不开子合同），已部分收款的账期不作废、不重排。重放由 onReviewDecided 只认待审变更挡住。
+                    // （裁决只写租金，车位月租不动）；同一合同重排（不开子合同），已部分收款的账期不作废、不重排。重放由 onReviewDecided 只认待审变更挡住。
                     YearMonth rebillFrom = YearMonth.from(rentEffective);
                     repository.voidUnpaidRentBills(repository.contractChainIds(updated), rebillFrom.toString(), List.of("rent"),
                             "租金调整 " + change.id() + " 生效重排");
@@ -2011,9 +2006,9 @@ public class ContractService implements com.complex.platform.finance.Termination
      * 或应付（退还）进应收应付台账、到期日＝办理期限，rent_terms.depositAdjustment 写明目标/差额/方向/期限/台账项；已收押金余额等实际收退才更新。
      * 原合同置 amended（退出计费/到期作业，保持商户单一生效合同不变量）。子合同直接 effective（变更已过审批链）。
      * 第三轮裁决第 3 条：子合同租金递增自变更生效日起重新计期；第 1 条：纯提成合同押金沿用约定金额、不登记差额。
-     * 第四轮裁决第 2 条「变更生效时重排」：作废父合同（及变更链上的前序合同）自变更生效月起整笔未收的预排租金/物业费应收（应收台账沿用 V344 红冲追加冲正行、
+     * 第四轮裁决第 2 条「变更生效时重排」：作废父合同（及变更链上的前序合同）自变更生效月起整笔未收的预排租金应收（应收台账沿用 V344 红冲追加冲正行、
      * 原行不动——BSM L1353「不将未来应收视为到账，也不覆盖原收款历史」；账单记作废时刻与原因〔含变更 id〕），再按子合同新月租与重新计期的递增为剩余租期重排；
-     * 已部分收款的账期不作废、不重排（链去重仍认父账单）；纯提成合同无月租，只重排物业费。
+     * 已部分收款的账期不作废、不重排（链去重仍认父账单）；纯提成合同没有预排的租金，不作废也不重排。
      * 幂等：子合同 id 由变更 id 确定性派生，重放即返回已派生子合同、不重复作废/重排；作废只认未作废账单，重排逐期链去重。
      */
     private Map<String, Object> applyAmendment(ContractRecord parent, ContractChangeRecord change) {
@@ -2058,11 +2053,10 @@ public class ContractService implements com.complex.platform.finance.Termination
         repository.saveContract(withStatus(parent, "amended"));   // 先于绑铺位，使铺位占用早检排除原合同
         validateSpaces(child.effectiveDate(), child.expiryDate(), child.id(), child.projectId(), childSpaces);
         repository.bindContractSpaces(child.id(), childSpaces, child.projectId());
-        // 第四轮裁决第 2 条：变更生效月起作废父链整笔未收的预排账单，再为子合同重排剩余租期（纯提成合同 agreedDeposit 只作废/重排物业费）。
+        // 第四轮裁决第 2 条：变更生效月起作废父链整笔未收的预排租金，再为子合同重排剩余租期（纯提成合同 agreedDeposit 没有预排的租金）。
         YearMonth rebillFrom = YearMonth.from(changeEffective);
-        List<String> voided = repository.voidUnpaidRentBills(repository.contractChainIds(parent), rebillFrom.toString(),
-                agreedDeposit ? List.of("property_fee") : List.of("rent", "property_fee"),
-                "面积/位置变更 " + change.id() + " 生效重排");
+        List<String> voided = agreedDeposit ? List.of() : repository.voidUnpaidRentBills(repository.contractChainIds(parent),
+                rebillFrom.toString(), List.of("rent"), "面积/位置变更 " + change.id() + " 生效重排");
         int billed = scheduleTermBills(child, rebillFrom, "amendment:" + change.id(), !agreedDeposit);
         // 第十八批 DB 段 440-R3（推出项 J440-06；裁决 103 问 2「另约定了新装修截止日的，跟着换成新日期」）：载荷带了新日期才换（childTerms 已并入）。
         if (fitoutKeyDates != null) fitoutKeyDates.replace(child.id(), child.merchantId(), payload);
@@ -2178,7 +2172,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     /** 收租方式为空或 fixed_only 即固定租金（出账只按月租）；其余 turnover_only／higher_of／sum 为营业额抽成类，138-R5 起不预排租金。 */
-    private boolean isFixedRent(Map<String, Object> rentTerms) {
+    static boolean isFixedRent(Map<String, Object> rentTerms) {
         String mode = rentTerms == null ? null : strVal(rentTerms.get("rentBillingMode"));
         return mode == null || "fixed_only".equals(mode);
     }
@@ -2614,7 +2608,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     private void finalizeContractAfterSettlement(ContractRecord contract, String trigger, YearMonth through, Instant now) {
         // 换约时车位月租的计划仍留在原合同上，须按整条变更链作废；押金只抵到截止月，故放在落账之后。
         feePlans.notifyReversed(contract, repository.voidUnpaidRentBills(repository.contractChainIds(contract), through.plusMonths(1).toString(),
-                List.of("rent", "property_fee", "parking_monthly"), "退租或到期结算办结，" + through + " 之后不再计费"), now);
+                List.of("rent", "parking_monthly"), "退租或到期结算办结，" + through + " 之后不再计费"), now);
         String status = "expiry".equals(trigger) ? "expired" : "terminated";
         repository.saveContract(new ContractRecord(contract.id(), contract.merchantId(), contract.contractSubjectId(),
                 contract.operationSubjectId(), contract.settlementSubjectId(), contract.effectiveDate(),

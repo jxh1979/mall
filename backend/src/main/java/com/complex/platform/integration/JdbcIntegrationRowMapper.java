@@ -118,7 +118,8 @@ final class JdbcIntegrationRowMapper {
                 readMap(resultSet.getString("provider_payload_json")),
                 instant(resultSet, "created_at"),
                 instant(resultSet, "updated_at"),
-                resultSet.getString("original_external_business_id")
+                resultSet.getString("original_external_business_id"),
+                resultSet.getString("project_id")
         );
     }
 
@@ -131,7 +132,8 @@ final class JdbcIntegrationRowMapper {
                 resultSet.getString("merchant_id"),
                 resultSet.getString("status"),
                 instant(resultSet, "created_at"),
-                instant(resultSet, "updated_at")
+                instant(resultSet, "updated_at"),
+                resultSet.getString("project_id")
         );
     }
 

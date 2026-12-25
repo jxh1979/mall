@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import java.time.Instant;
@@ -21,7 +21,13 @@ public class FinanceVoucherService {
 
     @Transactional
     public String createPartnerVoucherPayable(String partnerId, long priceCent, String redemptionId, Instant redeemedAt) {
-        String project = businessDays.projectOfMerchant(partnerId);
+        return createPartnerVoucherPayable(partnerId, null, priceCent, redemptionId, redeemedAt);
+    }
+
+    /** 第 1211 条：projectId＝这张券用在哪个综合体的店，空取商户主项目。 */
+    @Transactional
+    public String createPartnerVoucherPayable(String partnerId, String projectId, long priceCent, String redemptionId, Instant redeemedAt) {
+        String project = projectId != null ? projectId : businessDays.projectOfMerchant(partnerId);
         YearMonth month = YearMonth.from(businessDays.merchantBusinessDate(project, partnerId, redeemedAt));
         return finance.persistDerivedArApItem("payable", partnerId, "partner_voucher", redemptionId, priceCent, redemptionId,
                 null, month.toString(), null, project).id();

@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.10
+# 地基系统数据库设计第一版 V0.11
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -1916,6 +1916,7 @@ V105 给 V008 建表的 `finance_reconciliation_differences` 增列并纯化 CHE
 
 **`integration_reconciliation_differences` 改列**：增 `source_domain` VARCHAR(16) NOT NULL DEFAULT `platform`，CHECK IN (platform/thirdparty)（自动对账写 thirdparty，人工录入写 platform）。
 - 真实事件名：`integration.channel_reconciliation.completed`/`integration.channel_reconciliation.failed`。
+- **门店映射与回流单带综合体（第十八批 GT 段第 1211 条，2026-12-25）**：`integration_channel_store_map` 与 `integration_order_syncs` 各加 `project_id`（综合体项目编号，引用综合体项目，可空）。门店映射记这家渠道门店在哪个综合体；回流单记这笔回流的店在哪个综合体，与 `merchant_id` 一起定、定不出的都为空。迁移名 integration_reflow_project，没有新表，不回填。
 
 ### 11.12 综合体计费引擎（V110 → `turnover_rent_rules` + `deposit_ledger` + `cam_allocations` 新表）
 
@@ -1924,6 +1925,8 @@ V105 给 V008 建表的 `finance_reconciliation_differences` 增列并纯化 CHE
 **新表 `turnover_rent_rules`（营业额抽成规则）**：`id` PK、`merchant_id` NOT NULL、`rule_name` NOT NULL、`rate_bps` INTEGER NOT NULL（基点，10000=100%）、`min_amount_cent`/`max_amount_cent` BIGINT（保底/封顶 clamp，可空）、`effective_from` DATE NOT NULL、`effective_to`、`status` DEFAULT `active`、时间戳。CHECK：`rate_bps` 0..10000、min/max ≥0 且 max≥min、status IN (active/inactive)。
 
 **没按约定回传计租与冲回封顶的列（第十八批 GH 段第 1120、1187 条，2026-12-25）**：`turnover_rent_rules` 加 `reference_months`、`reference_months_min`、`reference_months_max`（参照期月数和下限、上限，餐饮、零售商户的规则必填，其他商户为空）。`contract_rent_bills` 加 `turnover_share_cent`（当月抽成额，保底之前的数）、`reflow_missing_reason`（标没按约定回传的理由）、`reference_months`、`reference_period`（所用参照期和取用的月份），租金金额可以为 0。`turnover_rent_sale_snapshots` 加 `reversal_cap_cent`（这个月累计最多冲多少，空为不封顶），`ar_ap_items` 加 `origin_period`（冲正应付冲的是哪个账期）。
+
+**抽成规则的三对上下限（第十八批 GT 段第 1210 条，2026-12-25）**：`turnover_rent_rules` 加 `rate_bps_min`、`rate_bps_max`（抽成比例下限、上限，万分比整数，每一档都按它核）、`min_amount_min_cent`、`min_amount_max_cent`（保底额下限、上限，分，没有保底的为空）、`tier_upper_min_cent`、`tier_upper_max_cent`（分档金额下限、上限，分，只有一档的为空）。六列可空；每一对同空或同填，下限不小于 0、不大于上限，比例上限不超过 10000。迁移名 turnover_rent_rule_bounds，没有新表，不回填。
 
 **新表 `deposit_ledger`（押金台账四动作）**：`id` PK、`merchant_id` NOT NULL、`action` VARCHAR(32) NOT NULL、`amount_cent` BIGINT NOT NULL（恒正）、`balance_after_cent` BIGINT NOT NULL（≥0）、`ar_ap_item_id` FK → `ar_ap_items(id)`、`reason`、`created_at`。CHECK：`action` IN (collect/refund/deduct/forfeit)；`amount_cent>0`；`balance_after_cent>=0`。
 
@@ -2144,7 +2147,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 
 - **V160 综合体运营参数** `complex_operating_params`（scope=project_id）：项目级可配运营参数（着色阈值/审批阈值等）键值表。
 - **V161 招商前链** `leasing_leads`（scope=project_id：线索，来源/负责人/状态7态）、`leasing_intents`（意向，五阶段）、`leasing_brands`（品牌/客户库，意向/储备/合作/黑名单 + 品牌名去重）、`leasing_follow_ups`（跟进记录，inherited via ref_type/ref_id）。
-- **V162 合同生命周期** `contract_approval_flows`（scope=project_id：可配审批链）、`contract_approval_flow_steps`（inherited via flow_id：阶段步，同 stage_seq=并行会签）、`contract_approvals`（inherited via contract_id：审批实例留痕）、`contract_changes`（变更6类）、`contract_rent_bills`（租金/物业费/能源费周期应收，scope=project_id+merchant_id；V501 加 `voided_at/void_reason`＝面积/位置变更生效时作废预排账单的留痕；V502 唯一键 (合同,期,费目) 改为只约束未作废账单＝租金调整同一合同重排）、`contract_settlements`（退租结算5态；V495 加 `documents_checked_by/at`、`documents_check_note`＝退租对应期间相关单据收齐并核对完成的事实，HP-C02）、`space_expiry_color_rules`（到期着色可配，scope=project_id）。（注：2026-08-04 用户裁决审批口径改为统一模型——指定最终审批人+逐级自动补全+平行部门线；本表结构为旧阶段制实现，改造已登记待办；V494 起 `contract_approval_flows` 按新建/到期终止/变更三类模板配置（`contract_type`、`required_line_codes`、`default_final_approver_id`，每 (综合体,类型) 一条生效；V496 加 `min_main_levels`/`max_main_levels`＝主线自动补全后层级数上下限，都空＝不校验，HP-C01-R5），`contract_approval_flow_steps` 已删，`contracts`/`contract_changes` 加 `review_id` 预留统一审批模型接入位；HP-C01 起提交/变更按模板开统一审批复核单（`supervisor_review_decisions`/`supervisor_review_nodes`），`contract_approvals` 不再写入；V497 新增 `contract_deposit_policy`（押金收取月数，全平台 `global` 一行：`deposit_months` 出厂 3，`min_months`/`max_months` 留空＝未配置，配置须同时填写且下限≥3；生效时押金＝月数×固化月租，月数写入 `contracts.snapshot.depositMonths`，HP-C03）；V498 `contract_settlements` 状态 CHECK 增 `disputed_litigation`（有争议，诉讼/仲裁）并新增 `dispute_resolution`（主管裁决结论与诉讼/仲裁结果追加留痕，`resolved_by`/`resolved_at` 记最近一次录入人/时，HP-C04）；V499 新增 `contract_deposit_refund_wait_policy`（押金退还等待期，scope=project_id：项目行优先、`__global__` 出厂行 30 日，`min_days`/`max_days` 留空＝未配置，配置须同时填写且 0≤下限≤日数≤上限；退租结算押金退还应付到期日＝max(算账完成日, 最后审批完成日＋等待期)，HP-C06）；第十八批 GS 段第 1119 条起该表加三列：`arrears_months`（欠费清退月数，整数、必填，出厂行与原有行都为 2）、`min_arrears_months` 与 `max_arrears_months`（清退月数上下限，整数、可空，两列同空或同填，填了须下限不小于 1、月数在上下限内），迁移名 contract_arrears_eviction_months，没有新表；V500 `contract_settlements` 加 `review_id`（到期结算挂「到期终止」类模板复核单，终审通过自动落账，HP-C02）。）
+- **V162 合同生命周期** `contract_approval_flows`（scope=project_id：可配审批链）、`contract_approval_flow_steps`（inherited via flow_id：阶段步，同 stage_seq=并行会签）、`contract_approvals`（inherited via contract_id：审批实例留痕）、`contract_changes`（变更6类）、`contract_rent_bills`（租金与车位月租周期应收，物业费走 `property_fee_bills`、能源费走能耗域，第十八批 GT 段第 1206 条，scope=project_id+merchant_id；V501 加 `voided_at/void_reason`＝面积/位置变更生效时作废预排账单的留痕；V502 唯一键 (合同,期,费目) 改为只约束未作废账单＝租金调整同一合同重排）、`contract_settlements`（退租结算5态；V495 加 `documents_checked_by/at`、`documents_check_note`＝退租对应期间相关单据收齐并核对完成的事实，HP-C02）、`space_expiry_color_rules`（到期着色可配，scope=project_id）。（注：2026-08-04 用户裁决审批口径改为统一模型——指定最终审批人+逐级自动补全+平行部门线；本表结构为旧阶段制实现，改造已登记待办；V494 起 `contract_approval_flows` 按新建/到期终止/变更三类模板配置（`contract_type`、`required_line_codes`、`default_final_approver_id`，每 (综合体,类型) 一条生效；V496 加 `min_main_levels`/`max_main_levels`＝主线自动补全后层级数上下限，都空＝不校验，HP-C01-R5），`contract_approval_flow_steps` 已删，`contracts`/`contract_changes` 加 `review_id` 预留统一审批模型接入位；HP-C01 起提交/变更按模板开统一审批复核单（`supervisor_review_decisions`/`supervisor_review_nodes`），`contract_approvals` 不再写入；V497 新增 `contract_deposit_policy`（押金收取月数，全平台 `global` 一行：`deposit_months` 出厂 3，`min_months`/`max_months` 留空＝未配置，配置须同时填写且下限≥3；生效时押金＝月数×固化月租，月数写入 `contracts.snapshot.depositMonths`，HP-C03）；V498 `contract_settlements` 状态 CHECK 增 `disputed_litigation`（有争议，诉讼/仲裁）并新增 `dispute_resolution`（主管裁决结论与诉讼/仲裁结果追加留痕，`resolved_by`/`resolved_at` 记最近一次录入人/时，HP-C04）；V499 新增 `contract_deposit_refund_wait_policy`（押金退还等待期，scope=project_id：项目行优先、`__global__` 出厂行 30 日，`min_days`/`max_days` 留空＝未配置，配置须同时填写且 0≤下限≤日数≤上限；退租结算押金退还应付到期日＝max(算账完成日, 最后审批完成日＋等待期)，HP-C06）；第十八批 GS 段第 1119 条起该表加三列：`arrears_months`（欠费清退月数，整数、必填，出厂行与原有行都为 2）、`min_arrears_months` 与 `max_arrears_months`（清退月数上下限，整数、可空，两列同空或同填，填了须下限不小于 1、月数在上下限内），迁移名 contract_arrears_eviction_months，没有新表；V500 `contract_settlements` 加 `review_id`（到期结算挂「到期终止」类模板复核单，终审通过自动落账，HP-C02）。）
 - **V165 楼宇机电设备** `facility_equipment`（scope=project_id/merchant_id/space_id）：设备台账（电梯/暖通/配电/给排水/消防，状态6态 + 维保字段）。
 - **V166 设施工单** `facility_work_orders`（scope=project_id/merchant_id/space_id：设备告警/故障工单）、`facility_work_order_policy`（SLA 策略配置，single_complex_default）。
 - **V167 楼宇巡检** `facility_inspection_templates`（scope=project_id：巡检计划模板）、`facility_inspection_tasks`（scope=project_id/space_id：巡检任务）、`facility_inspection_records`（inherited via task_id：巡检记录）。
@@ -2278,6 +2281,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | 2026-12-25 | 改 | §11.12、§11.30 | V0.07：第十八批 GH 段第 1115、1116、1120、1187 条——物业费账单加分段，面积改取合同计租面积；抽成规则加参照期，租金账单加抽成额与没回传的理由，逐笔快照加冲回上限，应收应付加原账期 | BSM:1689；ENUM:257；待开发清单第 1115、1116、1120、1187 条 |
 | 2026-12-25 | 改 | §11.34 V162 合同生命周期 | V0.09：第十八批 GS 段第 1119 条——押金退还等待期的项目参数行加欠费清退月数与上下限三列 | BSM:1348；规矩 112；待开发清单第 1119 条 |
 | 2026-12-25 | 改 | §11.7、§11.36 | V0.10：第十八批 GU 段第 1121、1182 条——对账差异加渠道说明五列、停留时限的阶段加十个渠道；新表单步审批待办 | PGM:529；ENUM:191；ENUM:202；待开发清单第 1121、1182 条 |
+| 2026-12-25 | 改 | §11.11、§11.12、§11.34 | V0.11：第十八批 GT 段第 1206、1210、1211 条——门店映射与回流单加综合体；抽成规则加比例、保底、分档金额三对上下限；合同周期账单只剩租金与车位月租 | BSM:521；BSM:1689；ENUM:257；PGM:413；待开发清单第 1206、1210、1211 条 |
 
 
 ## 附录 Z 已废止表设计（历史留存）

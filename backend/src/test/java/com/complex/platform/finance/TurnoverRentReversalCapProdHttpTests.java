@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -174,14 +174,51 @@ class TurnoverRentReversalCapProdHttpTests {
         assertThat(reversals()).containsExactly("2026-08 冲 2026-07 5");
     }
 
+    /**
+     * 第 1211 条（ENUM:257「营业额＝该商户当期在本综合体内含税实收成交总额，减去当期已成功的退款金额」）：这家店在甲、乙两个综合体各有一份 8% 的合同，
+     * 7 月营业额 8,000、6,000 元，各收各的；8 月各退各的，乙的冲回上限不被甲用掉。
+     */
+    @Test
+    void aShopInTwoComplexesIsBilledAndCappedSeparately() throws Exception {
+        String other = project + "_b";
+        MerchantFeeScheduleFixture.seed(jdbc, other);
+        jdbc.update("INSERT INTO projects(id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', ?, 'active', now(), now())",
+                other, "冲回封顶乙综合体" + s);
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", merchant, other);
+        String second = contract + "_b";
+        contract(contract, "effective", "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
+        rule(contract, 500L);
+        contract(second, "effective", "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}", other);
+        rule(second, 400L);
+        jdbc.update("UPDATE turnover_rent_rules SET rate_bps = 800 WHERE merchant_id = ?", merchant);
+        finance = web.staff("trc_all_" + s, "platform_admin", project, null, "finance.ar_ap.manage");
+        reflow("order", "a", null, 8_000, "2026-07", 5, project);
+        reflow("order", "b", null, 6_000, "2026-07", 5, other);
+        rent(contract, "2026-07");
+        rent(second, "2026-07");
+        reflow("refund", "ra", "a", 1_000, "2026-08", 15, project);
+        reflow("refund", "rb", "b", 1_500, "2026-08", 15, other);
+        rent(contract, "2026-08");
+        rent(second, "2026-08");
+
+        assertThat(jdbc.queryForList("SELECT contract_id || ' ' || amount_cent / 100 FROM contract_rent_bills WHERE merchant_id = ? AND period = '2026-07'",
+                String.class, merchant)).containsExactlyInAnyOrder(contract + " 640", second + " 480");
+        assertThat(jdbc.queryForList("SELECT project_id || ' ' || amount_cent / 100 FROM ar_ap_items WHERE source_type = 'turnover_rent_reversal'"
+                + " AND merchant_id = ?", String.class, merchant)).containsExactlyInAnyOrder(project + " 80", other + " 80");
+    }
+
     // ---------- 造数与请求 ----------
 
     private void contract(String id, String status, String terms) {
+        contract(id, status, terms, project);
+    }
+
+    private void contract(String id, String status, String terms, String complex) {
         jdbc.update("""
                 INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
                     lifecycle_status, project_id, rent_terms, created_at, updated_at)
                 VALUES (?, ?, 'subj', 'subj', DATE '2026-01-01', DATE '2027-12-31', ?, ?, ?::jsonb, now(), now())""",
-                id, merchant, status, project, terms);
+                id, merchant, status, complex, terms);
     }
 
     private void rule(String contractId, Long minimumYuan) {
@@ -205,17 +242,25 @@ class TurnoverRentReversalCapProdHttpTests {
 
     /** 收银回流的一笔订单或退款，已同步。 */
     private String reflow(String type, String tag, String of, long yuan, String month, int day) {
+        return reflow(type, tag, of, yuan, month, day, project);
+    }
+
+    private String reflow(String type, String tag, String of, long yuan, String month, int day, String complex) {
         String id = "trc_ios_" + tag + "_" + s;
         jdbc.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id, original_external_business_id,
-                    status, amount_cent, currency, merchant_id, created_at, updated_at)
-                VALUES (?, ?, 'catering', ?, ?, ?, 'synced', ?, 'CNY', ?, CAST(? AS timestamptz), now())""",
-                id, "trc-pos-" + s, type, tag, of, yuan * 100, merchant, "%s-%02d 12:00:00+08".formatted(month, day));
+                    status, amount_cent, currency, merchant_id, project_id, created_at, updated_at)
+                VALUES (?, ?, 'catering', ?, ?, ?, 'synced', ?, 'CNY', ?, ?, CAST(? AS timestamptz), now())""",
+                id, "trc-pos-" + s, type, tag, of, yuan * 100, merchant, complex, "%s-%02d 12:00:00+08".formatted(month, day));
         return id;
     }
 
     private void rent(String period) throws Exception {
-        assertThat(send(post("/api/v1/contracts/" + contract + "/period-bills"), Map.of("idempotency_key", key(), "period", period), finance)).hasSize(1);
+        rent(contract, period);
+    }
+
+    private void rent(String contractId, String period) throws Exception {
+        assertThat(send(post("/api/v1/contracts/" + contractId + "/period-bills"), Map.of("idempotency_key", key(), "period", period), finance)).hasSize(1);
     }
 
     /** 冲正应付：「退款当期 冲 原账期 元」，按挂账期、金额排。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
@@ -9,10 +9,8 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.finance.FinanceService;
-import com.complex.platform.finance.PropertyFeeProration;
 import com.complex.platform.merchantbilling.MerchantAmountChangeNotifier;
 import com.complex.platform.settlement.InternalPayDayService;
-import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -122,20 +120,6 @@ public class ContractFeePlans {
         LocalDate today = at.atZone(LocalZone.ID).toLocalDate();
         if (!today.isAfter(first.withDayOfMonth(first.lengthOfMonth()))
                 || today.isBefore(payDays.merchantStatementDate(false, bill.projectId(), first, at))) return null;
-        // 第 1115 条 1115-R3（BSM:1689）：约定的物业费是整月数，首月、末月按本合同自己的起止日折；当月 0 天的留着计划不挂，退租被驳回后还能再出。
-        if ("property_fee".equals(bill.feeType())) {
-            YearMonth month = YearMonth.from(first);
-            int days = jdbc.queryForObject("SELECT c.effective_date, " + PropertyFeeProration.LEASE_END_SQL + " FROM contracts c WHERE c.id=?",
-                    (r,n) -> PropertyFeeProration.days(month, r.getObject(1, LocalDate.class), r.getObject(2, LocalDate.class)), bill.contractId());
-            if (days == 0) return null;
-            long cent = PropertyFeeProration.prorate(BigDecimal.valueOf(bill.amountCent()), month, days);
-            if (cent != bill.amountCent()) {
-                jdbc.update("UPDATE contract_rent_bills SET amount_cent=? WHERE id=?", cent, id);
-                refreshMarks.markPeriods(List.of(bill.period()));
-                bill = new ContractRentBillRecord(id, bill.contractId(), bill.merchantId(), bill.projectId(), bill.period(), bill.feeType(), cent,
-                        bill.arApItemId(), at, null);
-            }
-        }
         var posted = post(bill, false);
         if (event != null) audit.recordSuccess(event, "finance.ar_ap.manage", "contract_rent_bill", id, null, null,
                 java.util.Map.of("period", bill.period(), "fee_type", bill.feeType(), "amount_cent", bill.amountCent()));

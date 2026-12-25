@@ -16,7 +16,7 @@ public interface MerchantExpenseRepository {
              FROM finance_refunds r JOIN ar_ap_payments p ON p.id = r.target_id JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
             WHERE r.source_type = 'ar_ap_payment' AND r.status = 'success' AND r.succeeded_at >= :from AND r.succeeded_at < :to
               AND i.direction = 'receivable' AND i.merchant_id IS NOT NULL
-              AND i.source_type IN ('energy_fee', 'property_fee', 'contract_property_fee', 'contract_rent', 'turnover_rent', 'parking_credit_cost')""";
+              AND i.source_type IN ('energy_fee', 'property_fee', 'contract_rent', 'turnover_rent', 'parking_credit_cost')""";
 
     /** 分页查询（筛选参数均可空；null=不过滤）。merchantIds 不为 null 时只取这些商户（空集合取不到，第十八批 DF 段 459-R3）。 */
     PageResponse<MerchantExpenseEntryRecord> listEntries(
@@ -45,16 +45,13 @@ public interface MerchantExpenseRepository {
     /** 该月份处于关账（approved/paid 正式单覆盖）状态的商户 id 列表（自动挂接的跳过清单来源）。 */
     List<String> listLockedMerchants(String period);
 
-    // 第 1201 条：以下五项（能耗、两路物业费、租金、停车抵免券成本）都连同当月退成的退款一起挂，每笔退款一行负数，计入各自的行数。
+    // 第 1201 条：以下四项（能耗、物业费、租金、停车抵免券成本）都连同当月退成的退款一起挂，每笔退款一行负数，计入各自的行数。
 
     /** 能耗费自动挂接：ar_ap_items(source_type='energy_fee', 应收) 按期汇入；返回新计入行数。 */
     int attachEnergyFees(String period, String operatorUserId, Instant now);
 
-    /** 物业费自动挂接（账单路径）：property_fee_bills 按期汇入；返回新计入行数。 */
+    /** 物业费自动挂接：property_fee_bills 按期汇入；返回新计入行数。 */
     int attachPropertyFees(String period, String operatorUserId, Instant now);
-
-    /** 物业费自动挂接（合同计费路径）：ar_ap_items(source_type='contract_property_fee', 应收) 按期汇入；返回新计入行数。 */
-    int attachContractPropertyFees(String period, String operatorUserId, Instant now);
 
     /** 租金自动挂接：ar_ap_items receivable 且 source_type ∈ (contract_rent, turnover_rent)，按 accounting_period 归期。 */
     int attachContractRent(String period, String operatorUserId, Instant now);

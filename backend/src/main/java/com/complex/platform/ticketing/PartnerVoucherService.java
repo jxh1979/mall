@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -135,8 +135,10 @@ public class PartnerVoucherService {
         // 内部价采购券:核销即按内部结算价给第三方挂应付。免费营销券不结算。
         if ("internal_purchased".equals(config.settlementMode()) && settlementPort != null && config.internalPriceCent() != null) {
             settlementAmount = config.internalPriceCent();
+            // 第 1211 条：挂在票单的综合体；这家商户不在那里经营的归它的主项目。
+            String shop = project != null && repository.listMerchantProjectIds(config.partnerId()).contains(project) ? project : null;
             arApItemId = "merchant".equals(config.partnerKind())
-                    ? settlementPort.createPartnerVoucherPayable(config.partnerId(), settlementAmount, redemptionId, redeemedAt)
+                    ? settlementPort.createPartnerVoucherPayable(config.partnerId(), shop, settlementAmount, redemptionId, redeemedAt)
                     : settlementPort.createExternalPartnerVoucherPayable(config.partnerId(), settlementAmount, redemptionId);
         }
         String source = trimToNull(actual.source());

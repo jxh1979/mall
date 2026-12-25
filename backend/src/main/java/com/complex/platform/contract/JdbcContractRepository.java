@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -688,7 +688,7 @@ class JdbcContractRepository implements ContractRepository {
     }
 
     private void insertReceivable(ContractRentBillRecord b, LocalDate dueDate, Instant now) {
-        String sourceType = "contract_" + b.feeType();          // contract_rent / contract_property_fee / contract_energy_fee / contract_parking_monthly
+        String sourceType = "contract_" + b.feeType();          // contract_rent / contract_parking_monthly
         // 第五轮裁决第 2 条：租金调整在同一合同上重排——该 (合同,期,费目) 已有作废账单时，新应收的来源单号/单据号带重排序号，避开被作废原行仍占着的
         // 「一个来源单据一条台账」唯一键（V344 uq_ar_ap_items_direction_source）与单据号唯一键；来源单号仍以「合同 id|」起头（未清应收按前缀汇总）。
         Integer rebill = jdbcTemplate.queryForObject("SELECT count(*) FROM contract_rent_bills WHERE contract_id = :cid AND period = :p"
@@ -770,16 +770,17 @@ class JdbcContractRepository implements ContractRepository {
     public List<String> listMissingTerminationDocuments(ContractRecord c, java.time.YearMonth through) {
         List<String> chain = contractChainIds(c);
         Map<String, Object> rt = c.rentTerms() == null ? Map.of() : c.rentTerms();
-        long propertyFee = rt.get("propertyFeeCent") instanceof Number n ? n.longValue() : 0L;
         long parkingMonthly = rt.get("parkingMonthlyCent") instanceof Number n ? n.longValue() : 0L;
         boolean energyByContract = "by_contract".equals(c.energyFeeBasis());
+        boolean fixedRent = ContractService.isFixedRent(rt);
         List<String> missing = new java.util.ArrayList<>();
         for (java.time.YearMonth ym = java.time.YearMonth.from(c.effectiveDate()); !ym.isAfter(through); ym = ym.plusMonths(1)) {
             String period = ym.toString();
-            if (ContractRentMath.periodAmountCent(rt, c.effectiveDate(), period) > 0 && !billExistsInChain(chain, period, "rent")) {
+            if ((ContractRentMath.periodAmountCent(rt, c.effectiveDate(), period) > 0 || !fixedRent && turnoverRuleCovers(chain, c.merchantId(), ym))
+                    && !billExistsInChain(chain, period, "rent")) {
                 missing.add(period + ":rent");
             }
-            if (propertyFee > 0 ? !billExistsInChain(chain, period, "property_fee") : standalonePropertyFeeUnbilled(c, chain, ym)) {
+            if (standalonePropertyFeeUnbilled(c, chain, ym)) {
                 missing.add(period + ":property_fee");
             }
             if (parkingMonthly > 0 && !billExistsInChain(chain, period, "parking_monthly")) {
@@ -825,15 +826,20 @@ class JdbcContractRepository implements ContractRepository {
     }
 
     private boolean billExistsInChain(List<String> chainIds, String period, String feeType) {
-        // 齐单要求已经正式出账，只有金额计划时仍是缺单。
+        // 齐单要求已经正式出账，只有金额计划时仍是缺单；抽成算出 0 元的不挂应收、只留带规则版本的一行，也算出过（第 1120 条）。
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM contract_rent_bills WHERE contract_id IN (:ids) AND period=:period
-                               AND fee_type=:fee_type AND voided_at IS NULL AND ar_ap_item_id IS NOT NULL)
+                               AND fee_type=:fee_type AND voided_at IS NULL AND (ar_ap_item_id IS NOT NULL OR turnover_rule_id IS NOT NULL))
                 """, new MapSqlParameterSource("ids", chainIds).addValue("period", period).addValue("fee_type", feeType),
                 Boolean.class));
     }
 
-    /** 1116-R5（BSM:1353）：物业费没写死在合同里的由财务另出。本合同链当月在租、计租面积没登记成 0（没登记的也算），
+    /** 第 1212 条：变更链上有一份合同当月恰有一份生效的抽成规则，按期出账就算得出抽成（同 TurnoverReflowMissing）；没有规则的月份出不了账，不列。 */
+    private boolean turnoverRuleCovers(List<String> chain, String merchantId, java.time.YearMonth month) {
+        return chain.stream().anyMatch(id -> financeRepository.findTurnoverRentRulesForPeriod(id, merchantId, month.atDay(1), month.atEndOfMonth()).size() == 1);
+    }
+
+    /** 1116-R5（BSM:1353）：物业费由财务按单价另出。本合同链当月在租、计租面积没登记成 0（没登记的也算），
      * 综合体当月有单价，这家店却还没有当月物业费账单的，算缺单。 */
     private boolean standalonePropertyFeeUnbilled(ContractRecord c, List<String> chain, java.time.YearMonth month) {
         if (financeRepository.findEffectivePropertyFeeRate(c.projectId(), month.toString())

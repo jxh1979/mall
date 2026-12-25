@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 第 797 条：退租结算办结后，退租月之后的租金、物业费与车位月租不再出账。变更、退租、审批与商户费用总表都走真实接口，
+ * 第 797 条：退租结算办结后，退租月之后的租金与车位月租不再出账。变更、退租、审批与商户费用总表都走真实接口，
  * 到出账日由每日作业的同一方法出账。生效与变更按当天落账，故账期取当月起的相对月份。
  */
 @AutoConfigureMockMvc
@@ -86,7 +86,7 @@ class ContractExitVoidsLaterFeesProdHttpTests {
                 "resolved_area_sqm", 50));
         String current = jdbc.queryForObject("SELECT id FROM contracts WHERE rent_terms->>'parentContractId'=?", String.class, original);
         issue(exit);
-        assertThat(billed(exit)).containsExactlyInAnyOrder(original + "|parking_monthly", current + "|property_fee", current + "|rent");
+        assertThat(billed(exit)).containsExactlyInAnyOrder(original + "|parking_monthly", current + "|rent");
 
         flow.moveOut(current, day);
         issue(exit.plusMonths(1));
@@ -94,7 +94,7 @@ class ContractExitVoidsLaterFeesProdHttpTests {
 
         assertThat(billed(exit.plusMonths(1))).as("退租后的月份不再出账").isEmpty();
         assertThat(billed(exit.plusMonths(2))).isEmpty();
-        assertThat(billed(exit)).as("退租当月照旧").hasSize(3);
+        assertThat(billed(exit)).as("退租当月照旧").hasSize(2);
         assertThat(statementPlanMonths()).as("商户费用总表").isNotEmpty().containsOnly(exit.toString());
         verify(notifier, never().description("只作废计划、没有红冲的不发调整短信"))
                 .notifyAfterCommit(any(), eq("adjustment"), anyLong(), any(), any(), any(), any(), any());
@@ -110,7 +110,7 @@ class ContractExitVoidsLaterFeesProdHttpTests {
         flow.post(flow.drafter, "/api/v1/contracts/settlements/" + jdbc.queryForObject("SELECT id FROM contract_settlements WHERE contract_id=?",
                 String.class, contract) + "/documents-check", Map.of("idempotency_key", flow.key("docs")));
         issue(exit.plusMonths(1));
-        assertThat(billed(exit.plusMonths(1))).as("终审拖过出账日，次月租金、车位已挂账；物业费按天算，退租日以后没有天数，不挂")
+        assertThat(billed(exit.plusMonths(1))).as("终审拖过出账日，次月租金、车位已挂账")
                 .containsExactlyInAnyOrder(contract + "|rent", contract + "|parking_monthly");
 
         flow.approveAll(review);
@@ -120,8 +120,8 @@ class ContractExitVoidsLaterFeesProdHttpTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id=? AND accounting_period=? AND status='reversed'",
                 Integer.class, flow.merchant, exit.plusMonths(1).toString())).isEqualTo(2);
         assertThat(billed(exit.plusMonths(1))).isEmpty();
-        assertThat(billed(exit)).as("退租当月不动").hasSize(3);
-        assertThat(receivable(exit)).isEqualTo(150000L);
+        assertThat(billed(exit)).as("退租当月不动").hasSize(2);
+        assertThat(receivable(exit)).isEqualTo(130000L);
         verify(notifier).notifyAfterCommit(eq(flow.merchant), eq("adjustment"), eq(130000L),
                 eq("退租结算办结，冲回 " + exit.plusMonths(1) + " 合同租金、车位月租，不用再付"), isNull(), any(LocalDate.class),
                 eq(flow.project), eq("contract-exit:" + contract));
@@ -141,8 +141,8 @@ class ContractExitVoidsLaterFeesProdHttpTests {
 
         assertThat(openPlans(leaving)).isZero();
         assertThat(billed(exit.plusMonths(1))).containsExactlyInAnyOrder(
-                staying + "|parking_monthly", staying + "|property_fee", staying + "|rent");
-        assertThat(openPlans(staying)).as("到续租后的到期月").isEqualTo(3 * 7);
+                staying + "|parking_monthly", staying + "|rent");
+        assertThat(openPlans(staying)).as("到续租后的到期月").isEqualTo(2 * 7);
     }
 
     /** 第 817 条：看板把固定费用记在账期首日，补排已过去的账期要登记该日重算。 */
@@ -161,9 +161,9 @@ class ContractExitVoidsLaterFeesProdHttpTests {
         return lease(tag, exit.atDay(1));
     }
 
-    /** 月租 1000 元、物业费 200 元、车位月租 300 元，自起租月起到六个月后的月底。 */
+    /** 月租 1000 元、车位月租 300 元，自起租月起到六个月后的月底。 */
     private String lease(String tag, LocalDate start) throws Exception {
-        String id = flow.draft(Map.of("base_rent_cent", 100000L, "property_fee_cent", 20000L, "parking_monthly_cent", 30000L),
+        String id = flow.draft(Map.of("base_rent_cent", 100000L, "parking_monthly_cent", 30000L),
                 start, expiry, flow.shop(tag, 50));
         flow.approveAll(flow.submit(id));
         flow.activate(id);
@@ -188,7 +188,7 @@ class ContractExitVoidsLaterFeesProdHttpTests {
 
     private long receivable(YearMonth month) {
         return jdbc.queryForObject("SELECT sum(unpaid_amount_cent) FROM ar_ap_items WHERE merchant_id=? AND accounting_period=?"
-                + " AND source_type IN ('contract_rent','contract_property_fee','contract_parking_monthly')",
+                + " AND source_type IN ('contract_rent','contract_parking_monthly')",
                 Long.class, flow.merchant, month.toString());
     }
 

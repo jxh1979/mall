@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -29,7 +29,7 @@ function renderPage(setActionResult: AdminPageProps["setActionResult"]) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if ((init?.method ?? "GET").toUpperCase() === "POST" && url.includes("/merchant-expenses/sync-auto")) {
-      return Promise.resolve(text({ period: "2026-10", energy_inserted: 0, property_inserted: 0, contract_property_inserted: 0,
+      return Promise.resolve(text({ period: "2026-10", energy_inserted: 0, property_inserted: 0,
         rent_inserted: 0, payroll_inserted: 3, route_fee_inserted: 2, parking_inserted: 1, drift: [], locked_merchants: [] }));
     }
     if (url.includes("/merchant-expenses/period-locks") || url.includes("/merchant-expenses/summary")) return Promise.resolve(text([]));
@@ -77,6 +77,13 @@ describe("FinanceMerchantExpensePage 工资单月结人工成本挂接", () => {
     await waitFor(() => expect(setActionResult).toHaveBeenCalled());
     render(<ActionResultView value={setActionResult.mock.calls.at(-1)?.[0]} />);
     expect(screen.getByTestId("admin-action-result").textContent).toContain("停车抵免券成本已挂接：1");
+  });
+
+  // 1206-R2：合同不再写死物业费，自动挂接只收按单价出的物业费账单。
+  it("自动挂接说明里物业费只有物业费账单一路", async () => {
+    renderPage(vi.fn());
+    await waitFor(() => expect(screen.getByTestId("finance-merchant-expense-page").textContent).toContain("能耗费应收、物业费账单、租金（"));
+    expect(screen.getByTestId("finance-merchant-expense-page").textContent).not.toContain("合同计费物业费");
   });
 
   // 第十八批 FY 段 511-R7（BSM:1759）：手续费每 5 分钟由系统重算，冲销后会被补回来，所以不给入口；租金等照旧能冲。

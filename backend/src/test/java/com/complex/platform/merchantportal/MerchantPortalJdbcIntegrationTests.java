@@ -1,5 +1,5 @@
 package com.complex.platform.merchantportal;
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -109,7 +109,7 @@ class MerchantPortalJdbcIntegrationTests {
         // 保底与抽成取高（ENUM:257 营业额抽成模式）→ 营业额抽成租金，金额照原值。
         rentBill("ctr_fs2_" + sfx, m, "{\"rentBillingMode\":\"higher_of\"}",
                 item("fs2_" + sfx, m, m, "contract_rent", 5000, 0, "2026-09-01", "2026-09", null), false);
-        item("fs4_" + sfx, m, m, "contract_property_fee", 3000, 0, "2026-09-01", "2026-09", null);
+        item("fs4_" + sfx, m, m, "property_fee", 3000, 0, "2026-09-01", "2026-09", null);
         // 物业费计费：台账不带账期、到期在 10 月，经 property_fee_bills.period 归 9 月。
         String pf = item("fs5_" + sfx, m, m, "property_fee", 2000, 0, "2026-10-15", null, null);
         jdbc.update("INSERT INTO property_fee_bills (id, project_id, period, merchant_id, area_square_meter, rate_per_square_meter_cent,"
@@ -258,8 +258,8 @@ class MerchantPortalJdbcIntegrationTests {
     void merchantSeesPostedAmountsBeforeTheSummaryAndKeepsTheUnreadReminderUntilIssue() throws Exception {
         String m = merchant("shop_a_" + sfx, "当月费用店");
         String other = merchant("shop_b_" + sfx, "另一家店");
-        String fee = item("fee_a_" + sfx, m, m, "contract_property_fee", 1800, 0, "2026-10-20", "2026-09", null);
-        item("fee_b_" + sfx, other, other, "contract_property_fee", 8700, 0, "2026-10-20", "2026-09", null);
+        String fee = item("fee_a_" + sfx, m, m, "property_fee", 1800, 0, "2026-10-20", "2026-09", null);
+        item("fee_b_" + sfx, other, other, "property_fee", 8700, 0, "2026-10-20", "2026-09", null);
         schedule(fee, m, "2026-09-01", "now() + interval '1 day'");
         jdbc.update("UPDATE internal_payable_schedules SET route='merchant_fee' WHERE ar_ap_item_id=?", fee);
         RequestPostProcessor shop = new StaffRequestFixture(jdbc).staff("usr_634_" + sfx, "staff", null, m, "merchant.billing.view");
@@ -290,7 +290,7 @@ class MerchantPortalJdbcIntegrationTests {
                     contract, store);
             for (String ym : java.util.List.of(period, future)) {
                 jdbc.update("INSERT INTO contract_rent_bills(id,contract_id,merchant_id,period,fee_type,amount_cent,planned_at)"
-                        + " VALUES(?,?,?,?,'property_fee',15000,now())", "p_" + store + ym, contract, store, ym);
+                        + " VALUES(?,?,?,?,'rent',15000,now())", "p_" + store + ym, contract, store, ym);
             }
         }
         item("mat_" + sfx, m, m, "work_order_material", 2200, 0, null, period, null);
@@ -300,7 +300,7 @@ class MerchantPortalJdbcIntegrationTests {
         assertThat(first.path("entries").size()).isEqualTo(2);
         assertThat(first.at("/bill/total_amount_cent").asLong()).isZero();
         assertThat(feeStatement(shop, future).path("entries").size()).isZero();
-        String fee = item("fee_plan_" + sfx, m, m, "contract_property_fee", 15000, 0, month.plusMonths(1).atDay(25).toString(), period, null);
+        String fee = item("fee_plan_" + sfx, m, m, "contract_rent", 15000, 0, month.plusMonths(1).atDay(25).toString(), period, null);
         jdbc.update("UPDATE contract_rent_bills SET ar_ap_item_id=?,billed_at=now() WHERE id=?", fee, "p_" + m + period);
         JsonNode billed = feeStatement(shop, period);
         assertThat(billed.path("entries").size()).isEqualTo(2);

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -537,9 +537,9 @@ public class EntityIncomeService {
                          WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable' AND a.counterparty_id = ? AND a.accounting_period = ?)""",
                 Long.class, entityId, from, to, entityId, from, to, entityId, month.toString()));
         items.add(new IncomeItem("parking", parking, "停车费（停车缴费、停车系统自收、停车抵免券购买减退款、车位月租收款减退款、停车抵免券内部结算）"));
-        // 1199-R1（ENUM:199）：按单价出的与合同写死的物业费；能源费是代收代缴，不算收入。
+        // 1199-R1（ENUM:199）：物业费；能源费是代收代缴，不算收入。
         items.add(new IncomeItem("property_fee", owned(projectCompany, "SELECT i.project_id, SUM(p.amount_cent) AS amount_cent FROM " + AR_AP_MONEY + " p"
-                + " JOIN ar_ap_items i ON i.id = p.ar_ap_item_id WHERE i.direction = 'receivable' AND i.source_type IN ('property_fee', 'contract_property_fee')"
+                + " JOIN ar_ap_items i ON i.id = p.ar_ap_item_id WHERE i.direction = 'receivable' AND i.source_type = 'property_fee'"
                 + " AND p.counted_at >= ? AND p.counted_at < ? GROUP BY i.project_id", from, to), "物业费当月收款减退款"));
         // 第 1118 条：放弃的通用卡本金（赠送金不是收来的钱，不计），计放弃那个月。
         items.add(new IncomeItem("card_waiver", owned(projectCompany, "SELECT w.project_id, SUM(w.principal_cent) AS amount_cent FROM " + WAIVED_CARDS

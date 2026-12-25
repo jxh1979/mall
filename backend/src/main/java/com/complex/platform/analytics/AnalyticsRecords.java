@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -484,7 +484,7 @@ public final class AnalyticsRecords {
     }
 
     /**
-     * 18F 第 80 条：租售比（商户, 项目）取数行——租金按应收行的项目（项目为空的单独一行）；营业额只给经营项目恰好一个的商户归到该项目。
+     * 18F 第 80 条：租售比（商户, 项目）取数行——租金按应收行的项目（项目为空的单独一行）；营业额按回流单所在综合体（第 1211 条）。
      */
     public record RentToSalesMerchantProjectRow(
             String merchantId,

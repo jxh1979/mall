@@ -1,13 +1,13 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
-import { useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { useCan } from "../security/Can";
-import type { AdminPageProps } from "../types";
+import type { AdminPageProps, GovernanceProjectRow } from "../types";
 
 // 批6 渠道映射维护：第三方渠道（美团/大众点评/抖音…）的「商品→本地票种」「门店→本地商户」两张翻译表。
 // 票种映射：渠道团购卖出的通票回流时按它落成本地哪种票（未配置 → 回流拒收，票出不来）。
-// 门店映射：餐饮/零售渠道回流按门店号归属到哪个商户（未配置 → 回流落「未归属」，进不了店级抽成/租售比）。
+// 门店映射：餐饮/零售渠道回流按门店号归属到哪个商户、哪个综合体（未配置 → 回流落「未归属」，进不了店级抽成/租售比）。
 
 const TICKET_MAP_ENDPOINT = "/api/v1/integration/channel-ticket-type-maps";
 const STORE_MAP_ENDPOINT = "/api/v1/integration/channel-store-maps";
@@ -44,6 +44,7 @@ type StoreMapRow = {
   channel: string;
   externalStoreId: string;
   merchantId: string;
+  projectId?: string | null;
   status: string;
   updatedAt?: string;
 };
@@ -54,8 +55,10 @@ function nextKey(prefix: string) {
 
 export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const canManage = useCan(effectivePermissions, [MANAGE_PERMISSION]);
+  const canViewProjects = useCan(effectivePermissions, ["governance.project.view"]);
   const [ticketMaps, setTicketMaps] = React.useState<TicketMapRow[]>([]);
   const [storeMaps, setStoreMaps] = React.useState<StoreMapRow[]>([]);
+  const [projects, setProjects] = React.useState<GovernanceProjectRow[]>([]);
   const [formError, setFormError] = React.useState("");
   const [busy, setBusy] = React.useState("");
 
@@ -65,17 +68,19 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
   });
   // 门店映射录入表单。
   const [storeForm, setStoreForm] = React.useState({
-    providerCode: "", channel: "meituan", externalStoreId: "", merchantId: "",
+    providerCode: "", channel: "meituan", externalStoreId: "", merchantId: "", projectId: "",
   });
 
   const { loading, error, reload } = useAdminResource(
     async () => {
-      const [tickets, stores] = await Promise.all([
+      const [tickets, stores, projectRows] = await Promise.all([
         api.get<TicketMapRow[]>(TICKET_MAP_ENDPOINT),
         api.get<StoreMapRow[]>(STORE_MAP_ENDPOINT),
+        loadSecondaryIfPermitted(canViewProjects, () => api.get<GovernanceProjectRow[]>("/api/v1/platform/projects"), [] as GovernanceProjectRow[]),
       ]);
       setTicketMaps(tickets ?? []);
       setStoreMaps(stores ?? []);
+      setProjects(projectRows.data ?? []);
     },
     { onError: setGlobalError, fallbackMessage: "渠道映射读取失败" },
   );
@@ -126,9 +131,10 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
       channel: storeForm.channel,
       external_store_id: storeForm.externalStoreId.trim(),
       merchant_id: storeForm.merchantId.trim(),
+      ...(storeForm.projectId ? { project_id: storeForm.projectId } : {}),
     };
     await runAction("channel_store_map_saved", request, () => api.post(STORE_MAP_ENDPOINT, request));
-    setStoreForm((current) => ({ ...current, externalStoreId: "", merchantId: "" }));
+    setStoreForm((current) => ({ ...current, externalStoreId: "", merchantId: "", projectId: "" }));
   }
 
   // 第十八批 AO 段第 251 条 251-R2（BSM:576「存档及删除都需要填写理由」）：停用理由由操作人填写，不再写死。
@@ -268,6 +274,17 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
             onChange={(event) => setStoreForm({ ...storeForm, merchantId: event.target.value })}
             data-testid="store-map-merchant"
           />
+          <select
+            aria-label="所在综合体"
+            value={storeForm.projectId}
+            onChange={(event) => setStoreForm({ ...storeForm, projectId: event.target.value })}
+            data-testid="store-map-project"
+          >
+            <option value="">所在综合体（只在一个综合体经营的可不选）</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>{project.name ?? project.id}</option>
+            ))}
+          </select>
           <button
             type="button"
             disabled={!canManage || busy !== ""}
@@ -286,19 +303,21 @@ export function IntegrationChannelMapsPage({ api, setActionResult, setGlobalErro
                 <th>供应商</th>
                 <th>渠道门店号</th>
                 <th>本地商户</th>
+                <th>所在综合体</th>
                 <th>状态</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
               {storeMaps.length === 0 ? (
-                <tr><td colSpan={6}>暂无门店映射。第三方回流带门店号时按此表归属商户，未配置则落「未归属」待人工补录。</td></tr>
+                <tr><td colSpan={7}>暂无门店映射。第三方回流带门店号时按此表归属商户，未配置则落「未归属」待人工补录。</td></tr>
               ) : storeMaps.map((row) => (
                 <tr key={row.id} data-testid={`store-map-row-${row.externalStoreId}`}>
                   <td>{channelLabel(row.channel)}</td>
                   <td>{row.providerCode}</td>
                   <td>{row.externalStoreId}</td>
                   <td>{row.merchantId}</td>
+                  <td>{projects.find((project) => project.id === row.projectId)?.name ?? row.projectId ?? "—"}</td>
                   <td>{row.status === "active" ? "生效" : "已停用"}</td>
                   <td>
                     {row.status === "active" ? (

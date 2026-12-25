@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -171,7 +171,7 @@ public interface ContractRepository {
      * 第四轮裁决第 2 条「变更生效时重排」：作废 contractIds 上账期不早于 fromPeriod、费目在 feeTypes 内、整笔未收（台账行已收额为 0）的预排账单——
      * 应收台账沿用 V344 红冲追加严格取反的冲正行（原行不动），账单记作废时刻与原因；已部分收款的不动。返回被作废的账单 id。
      * 第五轮：租金调整终审同样调用（只作废租金）；日结锁定的原行照常作废，冲正行不继承锁、业务日期取作废当日（金额归入当期、不改原日结金额）。
-     * 退租或到期结算办结时对整条变更链调用，作废截止月之后的租金、物业费与车位月租。
+     * 退租或到期结算办结时对整条变更链调用，作废截止月之后的租金与车位月租。
      */
     List<String> voidUnpaidRentBills(List<String> contractIds, String fromPeriod, List<String> feeTypes, String reason);
 
@@ -237,8 +237,8 @@ public interface ContractRepository {
 
     /**
      * HP-C02（BSM L1352「退租对应期间的全部相关单据收齐并核对完成」）：生效月→through 逐月核「相关单据」，返回缺项「yyyy-MM:fee_type」。
-     * 相关单据按 ENUM L256 租金/账单类型取合同期内按月出账的三类：rent（ContractRentMath 当期应收&gt;0 而无账单）、
-     * property_fee（propertyFeeCent&gt;0 而无账单）、energy_fee（energy_fee_basis=by_contract 且商户有计量表时，该月每只表的实际费用须已登记并已出账）。
+     * 相关单据按 ENUM L256 租金/账单类型取合同期内按月出账的三类：rent（ContractRentMath 当期应收&gt;0，或按抽成收租且当月有生效的抽成规则〔第 1212 条〕，
+     * 而还没出账；抽成算出 0 元、只留一行的算出过）、property_fee（按单价该出而没出，1116-R5）、energy_fee（energy_fee_basis=by_contract 且商户有计量表时，该月每只表的实际费用须已登记并已出账）。
      * 账单查重沿变更子合同链（与 rentBillExists 同口径）。违约金由结算自身生成、押金抵扣按台账余额算，不属「收齐」。
      * 第 814 条（追-23）：该商户 through 及以前有应收、月结还没过账的单店门票服务费计费月，另列「yyyy-MM 门票服务费」。
      * 第 1220 条：用掉没结算的赠出停车抵免、没入账的积分发行费、领了料没结案的商户承担工单，同样另列「yyyy-MM 停车抵免成本」「yyyy-MM 积分发行费」

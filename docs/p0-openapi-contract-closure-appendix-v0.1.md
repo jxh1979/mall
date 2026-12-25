@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.13
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V2.14
 
 ## 1. 文档定位
 
@@ -4698,7 +4698,7 @@
 | P0-待归类 | `expireDealerInquiry` | `POST` | `/api/v1/dealers/inquiries/{id}/expire` | 报价置为已失效 | `dealer.inquiry.quote` | `dealer.inquiry.expired` / `dealer.inquiry.expire_failed` | web | operation 级补充 |
 | P0-待归类 | `exportAuditOperationEvents` | `GET` | `/api/v1/audit/operation-events/export` | 导出操作留痕（敏感） | `audit.operation_log.export` | `audit.operation_log.exported` / `audit.operation_log.export_failed` | web | operation 级补充 |
 | P0-待归类 | `exportSettlementInvoiceItems` | `GET` | `/api/v1/settlement/invoice-items/export` | 导出开票清单（带密码 PDF） | `settlement.invoice.export` | `settlement.invoice.exported` / `settlement.invoice.export_failed` | web | operation 级补充 |
-| P0-待归类 | `generateContractPeriodBills` | `POST` | `/api/v1/contracts/{contract_id}/period-bills` | 某期全费目挂账（租金按天折算免租，另计物业费、能源费） | `finance.ar_ap.manage` | `contract.fee_billed` / `contract.period_bill_failed` | web | operation 级补充 |
+| P0-待归类 | `generateContractPeriodBills` | `POST` | `/api/v1/contracts/{contract_id}/period-bills` | 某期租金与车位月租挂账（租金按天折算免租） | `finance.ar_ap.manage` | `contract.fee_billed` / `contract.period_bill_failed` | web | operation 级补充 |
 | P0-待归类 | `generateContractRentBill` | `POST` | `/api/v1/contracts/{contract_id}/rent-bills` | 生成某期合同租金应收（递增后按天折算免租） | `finance.ar_ap.manage` | `contract.rent_billed` / `contract.rent_bill_failed` | web | operation 级补充 |
 | P0-待归类 | `generateSettlementInvoiceItems` | `POST` | `/api/v1/settlement/invoice-items/generate` | 按结算单生成开票清单 | `settlement.invoice.manage` | `settlement.invoice.generated` / `settlement.invoice.generate_failed` | web | operation 级补充 |
 | P0-待归类 | `getAuditLabels` | `GET` | `/api/v1/audit/labels` | 读取操作留痕标签中文名 | `audit.operation_log.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |

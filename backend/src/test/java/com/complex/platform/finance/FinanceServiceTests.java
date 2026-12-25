@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -121,13 +121,13 @@ class FinanceServiceTests {
     }
 
     /**
-     * 第十八批 AV 段第 317 条 317-R1（PGM:287「界面全中文（所有终端零英文）」）：台账导出与付款确认支付类型用的来源中文名补齐合同租金、合同物业费、能源费
+     * 第十八批 AV 段第 317 条 317-R1（PGM:287「界面全中文（所有终端零英文）」）：台账导出与付款确认支付类型用的来源中文名补齐合同租金、能源费
      * 与采购两类退款，与前端 KEY_VALUE_LABELS.source_type 同名。
      */
     @Test
     void contractEnergyAndPurchaseRefundSourcesHaveChineseLabels() {
         assertThat(FinanceService.sourceTypeLabel("contract_rent")).isEqualTo("合同租金");
-        assertThat(FinanceService.sourceTypeLabel("contract_property_fee")).isEqualTo("物业费");
+        assertThat(FinanceService.sourceTypeLabel("property_fee")).isEqualTo("物业费");
         assertThat(FinanceService.sourceTypeLabel("energy_fee")).isEqualTo("能源费");
         assertThat(FinanceService.sourceTypeLabel("purchase_return_refund")).isEqualTo("供应商退货退款");
         assertThat(FinanceService.sourceTypeLabel("purchase_prepayment_refund")).isEqualTo("采购未用预付款退款");
@@ -1618,7 +1618,8 @@ class FinanceServiceTests {
         return new com.complex.platform.finance.dto.TurnoverRentRuleRequest(
                 idempotencyKey, "note", List.of(), "ct_p0e", "merchant_1", "阶梯提成规则",
                 10000L, LocalDate.parse("2026-08-01"), null,
-                List.of(new com.complex.platform.finance.dto.TurnoverRentRuleRequest.TierInput(null, 500)), null, null, null);
+                List.of(new com.complex.platform.finance.dto.TurnoverRentRuleRequest.TierInput(null, 500)), null, null, null, 0, 10000, 0L, 10000L,
+                null, null);
     }
 
     /** 建规则只落草案、不得计费；配置中心复核转正后才算得出：1,000,000 × 5% = 50000，高于保底 10000。 */
@@ -2549,7 +2550,7 @@ class FinanceServiceTests {
 
         // 第十八批 U 段第 155 条 155-R3：回流取数改逐笔，双子按商户给一笔落在窗口起点的回流订单。
         @Override
-        public List<TurnoverSourceRow> listMerchantReflowTurnoverRows(String merchantId, Instant fromInclusive, Instant toExclusive) {
+        public List<TurnoverSourceRow> listMerchantReflowTurnoverRows(String merchantId, String projectId, Instant fromInclusive, Instant toExclusive) {
             Long cent = reflowTurnoverByMerchant.get(merchantId);
             return cent == null ? List.of()
                     : List.of(new TurnoverSourceRow("reflow_order", "reflow_" + merchantId, fromInclusive, null, cent, null, null));

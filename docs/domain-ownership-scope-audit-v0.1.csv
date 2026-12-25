@@ -281,10 +281,10 @@ go_live_entries,direct,project_id,project_id column on go_live_entries,ready for
 high_value_thresholds,direct,project_id,project_id column on high_value_thresholds,ready for project/merchant scoped query enforcement,V0.10,covered
 holiday_calendar,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 idempotency_records,inherited,operation_key,operation_key -> request route + actor + business operation,must join through scope path before multi-complex rollout,V0.10,covered
-integration_channel_store_map,direct,merchant_id,merchant_id column on integration_channel_store_map,ready for project/merchant scoped query enforcement,V0.10,covered
+integration_channel_store_map,direct,project_id,project_id column on integration_channel_store_map,ready for project/merchant scoped query enforcement,V0.10,covered
 integration_channel_ticket_type_map,inherited,provider_code/project linkage,provider_code/project linkage -> integration_provider_adapters,must join through scope path before multi-complex rollout,V0.10,covered
 integration_compensation_tasks,inherited,provider_code/project linkage,provider_code/project linkage -> integration_provider_adapters,must join through scope path before multi-complex rollout,V0.10,covered
-integration_order_syncs,direct,merchant_id,merchant_id column on integration_order_syncs,ready for project/merchant scoped query enforcement,V0.10,covered
+integration_order_syncs,direct,project_id,project_id column on integration_order_syncs,ready for project/merchant scoped query enforcement,V0.10,covered
 integration_provider_adapter_tests,inherited,provider_code/project linkage,provider_code/project linkage -> integration_provider_adapters,must join through scope path before multi-complex rollout,V0.10,covered
 integration_provider_adapters,inherited,provider_code/project linkage,provider_code/project linkage -> integration_provider_adapters,must join through scope path before multi-complex rollout,V0.10,covered
 integration_read_ledger,inherited,provider_code/project linkage,provider_code/project linkage -> integration_provider_adapters,must join through scope path before multi-complex rollout,V0.10,covered

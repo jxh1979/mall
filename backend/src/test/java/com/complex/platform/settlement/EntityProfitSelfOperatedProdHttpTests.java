@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -757,7 +757,7 @@ class EntityProfitSelfOperatedProdHttpTests {
         routeFeeSince(f, "aggregate_pay", 60, at(m0.minusMonths(1).atDay(1), 12));
         routeFeeSince(f, "pos", 50, at(m0.minusMonths(1).atDay(1), 12));
         Instant paid = at(m0.atDay(10), 15);
-        collected(f, "contract_property_fee", shop, m0, 300_000L, "wechat", paid);
+        collected(f, "property_fee", shop, m0, 300_000L, "wechat", paid);
         collected(f, "energy_fee", shop, m0, 100_000L, "aggregate_pay", paid);
         collected(f, "contract_parking_monthly", shop, m0, 60_000L, "pos", paid);
         collected(f, "deposit", shop, m0, 300_000L, "pos", paid);
@@ -988,7 +988,7 @@ class EntityProfitSelfOperatedProdHttpTests {
     }
 
     /**
-     * 1199-R1（ENUM:199；BSM:1761）：上月刷卡（0.60%）收按单价出的物业费 2000 元、合同写死的 1000 元，算城市项目公司的收入；能源费 800 元是代收代缴，不算收入、手续费照记。
+     * 1199-R1（ENUM:199；BSM:1761）：上月刷卡（0.60%）收两笔物业费 2000 元、1000 元，算城市项目公司的收入；能源费 800 元是代收代缴，不算收入、手续费照记。
      * 本月退成 500 元冲本月。改前上月收入 0、利润 −22.80 元。
      */
     @Test
@@ -1001,7 +1001,7 @@ class EntityProfitSelfOperatedProdHttpTests {
         routeFeeSince(f, "pos", 60, at(m0.minusMonths(1).atDay(1), 12));
         Instant paid = at(m0.atDay(10), 15);
         String priced = collected(f, "property_fee", shop, m0, 200_000L, "pos", paid);
-        collected(f, "contract_property_fee", shop, m0, 100_000L, "pos", paid);
+        collected(f, "property_fee", shop, m0, 100_000L, "pos", paid);
         collected(f, "energy_fee", shop, m0, 80_000L, "pos", paid);
         refunded(f, "ar_ap_payment", priced, 50_000L, at(m1.atDay(1), 15));
         confirmed(f, m0);

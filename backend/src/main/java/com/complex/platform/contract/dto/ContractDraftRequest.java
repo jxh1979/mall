@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
-/** 起草合同（手工 或 招商签约带入）。租金/递增/免租/物业费放 rentTerms。 */
+/** 起草合同（手工 或 招商签约带入）。租金/递增/免租放 rentTerms。 */
 public record ContractDraftRequest(
         String idempotencyKey,
         String merchantId,

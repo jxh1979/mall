@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -113,7 +113,7 @@ class DividendUnbilledContractFeeProdHttpTests {
         feePlan(OCTOBER, "rent");
         feePlan(OCTOBER, "parking_monthly");
         jdbc.update("INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,fee_type,amount_cent,created_at,planned_at,"
-                + "voided_at,void_reason) VALUES(?,?,?,?,?,'property_fee',100,now(),now(),now(),'换约重排')",
+                + "voided_at,void_reason) VALUES(?,?,?,?,?,'rent',100,now(),now(),now(),'换约重排')",
                 "duf_void_" + s, contract, bar, project, OCTOBER.toString());
         markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
 
@@ -192,13 +192,13 @@ class DividendUnbilledContractFeeProdHttpTests {
         assertThat(preview.path("computed")).as(preview.toString()).hasSize(1);
     }
 
-    /** 半年方案、10 月 10 日退租：等 10 月物业费，不等 11、12 月计划（退租终审时才作废，而终审要先等这张分红单）。 */
+    /** 半年方案、10 月 10 日退租：等 10 月租金，不等 11、12 月计划（退租终审时才作废，而终审要先等这张分红单）。 */
     @Test
     void closedBarWaitsOnlyForMonthsUpToItsClosingDay() throws Exception {
         dividendPlan("semiannual");
         LocalDate closed = OCTOBER.atDay(10);
         for (YearMonth month = OCTOBER; month.getYear() == 2025; month = month.plusMonths(1)) {
-            feePlan(month, "property_fee");
+            feePlan(month, "rent");
         }
         jdbc.update("INSERT INTO dividend_closeouts(id,merchant_id,closed_business_date,reason,status,created_by)"
                 + " VALUES(?,?,?,'退租关店','open',?)", "duf_close_" + s, bar, closed, "usr_duf_" + s);
@@ -323,18 +323,17 @@ class DividendUnbilledContractFeeProdHttpTests {
         assertProfit(compute("official", OCTOBER.toString()), SALES, 400_000L);
     }
 
-    /** 合同写死了 10 月物业费 500 元并已挂接：不要求再按单价出一笔。 */
+    /** 1206-R2：物业费只有按单价出的这一路，挂接结果里不再有合同物业费那一项。 */
     @Test
-    void propertyFeeFixedInTheContractIsNotAskedForAgainByRate() throws Exception {
-        dividendPlan("monthly");
-        leasedAtRate(2_500L, "100");
-        feePlan(OCTOBER, "property_fee");
-        sales(OCTOBER, SALES);
-        markRangeFinal(jdbc, "bar", bar, OCTOBER.atDay(1), OCTOBER.atEndOfMonth());
-        issueOctober();
-        attachOctober();
+    void propertyFeeIsAttachedOnceFromTheBillByRate() throws Exception {
+        leasedAtRate(2_500L, "50");
+        assertThat(billPropertyFee(OCTOBER).at("/0/amount_cent").asLong()).isEqualTo(125_000L);
 
-        assertProfit(compute("official", OCTOBER.toString()), 950_000L, 380_000L);
+        JsonNode result = attach(OCTOBER);
+        assertThat(result.path("property_inserted").asInt()).as(result.toString()).isEqualTo(1);
+        assertThat(result.has("contract_property_inserted")).as(result.toString()).isFalse();
+        assertThat(expenses(OCTOBER)).singleElement().satisfies(row -> assertThat(row).containsEntry("expense_type", "property_fee")
+                .containsEntry("amount_cent", 125_000L));
     }
 
     /** 半年方案、10 月 10 日关店：只等 10 月的物业费，退租后按 10 天收 806.45 元；租约还没了结也不等 11、12 月。 */
@@ -473,8 +472,8 @@ class DividendUnbilledContractFeeProdHttpTests {
         attach(OCTOBER);
     }
 
-    private void attach(YearMonth month) throws Exception {
-        ok(post("/api/v1/finance/merchant-expenses/sync-auto"), Map.of("idempotency_key", "duf-sync-" + (++seq) + "-" + s, "period", month.toString()));
+    private JsonNode attach(YearMonth month) throws Exception {
+        return ok(post("/api/v1/finance/merchant-expenses/sync-auto"), Map.of("idempotency_key", "duf-sync-" + (++seq) + "-" + s, "period", month.toString()));
     }
 
     private JsonNode compute(String kind, String label) throws Exception {

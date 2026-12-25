@@ -23,7 +23,7 @@ import static com.complex.platform.common.Strings.requireText;
 
 /**
  * 商户费用归集台账（持股分红净利润制费用侧）。资金类仅追加：更正走红字冲销新行，不改历史行。
- * 自动挂接（能耗/物业费双路径）与手工录入（人工/摊销/其他）都汇入同一张台账，期间汇总供分红引擎扣减。
+ * 自动挂接（能耗/物业费）与手工录入（人工/摊销/其他）都汇入同一张台账，期间汇总供分红引擎扣减。
  *
  * <p>写路径统一走 {@link AuditedOperationExecutor#executeWrite}（finance 域同款）：幂等键带请求指纹——
  * 同 key 重放返回首次响应，同 key 不同载荷抛 IDEMPOTENCY_CONFLICT（消除“同键不同载荷静默返回第一次行”）；
@@ -274,7 +274,7 @@ public class MerchantExpenseService {
 
     /**
      * 自动挂接：把 period 已出账的能耗费应收（ar_ap_items source_type='energy_fee'）、物业费账单
-     * （property_fee_bills）、合同计费物业费（ar_ap_items source_type='contract_property_fee'）与租金
+     * （property_fee_bills）与租金
      * （ar_ap_items source_type ∈ contract_rent/turnover_rent，2026-07-18 拍板计入分红基数）汇入台账。
      * 幂等可重跑：同商户同月同来源单据不重复计入（id 派生 + 部分唯一索引）。
      * 响应附金额漂移报告（上游改账后台账净额与上游不一致的清单；处置 SOP=红字冲销旧行+手工录入修正额）。
@@ -305,13 +305,12 @@ public class MerchantExpenseService {
                     // 让操作员一眼知道哪些商户该期已关账、费用台账被冻结。
                     int energyInserted = repository.attachEnergyFees(period, operator, now);
                     int propertyInserted = repository.attachPropertyFees(period, operator, now);
-                    int contractPropertyInserted = repository.attachContractPropertyFees(period, operator, now);
                     int rentInserted = repository.attachContractRent(period, operator, now);
                     int parkingInserted = repository.attachParkingCredit(period, operator, now);
                     int payrollInserted = repository.attachPayrollLabor(period, operator, now);
                     int routeFeeInserted = routeFees == null ? 0 : routeFees.attach(period, operator, now);
                     return new MerchantExpenseSyncResultRecord(period, energyInserted, propertyInserted,
-                            contractPropertyInserted, rentInserted, payrollInserted, routeFeeInserted, parkingInserted, repository.listAutoDrift(period),
+                            rentInserted, payrollInserted, routeFeeInserted, parkingInserted, repository.listAutoDrift(period),
                             repository.listLockedMerchants(period));
                 },
                 MerchantExpenseService::businessId,

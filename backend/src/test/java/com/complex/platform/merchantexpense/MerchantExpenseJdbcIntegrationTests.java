@@ -295,10 +295,10 @@ class MerchantExpenseJdbcIntegrationTests {
                 .isEqualTo("ix_dividend_statements_lock");
     }
 
-    /** 第 1201 条（BSM:1761「跨月退款和调整在当期生成冲正」；BSM:1775）：11 月的六种费用在 12 月退成，各在 12 月冲各自的类别；11 月那行不动。 */
+    /** 第 1201 条（BSM:1761「跨月退款和调整在当期生成冲正」；BSM:1775）：11 月的五种费用在 12 月退成，各在 12 月冲各自的类别；11 月那行不动。 */
     @Test
     void refundsOfEachAttachedFeeReduceItsOwnTypeInTheMonthTheySucceed() {
-        String[][] fees = {{"energy_fee", "10000"}, {"property_fee", "20000"}, {"contract_property_fee", "5000"}, {"contract_rent", "200000"},
+        String[][] fees = {{"energy_fee", "10000"}, {"property_fee", "20000"}, {"contract_rent", "200000"},
                 {"turnover_rent", "7000"}, {"parking_credit_cost", "3000"}, {"contract_parking_monthly", "9000"}};
         for (String[] fee : fees) {
             refund(fee[0], pay(receivable(fee[0])), Long.parseLong(fee[1]), "2025-12-20T04:00:00Z");
@@ -314,7 +314,6 @@ class MerchantExpenseJdbcIntegrationTests {
                 .containsExactlyInAnyOrder(
                         tuple("mex_rfd_energy_fee", "energy", "auto_energy", -10_000L, "energy_fee"),
                         tuple("mex_rfd_property_fee", "property_fee", "auto_property", -20_000L, "property_fee"),
-                        tuple("mex_rfd_contract_property_fee", "property_fee", "auto_property", -5_000L, "contract_property_fee"),
                         tuple("mex_rfd_contract_rent", "rent_allocation", "auto_rent", -200_000L, "contract_rent"),
                         tuple("mex_rfd_turnover_rent", "rent_allocation", "auto_rent", -7_000L, "turnover_rent"),
                         tuple("mex_rfd_parking_credit_cost", "other", "auto_parking", -3_000L, "parking_credit_cost"));
@@ -364,7 +363,7 @@ class MerchantExpenseJdbcIntegrationTests {
     private int attachAll(String period) {
         Instant now = Instant.parse("2026-01-05T00:00:00Z");
         return repository.attachEnergyFees(period, "usr_test", now) + repository.attachPropertyFees(period, "usr_test", now)
-                + repository.attachContractPropertyFees(period, "usr_test", now) + repository.attachContractRent(period, "usr_test", now)
+                + repository.attachContractRent(period, "usr_test", now)
                 + repository.attachParkingCredit(period, "usr_test", now);
     }
 

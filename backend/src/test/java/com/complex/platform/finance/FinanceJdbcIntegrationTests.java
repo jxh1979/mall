@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -423,6 +423,35 @@ class FinanceJdbcIntegrationTests {
         assertThat(scoped.amountCent()).isZero();
     }
 
+    /** 第 1211 条（ENUM:257「在本综合体内」）：同一商户甲店、乙店的回流和没处理完的第三方差异，各进各综合体的日结。 */
+    @Test
+    void thirdpartyReflowOfAChainGoesToTheDailyCloseOfItsOwnComplex() {
+        LocalDate date = LocalDate.parse("2097-06-27");
+        Instant from = Instant.parse("2097-06-26T20:00:00Z");
+        Instant to = Instant.parse("2097-06-27T20:00:00Z");
+        insertProject("project_chain_a");
+        insertProject("project_chain_b");
+        insertMerchant("mch_chain_jdbc");
+        jdbcTemplate.update("UPDATE merchants SET project_id = 'project_chain_a' WHERE id = 'mch_chain_jdbc'");
+        jdbcTemplate.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES ('mch_chain_jdbc', 'project_chain_b')");
+        insertThirdpartySync("ios_chain_a", "catering", "order", "synced", "mch_chain_jdbc", 800000L, from);
+        insertThirdpartySync("ios_chain_b", "catering", "order", "synced", "mch_chain_jdbc", 600000L, from);
+        jdbcTemplate.update("UPDATE integration_order_syncs SET project_id = 'project_' || substr(id, 5) WHERE id IN ('ios_chain_a', 'ios_chain_b')");
+        jdbcTemplate.update("INSERT INTO integration_reconciliation_batches (id, provider_code, business_type, period_start, period_end, status,"
+                + " created_at, updated_at) VALUES ('irb_chain', 'meituan', 'catering', ?, ?, 'difference_found', now(), now())", date, date);
+        jdbcTemplate.update("INSERT INTO integration_reconciliation_differences (id, batch_id, provider_code, business_type, external_business_id,"
+                + " difference_type, internal_amount_cent, provider_amount_cent, difference_amount_cent, status, created_at, updated_at)"
+                + " VALUES ('ird_chain', 'irb_chain', 'meituan', 'catering', 'ext_ios_chain_b', 'amount_mismatch', 600000, 0, 600000, 'needs_review',"
+                + " now(), now())");
+
+        assertThat(repository.aggregateThirdpartyReflow(date, from, to, "project", "project_chain_a"))
+                .isEqualTo(new FinanceRepository.DailyCloseSourceTotals(800000L, 0L, 1));
+        assertThat(repository.aggregateThirdpartyReflow(date, from, to, "project", "project_chain_b"))
+                .isEqualTo(new FinanceRepository.DailyCloseSourceTotals(600000L, 0L, 1));
+        assertThat(repository.openHighValueReconciliationDifferenceExists(date, "project", "project_chain_a", 500000L)).isFalse();
+        assertThat(repository.openHighValueReconciliationDifferenceExists(date, "project", "project_chain_b", 500000L)).isTrue();
+    }
+
     // ─── OBS-13-07：日结第三方回流源与官方/渠道售票源口径 ─────────────────────
     @Test
     void thirdpartyReflowCountsOnlyAttributedCateringRetailBookedOrders() {
@@ -461,6 +490,7 @@ class FinanceJdbcIntegrationTests {
         String project = "project_" + prefix;
         insertProject(project);
         jdbcTemplate.update("UPDATE merchants SET project_id = ? WHERE id IN (?, ?)", project, prefix + "_mch_a", prefix + "_mch_b");
+        jdbcTemplate.update("UPDATE integration_order_syncs SET project_id = ? WHERE merchant_id IN (?, ?)", project, prefix + "_mch_a", prefix + "_mch_b");
         jdbcTemplate.update("UPDATE ticket_orders SET project_id = ? WHERE id IN (?, ?, ?)", project,
                 prefix + "_miniapp", prefix + "_meituan", prefix + "_douyin");
         RequestPostProcessor finance = financeActor("usr_" + prefix);

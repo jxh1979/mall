@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -561,12 +561,12 @@ class ContractServiceTests {
     }
 
     @Test
-    void activateBooksRentPropertyForEachPeriodAndLeavesEnergyToEnergyDomain() {
-        // 独表按实际费用代收，合同域只排租金及物业费。
+    void activateBooksRentAndParkingForEachPeriodAndLeavesEnergyToEnergyDomain() {
+        // 独表按实际费用代收，合同域只排租金及车位月租。
         // 能源费统一由能耗抄表域 settleEnergyFee 出账,消除合同域×能耗域对同一户同期双挂账。
         ContractRecord d = service.createDraft(new ContractDraftRequest("k_pf", "mch_1", "subj_1", null, "subj_1",
                 LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"),
-                Map.of("baseRentCent", 100000, "propertyFeeCent", 20000),
+                Map.of("baseRentCent", 100000, "parkingMonthlyCent", 20000),
                 "fixed_ratio", "by_contract", null, Map.of(), List.of(), List.of(), null, null));
         submit(service, d, "k_sub");
         approveContract(d.id());
@@ -576,7 +576,7 @@ class ContractServiceTests {
         assertThat(all).hasSize(24);
         List<ContractRentBillRecord> aug = all.stream().filter(b -> b.period().equals("2026-08")).toList();
         assertThat(aug).extracting(ContractRentBillRecord::feeType)
-                .containsExactlyInAnyOrder("rent", "property_fee");
+                .containsExactlyInAnyOrder("rent", "parking_monthly");
         assertThat(aug).extracting(ContractRentBillRecord::feeType).doesNotContain("energy_fee");
         assertThat(service.generatePeriodBills(d.id(), new ContractRentBillRequest("k_pb", "2026-08"))).isEmpty();
     }
@@ -598,8 +598,8 @@ class ContractServiceTests {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"energyFeeCent","energy_fee_cent"})
-    void fixedEnergyChargeCannotBypassDraftOrChangeValidation(String key) {
+    @org.junit.jupiter.params.provider.ValueSource(strings={"energyFeeCent","energy_fee_cent","propertyFeeCent","property_fee_cent"})
+    void fixedEnergyOrPropertyFeeCannotBypassDraftOrChangeValidation(String key) {
         ContractRecord c = effectiveContract();
         for (Object value : List.of("5000", 0.5, "invalid")) {
             assertThatThrownBy(() -> service.createDraft(new ContractDraftRequest("k_fixed_type", "mch_1", "subj_1", null, "subj_1",
@@ -1783,11 +1783,11 @@ class ContractServiceTests {
 
     /**
      * BSM L1347「押金金额 ＝ 收取月数 × 该商户签约时的月租金（只乘月租，不含物业费、水电能源费等其他费用）」：生效固化时押金＝当前配置月数×
-     * 固化月租，月数写入生效快照；起草不接受与公式不一致的手工押金（含物业费算进去的 360000）；per_sqm 用绑定铺位面积固化后的月租。
+     * 固化月租，月数写入生效快照；起草不接受与公式不一致的手工押金（含车位月租算进去的 360000）；per_sqm 用绑定铺位面积固化后的月租。
      */
     @Test
     void activationDepositIsMonthsTimesSignedRentAndMonthsFrozenInSnapshot() {
-        Map<String, Object> terms = Map.of("baseRentCent", 100000, "propertyFeeCent", 20000);
+        Map<String, Object> terms = Map.of("baseRentCent", 100000, "parkingMonthlyCent", 20000);
         assertThatThrownBy(() -> service.createDraft(new ContractDraftRequest("k_dep_manual", "mch_1", "subj_1", null, "subj_1",
                 LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), terms, "fixed_ratio", "none", 360000L,
                 Map.of(), List.of(), List.of(), null, null)))
@@ -2141,16 +2141,15 @@ class ContractServiceTests {
 
     // ============ 第四轮裁决第 2 条：面积/位置变更生效时重排剩余租期 ============
     /**
-     * 第四轮裁决第 2 条「变更生效时作废父合同自变更生效月起尚未收款的预排租金/物业费应收（留痕），按子合同新月租和重新计期的递增重排剩余租期」：
-     * 生效即预排整租期（6 个月前生效、30 个月后到期；月租 100000、物业费 20000）；变更月后第 2 个月的租金已部分收款。今日终审面积变更（月租 150000）→
-     * 变更月前的父账单不动；变更月起父合同整笔未收的租金/物业费账单作废、作废原因含变更 id；已收款那期不作废、子合同也不为它重排（链去重仍认它）；
-     * 子合同自变更月起重排：租金 150000、物业费沿用合同物业费 20000；重放终审事件不重复作废/重排。
+     * 第四轮裁决第 2 条「变更生效时作废父合同自变更生效月起尚未收款的预排租金应收（留痕），按子合同新月租和重新计期的递增重排剩余租期」：
+     * 生效即预排整租期（6 个月前生效、30 个月后到期；月租 100000）；变更月后第 2 个月的租金已部分收款。今日终审面积变更（月租 150000）→
+     * 变更月前的父账单不动；变更月起父合同整笔未收的租金账单作废、作废原因含变更 id；已收款那期不作废、子合同也不为它重排（链去重仍认它）；
+     * 子合同自变更月起重排：租金 150000；重放终审事件不重复作废/重排。
      */
     @Test
     void areaChangeVoidsUnpaidParentBillsFromChangeMonthAndRebillsRemainingTermOnChild() {
         YearMonth now = YearMonth.now(LocalZone.ID);
-        ContractRecord parent = activatedSixMonthsAgo(service, "k_rb", Map.of("baseRentCent", 100000, "propertyFeeCent", 20000),
-                null, "sp_1");
+        ContractRecord parent = activatedSixMonthsAgo(service, "k_rb", Map.of("baseRentCent", 100000), null, "sp_1");
         String paidPeriod = now.plusMonths(2).toString();
         repo.rentBills.stream().filter(b -> b.contractId().equals(parent.id()) && b.period().equals(paidPeriod) && b.feeType().equals("rent"))
                 .forEach(b -> repo.paidArItems.add(b.arApItemId()));
@@ -2163,21 +2162,17 @@ class ContractServiceTests {
                 .containsEntry(now.minusMonths(1).toString(), 100000L).containsEntry(paidPeriod, 100000L);
         assertThat(bills(parent.id(), "rent", true)).hasSize(30).containsKey(now.toString())
                 .containsKey(now.plusMonths(30).toString()).doesNotContainKey(paidPeriod);
-        assertThat(bills(parent.id(), "property_fee", false)).hasSize(6).doesNotContainKey(now.toString());
-        assertThat(bills(parent.id(), "property_fee", true)).hasSize(31);
-        assertThat(repo.voidedBills.values()).hasSize(61).allSatisfy(reason -> assertThat(reason).contains(ch.id()));
+        assertThat(repo.voidedBills.values()).hasSize(30).allSatisfy(reason -> assertThat(reason).contains(ch.id()));
 
         Map<String, Long> childRent = bills(child.id(), "rent", false);
         assertThat(childRent).hasSize(30).doesNotContainKey(paidPeriod).doesNotContainKey(now.minusMonths(1).toString());
         assertThat(childRent.values()).containsOnly(150000L);
-        assertThat(bills(child.id(), "property_fee", false)).hasSize(31).containsEntry(now.toString(), 20000L)
-                .containsEntry(now.plusMonths(30).toString(), 20000L);
 
         int billCount = repo.rentBills.size();
         service.onReviewDecided(decision(repo.findChangeById(ch.id()).orElseThrow().reviewId(), "approved", "contract.change",
                 "contract_change", ch.id()));
         assertThat(repo.rentBills).hasSize(billCount);
-        assertThat(repo.voidedBills).hasSize(61);
+        assertThat(repo.voidedBills).hasSize(30);
     }
 
     /**
@@ -2201,18 +2196,16 @@ class ContractServiceTests {
     }
 
     /**
-     * 纯提成合同只重排物业费（无月租）：生效预排物业费 20000/月（提成租金生效时为 0 不出账），变更月已按营业额出过一期提成租金；面积变更生效 →
-     * 变更月起父合同物业费作废、子合同重排；提成租金账单不作废，重排也不调提成租金计算、子合同不出租金账单。
+     * 纯提成合同没有预排的租金：变更月已按营业额出过一期提成租金；面积变更生效 → 提成租金账单不作废，不调提成租金计算、子合同不出租金账单。
      */
     @Test
-    void turnoverOnlyAmendmentRebillsOnlyPropertyFee() {
+    void turnoverOnlyAmendmentVoidsAndRebillsNothing() {
         com.complex.platform.finance.FinanceService turnover = mock(com.complex.platform.finance.FinanceService.class);
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, 0L));
         ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
-        ContractRecord parent = activatedSixMonthsAgo(svc, "k_rbt", Map.of("rentBillingMode", "turnover_only", "propertyFeeCent", 20000),
-                500000L, "sp_tov");
+        ContractRecord parent = activatedSixMonthsAgo(svc, "k_rbt", Map.of("rentBillingMode", "turnover_only"), 500000L, "sp_tov");
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent("trr_rbt", 50000L));
         svc.generatePeriodBills(parent.id(), new ContractRentBillRequest("k_rbt_bill", now.toString()));
@@ -2224,8 +2217,7 @@ class ContractServiceTests {
                 "contract_change", area.id()));
         ContractRecord child = repo.listChildContracts(parent.id()).get(0);
         assertThat(bills(parent.id(), "rent", false)).containsOnlyKeys(now.toString());
-        assertThat(bills(parent.id(), "property_fee", true)).hasSize(31);
-        assertThat(bills(child.id(), "property_fee", false)).hasSize(31).containsEntry(now.toString(), 20000L);
+        assertThat(repo.voidedBills).isEmpty();
         assertThat(bills(child.id(), "rent", false)).isEmpty();
         verify(turnover, never()).computePeriodTurnoverRentSnapshot(any(), any(), any());
     }
@@ -2233,7 +2225,7 @@ class ContractServiceTests {
     /**
      * 第十八批 Q 段第 138 条 138-R5（ENUM:257「营业额抽成账单在该账期的薪资月结完成、该账期月结定格时确定的服务费应发数与扣留数定数之后出账，账单一次出准，
      * 不使用预估数、不在下期补差」）：「保底与抽成取高」合同（BSM L1347「模式含：保底与抽成取高、固定比例、阶梯比例、保底加抽成叠加」）生效与面积变更终审
-     * 都不预排租金、不调抽成计算，只排物业费（第四轮裁决第 2 条：变更月起作废父链未收物业费、子合同重排剩余租期）；子合同按期出账时，抽成规则按合同 id
+     * 都不预排租金、不调抽成计算；子合同按期出账时，抽成规则按合同 id
      * 精确匹配、只挂在父合同（子合同 id 终审时才派生，没有它的规则）→ 沿变更链取父合同该期规则，租金＝max(新月租 150000, 当期抽成 0)，账单固化父合同规则 id。
      */
     @Test
@@ -2250,9 +2242,8 @@ class ContractServiceTests {
         ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
         ContractRecord parent = activatedSixMonthsAgo(svc, "k_rbh",
-                Map.of("rentBillingMode", "higher_of", "baseRentCent", 100000, "propertyFeeCent", 20000), null, "sp_hof");
+                Map.of("rentBillingMode", "higher_of", "baseRentCent", 100000), null, "sp_hof");
         assertThat(bills(parent.id(), "rent", false)).isEmpty();
-        assertThat(bills(parent.id(), "property_fee", false)).hasSize(37);
         ContractChangeRecord area = svc.raiseChange(parent.id(), change("k_rbh_ch", "area_change",
                 Map.of("resolvedAreaSqm", 150, "baseRentCent", 150000, "depositDeadline", now.atEndOfMonth().toString())));
         assertThatCode(() -> svc.onReviewDecided(decision(repo.findChangeById(area.id()).orElseThrow().reviewId(), "approved",
@@ -2260,8 +2251,6 @@ class ContractServiceTests {
 
         ContractRecord child = repo.listChildContracts(parent.id()).get(0);
         assertThat(bills(child.id(), "rent", false)).isEmpty();
-        assertThat(bills(parent.id(), "property_fee", true)).hasSize(31);
-        assertThat(bills(child.id(), "property_fee", false)).hasSize(31).containsEntry(now.toString(), 20000L);
         verify(turnover, never()).computePeriodTurnoverRentSnapshot(any(), any(), any());
 
         svc.generatePeriodBills(child.id(), new ContractRentBillRequest("k_rbh_bill", now.toString()));
@@ -2321,16 +2310,16 @@ class ContractServiceTests {
     // ============ 第五轮裁决第 2 条：租金调整生效时重排剩余租期 ============
     /**
      * 第五轮裁决第 2 条「租金调整生效时，作废自生效月起尚未收款的预排租金应收（留痕），按调整后月租重排剩余租期；递增同样以新月租为基数从生效日起重新计期」：
-     * 生效即预排整租期（6 个月前生效、30 个月后到期；月租 100000、每 12 个月递增 10%、物业费 20000）；终审月后第 2 个月租金已部分收款。今日终审租金调整
+     * 生效即预排整租期（6 个月前生效、30 个月后到期；月租 100000、每 12 个月递增 10%、车位月租 20000）；终审月后第 2 个月租金已部分收款。今日终审租金调整
      * （月租 150000；载荷无生效日 → 生效日＝终审当日）→ 同一合同、不开子合同：终审月前的租金账单不动；终审月起整笔未收的租金账单作废、原因含变更 id；
-     * 已收款那期不作废、不重排；物业费不作废（裁决只写租金）；自终审月起按 150000 重排，满 12 个月才 165000、满 24 个月 181500；rent_terms.increaseFrom＝终审当日；
+     * 已收款那期不作废、不重排；车位月租不作废（裁决只写租金）；自终审月起按 150000 重排，满 12 个月才 165000、满 24 个月 181500；rent_terms.increaseFrom＝终审当日；
      * 重放终审事件不重复作废/重排。
      */
     @Test
     void rentChangeVoidsUnpaidRentFromApprovalMonthAndRebillsSameContractOnNewBase() {
         YearMonth now = YearMonth.now(LocalZone.ID);
         ContractRecord c = activatedSixMonthsAgo(service, "k_rc",
-                Map.of("baseRentCent", 100000, "increase", RATIO_10_PER_YEAR, "propertyFeeCent", 20000), null, "sp_1");
+                Map.of("baseRentCent", 100000, "increase", RATIO_10_PER_YEAR, "parkingMonthlyCent", 20000), null, "sp_1");
         String paidPeriod = now.plusMonths(2).toString();
         repo.rentBills.stream().filter(b -> b.contractId().equals(c.id()) && b.period().equals(paidPeriod) && b.feeType().equals("rent"))
                 .forEach(b -> repo.paidArItems.add(b.arApItemId()));
@@ -2343,7 +2332,7 @@ class ContractServiceTests {
         assertThat(bills(c.id(), "rent", true)).hasSize(30).containsKey(now.toString()).containsKey(now.plusMonths(30).toString())
                 .doesNotContainKey(paidPeriod).doesNotContainKey(now.minusMonths(1).toString());
         assertThat(repo.voidedBills.values()).hasSize(30).allSatisfy(reason -> assertThat(reason).contains(ch.id()));
-        assertThat(bills(c.id(), "property_fee", true)).isEmpty();
+        assertThat(bills(c.id(), "parking_monthly", true)).isEmpty();
         assertThat(bills(c.id(), "rent", false)).hasSize(37).containsEntry(now.minusMonths(6).toString(), 100000L)
                 .containsEntry(now.minusMonths(1).toString(), 100000L).containsEntry(paidPeriod, 100000L)
                 .containsEntry(now.toString(), 150000L).containsEntry(now.plusMonths(11).toString(), 150000L)
@@ -2392,8 +2381,7 @@ class ContractServiceTests {
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, 0L));
         ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
-        ContractRecord c = activatedSixMonthsAgo(svc, "k_rct", Map.of("rentBillingMode", "turnover_only", "propertyFeeCent", 20000),
-                500000L, "sp_rct");
+        ContractRecord c = activatedSixMonthsAgo(svc, "k_rct", Map.of("rentBillingMode", "turnover_only"), 500000L, "sp_rct");
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent("trr_rct", 50000L));
         svc.generatePeriodBills(c.id(), new ContractRentBillRequest("k_rct_bill", now.toString()));

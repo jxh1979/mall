@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.evidence.JdbcAuditEventRepository;
@@ -12,13 +12,12 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
  */
 final class IntegrationReadScopeSql {
 
-    /** 回流单 s 的综合体，依次取商户、内容里的本地票单、所退原单。各按唯一键取一行，不连表：回流单唯一键是四项，按三项连会一行变多行。 */
+    /** 回流单 s 的综合体，依次取它自己的、内容里的本地票单的、所退原单的。各按唯一键取一行，不连表：回流单唯一键是四项，按三项连会一行变多行。 */
     private static final String SYNC_PROJECT = """
-            COALESCE((SELECT project_id FROM merchants WHERE id = s.merchant_id),
+            COALESCE(s.project_id,
                      (SELECT project_id FROM ticket_orders WHERE id = s.provider_payload_json->>'local_ticket_order_id'),
-                     (SELECT COALESCE(m.project_id, t.project_id)
+                     (SELECT COALESCE(o.project_id, t.project_id)
                         FROM integration_order_syncs o
-                        LEFT JOIN merchants m ON m.id = o.merchant_id
                         LEFT JOIN ticket_orders t ON t.id = o.provider_payload_json->>'local_ticket_order_id'
                        WHERE o.provider_code = s.provider_code AND o.business_type = s.business_type AND o.sync_type = 'order'
                          AND o.external_business_id = s.original_external_business_id))""";

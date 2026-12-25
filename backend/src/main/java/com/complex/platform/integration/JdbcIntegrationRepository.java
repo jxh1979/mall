@@ -1,5 +1,5 @@
 package com.complex.platform.integration;
-// 文件版本：V0.07
+// 文件版本：V0.08
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.evidence.AuditEventService.ReadScope;
@@ -217,12 +217,12 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                 INSERT INTO integration_order_syncs (
                     id, provider_code, business_type, sync_type, external_business_id,
                     status, amount_cent, currency, channel, external_channel_order_id,
-                    merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
+                    merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id, project_id
                 )
                 VALUES (
                     :id, :provider_code, :business_type, :sync_type, :external_business_id,
                     :status, :amount_cent, :currency, :channel, :external_channel_order_id,
-                    :merchant_id, CAST(:provider_payload_json AS jsonb), :created_at, :updated_at, :original_external_business_id
+                    :merchant_id, CAST(:provider_payload_json AS jsonb), :created_at, :updated_at, :original_external_business_id, :project_id
                 )
                 ON CONFLICT (provider_code, business_type, sync_type, external_business_id) DO UPDATE SET
                     status = EXCLUDED.status,
@@ -231,18 +231,27 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                     channel = EXCLUDED.channel,
                     external_channel_order_id = EXCLUDED.external_channel_order_id,
                     merchant_id = EXCLUDED.merchant_id,
+                    project_id = EXCLUDED.project_id,
                     original_external_business_id = EXCLUDED.original_external_business_id,
                     provider_payload_json = EXCLUDED.provider_payload_json,
                     updated_at = EXCLUDED.updated_at
                 RETURNING created_at
                 """, orderSyncParameters(record), java.time.OffsetDateTime.class);
-        // ROOT-04-R4：第三方回流收入按首次落库时刻落营业日（第十八批：回流订单商户所属项目的营业日）；后到入账、改额、
+        // ROOT-04-R4：第三方回流收入按首次落库时刻落营业日（第 1211 条：回流单所在综合体的营业日）；后到入账、改额、
         // 补门店映射后重跑改写的是那一营业日，登记待看板重算。
         if ("order".equals(record.syncType()) && ("catering".equals(record.businessType()) || "retail".equals(record.businessType()))) {
-            String project = record.merchantId() == null ? null : jdbcTemplate.queryForList(
-                    "SELECT project_id FROM merchants WHERE id = :id AND project_id IS NOT NULL", Map.of("id", record.merchantId()), String.class)
-                    .stream().findFirst().orElse(null);
-            revenueRefreshMarks.markAt(project, null, firstLanded.toInstant());
+            revenueRefreshMarks.markAt(record.projectId(), null, firstLanded.toInstant());
+        }
+        if ("order".equals(record.syncType()) && record.merchantId() != null) {
+            // 退款与所退原单是同一家店：原单定下或改了归属，已落库的退款跟着改（第 1211 条）。
+            jdbcTemplate.update("""
+                    UPDATE integration_order_syncs
+                       SET merchant_id = :merchant_id, project_id = :project_id, updated_at = :updated_at
+                     WHERE provider_code = :provider_code
+                       AND business_type = :business_type
+                       AND sync_type = 'refund'
+                       AND original_external_business_id = :external_business_id
+                    """, orderSyncParameters(record));
         }
         return record;
     }
@@ -252,7 +261,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, sync_type, external_business_id,
                        status, amount_cent, currency, channel, external_channel_order_id,
-                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
+                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id, project_id
                   FROM integration_order_syncs s
                  WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + IntegrationReadScopeSql.orderSyncs(scope) + """
 
@@ -271,7 +280,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, sync_type, external_business_id,
                        status, amount_cent, currency, channel, external_channel_order_id,
-                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
+                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id, project_id
                   FROM integration_order_syncs
                  WHERE provider_code = :provider_code
                    AND business_type = :business_type
@@ -289,15 +298,16 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     public IntegrationChannelStoreMapRecord saveChannelStoreMap(IntegrationChannelStoreMapRecord record) {
         jdbcTemplate.update("""
                 INSERT INTO integration_channel_store_map (
-                    id, provider_code, channel, external_store_id, merchant_id,
+                    id, provider_code, channel, external_store_id, merchant_id, project_id,
                     status, created_at, updated_at
                 )
                 VALUES (
-                    :id, :provider_code, :channel, :external_store_id, :merchant_id,
+                    :id, :provider_code, :channel, :external_store_id, :merchant_id, :project_id,
                     :status, :created_at, :updated_at
                 )
                 ON CONFLICT (provider_code, channel, external_store_id) DO UPDATE SET
                     merchant_id = EXCLUDED.merchant_id,
+                    project_id = EXCLUDED.project_id,
                     status = EXCLUDED.status,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
@@ -306,6 +316,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                 .addValue("channel", record.channel())
                 .addValue("external_store_id", record.externalStoreId())
                 .addValue("merchant_id", record.merchantId())
+                .addValue("project_id", record.projectId())
                 .addValue("status", record.status())
                 .addValue("created_at", timestampWithTimeZone(record.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(record.updatedAt())));
@@ -320,15 +331,14 @@ class JdbcIntegrationRepository implements IntegrationRepository {
         }
         String sql = """
                 SELECT m.id, m.provider_code, m.channel, m.external_store_id, m.merchant_id,
-                       m.status, m.created_at, m.updated_at
+                       m.status, m.created_at, m.updated_at, m.project_id
                   FROM integration_channel_store_map m
-                  JOIN merchants mc ON mc.id = m.merchant_id
                  WHERE TRUE
                 """;
         if (merchantId != null) {
             sql += " AND m.merchant_id = :merchant_id";
         } else if (!unrestricted) {
-            sql += " AND mc.project_id IN (:project_ids)";
+            sql += " AND m.project_id IN (:project_ids)";
         }
         sql += " ORDER BY m.updated_at DESC, m.id LIMIT 200";
         return jdbcTemplate.query(sql, new MapSqlParameterSource().addValue("merchant_id", merchantId)
@@ -339,7 +349,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     public Optional<IntegrationChannelStoreMapRecord> findChannelStoreMapById(String id) {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, channel, external_store_id, merchant_id,
-                       status, created_at, updated_at
+                       status, created_at, updated_at, project_id
                   FROM integration_channel_store_map
                  WHERE id = :id
                 """, Map.of("id", id), rowMapper::mapChannelStoreMap).stream().findFirst();
@@ -350,7 +360,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
             String providerCode, String channel, String externalStoreId) {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, channel, external_store_id, merchant_id,
-                       status, created_at, updated_at
+                       status, created_at, updated_at, project_id
                   FROM integration_channel_store_map
                  WHERE provider_code = :provider_code
                    AND channel = :channel
@@ -363,31 +373,13 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public Optional<String> findActiveChannelStoreMapMerchant(
-            String providerCode, String channel, String externalStoreId) {
-        return jdbcTemplate.query("""
-                SELECT merchant_id
-                  FROM integration_channel_store_map
-                 WHERE provider_code = :provider_code
-                   AND channel = :channel
-                   AND external_store_id = :external_store_id
-                   AND status = 'active'
-                """, Map.of(
-                "provider_code", providerCode,
-                "channel", channel,
-                "external_store_id", externalStoreId
-        ), (rs, n) -> rs.getString("merchant_id")).stream().findFirst();
-    }
-
-    @Override
-    public boolean merchantExists(String merchantId) {
-        if (merchantId == null || merchantId.isBlank()) {
-            return false;
-        }
-        Boolean exists = jdbcTemplate.queryForObject(
-                "SELECT EXISTS(SELECT 1 FROM merchants WHERE id = :id)",
-                Map.of("id", merchantId), Boolean.class);
-        return Boolean.TRUE.equals(exists);
+    public List<String> merchantProjectIds(String merchantId) {
+        return jdbcTemplate.queryForList("""
+                SELECT project_id FROM merchants WHERE id = :merchant AND project_id IS NOT NULL
+                UNION SELECT project_id FROM merchant_projects WHERE merchant_id = :merchant
+                UNION SELECT project_id FROM contracts
+                       WHERE merchant_id = :merchant AND project_id IS NOT NULL AND lifecycle_status = 'effective'
+                """, Map.of("merchant", merchantId), String.class);
     }
 
     // ── 批6 渠道票种映射（范式照 channel_store_map）─────────────────────────────
@@ -482,7 +474,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, sync_type, external_business_id,
                        status, amount_cent, currency, channel, external_channel_order_id,
-                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
+                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id, project_id
                   FROM integration_order_syncs
                  WHERE business_type = 'ticket'
                    AND provider_payload_json->>'local_ticket_order_id' = :local_order_id
@@ -496,7 +488,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, sync_type, external_business_id,
                        status, amount_cent, currency, channel, external_channel_order_id,
-                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
+                       merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id, project_id
                   FROM integration_order_syncs s
                  WHERE merchant_id IS NULL
                    AND sync_type = 'order'""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + IntegrationReadScopeSql.orderSyncs(scope) + """
@@ -882,6 +874,7 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                 .addValue("external_channel_order_id", record.externalChannelOrderId())
                 .addValue("merchant_id", record.merchantId())
                 .addValue("original_external_business_id", record.originalExternalBusinessId())
+                .addValue("project_id", record.projectId())
                 .addValue("provider_payload_json", writeJson(record.providerPayload()))
                 .addValue("created_at", timestampWithTimeZone(record.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(record.updatedAt()));

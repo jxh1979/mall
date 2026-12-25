@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -202,7 +202,47 @@ class TurnoverRentFinalSnapshotGateJdbcTests {
                 .content("{\"idempotency_key\":\"" + key + "\",\"contract_id\":\"" + contractId
                         + "\",\"merchant_id\":\"" + merchantId + "\",\"rule_name\":\"抽成规则多条回归\",\"min_amount_cent\":null,"
                         + "\"effective_from\":\"2026-08-01\",\"effective_to\":null,"
-                        + "\"tiers\":[{\"upper_bound_cent\":null,\"rate_bps\":500}]}"));
+                        + "\"rate_bps_min\":0,\"rate_bps_max\":10000,\"tiers\":[{\"upper_bound_cent\":null,\"rate_bps\":500}]}"));
+    }
+
+    /**
+     * 第 1211 条（ENUM:257「营业额＝该商户当期在本综合体内含税实收成交总额」）：同一家餐厅在甲（10:00 起）、乙（06:00 起）各有一份抽成合同。甲 8 月 20 日没标最终
+     * 只拦甲；乙照出，并按乙自己的营业日切月——8 月 1 日 07:30 的回流 100 元算 8 月。
+     */
+    @Test
+    void anUnmarkedDayOnlyBlocksTheContractOfItsOwnComplex() throws Exception {
+        String other = "trg_prjb_" + s;
+        MerchantFeeScheduleFixture.seed(jdbc, other);
+        for (String p : List.of(project, other)) {
+            jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at)"
+                    + " VALUES(?,'complex',?,'active',TIMESTAMPTZ '2026-06-01 00:00:00+08',now())", p, "抽成闸综合体" + p);
+        }
+        jdbc.update("""
+                INSERT INTO amusement_business_day_configs (id, project_id, version, zone_id, cutoff_hour, min_cutoff_hour, max_cutoff_hour, close_hour,
+                    min_close_hour, max_close_hour, effective_at, status, reason, created_by, created_at, decided_by, decided_at)
+                VALUES (?, ?, 'V0.01', 'Asia/Shanghai', 6, 0, 23, 5, 0, 23, TIMESTAMPTZ '2026-06-01 00:00:00+08', 'approved', '乙六点起', 'tester',
+                    TIMESTAMPTZ '2026-05-30 00:00:00+08', 'tester', TIMESTAMPTZ '2026-05-31 00:00:00+08')""", "abd_trg_" + s, other);
+        String shop = "trg_shop_" + s;
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at)"
+                + " VALUES(?,'抽成闸连锁餐厅','catering','active',?,now(),now())", shop, project);
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", shop, other);
+        String first = contract("trg_cha_" + s, shop, "turnover_only", 0);
+        rule(first, shop);
+        String second = contract("trg_chb_" + s, shop, "turnover_only", 0);
+        jdbc.update("UPDATE contracts SET project_id = ? WHERE id = ?", other, second);
+        rule(second, shop);
+        jdbc.update("INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id, status, amount_cent, currency,"
+                + " merchant_id, project_id, created_at, updated_at) VALUES (?, 'pos_trg', 'catering', 'order', ?, 'synced', 10000, 'CNY', ?, ?,"
+                + " TIMESTAMPTZ '2026-08-01 07:30:00+08', now())", "trg_ios_" + s, "trg_ext_" + s, shop, other);
+        markRangeFinal(jdbc, "project", project, AUG_1, AUG_20.minusDays(1));
+        markRangeFinal(jdbc, "project", project, AUG_20.plusDays(1), AUG_31);
+        markRangeFinal(jdbc, "project", other, AUG_1, AUG_31);
+        RequestPostProcessor biller = new StaffRequestFixture(jdbc).staff("usr_trg_chain_" + s, "platform_admin", project, null, "finance.ar_ap.manage");
+
+        periodBills(biller, second, "2026-08").andExpect(status().isOk());
+        assertThat(rentBill(second, "2026-08")).isEqualTo(1_000L);
+        periodBills(biller, first, "2026-08").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TURNOVER_DATA_NOT_FINAL"));
     }
 
     // ---------- helpers ----------
@@ -213,7 +253,7 @@ class TurnoverRentFinalSnapshotGateJdbcTests {
                 .content("{\"idempotency_key\":\"trg-rule-" + tag + "-" + s + "\",\"contract_id\":\"" + contractId
                         + "\",\"merchant_id\":\"" + merchantId + "\",\"rule_name\":\"抽成规则范围回归\",\"min_amount_cent\":null,"
                         + "\"effective_from\":\"2026-08-01\",\"effective_to\":null,"
-                        + "\"tiers\":[{\"upper_bound_cent\":null,\"rate_bps\":500}]}"));
+                        + "\"rate_bps_min\":0,\"rate_bps_max\":10000,\"tiers\":[{\"upper_bound_cent\":null,\"rate_bps\":500}]}"));
     }
 
     private void bar(String id, String name, Instant created) {

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -1105,7 +1105,16 @@ public class JdbcSettlementConfigWriteRepository {
                     SELECT id, 'turnover_rent_rule',
                            '合同=' || COALESCE(contract_id, '-') || ' 商户=' || merchant_id
                                || ' 规则=' || rule_name
-                               || ' 保底=' || COALESCE(min_amount_cent::text, '-') || '分'
+                               || ' 抽成=' || (SELECT string_agg('第 ' || t.seq || ' 档 ' || (t.rate_bps / 100.0)::numeric(14, 2) || '%'
+                                           || COALESCE('（至 ' || (t.upper_bound_cent / 100.0)::numeric(14, 2) || ' 元）', ''), '、' ORDER BY t.seq)
+                                      FROM turnover_rent_rule_tiers t WHERE t.rule_id = turnover_rent_rules.id)
+                               || COALESCE('（抽成比例下限 ' || (rate_bps_min / 100.0)::numeric(14, 2) || '%，上限 '
+                                           || (rate_bps_max / 100.0)::numeric(14, 2) || '%）', '')
+                               || COALESCE('（分档金额下限 ' || (tier_upper_min_cent / 100.0)::numeric(14, 2) || ' 元，上限 '
+                                           || (tier_upper_max_cent / 100.0)::numeric(14, 2) || ' 元）', '')
+                               || COALESCE(' 保底=' || (min_amount_cent / 100.0)::numeric(14, 2) || ' 元', '')
+                               || COALESCE('（下限 ' || (min_amount_min_cent / 100.0)::numeric(14, 2) || ' 元，上限 '
+                                           || (min_amount_max_cent / 100.0)::numeric(14, 2) || ' 元）', '')
                                || COALESCE(' 参照期=近 ' || reference_months || ' 个月（下限 ' || reference_months_min
                                            || '，上限 ' || reference_months_max || '）', '')
                                || ' 生效起=' || effective_from,

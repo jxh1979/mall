@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -52,7 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 第十八批 GS 段第 1119 条 1119-R2～R4（BSM:1348 两条清退线；PGM:538「逾期可账龄统计与提醒」）：测算、每日提醒、到线名单。
- * 合同走真实起草、审批、生效，租金与物业费走真实出账（次月 3 日），押金与账单走真实收款；账单月份都已过去（已出账按数据库当前时刻判断）。
+ * 合同走真实起草、审批、生效，租金与车位月租走真实出账（次月 3 日），押金与账单走真实收款；账单月份都已过去（已出账按数据库当前时刻判断）。
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -103,11 +103,11 @@ class MerchantEvictionLineProdHttpTests {
 
     // ---------- 1119-R2 两条清退线 ----------
 
-    /** 甲店：月租 20,000、物业 5,000、能源 3,000，押金 60,000。正好等于一个月应缴、正好两个月都不算到线，多 1 分才算。 */
+    /** 甲店：月租 20,000、车位 5,000、能源 3,000，押金 60,000。正好等于一个月应缴、正好两个月都不算到线，多 1 分才算。 */
     @Test
     void fixedRentShopReachesTheDepositLineOnlyPastTheExactMonth() throws Exception {
         ContractProdFlowFixture flow = flow();
-        String contract = lease(flow, "jia", SEP, Map.of("base_rent_cent", 2_000_000L, "property_fee_cent", 500_000L));
+        String contract = lease(flow, "jia", SEP, Map.of("base_rent_cent", 2_000_000L, "parking_monthly_cent", 500_000L));
         payDeposit(flow, contract, 6_000_000L);
         issue(SEP);
         energy(flow, contract, SEP, 300_000L);
@@ -137,11 +137,11 @@ class MerchantEvictionLineProdHttpTests {
                 .isEqualTo("押金 60,000.00 元减去逾期欠费 32,000.01 元后，不够一个月应缴的 28,000.00 元");
     }
 
-    /** 乙店：8 月 1 日开租、8 至 9 月免租，月租 30,000、物业 4,000、能源 1,000，押金 90,000。免租月按实际账单，出了租金账单一个月应缴当场变大。 */
+    /** 乙店：8 月 1 日开租、8 至 9 月免租，月租 30,000、车位 4,000、能源 1,000，押金 90,000。免租月按实际账单，出了租金账单一个月应缴当场变大。 */
     @Test
     void newShopInRentFreeMonthsIsMeasuredByItsActualBills() throws Exception {
         ContractProdFlowFixture flow = flow();
-        String contract = lease(flow, "yi", AUG, Map.of("base_rent_cent", 3_000_000L, "property_fee_cent", 400_000L,
+        String contract = lease(flow, "yi", AUG, Map.of("base_rent_cent", 3_000_000L, "parking_monthly_cent", 400_000L,
                 "rent_free_start", "2026-08-01", "rent_free_end", "2026-09-30"));
         payDeposit(flow, contract, 9_000_000L);
         issue(AUG);
@@ -169,7 +169,7 @@ class MerchantEvictionLineProdHttpTests {
     @Test
     void turnoverOnlyShopReachesTheMonthsLineWhenItsLatestBillShrinks() throws Exception {
         ContractProdFlowFixture flow = flow();
-        String contract = turnoverLease(flow, "bing", 6_000_000L, Map.of("rent_billing_mode", "turnover_only", "property_fee_cent", 300_000L));
+        String contract = turnoverLease(flow, "bing", 6_000_000L, Map.of("rent_billing_mode", "turnover_only", "parking_monthly_cent", 300_000L));
         payDeposit(flow, contract, 6_000_000L);
         issue(SEP);
         LocalDate september = due(flow, SEP);
@@ -207,7 +207,7 @@ class MerchantEvictionLineProdHttpTests {
     @Test
     void depositCountsWhatWasCollectedAndReversedOrPostponedBillsDropOut() throws Exception {
         ContractProdFlowFixture flow = flow();
-        String contract = lease(flow, "deposit", SEP, Map.of("base_rent_cent", 2_000_000L, "property_fee_cent", 500_000L));
+        String contract = lease(flow, "deposit", SEP, Map.of("base_rent_cent", 2_000_000L, "parking_monthly_cent", 500_000L));
         issue(SEP);
         LocalDate september = due(flow, SEP);
         LocalDate asOf = september.plusDays(1);
@@ -221,14 +221,14 @@ class MerchantEvictionLineProdHttpTests {
                 String.class, flow.merchant);
         String source = jdbc.queryForObject("SELECT source_id FROM ar_ap_items WHERE id = ?", String.class, original);
         item(flow.project, flow.merchant, "contract_rent", source, SEP, september, -2_000_000L, original);
-        assertThat(line(flow, asOf)).as("租金冲掉，只剩物业费 5,000").isNull();
+        assertThat(line(flow, asOf)).as("租金冲掉，只剩车位月租 5,000").isNull();
         String restated = item(flow.project, flow.merchant, "contract_rent", source, SEP, september, 1_800_000L, original);
         Line corrected = line(flow, asOf);
         assertThat(corrected).isNotNull();
         assertThat(List.of(corrected.arrearsCent(), corrected.monthlyCent())).containsExactly(2_300_000L, 2_300_000L);
 
         jdbc.update("UPDATE ar_ap_items SET due_date = ? WHERE id = ?", asOf.plusDays(10), restated);
-        assertThat(line(flow, asOf)).as("只有物业费逾期").isNull();
+        assertThat(line(flow, asOf)).as("只有车位月租逾期").isNull();
     }
 
     /** 同一商户在两个综合体各有合同：账单与清退月数各算各的，不合并。 */
@@ -387,7 +387,7 @@ class MerchantEvictionLineProdHttpTests {
     @Test
     void dailyJobRemindsEachHolderOncePerBillCrossingTheLine() throws Exception {
         ContractProdFlowFixture flow = flow();
-        lease(flow, "remind", SEP, Map.of("base_rent_cent", 2_000_000L, "property_fee_cent", 500_000L));
+        lease(flow, "remind", SEP, Map.of("base_rent_cent", 2_000_000L, "parking_monthly_cent", 500_000L));
         RequestPostProcessor cashier = flow.staff("ca", "finance.payment.register");
         String manager = holder("在管", "staff", flow.project, null, "active");
         List<String> others = List.of(holder("别处", "staff", otherProject(), null, "active"),
@@ -427,7 +427,7 @@ class MerchantEvictionLineProdHttpTests {
     @Test
     void shopReachingTheLineAgainIsRemindedEvenIfItsOldestBillIsStillUnpaid() throws Exception {
         ContractProdFlowFixture flow = flow();
-        String contract = lease(flow, "again", AUG, Map.of("base_rent_cent", 2_000_000L, "property_fee_cent", 500_000L));
+        String contract = lease(flow, "again", AUG, Map.of("base_rent_cent", 2_000_000L, "parking_monthly_cent", 500_000L));
         payDeposit(flow, contract, 6_000_000L);
         RequestPostProcessor cashier = flow.staff("ca", "finance.payment.register");
         String manager = holder("在管", "staff", flow.project, null, "active");
@@ -603,7 +603,7 @@ class MerchantEvictionLineProdHttpTests {
 
     private LocalDate due(ContractProdFlowFixture flow, YearMonth month) {
         return jdbc.queryForObject("SELECT max(due_date) FROM ar_ap_items WHERE project_id = ? AND accounting_period = ?"
-                + " AND source_type IN ('contract_rent', 'contract_property_fee')", LocalDate.class, flow.project, month.toString());
+                + " AND source_type IN ('contract_rent', 'contract_parking_monthly')", LocalDate.class, flow.project, month.toString());
     }
 
     /** 能源费：与 JdbcEnergyRepository.insertEnergyFeeAr 同形，由实际费用行挂到合同；到期日同当月租金。 */

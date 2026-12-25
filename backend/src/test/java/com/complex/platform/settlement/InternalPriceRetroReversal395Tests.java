@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.settlement.InternalPriceRetroFixture.master;
@@ -22,6 +22,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -305,7 +307,69 @@ class InternalPriceRetroReversal395Tests {
                 + " WHERE i.source_type = 'turnover_rent_reversal' AND i.counterparty_id = ?", Long.class, merged, f.noodle)).containsExactly(30L);
     }
 
+    /**
+     * 第 1246 条（ENUM:257「追溯退回的，按原账期的档位冲回」）：几张补偿 200 元（前月付出、10% 档）和一张 400 元（上月付出、8% 档）合并追收，执行后把 200 元的
+     * 都撤掉，店家本月付清剩下的 400 元。本月自己的 11,000 元照收 900 元；400 元全按上月 8% 冲 32 元，不当成本月少卖（会收成 860），也不分给撤掉的（会冲 34.66）。
+     */
+    @ParameterizedTest(name = "撤 {0} 张，分 {1} 付")
+    @CsvSource({"1, 40000, 3200", "1, 10000|30000, 800|2400", "2, 40000, 3200"})
+    void theRestOfAPartlyCancelledRecoveryIsReversedAtItsOwnMonthTier(int cancelled, String payments, String expected) throws Exception {
+        YearMonth month = YearMonth.from(f.today);
+        String entry = f.item(f.noodle, "k4_" + s, "补偿套餐", 60_000);
+        sale("early", 1_000_000, at(month.minusMonths(2).atDay(5), 14));
+        List<String> dropped = new java.util.ArrayList<>();
+        for (int i = 0; i < cancelled; i++) {
+            dropped.add(f.compensation(f.noodle, entry, 40_000, f.amusementCo, day3.plusSeconds(600L * i)));
+            paid(payable(dropped.get(i)), 40_000, at(month.minusMonths(2).atDay(6 + i), 14));
+        }
+        paid(payable(f.compensation(f.noodle, entry, 60_000, f.amusementCo, day3.plusSeconds(3600))), 60_000, at(month.minusMonths(1).atDay(5), 14));
+        String recovery = merged(f.run(f.reprice("k4_" + s, 20_000)), "compensation_fulfillment_recovery");
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE id = ?", Long.class, recovery)).isEqualTo(40_000L + 20_000L * cancelled);
+        turnoverContract();
+        jdbc.update("INSERT INTO turnover_rent_rule_tiers (id, rule_id, seq, upper_bound_cent, rate_bps) VALUES (?, ?, 1, 1000000, 800), (?, ?, 2, NULL, 1000)",
+                "tier1_" + s, "trr_ipr_" + s, "tier2_" + s, "trr_ipr_" + s);
+        markRangeFinal(jdbc, "project", f.project, month.minusMonths(2).atDay(1), month.minusMonths(1).atDay(1));
+        rent(month.minusMonths(2));
+        rent(month.minusMonths(1));
+
+        for (String fulfillment : dropped) {
+            reverseCompensation(fulfillment);
+        }
+        sale("now", 1_100_000, Instant.now());
+        RequestPostProcessor cashier = supervisors.staff("usr_ipr_pay_" + s, "platform_admin", f.project, null, "finance.payment.register");
+        for (String cent : payments.split("\\|")) {
+            String due = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type = 'compensation_fulfillment_recovery' AND counterparty_id = ?"
+                    + " AND amount_cent = 40000 AND unpaid_amount_cent > 0", String.class, f.noodle);
+            PaymentConfirmationFixture.approvedArAp(jdbc, due);
+            mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + due + "/payments").with(cashier).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"idempotency_key\": \"ipr-pay-" + cent + "-" + s + "\", \"amount_cent\": " + cent
+                            + ", \"payment_method\": \"bank_transfer\", \"payment_time\": \"" + Instant.now() + "\"}")).andExpect(status().isOk());
+        }
+
+        assertThat(rent(month)).isEqualTo(90_000L);
+        assertThat(jdbc.queryForList("SELECT amount_cent || ' ' || origin_period FROM ar_ap_items WHERE source_type = 'turnover_rent_reversal'"
+                + " AND counterparty_id = ? ORDER BY amount_cent", String.class, f.noodle))
+                .containsExactlyElementsOf(java.util.Arrays.stream(expected.split("\\|")).map(cent -> cent + " " + month.minusMonths(1)).toList());
+    }
+
     // ---------- 夹具 ----------
+
+    /** 面馆的一笔券结算，at 付讫。 */
+    private void sale(String tag, long cent, Instant at) {
+        String id = "arap_ipr_sale_" + tag + "_" + s;
+        f.payable(id, f.noodle, "partner_voucher", "src_ipr_" + tag + "_" + s, cent, null);
+        paid(id, cent, at);
+    }
+
+    /** 该往来在 at 付出一笔。 */
+    private void paid(String item, long cent, Instant at) {
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at)"
+                + " VALUES (?, ?, ?, 'bank_transfer', ?, now())", "pay_ipr_" + (++seq) + "_" + s, item, cent, java.sql.Timestamp.from(at));
+    }
+
+    private String payable(String fulfillment) {
+        return jdbc.queryForObject("SELECT payable_item_id FROM amusement_compensation_fulfillments WHERE id = ?", String.class, fulfillment);
+    }
 
     /** 面馆的纯抽成合同：10%，没有保底；上月、本月数据都已最终。 */
     private void turnoverContract() {

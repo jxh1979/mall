@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -248,7 +248,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
     }
 
     /**
-     * 物业费自动挂接（账单路径）：金额口径 = property_fee_bills.amount_cent（每平米单价 × 面积，不退不补）。
+     * 物业费自动挂接：金额口径 = property_fee_bills.amount_cent（每平米单价 × 面积，不退不补）。
      * amount_cent <> 0 守卫：0 元账单会撞台账 chk_mex_amount_nonzero，整期 sync 报错——直接跳过不计入。
      */
     @Override
@@ -271,36 +271,6 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                 + lockNotExists("b.merchant_id")
                 + "\n                ON CONFLICT (id) DO NOTHING", params)
                 + attachRefunds(params, "property_fee", "auto_property", "property_fee");
-    }
-
-    /**
-     * 物业费自动挂接（合同计费路径）：合同 rentTerms.propertyFeeCent 出账落 ar_ap_items
-     * source_type='contract_property_fee'（见 JdbcContractRepository.insertRentBill），与 property_fee_bills
-     * 是两条独立出账路径（上游单据不同，不会重复计入）；expense_type 同归 property_fee，id 前缀 mex_acp_ 区分。
-     */
-    @Override
-    public int attachContractPropertyFees(String period, String operatorUserId, Instant now) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("period", period)
-                .addValue("operator", operatorUserId, Types.VARCHAR)
-                .addValue("created_at", timestampWithTimeZone(now));
-        addMonthBounds(params, period);
-        return jdbcTemplate.update("""
-                INSERT INTO merchant_expense_entries (
-                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
-                    note, operator_user_id, created_at
-                )
-                SELECT 'mex_acp_' || i.id, i.merchant_id, :period, 'property_fee', i.amount_cent, 'auto_property', i.id,
-                       '物业费自动挂接（合同计费应收单 ' || i.item_no || '）', :operator, :created_at
-                  FROM ar_ap_items i
-                 WHERE i.direction = 'receivable'
-                   AND i.source_type = 'contract_property_fee'
-                   AND i.accounting_period = :period
-                   AND i.merchant_id IS NOT NULL
-                   AND i.amount_cent <> 0"""
-                + lockNotExists("i.merchant_id")
-                + "\n                ON CONFLICT (id) DO NOTHING", params)
-                + attachRefunds(params, "property_fee", "auto_property", "contract_property_fee");
     }
 
     /**

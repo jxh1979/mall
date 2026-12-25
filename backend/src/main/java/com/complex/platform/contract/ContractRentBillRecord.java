@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.time.Instant;
 
@@ -11,7 +11,7 @@ public record ContractRentBillRecord(
         String merchantId,
         String projectId,
         String period,          // YYYY-MM
-        String feeType,         // rent / property_fee / energy_fee
+        String feeType,         // rent / parking_monthly
         long amountCent,
         String arApItemId,
         Instant createdAt,

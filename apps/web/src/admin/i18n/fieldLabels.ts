@@ -1,4 +1,4 @@
-// 文件版本：V1.33
+// 文件版本：V1.34
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1469,7 +1469,6 @@ export const FIELD_LABELS: Record<string, string> = {
   contract_attachment_ids: "合同附件",
   contract_count: "合同数",
   contract_mode: "合同方式",
-  contract_property_inserted: "合同物业条款已插入",
   contract_ref: "关联合同",
   contract_reviewed: "合同已审",
   contract_signed_at: "合同签署时间",
@@ -3250,6 +3249,12 @@ export const FIELD_LABELS: Record<string, string> = {
   reference_months: "没按约定回传时的参照期（月）",
   reference_months_min: "参照期下限（月）",
   reference_months_max: "参照期上限（月）",
+  rate_bps_min: "抽成比例下限（万分比）",
+  rate_bps_max: "抽成比例上限（万分比）",
+  min_amount_min_cent: "保底额下限",
+  min_amount_max_cent: "保底额上限",
+  tier_upper_min_cent: "分档金额下限",
+  tier_upper_max_cent: "分档金额上限",
   reflow_missing_reason: "没按约定回传的理由",
   reference_period: "取用的参照月份",
   turnover_share_cent: "抽成额",
@@ -4390,7 +4395,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   payment_method: { cash: "现金", bank_transfer: "银行转账", pos: "刷卡", wechat: "微信", alipay: "支付宝", unionpay: "银联", aggregate_pay: "聚合支付", other: "其他（非第三方支付）" },
   source_type: {
     termination_penalty: "退租违约金", deposit_refund: "退租押金退还", deposit: "押金",
-    contract_rent: "合同租金", contract_property_fee: "物业费", energy_fee: "能源费",
+    contract_rent: "合同租金", energy_fee: "能源费",
     turnover_rent: "营业额抽成租金", dividend_payout: "持股分红发放", bar_bill: "酒吧账单",
     dispatch_commission_transfer: "派驻提成月结拨付", bar_payroll_transfer: "酒吧报酬月结拨付", former_payer_transfer: "原公司报酬往来", staff_payroll: "员工工资",
     staff_retro_recovery: "离职员工提成追收",

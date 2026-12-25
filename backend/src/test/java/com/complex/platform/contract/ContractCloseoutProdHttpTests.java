@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,7 @@ class ContractCloseoutProdHttpTests {
     @Autowired private ContractFeePlans feePlans;
     @Autowired private DividendRepository dividends;
     @Autowired private FinanceRepository financeRepository;
+    @Autowired private ContractRepository contracts;
     private ContractProdFlowFixture flow;
     private final LocalDate day = LocalDate.of(2026, 11, 30);
     private String contract;
@@ -372,6 +374,112 @@ class ContractCloseoutProdHttpTests {
         assertThat(denied.getStatus()).isEqualTo(403);
         assertThat(denied.getContentAsString(StandardCharsets.UTF_8)).contains("CROSS_PROJECT_FORBIDDEN");
         assertThat(jdbc.queryForObject("SELECT exit_review_required FROM dividend_closeouts WHERE id=?", Boolean.class, id)).isTrue();
+    }
+
+    // ---------- 1212-R1 抽成月份没出账算缺单 ----------
+
+    /**
+     * 第 1212 条（BSM:1353）：只收抽成的店 7 月营业额 50,000 元、8 月没有营业额，8 月 31 日退租。两个月没出账逐月列缺单；出账后 7 月 8% 挂
+     * 4,000 元应收，8 月 0 元只留一行，单据齐了，终审走完。改前什么都不列，少收 4,000 元。
+     */
+    @Test
+    void unbilledTurnoverMonthsKeepTheExitWaiting() throws Exception {
+        String shop = flow.tenant("抽成退租店");
+        contract = turnoverLease(shop, LocalDate.of(2026, 7, 1), Map.of("rent_billing_mode", "turnover_only"), 1_000_000L);
+        turnoverRule(shop, LocalDate.of(2026, 7, 1));
+        sale(shop, 5_000_000L, "2026-07-15 12:00:00+08");
+        String review = exit(LocalDate.of(2026, 8, 31));
+
+        assertThat(missingDocuments()).endsWith("：2026-07:rent、2026-08:rent");
+
+        var finance = flow.staff("bill", "finance.ar_ap.manage");
+        var july = flow.post(finance, "/api/v1/contracts/" + contract + "/period-bills", Map.of("idempotency_key", flow.key("jul"), "period", "2026-07"));
+        assertThat(july.path(0).path("amount_cent").asLong()).isEqualTo(400_000L);
+        assertThat(missingDocuments()).endsWith("：2026-08:rent");
+        var august = flow.post(finance, "/api/v1/contracts/" + contract + "/period-bills", Map.of("idempotency_key", flow.key("aug"), "period", "2026-08"));
+        assertThat(august.path(0).path("amount_cent").asLong(-1)).isZero();
+        assertThat(august.path(0).path("ar_ap_item_id").isNull()).as("0 元不挂应收").isTrue();
+        checkDocuments();
+        flow.approveAll(review);
+        assertThat(status()).isEqualTo("terminated");
+    }
+
+    /** 保底与抽成取高、6～8 月整月免租，抽成规则 7 月 16 日起用：6 月没有规则、出不了账，不列；7、8 月照样算抽成，要出账。 */
+    @Test
+    void rentFreeMonthsCoveredByATurnoverRuleAreListed() throws Exception {
+        String shop = flow.tenant("取高退租店");
+        contract = turnoverLease(shop, LocalDate.of(2026, 6, 1), Map.of("rent_billing_mode", "higher_of", "base_rent_cent", 100000L,
+                "rent_free_start", "2026-06-01", "rent_free_end", "2026-08-31"), null);
+        turnoverRule(shop, LocalDate.of(2026, 7, 16));
+        exit(LocalDate.of(2026, 8, 31));
+
+        assertThat(missingDocuments()).endsWith("：2026-07:rent、2026-08:rent");
+    }
+
+    /** 只收抽成的合同改面积：没有预排的费用要作废，照常生效；抽成规则挂在原合同上，新合同退租照样列出没出账的月份。 */
+    @Test
+    void anAmendedTurnoverLeaseStillListsItsUnbilledMonths() throws Exception {
+        String shop = flow.tenant("改面积的抽成店");
+        contract = turnoverLease(shop, LocalDate.of(2026, 7, 1), Map.of("rent_billing_mode", "turnover_only"), 1_000_000L);
+        turnoverRule(shop, LocalDate.of(2026, 7, 1));
+        flow.approveAll(change("area_change", Map.of("resolved_area_sqm", 90)));
+        assertThat(status()).isEqualTo("amended");
+        String child = jdbc.queryForObject("SELECT id FROM contracts WHERE rent_terms->>'parentContractId' = ?", String.class, contract);
+
+        assertThat(contracts.listMissingTerminationDocuments(contracts.findContractById(child).orElseThrow(), java.time.YearMonth.of(2026, 8)))
+                .containsExactly("2026-07:rent", "2026-08:rent");
+    }
+
+    /** 自 from 起租到 2027 年底；只收抽成的押金按约定金额，有月租的按公式、不传。 */
+    private String turnoverLease(String merchant, LocalDate from, Map<String, Object> terms, Long depositCent) throws Exception {
+        Map<String, Object> body = new HashMap<>(Map.of("idempotency_key", flow.key("draft"), "merchant_id", merchant,
+                "contract_subject_id", flow.subject, "settlement_subject_id", flow.subject, "effective_date", from.toString(),
+                "expiry_date", "2027-12-31", "rent_terms", terms, "project_id", flow.project, "space_ids", List.of(flow.shop("t", 60))));
+        if (depositCent != null) {
+            body.put("deposit_cent", depositCent);
+        }
+        String id = flow.post(flow.drafter, "/api/v1/contracts", body).path("id").asText();
+        flow.approveAll(flow.submit(id));
+        flow.activate(id);
+        return id;
+    }
+
+    /** 已转正的 8% 抽成规则，挂在 contract 上。 */
+    private void turnoverRule(String merchant, LocalDate from) {
+        jdbc.update("INSERT INTO turnover_rent_rules (id, contract_id, merchant_id, rule_name, rate_bps, effective_from, status, is_draft)"
+                + " VALUES (?, ?, ?, '退租抽成规则', 800, ?, 'active', FALSE)", flow.key("rule"), contract, merchant, from);
+    }
+
+    /** 餐饮收银回流一笔订单，记在指定时刻。 */
+    private void sale(String merchant, long cent, String at) throws Exception {
+        String key = flow.key("sale");
+        var admin = new WebLoginFixture(mockMvc, jdbc).staff("adm_" + System.nanoTime(), "platform_admin", flow.project, null,
+                "integration.order_sync.manage");
+        String id = flow.post(admin, "/api/v1/integration/order-syncs", Map.of("idempotency_key", key, "provider_code", "closeout-pos",
+                "business_type", "catering", "sync_type", "order", "external_business_id", key, "status", "synced", "amount_cent", cent,
+                "currency", "CNY", "channel", "meituan", "merchant_id", merchant)).path("id").asText();
+        jdbc.update("UPDATE integration_order_syncs SET created_at = CAST(? AS timestamptz), updated_at = CAST(? AS timestamptz) WHERE id = ?", at, at, id);
+    }
+
+    private String exit(LocalDate moveOut) throws Exception {
+        return change("move_out", Map.of("move_out_date", moveOut.toString()));
+    }
+
+    private String change(String type, Map<String, Object> payload) throws Exception {
+        return flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/changes", Map.of("idempotency_key", flow.key(type), "change_type", type,
+                "payload", payload, "final_approver_id", flow.gm, "parallel_lines", flow.parallelLines(), "reason", "店家申请")).path("review_id").asText();
+    }
+
+    private String missingDocuments() throws Exception {
+        String settlement = jdbc.queryForObject("SELECT id FROM contract_settlements WHERE contract_id=? AND status='pending_settlement'",
+                String.class, contract);
+        var response = mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/contracts/settlements/" + settlement + "/documents-check")
+                .with(flow.drafter).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("idempotency_key", flow.key("early"))))).andReturn().getResponse();
+        String body = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(body).isEqualTo(409);
+        assertThat(json.readTree(body).path("detail_code").asText()).isEqualTo("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE");
+        return json.readTree(body).path("message").asText();
     }
 
     private void assertFinanceReview(String expectedStatus) throws Exception {

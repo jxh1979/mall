@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -119,6 +119,18 @@ class VoucherSettlementTurnoverRentJdbcTests {
     /** ② 通票内含、以内部采购价结算给本综合体餐厅的合作方券（2000）对账回流核销 → 付讫当月计入：2000 × 10% = 200。 */
     @Test
     void paidPartnerVoucherSettlementForMerchantCounts() throws Exception {
+        contract(contract, catering);
+        importPartnerVoucher(null, 2000);
+        String payable = payableOf(catering);
+        assertThat(finance.computePeriodTurnoverRent(catering, contract, "2026-07")).isZero();
+
+        pay(payable, 2000, "2026-07-20T06:00:00Z").andExpect(status().isOk());
+
+        assertThat(finance.computePeriodTurnoverRent(catering, contract, "2026-07")).isEqualTo(200L);
+    }
+
+    /** 配一种由本餐厅提供、按内部采购价 cent 结算的合作方券，出在 orderProject 的票单上，7 月 18 日对账回流核销。 */
+    private void importPartnerVoucher(String orderProject, long cent) throws Exception {
         String template = "et_vst_" + s;
         String ticketType = "tt_vst_" + s;
         jdbc.update("INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times, default_value_cent, status, created_at, updated_at)"
@@ -126,8 +138,8 @@ class VoucherSettlementTurnoverRentJdbcTests {
         jdbc.update("INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, status, created_at, updated_at)"
                 + " VALUES (?, '含餐通票', 'fixed', 'active', now(), now())", ticketType);
         jdbc.update("INSERT INTO ticket_orders (id, order_no, ticket_type_id, quantity, sales_channel, amount_cent, pay_status, issue_status, status,"
-                + " created_at, updated_at) VALUES (?, ?, ?, 1, 'web', 0, 'paid', 'issued', 'created', now(), now())",
-                "order_vst_" + s, "ONO_VST_" + s, ticketType);
+                + " created_at, updated_at, project_id) VALUES (?, ?, ?, 1, 'web', 0, 'paid', 'issued', 'created', now(), now(), ?)",
+                "order_vst_" + s, "ONO_VST_" + s, ticketType, orderProject);
         String code = "PV-VST-" + s;
         jdbc.update("INSERT INTO issued_entitlements (id, ticket_type_id, order_id, entitlement_template_id, entitlement_code, entitlement_type,"
                 + " total_times, used_times, status, valid_from, valid_to, created_at, updated_at)"
@@ -137,19 +149,48 @@ class VoucherSettlementTurnoverRentJdbcTests {
         mockMvc.perform(post("/api/v1/ticketing/partner-vouchers/configs").with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", "vst-pvc-" + s, "entitlement_template_id", template,
                                 "settlement_mode", "internal_purchased", "partner_kind", "merchant", "partner_id", catering,
-                                "internal_price_cent", 2000))))
+                                "internal_price_cent", cent))))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/ticketing/partner-vouchers/redemptions").with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", "vst-pvr-" + s, "entitlement_code", code,
                                 "redeemed_at", "2026-07-18T04:00:00Z", "external_redemption_ref", "POS-VST-" + s,
                                 "source", "reconciliation_file"))))
                 .andExpect(status().isOk());
-        String payable = payableOf(catering);
-        assertThat(finance.computePeriodTurnoverRent(catering, contract, "2026-07")).isZero();
+    }
 
-        pay(payable, 2000, "2026-07-20T06:00:00Z").andExpect(status().isOk());
+    /**
+     * 第 1211 条（ENUM:257「营业额＝该商户当期在本综合体内含税实收成交总额」）：餐厅在甲、乙两个综合体各有一份 8% 的合同。7 月票单在乙的合作方券付讫 2,000 元
+     * 只进乙，全平台一张的通票月结单应付行没有综合体，3,000 元归主项目甲；8 月乙的追溯补差 600 元、对那张券的追收 500 元也只进乙。
+     */
+    @Test
+    void settlementsOfAnotherComplexStayInItsOwnContract() throws Exception {
+        String other = project + "_b";
+        MerchantFeeScheduleFixture.seed(jdbc, other);
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','券结算抽成乙综合体','active',now(),now())", other);
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", catering, other);
+        contract(contract, catering);
+        String second = contract + "_b";
+        contract(second, catering);
+        jdbc.update("UPDATE contracts SET project_id = ? WHERE id = ?", other, second);
+        rule(rule + "_b", second, catering);
+        jdbc.update("UPDATE turnover_rent_rules SET rate_bps = 800 WHERE merchant_id = ?", catering);
+        importPartnerVoucher(other, 200_000);
+        String voucher = payableOf(catering);
+        pay(voucher, 200_000, "2026-07-20T06:00:00Z").andExpect(status().isOk());
+        paid(item("td", "payable", catering, "ticket_distribution", 300_000), "td", 300_000, JUL);
+        String topUp = retroItem("t", "payable", "partner_voucher", 60_000, null, AUG);
+        String collect = voucherRetroCollect("vb", catering, voucher, 200_000, 50_000);
+        jdbc.update("UPDATE ar_ap_items SET project_id = ? WHERE id IN (?, ?)", other, topUp, collect);
+        paid(collect, "vb_rc", 50_000, AUG);
+        for (String period : List.of("2026-07", "2026-08")) {
+            periodBills(contract, period).andExpect(status().isOk());
+            periodBills(second, period).andExpect(status().isOk());
+        }
 
-        assertThat(finance.computePeriodTurnoverRent(catering, contract, "2026-07")).isEqualTo(200L);
+        assertThat(rents("2026-07", "2026-08")).containsExactly(24_000L, 0L);
+        assertThat(List.of(rentBill(second, "2026-07"), rentBill(second, "2026-08"))).containsExactly(16_000L, 4_800L);
+        assertThat(jdbc.queryForList("SELECT project_id || ' ' || amount_cent FROM ar_ap_items WHERE source_type = 'turnover_rent_reversal'"
+                + " AND counterparty_id = ?", String.class, catering)).containsExactly(other + " 4000");
     }
 
     /**
@@ -158,6 +199,7 @@ class VoucherSettlementTurnoverRentJdbcTests {
      */
     @Test
     void onlyThisNonBarMerchantsPaidVoucherSettlementCounts() {
+        contract(contract, catering);
         Instant july = Instant.parse("2026-07-12T06:00:00Z");
         String other = "vst_cat_other_" + s;
         merchant(other, "他店餐厅", "catering");
@@ -180,6 +222,7 @@ class VoucherSettlementTurnoverRentJdbcTests {
      */
     @Test
     void paidTicketDistributionAndCompensationSettlementsCountNetOfRecoveries() {
+        contract(contract, catering);
         Instant july = Instant.parse("2026-07-12T06:00:00Z");
         payable("td", catering, "ticket_distribution", 1000, july);
         payable("cf", catering, "compensation_fulfillment", 500, july);
