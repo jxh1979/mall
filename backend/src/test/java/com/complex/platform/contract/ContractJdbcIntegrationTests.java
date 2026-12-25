@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,11 +79,11 @@ class ContractJdbcIntegrationTests {
         // AUD-005 真分页: SQL COUNT + LIMIT/OFFSET——total 取真值, 第二页可达首页之后的合同。
         java.time.Instant now = java.time.Instant.now();
         repository.saveContract(new ContractRecord("ctr_pg_1", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-07-01"), LocalDate.parse("2026-08-15"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-07-01"), LocalDate.parse("2026-08-15"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
         repository.saveContract(new ContractRecord("ctr_pg_2", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-07-02"), LocalDate.parse("2026-08-16"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-07-02"), LocalDate.parse("2026-08-16"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now.plusSeconds(1), now.plusSeconds(1)));
         var page1 = repository.listContractsPaged(1, 1);
@@ -97,21 +97,21 @@ class ContractJdbcIntegrationTests {
 
     @Test
     void insertRentBillAcceptsDeterministicContractIdItemNo() {
-        // S3 活证据抓真缺口:幂等键派生合同 id 长 52,item_no="PROPERTY_FEE-"+id+"-2026-07" 达 73 字符,
+        // S3 活证据抓真缺口:幂等键派生合同 id 长 52,item_no="PARKING_MONTHLY-"+id+"-2026-07" 达 76 字符,
         // 超原 varchar(64) → 真库激活挂账 500(内存仓测试测不到)。V205 扩 ar_ap_items.item_no 至 128。
         String contractId = "ctr_" + "a".repeat(48);
         Instant now = Instant.parse("2026-07-02T00:00:00Z");
         repository.saveContract(new ContractRecord(contractId, "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-07-01"), LocalDate.parse("2026-08-15"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-07-01"), LocalDate.parse("2026-08-15"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
         ContractRentBillRecord bill = repository.insertRentBill(new ContractRentBillRecord(
-                "crb_v205_test", contractId, "mch_1", "proj_1", "2026-07", "property_fee", 88800L,
-                "arap_property_fee_v205_test", now, null), LocalDate.parse("2026-08-10"));
+                "crb_v205_test", contractId, "mch_1", "proj_1", "2026-07", "parking_monthly", 88800L,
+                "arap_parking_monthly_v205_test", now, null), LocalDate.parse("2026-08-10"));
         assertThat(bill).isNotNull();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT item_no FROM ar_ap_items WHERE id='arap_property_fee_v205_test'", String.class))
-                .hasSize(73);
+                "SELECT item_no FROM ar_ap_items WHERE id='arap_parking_monthly_v205_test'", String.class))
+                .hasSize(76);
     }
 
     @Test
@@ -463,7 +463,7 @@ class ContractJdbcIntegrationTests {
 
     /**
      * HP-C02-R1（V495）：BSM L1352／ENUM L252「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」——
-     * 缺单判定真库对拍（相关单据按 ENUM L256 租金/物业费/能源费逐月）：合同 2026-07～08 只出 07 租金/物业 → 缺 2026-08:rent/property_fee；
+     * 缺单判定真库对拍（相关单据按 ENUM L256 租金/能源费逐月，物业费见 PropertyFeeProrationProdHttpTests）：合同 2026-07～08 只出 07 租金 → 缺 2026-08:rent；
      * energy_fee_basis=by_contract + 商户计量表、08 实际费用已登记未出账 → 缺 2026-08:energy_fee；补齐后为空。齐单核对事实三列随结算单往返。
      */
     @Test
@@ -476,13 +476,11 @@ class ContractJdbcIntegrationTests {
         String cid = "ctr_docs_b07";
         repository.saveContract(new ContractRecord(cid, "mch_docs_b07", "subj_1", null, "subj_1",
                 LocalDate.parse("2026-07-01"), LocalDate.parse("2026-08-31"),
-                Map.of("baseRentCent", 100000, "propertyFeeCent", 20000),
+                Map.of("baseRentCent", 100000),
                 "fixed_ratio", "by_contract", 300000L, Map.of(), List.of(), null, null, List.of(),
                 "effective", "proj_docs_b07", null, null, null, now, now));
         repository.insertRentBill(new ContractRentBillRecord("crb_docs_07r", cid, "mch_docs_b07", "proj_docs_b07",
                 "2026-07", "rent", 100000L, "arap_docs_07r", now, null), LocalDate.parse("2026-07-01"));
-        repository.insertRentBill(new ContractRentBillRecord("crb_docs_07p", cid, "mch_docs_b07", "proj_docs_b07",
-                "2026-07", "property_fee", 20000L, "arap_docs_07p", now, null), LocalDate.parse("2026-07-01"));
         jdbcTemplate.update("INSERT INTO energy_meters (id, name, meter_type, gather_object, merchant_id, project_id, read_mode) "
                 + "VALUES ('em_docs_b07', '商户电表', 'electricity', 'merchant', 'mch_docs_b07', 'proj_docs_b07', 'manual')");
         String chargeSql = "INSERT INTO energy_actual_charges (id, contract_id, meter_id, merchant_id, project_id, period, "
@@ -496,12 +494,10 @@ class ContractJdbcIntegrationTests {
                 null, null);
         ContractRecord c = repository.findContractById(cid).orElseThrow();
         assertThat(repository.listMissingTerminationDocuments(c, YearMonth.of(2026, 8)))
-                .containsExactly("2026-08:rent", "2026-08:property_fee", "2026-08:energy_fee");
-        // 补齐：08 租金/物业出账 + 08 实际能源费出账 → 无缺项。
+                .containsExactly("2026-08:rent", "2026-08:energy_fee");
+        // 补齐：08 租金出账 + 08 实际能源费出账 → 无缺项。
         repository.insertRentBill(new ContractRentBillRecord("crb_docs_08r", cid, "mch_docs_b07", "proj_docs_b07",
                 "2026-08", "rent", 100000L, "arap_docs_08r", now, null), LocalDate.parse("2026-08-01"));
-        repository.insertRentBill(new ContractRentBillRecord("crb_docs_08p", cid, "mch_docs_b07", "proj_docs_b07",
-                "2026-08", "property_fee", 20000L, "arap_docs_08p", now, null), LocalDate.parse("2026-08-01"));
         jdbcTemplate.update("UPDATE energy_actual_charges SET ar_ap_item_id = 'arap_docs_08r', settled_at = now() WHERE id = 'eac_docs_08'");
         assertThat(repository.listMissingTerminationDocuments(c, YearMonth.of(2026, 8))).isEmpty();
         // 齐单核对事实三列（V495）随结算单往返。
@@ -518,11 +514,11 @@ class ContractJdbcIntegrationTests {
         // expiry_date == asOf 当日尚未到期不动——对拍 markContractsExpired 严格小于语义。
         Instant now = Instant.parse("2026-08-01T00:00:00Z");
         repository.saveContract(new ContractRecord("ctr_expjob_past", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-06-30"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-06-30"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
         repository.saveContract(new ContractRecord("ctr_expjob_today", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-02"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-02"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
         int count = expiryJob.runOnce(LocalDate.parse("2026-08-02"));
@@ -570,18 +566,18 @@ class ContractJdbcIntegrationTests {
         // 旧 UTC 口径 asOf=08-02 -> 08-02 < 08-02 为假,不会批转。此断言即本次改动的核心证据。
         Instant now = Instant.parse("2026-08-01T00:00:00Z");
         repository.saveContract(new ContractRecord("ctr_tz_0802", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-02"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-02"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
         repository.saveContract(new ContractRecord("ctr_tz_0803", "mch_1", "subj_1", null, "subj_1",
-                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-03"), Map.of("propertyFeeCent", 88800),
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-03"), Map.of("baseRentCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
         // 7 月费用 8 月 3 日出账：同一次作业按北京日历日出账，按 UTC 日则还差一天。
         com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbcTemplate, "proj_1");
         com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2026, 8, 1), LocalDate.of(2026, 10, 31));
         jdbcTemplate.update("INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,fee_type,amount_cent,created_at,planned_at)"
-                + " VALUES('crb_tz_0803','ctr_tz_0803','mch_1','proj_1','2026-07','property_fee',88800,now(),now())");
+                + " VALUES('crb_tz_0803','ctr_tz_0803','mch_1','proj_1','2026-07','rent',88800,now(),now())");
         ContractExpiryJob job = new ContractExpiryJob(contractService,
                 Clock.fixed(Instant.parse("2026-08-02T18:00:00Z"), ZoneOffset.UTC), true);
         org.springframework.test.util.ReflectionTestUtils.setField(job, "feePlans", feePlans);
@@ -648,8 +644,8 @@ class ContractJdbcIntegrationTests {
     }
 
     /**
-     * 第四轮裁决第 2 条「变更生效时重排」：「作废父合同自变更生效月起尚未收款的预排租金/物业费应收（留痕）」（实现上及于变更链上的前序合同）——仓储真库口径：
-     * 父合同与子合同（链上两份）各有预排账单；自 2026-10 起整笔未收的租金/物业费账单作废：应收台账追加严格取反的冲正行（V344 红冲：origin_item_id 回指原行、
+     * 第四轮裁决第 2 条「变更生效时重排」：「作废父合同自变更生效月起尚未收款的预排租金应收（留痕）」（实现上及于变更链上的前序合同），退租办结连车位月租一起作废——仓储真库口径：
+     * 父合同与子合同（链上两份）各有预排账单；自 2026-10 起整笔未收的租金/车位月租账单作废：应收台账追加严格取反的冲正行（V344 红冲：origin_item_id 回指原行、
      * 状态 reversed，原行不动），账单记作废时刻与原因（含变更 id）；2026-09 不动；2026-12 已部分收款不动。作废后账单查重不再认它（rentBillExists＝false）、
      * 未清应收按冲正净额计；重放不重复作废、不再追加冲正行。
      */
@@ -659,14 +655,14 @@ class ContractJdbcIntegrationTests {
         String parent = "ctr_rb_parent";
         String child = "ctr_rb_child";
         for (String[] c : new String[][]{{parent, null}, {child, parent}}) {
-            Map<String, Object> terms = c[1] == null ? Map.of("baseRentCent", 100000, "propertyFeeCent", 20000)
-                    : Map.of("baseRentCent", 150000, "propertyFeeCent", 20000, "parentContractId", c[1]);
+            Map<String, Object> terms = c[1] == null ? Map.of("baseRentCent", 100000, "parkingMonthlyCent", 20000)
+                    : Map.of("baseRentCent", 150000, "parkingMonthlyCent", 20000, "parentContractId", c[1]);
             repository.saveContract(new ContractRecord(c[0], "mch_rb", "subj_1", null, "subj_1",
                     LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), terms, "fixed_ratio", "none", 300000L,
                     Map.of(), List.of(), null, null, List.of(), c[1] == null ? "amended" : "effective", "proj_1", null, null, null, now, now));
         }
         for (String[] b : new String[][]{{parent, "2026-09", "rent", "100000"}, {parent, "2026-10", "rent", "100000"},
-                {parent, "2026-10", "property_fee", "20000"}, {parent, "2026-12", "rent", "100000"}, {child, "2026-11", "rent", "150000"}}) {
+                {parent, "2026-10", "parking_monthly", "20000"}, {parent, "2026-12", "rent", "100000"}, {child, "2026-11", "rent", "150000"}}) {
             String key = b[0] + "_" + b[1] + "_" + b[2];
             repository.insertRentBill(new ContractRentBillRecord("crb_" + key, b[0], "mch_rb", "proj_1", b[1], b[2],
                     Long.parseLong(b[3]), "arap_" + key, now, null), LocalDate.parse(b[1] + "-01"));
@@ -674,9 +670,9 @@ class ContractJdbcIntegrationTests {
         jdbcTemplate.update("UPDATE ar_ap_items SET paid_amount_cent = 1, unpaid_amount_cent = 99999, status = 'partial_paid' WHERE id = ?",
                 "arap_" + parent + "_2026-12_rent");
 
-        List<String> voided = repository.voidUnpaidRentBills(List.of(child, parent), "2026-10", List.of("rent", "property_fee"),
+        List<String> voided = repository.voidUnpaidRentBills(List.of(child, parent), "2026-10", List.of("rent", "parking_monthly"),
                 "面积/位置变更 cch_rb 生效重排");
-        assertThat(voided).containsExactlyInAnyOrder("crb_" + parent + "_2026-10_rent", "crb_" + parent + "_2026-10_property_fee",
+        assertThat(voided).containsExactlyInAnyOrder("crb_" + parent + "_2026-10_rent", "crb_" + parent + "_2026-10_parking_monthly",
                 "crb_" + child + "_2026-11_rent");
         assertThat(jdbcTemplate.queryForList("SELECT origin_item_id, amount_cent, paid_amount_cent, unpaid_amount_cent, status, source_id"
                 + " FROM ar_ap_items WHERE origin_item_id LIKE 'arap_ctr_rb_%' ORDER BY origin_item_id"))
@@ -684,7 +680,7 @@ class ContractJdbcIntegrationTests {
                         + r.get("unpaid_amount_cent") + " " + r.get("status") + " " + r.get("source_id"))
                 .containsExactly(
                         "arap_" + child + "_2026-11_rent -150000 0 -150000 reversed " + child + "|2026-11",
-                        "arap_" + parent + "_2026-10_property_fee -20000 0 -20000 reversed " + parent + "|2026-10",
+                        "arap_" + parent + "_2026-10_parking_monthly -20000 0 -20000 reversed " + parent + "|2026-10",
                         "arap_" + parent + "_2026-10_rent -100000 0 -100000 reversed " + parent + "|2026-10");
         assertThat(jdbcTemplate.queryForObject("SELECT status || ':' || unpaid_amount_cent FROM ar_ap_items WHERE id = ?", String.class,
                 "arap_" + parent + "_2026-10_rent")).isEqualTo("pending_collection:100000");
@@ -692,14 +688,14 @@ class ContractJdbcIntegrationTests {
                 String.class, parent, child)).hasSize(3).containsOnly("面积/位置变更 cch_rb 生效重排");
 
         assertThat(repository.rentBillExists(parent, "2026-10", "rent")).isFalse();
-        assertThat(repository.rentBillExists(parent, "2026-10", "property_fee")).isFalse();
+        assertThat(repository.rentBillExists(parent, "2026-10", "parking_monthly")).isFalse();
         assertThat(repository.rentBillExists(child, "2026-11", "rent")).isFalse();
         assertThat(repository.rentBillExists(parent, "2026-09", "rent")).isTrue();
         assertThat(repository.rentBillExists(parent, "2026-12", "rent")).isTrue();
         assertThat(repository.sumUnpaidArForContract(parent, null)).isEqualTo(100000L + 99999L);
         assertThat(repository.sumUnpaidArForContract(child, null)).isZero();
 
-        assertThat(repository.voidUnpaidRentBills(List.of(child, parent), "2026-10", List.of("rent", "property_fee"),
+        assertThat(repository.voidUnpaidRentBills(List.of(child, parent), "2026-10", List.of("rent", "parking_monthly"),
                 "面积/位置变更 cch_rb 生效重排")).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM ar_ap_items WHERE origin_item_id LIKE 'arap_ctr_rb_%'",
                 Integer.class)).isEqualTo(3);
@@ -773,6 +769,7 @@ class ContractJdbcIntegrationTests {
                     (id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, effective_from, effective_to, status, is_draft)
                 VALUES (?, ?, ?, '第80条抽成规则', 1000, 5000, DATE '2098-01-01', NULL, 'active', FALSE)
                 """, ruleId, contractId, merchantId);
+        markRangeFinal(jdbcTemplate, "project", projectB, LocalDate.parse("2098-02-01"), YearMonth.parse("2098-02").atEndOfMonth());
 
         mockMvc.perform(post("/api/v1/contracts/" + contractId + "/period-bills").with(staffWith(s, "platform_admin", "finance.ar_ap.manage"))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -836,7 +833,7 @@ class ContractJdbcIntegrationTests {
                 INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
                     lifecycle_status, project_id, rent_terms, created_at, updated_at)
                 VALUES (?, ?, ?, ?, DATE '2098-01-01', DATE '2098-03-31', 'pending_effective', ?,
-                    '{"rentBillingMode":"higher_of","baseRentCent":100000,"propertyFeeCent":20000}'::jsonb, now(), now())""",
+                    '{"rentBillingMode":"higher_of","baseRentCent":100000,"parkingMonthlyCent":20000}'::jsonb, now(), now())""",
                 contractId, merchant, "r5_subj_" + s, "r5_subj_" + s, project);
         jdbcTemplate.update("""
                 INSERT INTO turnover_rent_rules
@@ -851,14 +848,14 @@ class ContractJdbcIntegrationTests {
                 .andExpect(status().isOk());
         assertThat(jdbcTemplate.queryForList(
                 "SELECT fee_type || ':' || period FROM contract_rent_bills WHERE contract_id = ? ORDER BY 1", String.class, contractId))
-                .containsExactly("property_fee:2098-01", "property_fee:2098-02", "property_fee:2098-03");
+                .containsExactly("parking_monthly:2098-01", "parking_monthly:2098-02", "parking_monthly:2098-03");
 
         java.sql.Timestamp landed = java.sql.Timestamp.from(Instant.parse("2098-02-15T04:00:00Z"));
         jdbcTemplate.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
-                    status, amount_cent, currency, merchant_id, created_at, updated_at)
-                VALUES (?, 'pos_r5', 'catering', 'order', ?, 'synced', 2000000, 'CNY', ?, ?, ?)
-                """, "ios_r5_" + s, "ext_r5_" + s, merchant, landed, landed);
+                    status, amount_cent, currency, merchant_id, project_id, created_at, updated_at)
+                VALUES (?, 'pos_r5', 'catering', 'order', ?, 'synced', 2000000, 'CNY', ?, ?, ?, ?)
+                """, "ios_r5_" + s, "ext_r5_" + s, merchant, project, landed, landed);
         // 第十八批 V 段 159-R4：抽成出账要求账期内营业日的订单与核销、退款与冲正已标记为最终（本用例不测该闸，整段标齐）。
         markRangeFinal(jdbcTemplate, "project", project, LocalDate.parse("2098-02-01"), YearMonth.parse("2098-02").atEndOfMonth());
         mockMvc.perform(post("/api/v1/contracts/" + contractId + "/period-bills").with(admin)

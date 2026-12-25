@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -232,12 +232,15 @@ class FinanceHistoricalRentIntegrationTests {
                     (id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, effective_from, effective_to, status, is_draft)
                 VALUES ('rent_bd_rule', 'rent_bd_contract', ?, '营业日窗回归规则', 1000, 0, DATE '2026-01-01', NULL, 'active', FALSE)
                 """, merchant);
+        jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date, lifecycle_status,"
+                + " project_id, created_at, updated_at) VALUES ('rent_bd_contract', ?, 'subj', 'subj', DATE '2026-01-01', DATE '2027-12-31', 'effective',"
+                + " ?, now(), now())", merchant, project);
         java.sql.Timestamp landed = java.sql.Timestamp.from(Instant.parse("2026-08-01T02:30:00Z"));
         jdbc.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
-                    status, amount_cent, currency, merchant_id, created_at, updated_at)
-                VALUES ('ios_rent_bd', 'pos_rent_bd', 'catering', 'order', 'ext_rent_bd', 'synced', 100000, 'CNY', ?, ?, ?)
-                """, merchant, landed, landed);
+                    status, amount_cent, currency, merchant_id, project_id, created_at, updated_at)
+                VALUES ('ios_rent_bd', 'pos_rent_bd', 'catering', 'order', 'ext_rent_bd', 'synced', 100000, 'CNY', ?, ?, ?, ?)
+                """, merchant, project, landed, landed);
         assertThat(service.computePeriodTurnoverRent(merchant, "rent_bd_contract", "2026-07")).isEqualTo(10_000L);
         assertThat(service.computePeriodTurnoverRent(merchant, "rent_bd_contract", "2026-08")).isZero();
     }

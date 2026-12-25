@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.evidence.AuditEventService.ReadScope;
 import java.util.List;
@@ -65,7 +65,7 @@ public interface IntegrationRepository {
 
     /**
      * 第 5 条（PGM:659）：渠道门店映射列表按读取人范围取数——merchantId 非空只取该商户的映射；否则 unrestricted（平台管理员）取全部，
-     * 其余只取所属商户项目在 projectIds 内的映射（商户无项目的不给）。
+     * 其余只取门店所在综合体在 projectIds 内的映射。
      */
     List<IntegrationChannelStoreMapRecord> listChannelStoreMaps(boolean unrestricted, java.util.Set<String> projectIds, String merchantId);
 
@@ -74,11 +74,8 @@ public interface IntegrationRepository {
     Optional<IntegrationChannelStoreMapRecord> findChannelStoreMapByNaturalKey(
             String providerCode, String channel, String externalStoreId);
 
-    Optional<String> findActiveChannelStoreMapMerchant(
-            String providerCode, String channel, String externalStoreId);
-
-    /** 落商户解析器存在性校验（P1 资金复核）：非空商户号须指向真实 merchants 行，否则解析器置未归属。 */
-    boolean merchantExists(String merchantId);
+    /** 第 1211 条：商户的经营综合体＝主项目、追加的经营项目，加生效中合同所在的综合体（签约时不核有没有补加经营项目）；查无此商户的为空。 */
+    List<String> merchantProjectIds(String merchantId);
 
     // ── 批6 渠道票种映射（第三方商品 id → 本地票种）───────────────────────────────
     IntegrationChannelTicketTypeMapRecord saveChannelTicketTypeMap(IntegrationChannelTicketTypeMapRecord record);

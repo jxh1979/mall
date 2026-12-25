@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
@@ -243,31 +243,39 @@ class ProjectBusinessDayMetricsJdbcIntegrationTests {
     /**
      * ⑥⑦ 租售比的营业额与营业额抽成计费同一取窗（FinanceService.calculateTurnoverRent：商户所属综合体的营业日，月首起点至月末止点）：6 月 1 日
      * 07:30 的回流，甲商户归 5 月、乙商户归 6 月；没有归属商户的回流按默认窗归 5 月，只进平台级分母。
+     * 第 1211 条（ENUM:257「在本综合体内」）：两个综合体都经营的商户，按各店所在综合体分开。
      */
     @Test
     void rentToSalesTurnoverMatchesTheTurnoverRentWindow() {
         LocalDate june = LocalDate.of(2019, 6, 1);
         merchant("a", first);
         merchant("b", second);
-        reflow("a", "mch_pbd_a_" + s, 6000, beijing(june, 7, 30));
-        reflow("b", "mch_pbd_b_" + s, 12000, beijing(june, 7, 30));
-        reflow("none", null, 900, beijing(june, 7, 30));
+        merchant("c", first);
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", "mch_pbd_c_" + s, second);
+        reflow("a", "mch_pbd_a_" + s, first, 6000, beijing(june, 7, 30));
+        reflow("b", "mch_pbd_b_" + s, second, 12000, beijing(june, 7, 30));
+        reflow("ca", "mch_pbd_c_" + s, first, 3000, beijing(june, 7, 30));
+        reflow("cb", "mch_pbd_c_" + s, second, 4500, beijing(june, 7, 30));
+        reflow("none", null, null, 900, beijing(june, 7, 30));
         for (String period : List.of("2019-05", "2019-06")) {
             java.time.YearMonth month = java.time.YearMonth.parse(period);
             AnalyticsRecords.RentToSalesAggregate aggregate = repository.rentToSales(period);
-            for (String[] row : new String[][] {{"mch_pbd_a_" + s, first}, {"mch_pbd_b_" + s, second}}) {
-                long billed = financeRepository.listMerchantReflowTurnoverRows(row[0], days.start(row[1], null, month.atDay(1)),
+            Map<String, Long> stores = new java.util.HashMap<>();
+            for (String[] row : new String[][] {{"mch_pbd_a_" + s, first}, {"mch_pbd_b_" + s, second}, {"mch_pbd_c_" + s, first},
+                    {"mch_pbd_c_" + s, second}}) {
+                long billed = financeRepository.listMerchantReflowTurnoverRows(row[0], row[1], days.start(row[1], null, month.atDay(1)),
                         days.end(row[1], null, month.atEndOfMonth())).stream().mapToLong(FinanceRepository.TurnoverSourceRow::amountCent).sum();
-                assertThat(aggregate.merchants().stream().filter(m -> m.merchantId().equals(row[0]))
-                        .mapToLong(AnalyticsRecords.RentToSalesMerchantRow::salesCent).sum()).as(period + " 店级 " + row[1]).isEqualTo(billed);
-                assertThat(aggregate.merchantProjects().stream().filter(m -> m.merchantId().equals(row[0]))
-                        .mapToLong(AnalyticsRecords.RentToSalesMerchantProjectRow::salesCent).sum()).as(period + " 店分项目 " + row[1]).isEqualTo(billed);
+                stores.merge(row[0], billed, Long::sum);
+                assertThat(aggregate.merchantProjects().stream().filter(m -> m.merchantId().equals(row[0]) && row[1].equals(m.projectId()))
+                        .mapToLong(AnalyticsRecords.RentToSalesMerchantProjectRow::salesCent).sum()).as(period + " 店分项目 " + row[0] + row[1]).isEqualTo(billed);
             }
+            stores.forEach((merchant, billed) -> assertThat(aggregate.merchants().stream().filter(m -> m.merchantId().equals(merchant))
+                    .mapToLong(AnalyticsRecords.RentToSalesMerchantRow::salesCent).sum()).as(period + " 店级 " + merchant).isEqualTo(billed));
             assertThat(aggregate.unattributedSalesCent()).as(period + " 未归属").isEqualTo("2019-05".equals(period) ? 900 : 0);
         }
-        // 平台级分母：5 月 31 日＝甲商户与未归属，6 月 1 日＝乙商户。
-        assertThat(repository.sumThirdpartyTurnoverCents(june.minusDays(1), "leasing")).isEqualByComparingTo("6900");
-        assertThat(repository.sumThirdpartyTurnoverCents(june, "leasing")).isEqualByComparingTo("12000");
+        // 平台级分母：5 月 31 日＝甲综合体的店与未归属，6 月 1 日＝乙综合体的店。
+        assertThat(repository.sumThirdpartyTurnoverCents(june.minusDays(1), "leasing")).isEqualByComparingTo("9900");
+        assertThat(repository.sumThirdpartyTurnoverCents(june, "leasing")).isEqualByComparingTo("16500");
     }
 
     // ---------- 第 486 条、第 584 条：按综合体看板与点开的明细 ----------
@@ -765,7 +773,7 @@ class ProjectBusinessDayMetricsJdbcIntegrationTests {
                     responsible_staff_id, evidence_attachment_ids, review_id, submitted_by, submitted_at)
                 VALUES (?, 'bar_session_sales', ?, ?, ?, ?, '{}'::jsonb, '{}'::jsonb, '营业日看板补录', 'usr_pbd', '["att_pbd"]'::jsonb, ?, 'usr_pbd', ?)
                 """, "mb_" + id, "mb_" + id, project, at, at, "mb_" + id, at);
-        reflow(tag, "mch_" + id, 6000 * factor, instant);
+        reflow(tag, "mch_" + id, project, 6000 * factor, instant);
         jdbc.update("""
                 INSERT INTO merchant_service_work_orders (id, merchant_id, work_order_type, priority, status, title, description,
                     reported_by_user_id, reported_channel, due_at, closed_at, created_at, updated_at, sla_breached)
@@ -805,11 +813,11 @@ class ProjectBusinessDayMetricsJdbcIntegrationTests {
                 """, "tr_pbd_" + tag + "_" + s, target, cent, time, time, time, merchant);
     }
 
-    private void reflow(String tag, String merchant, long cent, Instant at) {
+    private void reflow(String tag, String merchant, String project, long cent, Instant at) {
         jdbc.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id, status,
-                    amount_cent, created_at, updated_at, merchant_id)
-                VALUES (?, 'pos_pbd', 'catering', 'order', ?, 'synced', ?, ?, ?, ?)
-                """, "io_pbd_" + tag + "_" + s, "ext_pbd_" + tag + "_" + s, cent, Timestamp.from(at), Timestamp.from(at), merchant);
+                    amount_cent, created_at, updated_at, merchant_id, project_id)
+                VALUES (?, 'pos_pbd', 'catering', 'order', ?, 'synced', ?, ?, ?, ?, ?)
+                """, "io_pbd_" + tag + "_" + s, "ext_pbd_" + tag + "_" + s, cent, Timestamp.from(at), Timestamp.from(at), merchant, project);
     }
 }

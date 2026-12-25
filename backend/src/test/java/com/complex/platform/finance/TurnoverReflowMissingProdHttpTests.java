@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -267,13 +267,8 @@ class TurnoverReflowMissingProdHttpTests {
         JsonNode draft = ok(newRule(contract, merchant, 12, 6, 24));
         assertThat(List.of(draft.path("reference_months").asInt(), draft.path("reference_months_min").asInt(), draft.path("reference_months_max").asInt()))
                 .containsExactly(12, 6, 24);
-        RequestPostProcessor reviewer = web.staff("trm_rev_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
-        String summary = null;
-        for (JsonNode row : ok(get("/api/v1/settlement/config/overview"), reviewer).path("pending_drafts")) {
-            summary = draft.path("id").asText().equals(row.path("id").asText()) ? row.path("summary").asText() : summary;
-        }
-        assertThat(summary).contains("参照期=近 12 个月（下限 6，上限 24）");
-        ok(post("/api/v1/settlement/config/turnover_rent_rule/" + draft.path("id").asText() + "/activate").content("{}"), reviewer);
+        assertThat(summary(draft.path("id").asText())).contains("参照期=近 12 个月（下限 6，上限 24）");
+        ok(post("/api/v1/settlement/config/turnover_rent_rule/" + draft.path("id").asText() + "/activate").content("{}"), reviewer());
         reflow("order", "a", 180000, "2026-04");
         rent("2026-04", null);
         assertThat(rent("2026-05", REASON).path("reference_months").asInt()).isEqualTo(12);
@@ -287,6 +282,67 @@ class TurnoverReflowMissingProdHttpTests {
         contract(contract, bar, project, "turnover_only", 0, "2026-04-01");
         assertThat(message(refused(400, newRule(contract, bar, 12, 6, 24)))).isEqualTo("只有餐饮、零售店的抽成规则填没按约定回传时的参照期");
         assertThat(ok(newRule(contract, bar, null, null, null)).path("reference_months").isNull()).isTrue();
+    }
+
+    // ---------- 1210-R1 比例、保底、分档金额的上下限 ----------
+
+    /** BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」：每一档都核，提示里说清是第几档。 */
+    @ParameterizedTest(name = "{0}＝{1} → {2}")
+    @CsvSource({
+            "rate_bps_min, , 第 1 档抽成比例（万分比）",
+            "rate_bps_max, , 第 1 档抽成比例（万分比）",
+            "rate_bps_max, 10001, 第 1 档抽成比例（万分比）",
+            "tiers, 800 1000 8000, 第 3 档抽成比例（万分比）",
+            "min_amount_cent, 50000000, 保底额（分）",
+            "min_amount_max_cent, , 保底额（分）",
+            "min_amount_cent, , 保底额（分）",
+            "tier_upper_max_cent, 15000000, 第 2 档分档金额（分）",
+            "tier_upper_min_cent, , 第 1 档分档金额（分）"})
+    void aRuleOutsideItsBoundsIsRefused(String field, String value, String message) throws Exception {
+        contract(contract, merchant, project, "turnover_only", 0, "2026-04-01");
+        Map<String, Object> body = boundedRule();
+        body.put(field, "tiers".equals(field) ? tiers(800, 1000, 8000) : value == null ? null : (Object) Long.valueOf(value));
+
+        JsonNode refused = refused(400, post("/api/v1/finance/turnover-rent/rules").content(json.writeValueAsString(body)));
+
+        assertThat(refused.path("detail_code").asText()).isEqualTo("VALIDATION_FAILED");
+        assertThat(message(refused)).startsWith(message);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM turnover_rent_rules WHERE merchant_id = ?", Integer.class, merchant)).isZero();
+    }
+
+    /** 正好等于上限或下限的收；复核人看得到各档比例和三对上下限；转正后照旧：营业额 50,000 元抽成 4,000 元，低于保底，收 5,000 元。 */
+    @Test
+    void aRuleOnItsBoundsIsReviewedWithThemAndBillsAsBefore() throws Exception {
+        contract(contract, merchant, project, "turnover_only", 0, "2026-04-01");
+        Map<String, Object> body = boundedRule();
+        body.putAll(Map.of("rate_bps_min", 800, "rate_bps_max", 1200, "min_amount_min_cent", 500_000, "min_amount_max_cent", 500_000,
+                "tier_upper_min_cent", 10_000_000, "tier_upper_max_cent", 20_000_000));
+        JsonNode draft = ok(post("/api/v1/finance/turnover-rent/rules").content(json.writeValueAsString(body)));
+        assertThat(List.of(draft.path("rate_bps_min").asInt(), draft.path("rate_bps_max").asInt(), draft.path("min_amount_min_cent").asInt(),
+                draft.path("min_amount_max_cent").asInt(), draft.path("tier_upper_min_cent").asInt(), draft.path("tier_upper_max_cent").asInt()))
+                .containsExactly(800, 1200, 500_000, 500_000, 10_000_000, 20_000_000);
+        String id = draft.path("id").asText();
+        assertThat(summary(id)).contains("抽成=第 1 档 8.00%（至 100000.00 元）、第 2 档 10.00%（至 200000.00 元）、第 3 档 12.00%",
+                "抽成比例下限 8.00%，上限 12.00%", "保底=5000.00 元（下限 5000.00 元，上限 5000.00 元）", "分档金额下限 100000.00 元，上限 200000.00 元");
+
+        ok(post("/api/v1/settlement/config/turnover_rent_rule/" + id + "/activate").content("{}"), reviewer());
+        reflow("order", "a", 50000, "2026-04");
+        assertThat(rent("2026-04", null).path("amount_cent").asLong()).isEqualTo(500_000L);
+    }
+
+    /** 只有一档就没有分档金额，那一对不用填，填了也不存；没有保底的不用填保底上下限，摘要里也不写。 */
+    @Test
+    void aSingleTierRuleHasNoTierAmountBounds() throws Exception {
+        contract(contract, merchant, project, "turnover_only", 0, "2026-04-01");
+        Map<String, Object> body = boundedRule();
+        body.put("tiers", tiers(800));
+        for (String field : List.of("min_amount_cent", "min_amount_min_cent", "min_amount_max_cent", "tier_upper_min_cent")) {
+            body.remove(field);
+        }
+        JsonNode draft = ok(post("/api/v1/finance/turnover-rent/rules").content(json.writeValueAsString(body)));
+        assertThat(draft.path("tier_upper_max_cent").isNull()).isTrue();
+        assertThat(summary(draft.path("id").asText())).contains("抽成=第 1 档 8.00%（抽成比例下限 5.00%，上限 15.00%）")
+                .doesNotContain("保底").doesNotContain("分档金额");
     }
 
     // ---------- 1120-R4 商户看到的明细 ----------
@@ -389,11 +445,44 @@ class TurnoverReflowMissingProdHttpTests {
 
     private MockHttpServletRequestBuilder newRule(String contractId, String shop, Integer months, Integer min, Integer max) throws Exception {
         Map<String, Object> body = new HashMap<>(Map.of("idempotency_key", key(), "contract_id", contractId, "merchant_id", shop,
-                "rule_name", "没回传参照期规则", "min_amount_cent", 1_000_000, "effective_from", "2026-04-01", "tiers", List.of(Map.of("rate_bps", 1000))));
+                "rule_name", "没回传参照期规则", "min_amount_cent", 1_000_000, "effective_from", "2026-04-01", "tiers", tiers(1000)));
+        body.putAll(Map.of("rate_bps_min", 500, "rate_bps_max", 1500, "min_amount_min_cent", 0, "min_amount_max_cent", 2_000_000));
         body.put("reference_months", months);
         body.put("reference_months_min", min);
         body.put("reference_months_max", max);
         return post("/api/v1/finance/turnover-rent/rules").content(json.writeValueAsString(body));
+    }
+
+    /** 三档 8%、10%、12%（10 万、20 万分档），保底 5,000 元，参照期和三对上下限齐全。 */
+    private Map<String, Object> boundedRule() {
+        Map<String, Object> body = new HashMap<>(Map.of("idempotency_key", key(), "contract_id", contract, "merchant_id", merchant,
+                "rule_name", "上下限规则", "effective_from", "2026-04-01", "reference_months", 12, "reference_months_min", 6, "reference_months_max", 24,
+                "tiers", tiers(800, 1000, 1200)));
+        body.putAll(Map.of("min_amount_cent", 500_000, "rate_bps_min", 500, "rate_bps_max", 1500, "min_amount_min_cent", 300_000,
+                "min_amount_max_cent", 1_000_000, "tier_upper_min_cent", 5_000_000, "tier_upper_max_cent", 30_000_000));
+        return body;
+    }
+
+    /** 每档 10 万元往上递增，末档不封顶。 */
+    private static List<Map<String, Object>> tiers(int... rates) {
+        List<Map<String, Object>> tiers = new ArrayList<>();
+        for (int i = 0; i < rates.length; i++) {
+            tiers.add(i == rates.length - 1 ? Map.of("rate_bps", rates[i]) : Map.of("rate_bps", rates[i], "upper_bound_cent", 10_000_000 * (i + 1)));
+        }
+        return tiers;
+    }
+
+    private RequestPostProcessor reviewer() throws Exception {
+        return web.staff("trm_rev_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");
+    }
+
+    /** 待复核清单里这条草案的摘要。 */
+    private String summary(String ruleId) throws Exception {
+        String summary = null;
+        for (JsonNode row : ok(get("/api/v1/settlement/config/overview"), reviewer()).path("pending_drafts")) {
+            summary = ruleId.equals(row.path("id").asText()) ? row.path("summary").asText() : summary;
+        }
+        return summary;
     }
 
     private List<String> rentEntries(RequestPostProcessor owner, String month) throws Exception {

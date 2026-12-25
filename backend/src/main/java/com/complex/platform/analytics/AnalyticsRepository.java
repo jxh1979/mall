@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -398,7 +398,7 @@ public interface AnalyticsRepository {
     Map<String, BigDecimal> sumTicketRefundByMerchant(LocalDate businessDate, String windowDomain);
 
     /**
-     * P1-C 收入闭环：合同租金、物业费、车位月租按账期首日逐期确认，抽成租金等不排计划的按到期日，汇总到 merchant_id。
+     * P1-C 收入闭环：合同租金、车位月租按账期首日逐期确认，抽成租金等不排计划的按到期日，汇总到 merchant_id。
      * 返回 merchantId -> 金额（合同账单 merchant_id 恒非空），并入商户行级 revenue.net 的租金分量。
      */
     Map<String, BigDecimal> sumContractRentReceivableByMerchant(LocalDate businessDate, String windowDomain);

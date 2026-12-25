@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -97,7 +97,7 @@ public class MerchantFeeStatementService {
             Map.entry("turnover_rent", TURNOVER_RENT),
             // 第十八批 U 段第 155 条 155-R2（BSM:1323「把当期各名目的费用汇总列示」）：营业额抽成冲正应付归退款当期，从该名目净额扣除。
             Map.entry("turnover_rent_reversal", TURNOVER_RENT),
-            Map.entry("contract_property_fee", "物业费"), Map.entry("property_fee", "物业费"),
+            Map.entry("property_fee", "物业费"),
             Map.entry("energy_fee", "能源费"),
             Map.entry("ticket_points_issuance", "积分发行费"),
             Map.entry("deposit", "押金"), Map.entry("deposit_adjustment", "押金"),
@@ -110,7 +110,7 @@ public class MerchantFeeStatementService {
             Map.entry("work_order_material", "工单用料费（商户承担）"));
 
     /** 按月出账的费用（1119-R2；BSM:1348「含房租、物业费、水电能源费等全部费用」）；押金、违约金、赔付、工单用料、罚款不是按月收的。 */
-    public static final String MONTHLY_FEES_SQL = "('contract_rent', 'turnover_rent', 'contract_property_fee', 'property_fee', 'energy_fee',"
+    public static final String MONTHLY_FEES_SQL = "('contract_rent', 'turnover_rent', 'property_fee', 'energy_fee',"
             + " 'contract_parking_monthly', 'single_bar_service_fee', 'ticket_points_issuance', 'parking_credit_cost')";
 
     /**
@@ -271,7 +271,6 @@ public class MerchantFeeStatementService {
                 """, (rs, i) -> {
                     String month = rs.getString("period");
                     String name = switch (rs.getString("fee_type")) {
-                        case "property_fee" -> "物业费";
                         case "parking_monthly" -> "车位月租";
                         default -> rentFeeName("fixed_only", rs.getString("rent_mode"));
                     };
@@ -297,13 +296,13 @@ public class MerchantFeeStatementService {
     /**
      * 1119-R2（BSM:1348「当前月均应缴费用……随最新账单动态更新」；DEC-R8-12 当期各项合计、不求平均）：商户在该综合体的一个月应缴＝各项各取自己最近一个净额大于 0
      * 的计费月相加，台账没写综合体的按商户档案认。房租、物业费、车位月租、能源费每份合同各取各的，只算 owners（生效合同及其变更链上的合同编号 → 生效合同编号）里的；
-     * 独立物业费一店一月一张，按账单分段归到合同。按票计的三项不分合同，比最近账单早一个月以上的是已经停了，不算。渠道晚到的补收、作废重开不是当月费用，不算。
+     * 物业费一店一月一张，按账单分段归到合同。按票计的三项不分合同，比最近账单早一个月以上的是已经停了，不算。渠道晚到的补收、作废重开不是当月费用，不算。
      */
     public long recentMonthlyDueCent(String merchantId, String projectId, Map<String, String> owners) {
         List<String> contractIds = List.copyOf(owners.keySet());
         return jdbc.queryForObject("""
                 WITH fees AS (
-                    SELECT CASE source_type WHEN 'property_fee' THEN 'contract_property_fee' ELSE source_type END AS fee, owner, bill_month, SUM(cent) AS cent
+                    SELECT source_type AS fee, owner, bill_month, SUM(cent) AS cent
                       FROM (""" + BILL_ROWS + """
                       ) r
                      CROSS JOIN LATERAL (

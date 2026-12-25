@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -120,7 +120,7 @@ class DashboardRevenueRefreshJdbcIntegrationTests {
     }
 
     /**
-     * 第 817 条：固定租金、物业费、车位月租计入自己的账期月，不随次月付账日推迟；抽成租金没有计划，照旧按到期日。
+     * 第 817 条：固定租金、车位月租计入自己的账期月，不随次月付账日推迟；抽成租金没有计划，照旧按到期日。
      * 合同 9 月 10 日才生效，9 月 1 日的快照早已写过，按登记重算补上。
      */
     @Test
@@ -137,30 +137,29 @@ class DashboardRevenueRefreshJdbcIntegrationTests {
                 INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,project_id,effective_date,expiry_date,lifecycle_status,created_at,updated_at)
                 VALUES(?,?,'subj_cf','subj_cf',?,DATE '1997-09-10',DATE '1998-09-09','effective',now(),now())""", "ct_cf_" + suffix, merchant, project);
         contractFee(merchant, project, "1997-09", "rent", 5_000_000, true);
-        contractFee(merchant, project, "1997-09", "property_fee", 20_000, true);
         contractFee(merchant, project, "1997-09", "parking_monthly", 30_000, true);
 
         marks.mark(List.of(september)); // 排计划时登记，见 ContractExitVoidsLaterFeesProdHttpTests
         job(LocalDate.of(1997, 9, 10).atTime(12, 0)).scheduledRefresh();
 
-        assertThat(segmentSnapshot("revenue.contract_rent", "daily", september, project)).isEqualByComparingTo("5050000");
-        assertThat(segmentSnapshot("revenue.contract_rent", "monthly", september, project)).isEqualByComparingTo("5050000");
-        assertThat(segmentSnapshot("revenue.net", "monthly", september, project)).isEqualByComparingTo("5050000");
+        assertThat(segmentSnapshot("revenue.contract_rent", "daily", september, project)).isEqualByComparingTo("5030000");
+        assertThat(segmentSnapshot("revenue.contract_rent", "monthly", september, project)).isEqualByComparingTo("5030000");
+        assertThat(segmentSnapshot("revenue.net", "monthly", september, project)).isEqualByComparingTo("5030000");
         assertThat(segmentSnapshot("parking.revenue", "monthly", september, project)).isEqualByComparingTo("30000");
 
         contractFee(merchant, project, "1997-08", "rent", 7_000, false);
-        for (String fee : List.of("1997-08rent", "1997-09rent", "1997-09property_fee", "1997-09parking_monthly")) {
+        for (String fee : List.of("1997-08rent", "1997-09rent", "1997-09parking_monthly")) {
             postFee(merchant, project, fee, due);
         }
         job(due.atTime(12, 0)).scheduledRefresh();
 
         assertThat(segmentSnapshot("revenue.contract_rent", "daily", due, project)).isEqualByComparingTo("7000");
         assertThat(segmentSnapshot("revenue.contract_rent", "monthly", october, project)).isEqualByComparingTo("7000");
-        assertThat(repository.sumContractRentReceivableByMerchant(september, "finance").get(merchant)).isEqualByComparingTo("5050000");
+        assertThat(repository.sumContractRentReceivableByMerchant(september, "finance").get(merchant)).isEqualByComparingTo("5030000");
 
         // 退租拖过月才办结作废账期：登记旧账期首日重算，已写过的商户快照归零，付账日那几行冲正也不单独留成负数。
-        assertThat(contracts.voidUnpaidRentBills(List.of("ct_cf_" + suffix), "1997-09", List.of("rent", "property_fee", "parking_monthly"), "退租办结"))
-                .hasSize(3);
+        assertThat(contracts.voidUnpaidRentBills(List.of("ct_cf_" + suffix), "1997-09", List.of("rent", "parking_monthly"), "退租办结"))
+                .hasSize(2);
         job(due.atTime(13, 0)).scheduledRefresh();
         assertThat(segmentSnapshot("revenue.contract_rent", "daily", september, merchant)).isEqualByComparingTo("0");
         assertThat(segmentSnapshot("parking.revenue", "daily", september, project)).isEqualByComparingTo("0");

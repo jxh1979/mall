@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -247,8 +247,7 @@ class FinancePeriodCloseJdbcIntegrationTests {
 
     /**
      * 753-R3 ③④⑧（J8、J10；BSM:833「平台不代收」）：归属列都空的线上售票、停车费、服务点单、外部合作餐厅的券、平台激励补贴按来源单或往来酒吧反查到甲
-     * 综合体，通用卡充值取储值账户的综合体；乙综合体当月只有一笔商户级卡充值，不列、不拦、照常封账；甲缺配置被拦，售票只列官方售票与渠道售票，合同物业费
-     * 并在「物业费」（没并的话排到最前，整句对不上）。
+     * 综合体，通用卡充值取储值账户的综合体；乙综合体当月只有一笔商户级卡充值，不列、不拦、照常封账；甲缺配置被拦，售票只列官方售票与渠道售票。
      */
     @Test
     void platformReceiptsCountOnlyForTheComplexOfTheirSource() throws Exception {
@@ -277,7 +276,7 @@ class FinancePeriodCloseJdbcIntegrationTests {
                 + " VALUES (?, 'fpc_cat', '封账服务', 100, ?, 'usr_fpc_p', 'paid')", service, bar);
         ledger("so", "service_order", service, "company", null, null);
         ledger("pis", "platform_incentive_subsidy", "pis_" + s, bar, null, null);
-        ledger("pf", "contract_property_fee", "pf_" + s, bar, bar, project);
+        ledger("pf", "property_fee", "pf_" + s, bar, bar, project);
         String voucher = "fpc_pv_" + s;
         jdbc.update("INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times, default_value_cent, status, created_at,"
                 + " updated_at) VALUES (?, '外部餐厅套餐券', 'voucher', 1, 0, 'active', now(), now())", voucher);

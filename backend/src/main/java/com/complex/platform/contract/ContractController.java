@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -227,7 +227,7 @@ public class ContractController {
                 }));
     }
 
-    /** 一期全费目挂账（租金+物业费+能源费）。 */
+    /** 一期全费目挂账（租金+车位月租）。 */
     @PostMapping("/{contract_id}/period-bills")
     public ApiResponse<List<ContractRentBillRecord>> generatePeriodBills(
             @PathVariable("contract_id") String contractId, @RequestBody @jakarta.validation.Valid ContractRentBillRequest request) {

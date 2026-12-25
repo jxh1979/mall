@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -172,6 +172,54 @@ class PropertyFeeProrationProdHttpTests {
         assertThat(june.path("amount_cent").asLong()).isEqualTo(325000L);
         assertThat(june.path("segments")).hasSize(2);
         assertThat(june.path("area_square_meter").decimalValue()).as("月底那天还在租的面积").isEqualByComparingTo("80");
+    }
+
+    // ---------- 1206-R1 合同不收写死的物业费 ----------
+
+    @Test
+    @DisplayName("起草、改草稿、租金调整带写死的每月物业费都拒收并说清怎么出；填 0 照收，7 月只有按单价出的那一张 1250 元")
+    void aFixedMonthlyPropertyFeeIsRefused() throws Exception {
+        InternalPayDayFixtures.allWorking(jdbc, START, LocalDate.of(2026, 12, 31));
+        String space = flow.shop("f", 50);
+        Map<String, Object> draft = Map.of("idempotency_key", flow.key("draft"), "merchant_id", flow.merchant, "contract_subject_id", flow.subject,
+                "settlement_subject_id", flow.subject, "effective_date", "2026-07-01", "expiry_date", "2030-12-31", "project_id", flow.project,
+                "space_ids", List.of(space), "rent_terms", Map.of("base_rent_cent", 100000L, "property_fee_cent", 20000L));
+        JsonNode refused = refused(flow.drafter, "/api/v1/contracts", draft, 400);
+        assertThat(refused.path("detail_code").asText()).isEqualTo("VALIDATION_FAILED");
+        assertThat(refused.path("message").asText()).contains("单价", "计租面积");
+
+        String contract = flow.draft(Map.of("base_rent_cent", 100000L, "property_fee_cent", 0), LocalDate.of(2026, 7, 1), END, space);
+        assertThat(refused(flow.drafter, "/api/v1/contracts/" + contract + "/rent-terms", Map.of("idempotency_key", flow.key("edit"),
+                "rent_terms", Map.of("property_fee_cent", 20000L)), 400).path("message").asText()).contains("单价");
+        flow.approveAll(flow.submit(contract));
+        flow.activate(contract);
+        assertThat(refused(flow.drafter, "/api/v1/contracts/" + contract + "/changes", changeBody("rent_change",
+                Map.of("base_rent_cent", 120000L, "property_fee_cent", 20000L)), 400).path("message").asText()).contains("单价");
+
+        feePlans.issueDue(LocalDate.of(2026, 8, 3).atTime(18, 0).atZone(LocalZone.ID).toInstant());
+        assertThat(amounts(bill("2026-07", flow.merchant))).containsExactly(125000L);
+        assertThat(monthly("2026-07")).containsExactly("contract_rent 100000", "property_fee 125000");
+    }
+
+    @Test
+    @DisplayName("6 月 15 日退租：物业费按天折，租金、车位月租照收整月；再跑一次不多挂")
+    void onlyThePropertyFeeIsProratedInTheExitMonth() throws Exception {
+        InternalPayDayFixtures.allWorking(jdbc, START, LocalDate.of(2026, 12, 31));
+        String contract = signed(flow.merchant, Map.of("base_rent_cent", 100000L, "parking_monthly_cent", 30000L), LocalDate.of(2026, 6, 1),
+                flow.shop("a", 100));
+        exitContract(contract, LocalDate.of(2026, 6, 15));
+        bill("2026-06", flow.merchant);
+        for (int i = 0; i < 2; i++) {
+            feePlans.issueDue(LocalDate.of(2026, 7, 3).atTime(18, 0).atZone(LocalZone.ID).toInstant());
+        }
+
+        assertThat(monthly("2026-06")).containsExactly("contract_parking_monthly 30000", "contract_rent 100000", "property_fee 125000");
+    }
+
+    /** 本店某月挂的应收：来源 金额。 */
+    private List<String> monthly(String month) {
+        return jdbc.queryForList("SELECT source_type || ' ' || amount_cent FROM ar_ap_items WHERE merchant_id = ? AND accounting_period = ?"
+                + " AND source_type <> 'contract_deposit' ORDER BY 1", String.class, flow.merchant, month);
     }
 
     // ---------- 1116-R1 计租面积记在合同上 ----------
@@ -466,7 +514,7 @@ class PropertyFeeProrationProdHttpTests {
     }
 
     @Test
-    @DisplayName("变更当月的账单里新旧两份合同都有，沿变更链合计只算一次；合同写死物业费的只按合同账单核，不重复列")
+    @DisplayName("变更当月的账单里新旧两份合同都有，沿变更链合计只算一次")
     void aBillSharedByBothPartsOfAnAreaChangeCountsOnce() throws Exception {
         String parent = lease(flow.merchant, "a", START, 100);
         String child = amended(parent, "area_change", 160);
@@ -478,11 +526,6 @@ class PropertyFeeProrationProdHttpTests {
         assertThat(contracts.sumUnpaidArForContract(parent, null)).isEqualTo(parentBefore);
         assertThat(amounts(bill("2026-04", flow.merchant))).containsExactly(250000L);
         assertThat(contracts.sumUnpaidArForContract(parent, null) - parentBefore).isEqualTo(250000L);
-
-        String fixed = signed(flow.tenant("合同写死物业费的店"), Map.of("base_rent_cent", 100000L, "resolved_area_sqm", 50, "property_fee_cent", 20000L), START,
-                flow.shop("p", 50));
-        assertThat(contracts.listMissingTerminationDocuments(contracts.findContractById(fixed).orElseThrow(), YearMonth.of(2026, 3)))
-                .containsOnlyOnce("2026-03:property_fee");
     }
 
     private String documentsCheck(String contract) {

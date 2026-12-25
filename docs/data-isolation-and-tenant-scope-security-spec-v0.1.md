@@ -56,7 +56,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 
 <!-- DATA_ISOLATION_SPEC_AUTO_START -->
 ### 3A. 自动迁移隔离基线（由 `npm run docs:data-isolation-spec` 生成）
-> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V1048**，发现 **308** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
+> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V1050**，发现 **308** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
 | 表 | scope 字段 | scope 类型 | 首次出现迁移 | 证据文件 |
 |---|---|---|---|---|
 | `access_grant_requests` | `merchant_id` + `project_id` | direct | V170 | `V170__access_grant_requests.sql` |
@@ -203,8 +203,8 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 | `go_live_confirmations` | `project_id` | direct | V988 | `V988__go_live.sql` |
 | `go_live_entries` | `project_id` | direct | V988 | `V988__go_live.sql` |
 | `high_value_thresholds` | `merchant_id` + `project_id` | direct | V350 | `V350__high_value_threshold_unify.sql` |
-| `integration_channel_store_map` | `merchant_id` | direct | V334 | `V334__integration_order_sync_merchant_attribution.sql` |
-| `integration_order_syncs` | `merchant_id` | direct | V334 | `V334__integration_order_sync_merchant_attribution.sql` |
+| `integration_channel_store_map` | `merchant_id` + `project_id` | direct | V334, V1050 | `V1050__integration_reflow_project.sql`<br>`V334__integration_order_sync_merchant_attribution.sql` |
+| `integration_order_syncs` | `merchant_id` + `project_id` | direct | V334, V1050 | `V1050__integration_reflow_project.sql`<br>`V334__integration_order_sync_merchant_attribution.sql` |
 | `internal_pay_day_rules` | `project_id` | direct | V873 | `V873__merchant_statement_rules.sql` |
 | `internal_payable_schedules` | `project_id` | direct | V508 | `V508__internal_settlement_pay_days_and_recovery.sql` |
 | `internal_price_catalog` | `merchant_id` | direct | V379 | `V379__internal_price_catalog.sql` |

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,17 +115,22 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
         YearMonth month = forfeitMonth(booking);
         // 第十八批 V 段 159-R4：抽成出账要求账期内营业日的订单与核销、退款与冲正已标记为最终（本用例不测该闸，整段标齐）。
         markRangeFinal(jdbc, "bar", bar, month.atDay(1), month.atEndOfMonth());
-        jdbc.update("""
-                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
-                    lifecycle_status, project_id, rent_terms, created_at, updated_at)
-                VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, ?::jsonb, now(), now())""",
-                contract, bar, "ffd_subj_" + s, "ffd_subj_" + s, f.projectId, "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
+        contract();
         mockMvc.perform(post("/api/v1/contracts/" + contract + "/period-bills").with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", "ffd-bill-" + s, "period", month.toString()))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].amount_cent").value(2000));
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'contract_rent' AND counterparty_id = ?",
                 Long.class, bar)).isEqualTo(2000L);
+    }
+
+    /** 本酒吧的纯抽成合同（id 即抽成规则所挂合同）。 */
+    private void contract() {
+        jdbc.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                    lifecycle_status, project_id, rent_terms, created_at, updated_at)
+                VALUES (?, ?, ?, ?, DATE '2020-01-01', DATE '2099-12-31', 'effective', ?, ?::jsonb, now(), now())""",
+                contract, bar, "ffd_subj_" + s, "ffd_subj_" + s, f.projectId, "{\"rentBillingMode\":\"turnover_only\",\"baseRentCent\":0}");
     }
 
     /** 酒吧营业日起点批准为 12:00：北京 2026-08-01 11:00 没收的定金归 7 月账期（出厂 10:00 会归 8 月）。 */
@@ -154,11 +159,12 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
         deposit("paid", bar, 7_000L, "paid", null, null);
         deposit("other", bar("other", null), 50_000L, "settled", "forfeited", mid);
         Timestamp landed = Timestamp.from(mid);
+        contract();
         jdbc.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
-                    status, amount_cent, currency, merchant_id, created_at, updated_at)
-                VALUES (?, ?, 'catering', 'order', ?, 'synced', 100000, 'CNY', ?, ?, ?)
-                """, "ios_ffd_" + s, "pos_ffd_" + s, "ext_ffd_" + s, bar, landed, landed);
+                    status, amount_cent, currency, merchant_id, project_id, created_at, updated_at)
+                VALUES (?, ?, 'catering', 'order', ?, 'synced', 100000, 'CNY', ?, ?, ?, ?)
+                """, "ios_ffd_" + s, "pos_ffd_" + s, "ext_ffd_" + s, bar, f.projectId, landed, landed);
 
         assertThat(finance.computePeriodTurnoverRent(bar, contract, "2026-08")).isEqualTo(12_000L);
     }

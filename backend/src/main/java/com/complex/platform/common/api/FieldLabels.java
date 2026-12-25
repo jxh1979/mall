@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.87
+// 文件版本：V0.88
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1139,6 +1139,12 @@ public final class FieldLabels {
         p("max_rate_per_square_meter_cent", "每平方米单价上限");
         p("min_rate_bps", "比例下限（万分比）");
         p("max_rate_bps", "比例上限（万分比）");
+        p("rate_bps_min", "抽成比例下限（万分比）");
+        p("rate_bps_max", "抽成比例上限（万分比）");
+        p("min_amount_min_cent", "保底额下限");
+        p("min_amount_max_cent", "保底额上限");
+        p("tier_upper_min_cent", "分档金额下限");
+        p("tier_upper_max_cent", "分档金额上限");
         p("min_fee_value", "费用下限");
         p("max_fee_value", "费用上限");
         p("min_limit_amount_cent", "单笔额度下限");

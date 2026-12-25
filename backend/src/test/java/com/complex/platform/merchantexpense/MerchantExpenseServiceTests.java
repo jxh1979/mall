@@ -110,11 +110,6 @@ class MerchantExpenseServiceTests {
         }
 
         @Override
-        public int attachContractPropertyFees(String period, String operatorUserId, Instant now) {
-            return 0;
-        }
-
-        @Override
         public int attachContractRent(String period, String operatorUserId, Instant now) {
             return 0;
         }
@@ -356,7 +351,6 @@ class MerchantExpenseServiceTests {
         MerchantExpenseSyncResultRecord result = service.syncAuto(new MerchantExpenseSyncRequest("k2", "2026-07"));
         assertThat(result.energyInserted()).isZero();
         assertThat(result.propertyInserted()).isZero();
-        assertThat(result.contractPropertyInserted()).isZero();
         assertThat(result.drift()).isEmpty();
         assertThat(result.lockedMerchants()).isEmpty();
     }

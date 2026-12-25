@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -253,7 +253,7 @@ class AnalyticsJdbcIntegrationTests {
         p1cRent("ar_p1c_a2", "mch_p1c_a", "turnover_rent", 20000, due, period);
         p1cRent("ar_p1c_b1", "mch_p1c_b", "contract_rent", 50000, due, period);
         p1cRent("ar_p1c_c1", "mch_p1c_c", "contract_rent", 30000, due, period);
-        p1cRent("ar_p1c_a_pf", "mch_p1c_a", "contract_property_fee", 99999, due, period);
+        p1cRent("ar_p1c_a_pf", "mch_p1c_a", "property_fee", 99999, due, period);
         // 营业额:A order 600000 − refund 100000 = 500000;voucher 999999 与非 synced order 888888 均排除。
         p1cSync("ios_p1c_a_o", "mch_p1c_a", "order", "synced", 600000);
         p1cSync("ios_p1c_a_r", "mch_p1c_a", "refund", "synced", 100000);

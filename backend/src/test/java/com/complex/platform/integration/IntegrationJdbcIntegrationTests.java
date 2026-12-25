@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -416,10 +416,12 @@ class IntegrationJdbcIntegrationTests {
         // 第十八批 U 段第 155 条 155-R3：餐饮回流退款带所退原订单的外部单号（同窗原订单 os_a_o1）。
         repository.saveOrderSync(new IntegrationOrderSyncRecord(
                 "os_a_r1", "mock-provider", "catering", "refund", "ext-os_a_r1", "synced", 30000L, "CNY",
-                "meituan", null, "mch_turn_a", Map.of(), base.plusSeconds(7200), base.plusSeconds(7200), "ext-os_a_o1"));
+                "meituan", null, "mch_turn_a", Map.of(), base.plusSeconds(7200), base.plusSeconds(7200), "ext-os_a_o1", null));
         saveOrder("os_a_pending", "mch_turn_a", "order", "received", 99999L, base);
         saveOrder("os_b_o1", "mch_turn_b", "order", "synced", 88888L, base);
         saveOrder("os_null_o1", null, "order", "synced", 77777L, base);
+        jdbcTemplate.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES ('prj_turn', 'complex', '回流综合体', 'active', now(), now())");
+        jdbcTemplate.update("UPDATE integration_order_syncs SET project_id = 'prj_turn' WHERE merchant_id IN ('mch_turn_a', 'mch_turn_b')");
         // 第十八批 Q 段第 138 条 138-R2（BSM:1347「单店门票的票款——一律不再计入抽成基数」）：渠道售出的门票回流（已本地出票）不计。
         repository.saveOrderSync(new IntegrationOrderSyncRecord(
                 "os_a_ticket", "mock-provider", "ticket", "order", "ext-os_a_ticket", "synced", 50000L, "CNY",
@@ -428,11 +430,11 @@ class IntegrationJdbcIntegrationTests {
         Instant from = Instant.parse("2026-05-01T00:00:00Z");
         Instant to = Instant.parse("2026-06-01T00:00:00Z");
         // 155-R3：逐笔取数，退款行金额取负并带同窗原订单回流行，合计仍相抵出 120000。
-        List<FinanceRepository.TurnoverSourceRow> rows = financeRepository.listMerchantReflowTurnoverRows("mch_turn_a", from, to);
+        List<FinanceRepository.TurnoverSourceRow> rows = financeRepository.listMerchantReflowTurnoverRows("mch_turn_a", "prj_turn", from, to);
         assertThat(rows.stream().mapToLong(FinanceRepository.TurnoverSourceRow::amountCent).sum()).isEqualTo(120000L);
         assertThat(rows).filteredOn(row -> "reflow_refund".equals(row.kind()))
                 .extracting(FinanceRepository.TurnoverSourceRow::originId).containsExactly("os_a_o1");
-        assertThat(financeRepository.listMerchantReflowTurnoverRows("mch_turn_a",
+        assertThat(financeRepository.listMerchantReflowTurnoverRows("mch_turn_a", "prj_turn",
                 Instant.parse("2026-06-01T00:00:00Z"), Instant.parse("2026-07-01T00:00:00Z"))).isEmpty();
         assertThat(repository.listUnattributedOrderSyncs(new ReadScope(null, null)))
                 .extracting(IntegrationOrderSyncRecord::id).contains("os_null_o1")
@@ -440,8 +442,8 @@ class IntegrationJdbcIntegrationTests {
     }
 
     @Test
-    void channelStoreMapPersistsAndResolvesActiveBindingOnly() {
-        // P1a 渠道门店映射：登记 → 活跃反查命中；软删（inactive）后活跃反查落空（同 id upsert）。
+    void channelStoreMapIsUpsertedByStore() {
+        // P1a 渠道门店映射：登记后按门店号取得到；软删（inactive）是同一行改状态。
         assertThat(regclass("integration_channel_store_map")).isEqualTo("integration_channel_store_map");
         assertThat(permissionCodes()).contains(
                 "integration.channel_store_map.view", "integration.channel_store_map.manage");
@@ -452,13 +454,13 @@ class IntegrationJdbcIntegrationTests {
                 """);
         Instant now = Instant.parse("2026-05-10T00:00:00Z");
         repository.saveChannelStoreMap(new IntegrationChannelStoreMapRecord(
-                "csm_1", "mock-provider", "douyin", "store-abc", "mch_map_a", "active", now, now));
-        assertThat(repository.findActiveChannelStoreMapMerchant("mock-provider", "douyin", "store-abc"))
-                .contains("mch_map_a");
-        assertThat(repository.findActiveChannelStoreMapMerchant("mock-provider", "douyin", "store-none")).isEmpty();
+                "csm_1", "mock-provider", "douyin", "store-abc", "mch_map_a", "active", now, now, null));
+        assertThat(repository.findChannelStoreMapByNaturalKey("mock-provider", "douyin", "store-abc"))
+                .get().extracting(IntegrationChannelStoreMapRecord::merchantId, IntegrationChannelStoreMapRecord::status)
+                .containsExactly("mch_map_a", "active");
+        assertThat(repository.findChannelStoreMapByNaturalKey("mock-provider", "douyin", "store-none")).isEmpty();
         repository.saveChannelStoreMap(new IntegrationChannelStoreMapRecord(
-                "csm_1", "mock-provider", "douyin", "store-abc", "mch_map_a", "inactive", now, now));
-        assertThat(repository.findActiveChannelStoreMapMerchant("mock-provider", "douyin", "store-abc")).isEmpty();
+                "csm_1", "mock-provider", "douyin", "store-abc", "mch_map_a", "inactive", now, now, null));
         assertThat(repository.findChannelStoreMapByNaturalKey("mock-provider", "douyin", "store-abc"))
                 .get().extracting(IntegrationChannelStoreMapRecord::status).isEqualTo("inactive");
     }

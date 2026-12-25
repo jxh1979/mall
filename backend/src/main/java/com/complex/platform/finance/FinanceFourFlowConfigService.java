@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -73,9 +73,9 @@ public class FinanceFourFlowConfigService {
         types.put("thirdparty_reflow", "第三方回流");
         types.put("bar_deposit", "订台定金");
         Map<String, String> ledger = new TreeMap<>(FinanceService.AR_AP_SOURCE_TYPE_LABELS);
-        // 前三个只用于开票清单、从不写进台账；售票已按官方、渠道列出；合同物业费并入同名的物业费；商户卡平台不代收（BSM:833）。
+        // 前三个只用于开票清单、从不写进台账；售票已按官方、渠道列出；商户卡平台不代收（BSM:833）。
         ledger.keySet().removeAll(Set.of("retro_adjustment", "single_bar_service_fee_retro", "inventory_lending", "ticket_order",
-                "contract_property_fee", "stored_value_consume"));
+                "stored_value_consume"));
         types.putAll(ledger);
         TYPES = Collections.unmodifiableMap(types);
     }

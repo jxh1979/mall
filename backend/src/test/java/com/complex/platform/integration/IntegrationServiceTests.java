@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -916,8 +916,9 @@ class IntegrationServiceTests {
         assertThat(direct.merchantId()).isEqualTo("merchant_direct");
 
         // 源A：登记渠道门店映射，回流带门店号 → 反查命中写商户。
+        repository.merchants.add("merchant_mapped");
         service.saveChannelStoreMap(new IntegrationChannelStoreMapRequest(
-                "k-map-1", "mock-provider", "douyin", "store-777", "merchant_mapped"));
+                "k-map-1", "mock-provider", "douyin", "store-777", "merchant_mapped", null));
         IntegrationOrderSyncRecord mapped = service.createOrderSync(new IntegrationOrderSyncRequest(
                 "k-src-a", "渠道回流", List.of(), "mock-provider", "catering", "order",
                 "ext-a-1", "synced", 60000L, "CNY", "douyin", "ch-a-1",
@@ -1744,20 +1745,8 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public Optional<String> findActiveChannelStoreMapMerchant(
-                String providerCode, String channel, String externalStoreId) {
-            return channelStoreMaps.values().stream()
-                    .filter(record -> record.providerCode().equals(providerCode))
-                    .filter(record -> record.channel().equals(channel))
-                    .filter(record -> record.externalStoreId().equals(externalStoreId))
-                    .filter(record -> "active".equals(record.status()))
-                    .map(IntegrationChannelStoreMapRecord::merchantId)
-                    .findFirst();
-        }
-
-        @Override
-        public boolean merchantExists(String merchantId) {
-            return merchantId != null && merchants.contains(merchantId);
+        public List<String> merchantProjectIds(String merchantId) {
+            return merchants.contains(merchantId) ? List.of("project_1") : List.of();
         }
 
         @Override

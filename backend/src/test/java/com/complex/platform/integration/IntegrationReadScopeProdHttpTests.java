@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,9 +8,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -65,6 +68,7 @@ class IntegrationReadScopeProdHttpTests {
     @Autowired private MockMvc mvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
+    @Autowired private FinanceRepository finance;
 
     private final String s = String.valueOf(System.nanoTime());
     private final String provider = "irs_" + s;
@@ -184,6 +188,155 @@ class IntegrationReadScopeProdHttpTests {
         }
     }
 
+    // ---------- 1211-R1 门店映射、回流单属于哪个综合体 ----------
+
+    /** ENUM:257「营业额＝该商户当期在本综合体内……」：在几个综合体经营的商户，门店映射必须选它正在经营的综合体；只在一个综合体经营的自动取那个。 */
+    @Test
+    void theStoreMapOfAChainNamesTheComplex() throws Exception {
+        String chain = chain();
+        for (String wrong : new String[] {null, "irs_none_" + s}) {
+            JsonNode refused = answer("/channel-store-maps", storeMap("chain_b", chain, wrong), 400);
+            assertThat(refused.path("detail_code").asText()).isEqualTo("VALIDATION_FAILED");
+            assertThat(refused.path("message").asText()).isEqualTo("这家商户在几个综合体经营的，请选这家门店所在的综合体；只能选它正在经营的");
+        }
+        assertThat(send("/channel-store-maps", storeMap("chain_b", chain, project("b"))).path("project_id").asText()).isEqualTo(project("b"));
+        assertThat(send("/channel-store-maps", storeMap("store_a", merchant("a"), null)).path("project_id").asText()).isEqualTo(project("a"));
+    }
+
+    /** 一家商户的甲店、乙店各回流一单，各归各的综合体，重发不变；只管乙的员工看得到乙的映射和回流，看不到同一商户甲的。 */
+    @Test
+    void ordersOfAChainGoToTheComplexOfTheStore() throws Exception {
+        String chain = chain();
+        for (String side : List.of("a", "b", "a", "b")) {
+            send("/channel-store-maps", storeMap("chain_" + side, chain, project(side)));
+            sync("catering", "order", "chain_" + side, null, Map.of("external_store_id", "chain_" + side));
+            assertThat(attribution("chain_" + side)).containsExactly(chain + "|" + project(side));
+        }
+        RequestPostProcessor who = web.staff("irs_cb_" + s, "staff", project("b"), null, "integration.order_sync.view", "integration.channel_store_map.view");
+        assertThat(mine(who, "/channel-store-maps", "external_store_id")).containsExactlyInAnyOrder("store_b", "chain_b");
+        assertThat(seen(who, SYNCS)).contains("chain_b").doesNotContain("chain_a");
+    }
+
+    /** 只带商户号、定不出是哪个综合体的整行按未归属；补了映射再带门店号重跑，商户与综合体一起补上，首次落库时间不变。 */
+    @Test
+    void anOrderThatNamesNoComplexStaysUnattributedUntilTheStoreIsMapped() throws Exception {
+        String chain = chain();
+        Map<String, Object> order = new HashMap<>(Map.of("business_type", "catering", "sync_type", "order", "external_business_id", "chain_x",
+                "status", "synced", "amount_cent", 5000, "currency", "CNY", "channel", "meituan", "merchant_id", chain));
+        send(SYNCS, order);
+        assertThat(attribution("chain_x")).containsExactly("-|-");
+        jdbc.update("UPDATE integration_order_syncs SET created_at = '2026-03-01 12:00:00+08' WHERE provider_code = ? AND external_business_id = 'chain_x'", provider);
+
+        send("/channel-store-maps", storeMap("chain_b", chain, project("b")));
+        order.put("provider_payload", Map.of("external_store_id", "chain_b"));
+        send(SYNCS, order);
+
+        assertThat(attribution("chain_x")).containsExactly(chain + "|" + project("b"));
+        assertThat(jdbc.queryForObject("SELECT created_at = '2026-03-01 12:00:00+08' FROM integration_order_syncs WHERE provider_code = ?"
+                + " AND external_business_id = 'chain_x'", Boolean.class, provider)).isTrue();
+        order.putAll(Map.of("external_business_id", "single", "merchant_id", merchant("a"), "provider_payload", Map.of()));
+        send(SYNCS, order);
+        assertThat(attribution("single")).as("只在一个综合体经营的，只带商户号也定得出").containsExactly(merchant("a") + "|" + project("a"));
+    }
+
+    /**
+     * 商户主项目甲，在乙签了生效合同、没补加经营项目：也算在两个综合体经营，乙的门店能登记，乙店的营业额不会算到甲合同里。
+     * 改前只认甲：乙的门店登记不了，乙店 20 万元全归甲。
+     */
+    @Test
+    void aShopSignedInAnotherComplexCountsAsTradingThere() throws Exception {
+        String merchant = merchant("a");
+        String contract = "irs_c_" + s;
+        jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date, lifecycle_status,"
+                + " project_id, created_at, updated_at) VALUES (?, ?, 'irs_subj', 'irs_subj', DATE '2026-01-01', DATE '2099-12-31', 'effective', ?,"
+                + " now(), now())", contract, merchant, project("b"));
+        reflow("order", "signed_b", null, 20_000_000, merchant, null);
+        assertThat(attribution("signed_b")).containsExactly("-|-");
+        assertThat(turnover(merchant, "a")).as("甲只有种子里那单 50 元").isEqualTo(5_000L);
+
+        answer("/channel-store-maps", storeMap("signed_store_b", merchant, null), 400);
+        send("/channel-store-maps", storeMap("signed_store_b", merchant, project("b")));
+        reflow("order", "signed_b", null, 20_000_000, merchant, "signed_store_b");
+
+        assertThat(attribution("signed_b")).containsExactly(merchant + "|" + project("b"));
+        assertThat(turnover(merchant, "b")).isEqualTo(20_000_000L);
+
+        jdbc.update("UPDATE contracts SET lifecycle_status = 'terminated' WHERE id = ?", contract);
+        reflow("refund", "signed_b_back", "signed_b", 5_000_000, merchant, null);
+        reflow("order", "signed_b_last", null, 100_000, merchant, "signed_store_b");
+        assertThat(attribution("signed_b_back")).as("乙合同终止后才退的，仍归原单的乙店").containsExactly(merchant + "|" + project("b"));
+        assertThat(attribution("signed_b_last")).as("乙合同终止后才到的最后一单，带着乙店的门店号，不归到甲").containsExactly(merchant + "|" + project("b"));
+    }
+
+    /**
+     * 渠道退款只带商户号和原单号的，跟着所退原单归：甲店美团单 10,000 元退 2,000 元，甲的营业额是 8,000 元。改前退款没有归属，按 10,000 元算。
+     */
+    @Test
+    void aRefundGoesToTheComplexOfItsOrder() throws Exception {
+        String chain = chain();
+        send("/channel-store-maps", storeMap("chain_a", chain, project("a")));
+        reflow("order", "big", null, 1_000_000, chain, "chain_a");
+        reflow("refund", "big_back", "big", 200_000, chain, null);
+
+        assertThat(attribution("big_back")).containsExactly(chain + "|" + project("a"));
+        assertThat(turnover(chain, "a")).isEqualTo(800_000L);
+    }
+
+    /** 原单还没归属时退款也不归；原单补了映射重跑，或映射改对后重跑，退款跟着一起归过去。退款先到、原单后到的一样。 */
+    @Test
+    void aRefundFollowsWhenItsOrderIsAttributedLater() throws Exception {
+        String chain = chain();
+        reflow("refund", "late_back", "late", 200_000, chain, null);
+        reflow("order", "late", null, 1_000_000, chain, "chain_b");
+        assertThat(attribution("late_back")).containsExactly("-|-");
+
+        for (String side : List.of("b", "a")) {
+            send("/channel-store-maps", storeMap("chain_b", chain, project(side)));
+            reflow("order", "late", null, 1_000_000, chain, "chain_b");
+
+            assertThat(attribution("late_back")).containsExactly(chain + "|" + project(side));
+            assertThat(turnover(chain, side)).isEqualTo(800_000L);
+        }
+        assertThat(turnover(chain, "b")).isZero();
+    }
+
+    /** 自带商户号的餐饮回流；store 空＝没带渠道门店号。 */
+    private void reflow(String syncType, String externalId, String originalId, long cent, String merchant, String store) throws Exception {
+        Map<String, Object> body = new HashMap<>(Map.of("business_type", "catering", "sync_type", syncType, "external_business_id", externalId,
+                "status", "synced", "amount_cent", cent, "currency", "CNY", "channel", "meituan", "merchant_id", merchant,
+                "provider_payload", store == null ? Map.of() : Map.of("external_store_id", store)));
+        body.put("original_external_business_id", originalId);
+        send(SYNCS, body);
+    }
+
+    /** 这家商户在这个综合体的合同按抽成计的回流营业额（分）。 */
+    private long turnover(String merchant, String side) {
+        Instant now = Instant.now();
+        return finance.listMerchantReflowTurnoverRows(merchant, project(side), now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(1))).stream()
+                .mapToLong(FinanceRepository.TurnoverSourceRow::amountCent).sum();
+    }
+
+    /** 主项目甲、另在乙经营的餐饮商户。 */
+    private String chain() {
+        String chain = "irs_chain_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, '两处经营的连锁店', 'catering', ?, 'active', now(), now())", chain, project("a"));
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", chain, project("b"));
+        return chain;
+    }
+
+    private Map<String, Object> storeMap(String store, String merchant, String project) {
+        Map<String, Object> body = new HashMap<>(Map.of("channel", "meituan", "external_store_id", store, "merchant_id", merchant));
+        body.put("project_id", project);
+        return body;
+    }
+
+    /** 本用例某个外部单号落库的「商户|综合体」，每行一条。 */
+    private List<String> attribution(String externalId) {
+        return jdbc.queryForList("SELECT COALESCE(merchant_id, '-') || '|' || COALESCE(project_id, '-') FROM integration_order_syncs"
+                + " WHERE provider_code = ? AND external_business_id = ?", String.class, provider, externalId);
+    }
+
     private String project(String side) {
         return "irs_p_" + side + "_" + s;
     }
@@ -208,11 +361,15 @@ class IntegrationReadScopeProdHttpTests {
     }
 
     private JsonNode send(String url, Map<String, Object> fields) throws Exception {
+        return answer(url, fields, 200).path("data");
+    }
+
+    private JsonNode answer(String url, Map<String, Object> fields, int status) throws Exception {
         Map<String, Object> body = new HashMap<>(fields);
         body.put("provider_code", provider);
         body.put("idempotency_key", "irs-" + (++seq) + "-" + s);
         return json.readTree(mvc.perform(post(BASE + url).with(integrator).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("data");
+                .andExpect(status().is(status)).andReturn().getResponse().getContentAsByteArray());
     }
 
     private List<JsonNode> items(RequestPostProcessor who, String url) throws Exception {

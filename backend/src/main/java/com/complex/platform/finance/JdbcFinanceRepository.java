@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.45
+// 文件版本：V0.46
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -569,7 +569,7 @@ class JdbcFinanceRepository implements FinanceRepository {
      * 158-R1、182-R1 共用：按日结范围取未关闭对账差异的金额行（列 amount_cent）——财务差异 status 不是 closed，第三方差异 status 不是 resolved、matched；
      * financeCondition、thirdPartyCondition 分别是财务、第三方差异的营业日与金额条件。merchant、bar 范围只看本商户（财务批次范围为该商户、
      * 第三方差异的回流门店为该商户）；第十八批 S 段第 161 条 161-R2：project 范围＝该综合体除酒吧外的业务——财务批次范围为该综合体或其非酒吧商户，
-     * 第三方差异的回流门店属该综合体且不是酒吧；其余平台口径。
+     * 第三方差异的回流单属该综合体（第 1211 条）且门店不是酒吧；其余平台口径。
      */
     private static String openDifferenceAmounts(String financeCondition, String thirdPartyCondition) {
         return """
@@ -602,7 +602,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                          WHERE s.provider_code = d.provider_code
                            AND s.business_type = d.business_type
                            AND s.external_business_id = d.external_business_id
-                           AND m.project_id = :project_id
+                           AND s.project_id = :project_id
                            AND m.merchant_type <> 'bar'))
                 """.formatted(financeCondition, thirdPartyCondition);
     }
@@ -1553,7 +1553,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     //       第十八批 S 段第 161 条 161-R1:bar 范围与 merchant 范围同把 scope_id 当该酒吧商户(同 dailyCloseProject、143-R7 打锁),
     //       七源汇总与日结各闸(票务核销异常、酒吧账单异常、未结清账单、班次交接、有差异、对账差异)都只取该酒吧;
     //       第十八批 S 段第 161 条 161-R2:project 范围＝该综合体除酒吧外的业务(第十八批裁决 35),酒吧与订台定金两源归零,门票按售票项目快照、
-    //       游乐按游乐项目所属商户、供应链按流水项目(空取商户所属)、第三方回流按回流门店所属综合体,日结闸里只属酒吧的三道不看;
+    //       游乐按游乐项目所属商户、供应链按流水项目(空取商户所属)、第三方回流按回流单所在综合体,日结闸里只属酒吧的三道不看;
     //       第十八批 S 段第 161 条 161-R3:日结范围只有 project、merchant、bar,不再有 ticketing、amusement 范围。
     //       第十八批 S 段第 161 条复核：merchant、bar 范围门票按受理商户或绑定酒吧取该酒吧（客人自助、渠道回流的单店票受理商户为空，BSM:749），
     //       供应链按流水商户取该酒吧。
@@ -1796,19 +1796,18 @@ class JdbcFinanceRepository implements FinanceRepository {
             LocalDate businessDate, Instant from, Instant to, String scopeType, String scopeId) {
         // integration_order_syncs 无 merchant 维:merchant scope 归零;其余 scope 平台全量。
         if ("project".equals(scopeType)) {
-            // 161-R2：回流门店（V334 integration_order_syncs.merchant_id）所属综合体为该综合体的已入账餐饮、零售回流（谓词同无 scope 版）。
+            // 161-R2：该综合体的店（第 1211 条，V1050 integration_order_syncs.project_id）的已入账餐饮、零售回流（谓词同无 scope 版）。
             return aggregateTotalsScoped("""
                     SELECT COALESCE(SUM(s.amount_cent), 0) AS amount_cent,
                            0 AS refund_cent,
                            COUNT(*) AS order_count
                       FROM integration_order_syncs s
-                      JOIN merchants m ON m.id = s.merchant_id
                      WHERE s.sync_type = 'order'
                        AND s.status = 'synced'
                        AND s.business_type IN ('catering', 'retail')
                        AND s.created_at >= :from
                        AND s.created_at < :to
-                       AND m.project_id = :scope_id
+                       AND s.project_id = :scope_id
                     """, businessDate, from, to, scopeId);
         }
         return isMerchantScope(scopeType) ? ZERO : aggregateThirdpartyReflow(businessDate, from, to);
@@ -1868,7 +1867,8 @@ class JdbcFinanceRepository implements FinanceRepository {
     public Optional<TurnoverRentRuleRecord> findTurnoverRentRuleById(String id) {
         return jdbcTemplate.query("""
                 SELECT id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
-                       effective_from, effective_to, status, created_at, reference_months, reference_months_min, reference_months_max
+                       effective_from, effective_to, status, created_at, reference_months, reference_months_min, reference_months_max,
+                       rate_bps_min, rate_bps_max, min_amount_min_cent, min_amount_max_cent, tier_upper_min_cent, tier_upper_max_cent
                   FROM turnover_rent_rules
                  WHERE id = :id
                 """, Map.of("id", id), this::mapTurnoverRentRule).stream().findFirst();
@@ -1884,7 +1884,8 @@ class JdbcFinanceRepository implements FinanceRepository {
     public Optional<TurnoverRentRuleRecord> findActiveTurnoverRentRuleByContract(String contractId) {
         return jdbcTemplate.query("""
                 SELECT id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
-                       effective_from, effective_to, status, created_at, reference_months, reference_months_min, reference_months_max
+                       effective_from, effective_to, status, created_at, reference_months, reference_months_min, reference_months_max,
+                       rate_bps_min, rate_bps_max, min_amount_min_cent, min_amount_max_cent, tier_upper_min_cent, tier_upper_max_cent
                   FROM turnover_rent_rules
                  WHERE contract_id = :contract_id AND status = 'active' AND is_draft = FALSE
                  ORDER BY effective_from DESC, created_at DESC
@@ -1900,7 +1901,8 @@ class JdbcFinanceRepository implements FinanceRepository {
         return jdbcTemplate.query("""
                 SELECT r.id, r.contract_id, r.merchant_id, r.rule_name, r.rate_bps,
                        r.min_amount_cent, r.max_amount_cent, r.effective_from, r.effective_to,
-                       r.status, r.created_at, r.reference_months, r.reference_months_min, r.reference_months_max
+                       r.status, r.created_at, r.reference_months, r.reference_months_min, r.reference_months_max,
+                       r.rate_bps_min, r.rate_bps_max, r.min_amount_min_cent, r.min_amount_max_cent, r.tier_upper_min_cent, r.tier_upper_max_cent
                   FROM turnover_rent_rules r
                  WHERE r.contract_id IS NOT DISTINCT FROM :contract_id
                    AND r.merchant_id = :merchant_id AND r.is_draft = FALSE
@@ -1944,11 +1946,13 @@ class JdbcFinanceRepository implements FinanceRepository {
                 INSERT INTO turnover_rent_rules (
                     id, contract_id, merchant_id, rule_name, rate_bps, min_amount_cent, max_amount_cent,
                     effective_from, effective_to, status, is_draft, updated_by, created_at, updated_at,
-                    reference_months, reference_months_min, reference_months_max
+                    reference_months, reference_months_min, reference_months_max,
+                    rate_bps_min, rate_bps_max, min_amount_min_cent, min_amount_max_cent, tier_upper_min_cent, tier_upper_max_cent
                 ) VALUES (
                     :id, :contract_id, :merchant_id, :rule_name, :rate_bps, :min_amount_cent, :max_amount_cent,
                     :effective_from, :effective_to, :status, TRUE, :updated_by, :created_at, :created_at,
-                    :reference_months, :reference_months_min, :reference_months_max
+                    :reference_months, :reference_months_min, :reference_months_max,
+                    :rate_bps_min, :rate_bps_max, :min_amount_min_cent, :min_amount_max_cent, :tier_upper_min_cent, :tier_upper_max_cent
                 )
                 """, turnoverRentRuleParameters(rule).addValue("updated_by", updatedBy));
         return rule;
@@ -1985,6 +1989,12 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("reference_months", rule.referenceMonths())
                 .addValue("reference_months_min", rule.referenceMonthsMin())
                 .addValue("reference_months_max", rule.referenceMonthsMax())
+                .addValue("rate_bps_min", rule.rateBpsMin())
+                .addValue("rate_bps_max", rule.rateBpsMax())
+                .addValue("min_amount_min_cent", rule.minAmountMinCent())
+                .addValue("min_amount_max_cent", rule.minAmountMaxCent())
+                .addValue("tier_upper_min_cent", rule.tierUpperMinCent())
+                .addValue("tier_upper_max_cent", rule.tierUpperMaxCent())
                 .addValue("created_at", timestampWithTimeZone(rule.createdAt()));
     }
 
@@ -2029,11 +2039,17 @@ class JdbcFinanceRepository implements FinanceRepository {
                 nullableInstant(rs, "created_at"),
                 rs.getObject("reference_months", Integer.class),
                 rs.getObject("reference_months_min", Integer.class),
-                rs.getObject("reference_months_max", Integer.class));
+                rs.getObject("reference_months_max", Integer.class),
+                rs.getObject("rate_bps_min", Integer.class),
+                rs.getObject("rate_bps_max", Integer.class),
+                nullableLong(rs, "min_amount_min_cent"),
+                nullableLong(rs, "min_amount_max_cent"),
+                nullableLong(rs, "tier_upper_min_cent"),
+                nullableLong(rs, "tier_upper_max_cent"));
     }
 
     @Override
-    public List<TurnoverSourceRow> listMerchantReflowTurnoverRows(String merchantId, Instant fromInclusive, Instant toExclusive) {
+    public List<TurnoverSourceRow> listMerchantReflowTurnoverRows(String merchantId, String projectId, Instant fromInclusive, Instant toExclusive) {
         // V334 起 integration_order_syncs.merchant_id 已落（源A渠道门店映射 / 源B对账文件直落）。
         // 抽成基数口径（2026-07-21 用户拍板）：
         //   ① 含税毛额 —— amount_cent 按第三方回传原样落库（无税额拆分、无优惠/赠送 per-order 明细，
@@ -2041,7 +2057,7 @@ class JdbcFinanceRepository implements FinanceRepository {
         //   ② 扣退款 —— 逐笔返回，退款行金额取负。第十八批 U 段第 155 条 155-R3（ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的
         //      档位与费率原额冲回」）：退款带所退原订单的外部单号（original_external_business_id），同渠道、同业务类型、同商户的已同步原订单回流行
         //      作 originId、originAt，由计费引擎同期从原订单里减、跨期按原订单快照冲正；
-        //   仅计已归属该商户（merchant_id = :merchant_id）且 status='synced' 的 [from, to) 经营日窗口行；
+        //   仅计已归属该商户在该综合体的店（第 1211 条）且 status='synced' 的 [from, to) 经营日窗口行；
         //   merchant_id IS NULL（未归属）行不计入任何商户——只进平台级租售比，绝不静默塞给某商户。
         //   第十八批 Q 段第 138 条 138-R2（BSM:1347「凡已计收过门票综合服务费的部分——包括通票或券核销划归本商户的部分，以及单店门票的票款——
         //   一律不再计入抽成基数」；BSM:1330「餐饮和零售商户的 POS 结果回流到平台」）：只计餐饮、零售回流（order、refund 同限），与日结第三方源、
@@ -2058,6 +2074,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                    AND origin.merchant_id = o.merchant_id
                    AND origin.status = 'synced'
                  WHERE o.merchant_id = :merchant_id
+                   AND o.project_id = :project_id
                    AND o.status = 'synced'
                    AND o.sync_type IN ('order', 'refund')
                    AND o.business_type IN ('catering', 'retail')
@@ -2065,6 +2082,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                    AND o.created_at < :to_exclusive
                 """, new MapSqlParameterSource()
                 .addValue("merchant_id", merchantId)
+                .addValue("project_id", projectId, java.sql.Types.VARCHAR)
                 .addValue("from_inclusive", timestampWithTimeZone(fromInclusive))
                 .addValue("to_exclusive", timestampWithTimeZone(toExclusive)), (rs, n) -> "refund".equals(rs.getString("sync_type"))
                 ? new TurnoverSourceRow("reflow_refund", rs.getString("id"), rs.getTimestamp("created_at").toInstant(), null,
@@ -2138,7 +2156,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     }
 
     @Override
-    public List<TurnoverSourceRow> listSettledVoucherSettlementRows(String merchantId, Instant fromInclusive, Instant toExclusive) {
+    public List<TurnoverSourceRow> listSettledVoucherSettlementRows(String merchantId, String projectId, Instant fromInclusive, Instant toExclusive) {
         // 「已完成结算」取实际付款，按付款时点归期（ENUM:257 账单一次出准、不在下期补差：未付讫的部分到付讫当期再计）。
         // 统一券 internal_price 核销（VoucherService）与通票合作方券 internal_purchased 核销（PartnerVoucherService）都给结算对象挂
         // source_type='partner_voucher' 应付；partner_kind=external_partner 的对手方是外部伙伴 id，按商户 id 过滤自然不计。
@@ -2151,6 +2169,7 @@ class JdbcFinanceRepository implements FinanceRepository {
         // 第 1221 条（ENUM:257「餐饮、零售商户因费率追溯补得的差额，按执行当月的档位计入抽成；追溯退回的，按原账期的档位冲回」）：补差（top_up）按执行时刻
         // 整条计入、不看付没付，它和逐级回指它的行上的付款不再计；没付就撤销的（InternalPriceRetroPosting 的 arap_rtx_ 冲正行，还剩的另有同后缀
         // arap_rtc_ 重述行）没有收款，按撤掉的数冲执行时计入的那条。
+        // 第 1211 条（ENUM:257「在本综合体内」）：只取本综合体的往来；全平台一张的通票月结单，分账应付行没有综合体，归商户主项目（付账日也按它定）。
         List<TurnoverSourceRow> rows = new java.util.ArrayList<>(jdbcTemplate.query("""
                 WITH RECURSIVE top_up(id, amount_cent, root_id, root_at) AS (
                     SELECT i.id, i.amount_cent, i.id, l.created_at
@@ -2161,6 +2180,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                        AND i.direction = 'payable'
                        AND i.source_type IN (:source_types)
                        AND i.counterparty_id = :merchant_id
+                       AND COALESCE(i.project_id, (SELECT project_id FROM merchants WHERE id = :merchant_id)) = :project_id
                     UNION ALL
                     SELECT i.id, i.amount_cent, t.root_id, t.root_at FROM ar_ap_items i JOIN top_up t ON i.origin_item_id = t.id)
                 SELECT 'voucher_settlement' AS kind, p.id, p.amount_cent, p.payment_time AS at, NULL AS origin_id, NULL::timestamptz AS origin_at
@@ -2169,6 +2189,7 @@ class JdbcFinanceRepository implements FinanceRepository {
                  WHERE i.direction = 'payable'
                    AND i.source_type IN (:source_types)
                    AND i.counterparty_id = :merchant_id
+                   AND COALESCE(i.project_id, (SELECT project_id FROM merchants WHERE id = :merchant_id)) = :project_id
                    AND i.id NOT IN (SELECT id FROM top_up)
                    AND p.payment_time >= :from_inclusive
                    AND p.payment_time < :to_exclusive
@@ -2189,11 +2210,12 @@ class JdbcFinanceRepository implements FinanceRepository {
                 """, new MapSqlParameterSource()
                 .addValue("source_types", List.of("partner_voucher", "ticket_distribution", "compensation_fulfillment", "amusement_domain_settlement"))
                 .addValue("merchant_id", merchantId)
+                .addValue("project_id", projectId, java.sql.Types.VARCHAR)
                 .addValue("from_inclusive", timestampWithTimeZone(fromInclusive))
                 .addValue("to_exclusive", timestampWithTimeZone(toExclusive)), (rs, n) -> new TurnoverSourceRow(rs.getString("kind"),
                 rs.getString("id"), rs.getTimestamp("at").toInstant(), null, rs.getLong("amount_cent"), rs.getString("origin_id"),
                 nullableInstant(rs, "origin_at"))));
-        rows.addAll(VoucherRecoveryRows.list(jdbcTemplate, merchantId, fromInclusive, toExclusive));
+        rows.addAll(VoucherRecoveryRows.list(jdbcTemplate, merchantId, projectId, fromInclusive, toExclusive));
         return rows;
     }
 

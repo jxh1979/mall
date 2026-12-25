@@ -1,6 +1,6 @@
 package com.complex.platform.support;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.crypto.PiiCipher;
 import java.util.List;
@@ -18,8 +18,17 @@ public final class NotificationSendLogRows {
     public static List<String> ids(JdbcTemplate jdbc, PiiCipher cipher, String domain, String eventKey, Predicate<String> recipient) {
         return jdbc.query("SELECT id, recipient FROM notification_send_log WHERE domain = ? AND (?::text IS NULL OR event_key = ?)"
                         + " ORDER BY created_at DESC, id",
-                (rs, n) -> recipient.test(cipher.decrypt(rs.getString("recipient"))) ? rs.getString("id") : null,
+                (rs, n) -> recipient.test(plain(cipher, rs.getString("recipient"))) ? rs.getString("id") : null,
                 domain, eventKey, eventKey).stream().filter(Objects::nonNull).toList();
+    }
+
+    /** 解不开的是 prod 档用例用另一把密钥写的行，不是本测试的，当空串略过。 */
+    private static String plain(PiiCipher cipher, String recipient) {
+        try {
+            return cipher.decrypt(recipient);
+        } catch (IllegalStateException otherKey) {
+            return "";
+        }
     }
 
     /** 删掉这些行及其短信幂等记录（测试清理）。 */

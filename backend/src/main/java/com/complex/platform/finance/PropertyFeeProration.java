@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -12,11 +12,11 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-/** 物业费按天、按段算（BSM:1689、ENUM:198）：首期末期按实际占用天数、当月天数为分母，面积变更前后两段分别算。独立出账、合同按期出账与退租齐单共用。 */
+/** 物业费按天、按段算（BSM:1689、ENUM:198）：首期末期按实际占用天数、当月天数为分母，面积变更前后两段分别算。出账与退租齐单共用。 */
 public final class PropertyFeeProration {
 
     /** 合同 c 自己的止日：到期日与退租日较早的那天。在审、已批的退租和提前终止都算，被驳回的不算。 */
-    public static final String LEASE_END_SQL = """
+    private static final String LEASE_END_SQL = """
             LEAST(c.expiry_date, (SELECT MIN((x.payload->>'moveOutDate')::date) FROM contract_changes x WHERE x.contract_id = c.id
                   AND x.change_type IN ('move_out', 'early_termination') AND x.approval_status <> 'rejected'))""";
 
@@ -67,12 +67,12 @@ public final class PropertyFeeProration {
     }
 
     /** [from, to] 落在这个月里的天数，两头都算；不在这个月的为 0。 */
-    public static int days(YearMonth month, LocalDate from, LocalDate to) {
+    private static int days(YearMonth month, LocalDate from, LocalDate to) {
         return (int) Math.max(0, ChronoUnit.DAYS.between(later(from, month.atDay(1)), earlier(to, month.atEndOfMonth())) + 1);
     }
 
     /** 整月金额 × 天数 ÷ 当月天数，四舍五入到分。 */
-    public static long prorate(BigDecimal monthlyCent, YearMonth month, int days) {
+    private static long prorate(BigDecimal monthlyCent, YearMonth month, int days) {
         return monthlyCent.multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(month.lengthOfMonth()), 0, RoundingMode.HALF_UP).longValueExact();
     }
 

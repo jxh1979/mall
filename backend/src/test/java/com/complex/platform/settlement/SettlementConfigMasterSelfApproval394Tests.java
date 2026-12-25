@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -204,7 +204,8 @@ class SettlementConfigMasterSelfApproval394Tests {
     void masterTurnoverRentRuleIsActivatedOnSave() throws Exception {
         String body = """
                 {"idempotency_key": "%s", "contract_id": "ct_c394_%s", "merchant_id": "%s", "rule_name": "最高权限本人定的抽成",
-                 "min_amount_cent": 0, "effective_from": "2041-01-01", "tiers": [{"rate_bps": 1000}]}""".formatted(key(), s, bar);
+                 "min_amount_cent": 0, "min_amount_min_cent": 0, "min_amount_max_cent": 0, "rate_bps_min": 0, "rate_bps_max": 10000,
+                 "effective_from": "2041-01-01", "tiers": [{"rate_bps": 1000}]}""".formatted(key(), s, bar);
         String rule = read(postJson("/api/v1/finance/turnover-rent/rules", master(), body).andExpect(status().isOk())).path("data").path("id").asText();
         assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM turnover_rent_rules WHERE id = ?", String.class, rule))
                 .isEqualTo("active|false");

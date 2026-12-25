@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.integration.IntegrationValidation.*;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -125,36 +125,61 @@ final class IntegrationOrderSyncService {
         );
     }
 
-    // 落商户解析器（P1a·钱路①②上游钥匙）：
-    //   源B（对账文件回流）行本带商户 → 校验 request.merchantId 存在性：命中落商户；查无此商户（拼错/过期/已删）→ 置 NULL 未归属（不静默塑给 bogus 商户）。
+    /** 一笔回流归哪家商户、哪个综合体，两样一起定，定不出都为空。 */
+    private record Attribution(String merchantId, String projectId) {
+
+        private static final Attribution NONE = new Attribution(null, null);
+    }
+
+    // 归属解析器（P1a·钱路①②上游钥匙；第 1211 条起商户、综合体一起定，ENUM:257「在本综合体内」）：
     //   源A（渠道 API 回流）→ 按 (provider_code, channel, payload.external_store_id) 查映射表反查活跃绑定；
-    //   未命中 / 无门店号 → 留 NULL（未归属，不阻断入库，进「未归属回流」视图待人工补映射）。绝不静默塞给某商户。
-    private String resolveMerchantId(IntegrationOrderSyncRequest request, Map<String, Object> payload, String channel) {
-        if (request.merchantId() != null && !request.merchantId().isBlank()) {
-            String claimed = request.merchantId();
-            // 源B（对账文件回流）行自带商户号：先校验存在性。查无此商户（拼错 / 过期 / 已删）→ 置 NULL
-            // 落未归属桶，诚实不静默——绝不把 bogus 值落库（否则店级抽成 / 租售比 / 未归属桶三处同时
-            // 隐形，真实营业额报表消失），也不因商户号错就拒整条回流丢数据；留 NULL 进未归属视图待人工补映射。
-            if (repository.merchantExists(claimed)) {
-                return claimed;
+    //   源B（对账文件回流）行本带商户 → 门店映射是同一商户的按映射；没有映射的，商户只在一个综合体经营就取那个。
+    //   退款 → 与所退原单是同一家店，原单有归属的跟原单走；原单没归属的照上面两源定，原单后来补上时由 saveOrderSync 带上它。
+    //   都定不出（没登记门店、没带门店号、查无此商户）→ 整行留 NULL（未归属，不阻断入库，进「未归属回流」视图待人工补映射后重跑）。绝不静默塞给某商户。
+    private Attribution attribute(IntegrationOrderSyncRequest request, Map<String, Object> payload, String channel) {
+        if ("refund".equals(request.syncType()) && request.originalExternalBusinessId() != null) {
+            Optional<Attribution> original = repository.findOrderSyncByProviderAndExternalId(
+                            request.providerCode(), request.businessType(), "order", request.originalExternalBusinessId())
+                    .filter(order -> order.merchantId() != null)
+                    .map(order -> new Attribution(order.merchantId(), order.projectId()));
+            if (original.isPresent()) {
+                return original.get();
             }
-            LOGGER.warn("回流带商户号在 merchants 表查无此人，置未归属：provider={} channel={} externalBusinessId={} claimedMerchantId={}",
-                    request.providerCode(), channel, request.externalBusinessId(), claimed);
-            return null;
         }
         Object storeId = payload.get("external_store_id");
         if (storeId == null) {
             storeId = payload.get("store_id");
         }
-        if (storeId == null || storeId.toString().isBlank()) {
-            return null;
+        Attribution mapped = storeId == null || storeId.toString().isBlank() ? Attribution.NONE
+                : repository.findChannelStoreMapByNaturalKey(request.providerCode(), channel, storeId.toString())
+                        .filter(map -> "active".equals(map.status()))
+                        .map(map -> new Attribution(map.merchantId(), map.projectId())).orElse(Attribution.NONE);
+        String claimed = request.merchantId();
+        if (claimed == null || claimed.isBlank()) {
+            return mapped;
         }
-        return repository.findActiveChannelStoreMapMerchant(request.providerCode(), channel, storeId.toString())
-                .orElse(null);
+        if (claimed.equals(mapped.merchantId())) {
+            return mapped;
+        }
+        List<String> projects = repository.merchantProjectIds(claimed);
+        if (projects.size() == 1) {
+            return new Attribution(claimed, projects.getFirst());
+        }
+        LOGGER.warn("回流带的商户号查无此人，或在几个综合体经营而门店没登记映射，置未归属：provider={} channel={} externalBusinessId={} claimedMerchantId={}",
+                request.providerCode(), channel, request.externalBusinessId(), claimed);
+        return Attribution.NONE;
     }
 
     private IntegrationChannelStoreMapRecord saveChannelStoreMapOnce(IntegrationChannelStoreMapRequest request) {
         validateChannelStoreMapRequest(request);
+        List<String> projects = repository.merchantProjectIds(request.merchantId());
+        String project = trimToNull(request.projectId());
+        if (project == null && projects.size() == 1) {
+            project = projects.getFirst();
+        }
+        if (project == null || !projects.contains(project)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "这家商户在几个综合体经营的，请选这家门店所在的综合体；只能选它正在经营的");
+        }
         Instant now = clock.instant();
         String channel = channel(request.channel());
         // 自然键 upsert：重录同一门店号复用既有 id（改绑商户 / 复活），返回值与 DB 一致。
@@ -169,7 +194,8 @@ final class IntegrationOrderSyncService {
                 request.merchantId(),
                 "active",
                 now,
-                now
+                now,
+                project
         );
         return repository.saveChannelStoreMap(record);
     }
@@ -187,7 +213,8 @@ final class IntegrationOrderSyncService {
                 existing.merchantId(),
                 "inactive",
                 existing.createdAt(),
-                clock.instant()
+                clock.instant(),
+                existing.projectId()
         );
         return repository.saveChannelStoreMap(updated);
     }
@@ -617,6 +644,7 @@ final class IntegrationOrderSyncService {
             providerPayload.put("standard_model", Map.copyOf(mapping.projection()));
         }
         providerPayload.put("channel_map_status", mapping.processStatus());
+        Attribution attribution = attribute(request, providerPayload, channel);
         Optional<IntegrationOrderSyncRecord> existing = repository.findOrderSyncByProviderAndExternalId(
                 request.providerCode(),
                 request.businessType(),
@@ -640,7 +668,7 @@ final class IntegrationOrderSyncService {
                 ChannelTicketIssuePort.IssueCommand command = ticketIssueCommand(request, channel, providerPayload);
                 Optional<ChannelTicketIssuePort.RejectionResult> rejected = ticketIssuePort.rejectSuspendedPayment(command, recordId,
                         nonNegative(request.amountCent(), "amount_cent"), trimToNull(request.externalChannelOrderId()),
-                        resolveMerchantId(request, providerPayload, channel));
+                        attribution.merchantId());
                 if (rejected.isPresent()) {
                     providerPayload.remove("refund_id");
                     providerPayload.remove("refundId");
@@ -651,8 +679,8 @@ final class IntegrationOrderSyncService {
                     return repository.saveOrderSync(new IntegrationOrderSyncRecord(recordId, request.providerCode(),
                             request.businessType(), request.syncType(), request.externalBusinessId(), "failed",
                             nonNegative(request.amountCent(), "amount_cent"), currency(request.currency()), channel,
-                            request.externalChannelOrderId(), resolveMerchantId(request, providerPayload, channel),
-                            Map.copyOf(providerPayload), now, now));
+                            request.externalChannelOrderId(), attribution.merchantId(),
+                            Map.copyOf(providerPayload), now, now, null, attribution.projectId()));
                 }
                 ChannelTicketIssuePort.IssueResult issued = ticketIssuePort.issue(command);
                 providerPayload.put("local_ticket_order_id", issued.ticketOrderId());
@@ -679,11 +707,12 @@ final class IntegrationOrderSyncService {
                 currency(request.currency()),
                 channel,
                 request.externalChannelOrderId(),
-                resolveMerchantId(request, providerPayload, channel),
+                attribution.merchantId(),
                 Map.copyOf(providerPayload),
                 now,
                 now,
-                request.originalExternalBusinessId()
+                request.originalExternalBusinessId(),
+                attribution.projectId()
         );
         return repository.saveOrderSync(record);
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 计算、不对约定本身作判断」；PGM:540「租金支持递增与免租期」；BSM:1324「我的合同（关键条款、租期、到期情况）」；规矩 67「合同免租期按起止日期录，
  * 免租期覆盖的那几天当月租金按天折算；其余月份（含生效首月）照旧按整月收」；规矩 45）：
  * <ul>
- *   <li>485-R2：起草带免租起止日与递增（嵌套键蛇形），审批生效后逐月出账——免租跨月按当月实际天数折算、覆盖整月为 0，只免租金、物业费照收；
+ *   <li>485-R2：起草带免租起止日与递增（嵌套键蛇形），审批生效后逐月出账——免租跨月按当月实际天数折算、覆盖整月为 0，只免租金、车位月租照收；
  *       递增周期自生效月起算、免租月计入；草稿编辑传 null 即删键；免租起止只填一项或止日早于起日 400；</li>
  *   <li>485-R3（JDV-48）：生效时约定了免租期的自动生成「免租期结束」合同关键日期（日期＝免租止日），没约定的不生成；</li>
  *   <li>485-R1（JDV-29）：商户「我的合同」带出免租期与租金递增。</li>
@@ -79,8 +79,8 @@ class ContractRentFreeAndIncreaseProdHttpTests {
     }
 
     /**
-     * 485-R2、485-R3：月租 1000 元、物业费 200 元，免租 2027-03-20 至 2027-05-04，每 6 个月递增 10%，2027-03-01 生效。生效后 3 月租金收 19/31、
-     * 4 月整月免租不出账、5 月收 27/31，6～8 月整月，9 月起 1100 元；4 月物业费照收；自动生成「免租期结束」关键日期 2027-05-04。
+     * 485-R2、485-R3：月租 1000 元、车位月租 200 元，免租 2027-03-20 至 2027-05-04，每 6 个月递增 10%，2027-03-01 生效。生效后 3 月租金收 19/31、
+     * 4 月整月免租不出账、5 月收 27/31，6～8 月整月，9 月起 1100 元；4 月车位月租照收；自动生成「免租期结束」关键日期 2027-05-04。
      * 改前起止日不参与计算、嵌套键 every_months 读不到（按 12 个月）：3 月租金断言红。
      */
     @Test
@@ -88,7 +88,7 @@ class ContractRentFreeAndIncreaseProdHttpTests {
         String shop = flow.shop("ra", 50);
         Map<String, Object> terms = new LinkedHashMap<>();
         terms.put("base_rent_cent", ContractProdFlowFixture.BASE_RENT_CENT);
-        terms.put("property_fee_cent", 20000L);
+        terms.put("parking_monthly_cent", 20000L);
         terms.put("rent_free_start", "2027-03-20");
         terms.put("rent_free_end", "2027-05-04");
         terms.put("increase", Map.of("mode", "ratio", "value", 0.1, "every_months", 6));
@@ -112,8 +112,8 @@ class ContractRentFreeAndIncreaseProdHttpTests {
                  WHERE p.contract_id=? AND p.billed_at IS NOT NULL AND a.amount_cent=p.amount_cent
                    AND a.accounting_period=p.period AND s.route='merchant_fee' AND s.scheduled_due_date=a.due_date
                    AND a.due_date>DATE '2027-04-03'
-                """, String.class, contract)).containsExactlyInAnyOrder("2027-03:rent", "2027-03:property_fee");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id=? AND source_type IN ('contract_rent','contract_property_fee')",
+                """, String.class, contract)).containsExactlyInAnyOrder("2027-03:rent", "2027-03:parking_monthly");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id=? AND source_type IN ('contract_rent','contract_parking_monthly')",
                 Integer.class, flow.merchant)).isEqualTo(2);
         Map<String, Long> rent = bills(contract, "rent");
         assertThat(rent.get("2027-03")).as("3 月 20 日起免租：收 19/31").isEqualTo(61290L);
@@ -123,7 +123,7 @@ class ContractRentFreeAndIncreaseProdHttpTests {
         assertThat(rent.get("2027-08")).as("满 6 个月前不递增").isEqualTo(100000L);
         assertThat(rent.get("2027-09")).as("自生效月起满 6 个月递增 10%（免租月计入周期）").isEqualTo(110000L);
         assertThat(rent.get("2028-02")).isEqualTo(110000L);
-        assertThat(bills(contract, "property_fee")).as("只免租金，免租期物业费照收").containsEntry("2027-04", 20000L);
+        assertThat(bills(contract, "parking_monthly")).as("只免租金，免租期车位月租照收").containsEntry("2027-04", 20000L);
         assertThat(jdbc.queryForList("SELECT date_type || '|' || source_type || '|' || status || '|' || due_date || '|' || title"
                 + " FROM contract_key_dates WHERE contract_id = ?", String.class, contract))
                 .as("生效时自动生成「免租期结束」提醒，日期＝免租止日").containsExactly("rent_free_end|contract|active|2027-05-04|免租期结束");

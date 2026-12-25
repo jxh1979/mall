@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,6 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,14 @@ class MerchantSettlementStatementNoticeJobTests {
                 INSERT INTO merchants(id,merchant_name,merchant_type,project_id,contact_name,contact_phone,status,created_at,updated_at)
                 VALUES(?,'出账通知酒吧','bar',?,'主要联系人',?,'active',now(),now())
                 """, merchant, project, cipher.encrypt(phone));
+    }
+
+    /** 本类真提交：停用自建综合体，清掉加密手机号，免得影响后面的类。 */
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("DELETE FROM notification_send_log WHERE domain='merchant_amount' AND params->>'merchant_id'=?", merchant);
+        jdbc.update("UPDATE merchants SET contact_phone=NULL WHERE id=?", merchant);
+        jdbc.update("UPDATE projects SET status='suspended' WHERE id=?", project);
     }
 
     @Test
@@ -268,7 +277,7 @@ class MerchantSettlementStatementNoticeJobTests {
     void noticeNamesTheFeeInChineseForEveryRoute() {
         Instant now = Instant.now();
         LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
-        for (String source : List.of("contract_rent", "contract_property_fee", "contract_parking_monthly", "property_fee", "work_order_material",
+        for (String source : List.of("contract_rent", "contract_parking_monthly", "property_fee", "work_order_material",
                 "termination_penalty")) {
             schedule("merchant_fee", source, merchant, "receivable", 1_000L, now, deadline);
         }

@@ -3,7 +3,7 @@ package com.complex.platform.merchantexpense;
 import java.util.List;
 
 /**
- * 自动挂接执行结果：本次新计入的能耗 / 物业费（账单路径 + 合同计费路径）/ 租金（合同租金 + 营业额抽成）
+ * 自动挂接执行结果：本次新计入的能耗 / 物业费 / 租金（合同租金 + 营业额抽成）
  * 行数（重跑幂等，已计入的为 0）；payrollInserted＝工资单月结人工成本与派驻、营销人员提成拨付（含作废冲回）新挂接行数（210-R1）；
  * routeFeeInserted＝酒吧收款通路费新记行数（含退款冲回的负数行，511-R1）；parkingInserted＝停车抵免券成本新挂行数（第 1112 条）。
  * 能耗、物业费、租金、停车抵免券成本的行数都含当月退成退款的冲减行（第 1201 条）。
@@ -18,7 +18,6 @@ public record MerchantExpenseSyncResultRecord(
         String period,
         int energyInserted,
         int propertyInserted,
-        int contractPropertyInserted,
         int rentInserted,
         int payrollInserted,
         int routeFeeInserted,

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -96,18 +96,18 @@ class ContractParkingMonthlyJdbcIntegrationTests {
     }
 
     /**
-     * 第 7 条（PGM:413「所有基础对象都要带“综合体项目归属”」；PGM:659「所有业务数据默认按项目隔离」）：合同租金、物业费与车位月租
+     * 第 7 条（PGM:413「所有基础对象都要带“综合体项目归属”」；PGM:659「所有业务数据默认按项目隔离」）：合同租金与车位月租
      * 写入应收台账（ar_ap_items）时带合同所属项目，按项目统计的欠费与逾期不漏这些应收。
      */
     @Test
     void periodBillReceivablesCarryContractProject() throws Exception {
-        String id = contract("prj", "effective", "{\"baseRentCent\":100000,\"propertyFeeCent\":20000,\"parkingMonthlyCent\":30000}");
+        String id = contract("prj", "effective", "{\"baseRentCent\":100000,\"parkingMonthlyCent\":30000}");
         periodBills(id, "2026-11").andExpect(status().isOk());
         List<Map<String, Object>> items = jdbc.queryForList("""
                 SELECT b.fee_type, a.project_id FROM contract_rent_bills b JOIN ar_ap_items a ON a.id=b.ar_ap_item_id
                  WHERE b.contract_id=?""", id);
         assertThat(items).isNotEmpty().allSatisfy(r -> assertThat(r.get("project_id")).isEqualTo(project));
-        assertThat(items).extracting(r -> r.get("fee_type")).containsExactlyInAnyOrder("rent", "property_fee", "parking_monthly");
+        assertThat(items).extracting(r -> r.get("fee_type")).containsExactlyInAnyOrder("rent", "parking_monthly");
     }
 
     @Test
@@ -143,11 +143,11 @@ class ContractParkingMonthlyJdbcIntegrationTests {
 
     /**
      * 18N 第 124 条 124-R2b（台账 :4231「代码落 OpenAPI 声明的事件，OpenAPI 不改。」）：按真实入口生成单期租金账单落 OpenAPI 声明的
-     * contract.rent_billed；当期各费目账单（租金＋物业费）仍落 contract.fee_billed。
+     * contract.rent_billed；当期各费目账单（租金＋车位月租）仍落 contract.fee_billed。
      */
     @Test
     void rentBillAndPeriodBillsAuditUnderOpenApiDeclaredNames() throws Exception {
-        String id = contract("evt", "effective", "{\"baseRentCent\":100000,\"propertyFeeCent\":20000}");
+        String id = contract("evt", "effective", "{\"baseRentCent\":100000,\"parkingMonthlyCent\":20000}");
         mockMvc.perform(post("/api/v1/contracts/" + id + "/rent-bills").with(staff).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"period\":\"2026-11\",\"idempotency_key\":\"rb_" + UUID.randomUUID() + "\"}"))
                 .andExpect(status().isOk());

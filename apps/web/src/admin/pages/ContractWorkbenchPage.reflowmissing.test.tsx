@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -45,6 +45,8 @@ function fillRule(merchantId: string) {
   type("提成-商户编号", merchantId);
   type("提成-规则名", "一成抽成");
   type("提成档1费率", "10");
+  type("抽成比例下限（%）", "5");
+  type("抽成比例上限（%）", "15");
   // 规则表单在没点开的页签里，照样渲染。
   fireEvent.click(screen.getByRole("button", { name: "提成生效起", hidden: true }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "提成生效起", hidden: true })).getByRole("button", { name: "1", hidden: true }));
@@ -88,6 +90,48 @@ describe("ContractWorkbenchPage 没按约定回传（第 1120 条）", () => {
     saveRule();
     await waitFor(() => expect(sent("/turnover-rent/rules")).toHaveLength(1));
     expect(Object.keys(sent("/turnover-rent/rules")[0] ?? {}).filter((key) => key.startsWith("reference"))).toEqual([]);
+  });
+
+  // 第 1210 条（BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」）：三对上下限没填好不提交，提示说清是第几档、哪一项。
+  it("抽成比例、保底、分档金额都要在自己的上下限里，换算成万分比和分提交", async () => {
+    const { sent, setGlobalError } = mount();
+    await waitFor(() => expect(screen.queryByLabelText("抽成比例下限（%）")).not.toBeNull());
+    await ready();
+    fillRule("m-bar");
+    const refusedFor = async (name: string) => {
+      saveRule();
+      await waitFor(() => expect(setGlobalError).toHaveBeenLastCalledWith(expect.stringContaining(`${name}、下限、上限须同时填写`)));
+      expect(sent("/turnover-rent/rules")).toHaveLength(0);
+    };
+    type("抽成比例下限（%）", "");
+    await refusedFor("第 1 档抽成比例（%）");
+    type("提成档1费率", "8");
+    type("抽成比例下限（%）", "5");
+    type("抽成比例上限（%）", "101");
+    await refusedFor("第 1 档抽成比例（%）");
+    type("抽成比例上限（%）", "15");
+
+    expect(screen.queryByLabelText("保底额下限（元）")).toBeNull();
+    type("提成-保底额（元，可空）", "5000");
+    type("保底额下限（元）", "3000");
+    await refusedFor("保底额（元）");
+    type("保底额上限（元）", "10000");
+
+    expect(screen.queryByLabelText("分档金额下限（万元）")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "＋ 加一档", hidden: true }));
+    type("提成档1上限万元", "10");
+    type("提成档2费率", "80");
+    type("分档金额下限（万元）", "5");
+    type("分档金额上限（万元）", "9");
+    await refusedFor("第 1 档分档金额（万元）");
+    type("分档金额上限（万元）", "30");
+    await refusedFor("第 2 档抽成比例（%）");
+    type("提成档2费率", "12");
+    saveRule();
+    await waitFor(() => expect(sent("/turnover-rent/rules")).toHaveLength(1));
+    expect(sent("/turnover-rent/rules")[0]).toMatchObject({ rate_bps_min: 500, rate_bps_max: 1500, min_amount_cent: 500000, min_amount_min_cent: 300000,
+      min_amount_max_cent: 1000000, tier_upper_min_cent: 5000000, tier_upper_max_cent: 30000000,
+      tiers: [{ upper_bound_cent: 10000000, rate_bps: 800 }, { upper_bound_cent: null, rate_bps: 1200 }] });
   });
 
   it("餐饮抽成合同出账前必须选有没有按约定回传；没回传的必填理由，被拒时原文留在弹窗里", async () => {

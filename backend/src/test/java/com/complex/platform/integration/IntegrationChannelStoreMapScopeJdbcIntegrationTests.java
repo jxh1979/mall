@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -58,8 +58,10 @@ class IntegrationChannelStoreMapScopeJdbcIntegrationTests {
                 merchantB, projectB);
         for (String merchant : List.of(merchantA, merchantB)) {
             jdbc.update("""
-                    INSERT INTO integration_channel_store_map (id, provider_code, channel, external_store_id, merchant_id, status, created_at, updated_at)
-                    VALUES (?, 'mock-provider', 'douyin', ?, ?, 'active', now(), now())""", "csm_" + merchant, "store_" + merchant, merchant);
+                    INSERT INTO integration_channel_store_map (id, provider_code, channel, external_store_id, merchant_id, status, created_at, updated_at,
+                        project_id)
+                    VALUES (?, 'mock-provider', 'douyin', ?, ?, 'active', now(), now(), (SELECT project_id FROM merchants WHERE id = ?))""",
+                    "csm_" + merchant, "store_" + merchant, merchant, merchant);
         }
         jdbc.update("INSERT INTO roles (id, role_name, description, data_scope, status, created_at) VALUES (?, ?, '渠道映射查看', 'project', 'active', now())",
                 role, role);

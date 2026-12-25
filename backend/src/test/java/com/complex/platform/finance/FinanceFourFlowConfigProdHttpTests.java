@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -226,7 +226,7 @@ class FinanceFourFlowConfigProdHttpTests {
         List<String> labels = types.findValuesAsText("type_label");
         assertThat(keys).containsAll(FinanceService.DAILY_CLOSE_SOURCES.stream().filter(key -> !"low_value_difference".equals(key)).toList())
                 .contains("property_fee", "manual")
-                .doesNotContain("low_value_difference", "ticket_order", "contract_property_fee", "stored_value_consume", "retro_adjustment",
+                .doesNotContain("low_value_difference", "ticket_order", "stored_value_consume", "retro_adjustment",
                         "single_bar_service_fee_retro", "inventory_lending");
         assertThat(labels).hasSameSizeAs(keys).doesNotHaveDuplicates().allSatisfy(label -> assertThat(label).matches("[^A-Za-z]+"));
     }

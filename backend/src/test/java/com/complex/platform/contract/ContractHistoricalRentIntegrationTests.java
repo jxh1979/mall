@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -100,9 +100,9 @@ class ContractHistoricalRentIntegrationTests {
         sale("september", "2026-09-10T06:00:00Z", 200_000);
         jdbc.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
-                    original_external_business_id, status, amount_cent, currency, merchant_id, created_at, updated_at)
+                    original_external_business_id, status, amount_cent, currency, merchant_id, project_id, created_at, updated_at)
                 VALUES ('rent_first_refund', 'pos_rent_first', 'catering', 'refund', 'refund', 'before', 'synced', 40000, 'CNY',
-                    'rent_history_merchant', TIMESTAMPTZ '2026-09-12T06:00:00Z', now())
+                    'rent_history_merchant', 'proj_1', TIMESTAMPTZ '2026-09-12T06:00:00Z', now())
                 """);
         ContractRentBillRecord[] bill = new ContractRentBillRecord[1];
 
@@ -207,9 +207,13 @@ class ContractHistoricalRentIntegrationTests {
                 VALUES ('rent_history_merchant', '首版起租餐厅', 'catering', 'active', now(), now()) ON CONFLICT DO NOTHING
                 """);
         jdbc.update("""
+                INSERT INTO projects (id, venue_type, name, status, created_at, updated_at)
+                VALUES ('proj_1', 'complex', '首版起租综合体', 'active', now(), now()) ON CONFLICT DO NOTHING
+                """);
+        jdbc.update("""
                 INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
-                    status, amount_cent, currency, merchant_id, created_at, updated_at)
-                VALUES (?, 'pos_rent_first', 'catering', 'order', ?, 'synced', ?, 'CNY', 'rent_history_merchant', ?::timestamptz, now())
+                    status, amount_cent, currency, merchant_id, project_id, created_at, updated_at)
+                VALUES (?, 'pos_rent_first', 'catering', 'order', ?, 'synced', ?, 'CNY', 'rent_history_merchant', 'proj_1', ?::timestamptz, now())
                 """, "rent_first_" + tag, tag, amount, at);
     }
 

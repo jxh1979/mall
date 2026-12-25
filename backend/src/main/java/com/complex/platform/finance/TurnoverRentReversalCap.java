@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -32,8 +32,8 @@ public class TurnoverRentReversalCap {
         }
     }
 
-    /** 这笔退款实际能冲多少。 */
-    long allowed(String merchantId, FinanceService.TurnoverReversal reversal) {
+    /** 这笔退款实际能冲多少；同一商户在几个综合体各有合同的，各用各的上限（第 1211 条）。 */
+    long allowed(String merchantId, String projectId, FinanceService.TurnoverReversal reversal) {
         Terms origin = reversal.origin().terms();
         if (origin.billedByMinimum()) {
             return 0L;
@@ -42,7 +42,8 @@ public class TurnoverRentReversalCap {
             return reversal.amountCent();
         }
         long reversed = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM ar_ap_items"
-                + " WHERE source_type = 'turnover_rent_reversal' AND merchant_id = ? AND origin_period = ?", Long.class, merchantId, reversal.origin().period());
+                + " WHERE source_type = 'turnover_rent_reversal' AND merchant_id = ? AND project_id IS NOT DISTINCT FROM ? AND origin_period = ?",
+                Long.class, merchantId, projectId, reversal.origin().period());
         return Math.min(reversal.amountCent(), Math.max(0L, origin.capCent() - reversed));
     }
 

@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -1033,7 +1033,7 @@ class JdbcDividendRepository implements DividendRepository {
         java.util.Set<String> waiting = new java.util.TreeSet<>(jdbcTemplate.queryForList("""
                 SELECT DISTINCT p.period FROM contract_fee_plans p
                   LEFT JOIN merchant_expense_entries e ON e.merchant_id = p.merchant_id AND e.period = p.period AND e.source_ref = p.ar_ap_item_id
-                 WHERE p.merchant_id = :merchant_id AND p.period IN (:months) AND p.fee_type IN ('rent', 'property_fee')
+                 WHERE p.merchant_id = :merchant_id AND p.period IN (:months) AND p.fee_type = 'rent'
                    AND CASE WHEN p.voided_at IS NULL THEN e.id IS NULL
                             ELSE e.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries r
                                                                    WHERE r.source_ref IN ('arap_void_' || p.id, e.id)) END
@@ -1073,13 +1073,11 @@ class JdbcDividendRepository implements DividendRepository {
 
     /**
      * 第 1207 条（BSM:1775、1759）：按单价收的物业费这个月能出还没出账。能不能出照出账名单的判法，出不了的（没单价、不在租、面积为 0 或没登记）不拦，
-     * 拦了没有出路；合同写死物业费的只看合同计划。
+     * 拦了没有出路。
      */
     private boolean propertyFeeNotBilled(String merchantId, YearMonth month) {
-        return jdbcTemplate.queryForList("SELECT DISTINCT c.project_id FROM contracts c WHERE c.merchant_id = :merchant_id AND c.project_id IS NOT NULL"
-                                + " AND NOT EXISTS (SELECT 1 FROM contract_fee_plans p WHERE p.merchant_id = c.merchant_id AND p.period = :period"
-                                + " AND p.fee_type = 'property_fee' AND p.voided_at IS NULL)",
-                        new MapSqlParameterSource("merchant_id", merchantId).addValue("period", month.toString()), String.class).stream()
+        return jdbcTemplate.queryForList("SELECT DISTINCT project_id FROM contracts WHERE merchant_id = :merchant_id AND project_id IS NOT NULL",
+                        new MapSqlParameterSource("merchant_id", merchantId), String.class).stream()
                 .filter(project -> finance.findEffectivePropertyFeeRate(project, month.toString()).filter(rate -> rate.ratePerSquareMeterCent() > 0).isPresent())
                 .flatMap(project -> finance.propertyFeeLeases(project, month).stream())
                 .anyMatch(shop -> shop.merchantId().equals(merchantId) && shop.billedSegments() == null && shop.problem() == null);

@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.23
+// 文件版本：V0.24
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.ProjectDayWindows;
@@ -81,7 +81,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     private static final String ISSUED_PROJECT = "(SELECT o.project_id FROM ticket_orders o WHERE o.id = issued_entitlements.order_id)";
     private static final String VERIFICATION_PROJECT = "(SELECT o.project_id FROM issued_entitlements e JOIN ticket_orders o ON o.id = e.order_id"
             + " WHERE e.id = ticket_verifications.entitlement_id)";
-    private static final String REFLOW_PROJECT = "(SELECT m.project_id FROM merchants m WHERE m.id = integration_order_syncs.merchant_id)";
+    private static final String REFLOW_PROJECT = "integration_order_syncs.project_id";
     private static final String SERVICE_ORDER_PROJECT =
             "(SELECT m.project_id FROM merchants m WHERE m.id = merchant_service_work_orders.merchant_id)";
 
@@ -717,7 +717,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     /**
      * 合同收入某日的来源行，并入商户行级 revenue.net 租金分量（车位月租照旧是合同账单，第十二批裁决补充第 7 条）。
-     * 第 817 条：固定租金、物业费、车位月租按计划的账期首日计，不随次月付账日推迟；当天应收还没挂，所以读计划，它挂出的应收与作废冲正行不再重复计。
+     * 第 817 条：固定租金、车位月租按计划的账期首日计，不随次月付账日推迟；当天应收还没挂，所以读计划，它挂出的应收与作废冲正行不再重复计。
      * 已作废的按 0 出行，重算时才能把该商户已写过的快照改回来。
      * 不排计划的（抽成租金）仍按到期日。
      * 第十八批 S 段第 160 条 160-R1（ENUM:190「且不改动已锁定的日结金额：补录金额归入当期」；第七批裁决 19「金额归入当期、不改原日结金额」）：
@@ -729,7 +729,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
              UNION ALL
              SELECT i.merchant_id, i.project_id, i.amount_cent FROM ar_ap_items i
               WHERE i.direction = 'receivable'
-                AND i.source_type IN ('contract_rent', 'contract_property_fee', 'contract_energy_fee', 'contract_parking_monthly')
+                AND i.source_type IN ('contract_rent', 'contract_energy_fee', 'contract_parking_monthly')
                 AND ((i.adjustment_id IS NULL AND i.due_date = :business_date
                       AND NOT EXISTS (SELECT 1 FROM contract_fee_plans p WHERE p.ar_ap_item_id = COALESCE(i.origin_item_id, i.id)))
                      OR (i.adjustment_id IS NOT NULL AND i.created_at >= :day_start AND i.created_at < :day_end))) r
@@ -1727,7 +1727,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         //   按 accounting_period=:period（YYYY-MM，两类租金同期键，与分红挂接同口径）归期，仅已归属商户（merchant_id NOT NULL）。
         // 分母=营业额：integration_order_syncs 第三方回流，status='synced'、sync_type∈(order,refund) 实收净额
         //   （口径①含税毛额 ②扣退款；voucher_verification 通票核销不进抽成基数，排除），
-        //   经营日窗口 [期首, 次月首) 按商户所属综合体的营业日（585-R1；与营业额抽成计费引擎 listMerchantReflowTurnoverRows 同窗），未归属的按默认窗。
+        //   经营日窗口 [期首, 次月首) 按回流单所在综合体的营业日（585-R1、第 1211 条；与营业额抽成计费引擎 listMerchantReflowTurnoverRows 同窗），未归属的按默认窗。
         //   商户级净额 GREATEST(…,0) 钳 0（负营业额无业务意义，同抽成口径）。
         // NULL merchant_id 的回流营业额=未归属：不进任何商户/业态，只汇入平台级分母（口径③⑧，诚实标注，绝不塞给某商户）。
         java.time.YearMonth ym = java.time.YearMonth.parse(period);
@@ -1778,8 +1778,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", REFLOW_PROJECT)), params, Long.class);
 
         // 18F 第 80 条（治理地图「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；裁决 M737-iter4 说明（三）「跨项目经营商户的
-        // 金额按项目拆分」）：另出（商户, 项目）行。租金按应收行的项目分，项目为空的单独一行；回流营业额没有项目列（待开发清单第 48 条回流未接），
-        // 只给经营项目（主项目加追加的经营项目）恰好一个的商户归到那个项目，多于一个的各项目行营业额为 0、只进平台分母。
+        // 金额按项目拆分」）：另出（商户, 项目）行。租金按应收行的项目分，项目为空的单独一行；回流营业额按回流单所在综合体分（第 1211 条）。
         java.util.List<AnalyticsRecords.RentToSalesMerchantProjectRow> merchantProjects = jdbcTemplate.query("""
                 WITH rent AS (
                     SELECT merchant_id, project_id, SUM(amount_cent) AS rent_cent
@@ -1790,23 +1789,16 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                        AND accounting_period = :period
                      GROUP BY merchant_id, project_id
                 ),
-                single_project AS (
-                    SELECT merchant_id, MIN(project_id) AS project_id
-                      FROM (SELECT id AS merchant_id, project_id FROM merchants WHERE project_id IS NOT NULL
-                            UNION SELECT merchant_id, project_id FROM merchant_projects) op
-                     GROUP BY merchant_id
-                    HAVING COUNT(*) = 1
-                ),
                 sales AS (
-                    SELECT o.merchant_id, sp.project_id,
-                           SUM(CASE o.sync_type WHEN 'order' THEN o.amount_cent
-                                                WHEN 'refund' THEN -o.amount_cent ELSE 0 END) AS sales_cent
-                      FROM integration_order_syncs o
-                      JOIN single_project sp ON sp.merchant_id = o.merchant_id
-                     WHERE o.status = 'synced'
-                       AND o.sync_type IN ('order', 'refund')
+                    SELECT merchant_id, project_id,
+                           SUM(CASE sync_type WHEN 'order' THEN amount_cent
+                                              WHEN 'refund' THEN -amount_cent ELSE 0 END) AS sales_cent
+                      FROM integration_order_syncs
+                     WHERE merchant_id IS NOT NULL
+                       AND status = 'synced'
+                       AND sync_type IN ('order', 'refund')
                        AND __IN_DAY__
-                     GROUP BY o.merchant_id, sp.project_id
+                     GROUP BY merchant_id, project_id
                 )
                 SELECT m.id AS merchant_id, m.merchant_name, m.merchant_type, k.project_id,
                        COALESCE(r.rent_cent, 0) AS rent_cent,
@@ -1814,10 +1806,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   FROM (SELECT merchant_id, project_id FROM rent UNION SELECT merchant_id, project_id FROM sales) k
                   JOIN merchants m ON m.id = k.merchant_id
                   LEFT JOIN rent r ON r.merchant_id = k.merchant_id AND r.project_id IS NOT DISTINCT FROM k.project_id
-                  LEFT JOIN sales s ON s.merchant_id = k.merchant_id AND s.project_id = k.project_id
+                  LEFT JOIN sales s ON s.merchant_id = k.merchant_id AND s.project_id IS NOT DISTINCT FROM k.project_id
                  ORDER BY rent_cent DESC, sales_cent DESC, m.id, k.project_id
-                """.replace("__IN_DAY__", ProjectDayWindows.within("o.created_at",
-                        "(SELECT m.project_id FROM merchants m WHERE m.id = o.merchant_id)")), params, (rs, n) -> new AnalyticsRecords.RentToSalesMerchantProjectRow(
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", REFLOW_PROJECT)), params, (rs, n) -> new AnalyticsRecords.RentToSalesMerchantProjectRow(
                         rs.getString("merchant_id"), rs.getString("merchant_name"), rs.getString("merchant_type"),
                         rs.getString("project_id"), rs.getLong("rent_cent"), rs.getLong("sales_cent")));
 

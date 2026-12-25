@@ -1,4 +1,4 @@
-// 文件版本：V0.66
+// 文件版本：V0.67
 export type AdminUser = {
   id: string;
   username: string;
@@ -1207,7 +1207,6 @@ export type MerchantExpenseSyncResult = {
   period?: string;
   energyInserted?: number;
   propertyInserted?: number;
-  contractPropertyInserted?: number;
   rentInserted?: number;
   // 210-R1：工资单月结人工成本与派驻、营销人员提成拨付（含作废冲回）本次新挂接行数。
   payrollInserted?: number;

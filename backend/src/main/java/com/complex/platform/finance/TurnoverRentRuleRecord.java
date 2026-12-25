@@ -21,11 +21,17 @@ public record TurnoverRentRuleRecord(
         Instant createdAt,
         Integer referenceMonths,
         Integer referenceMonthsMin,
-        Integer referenceMonthsMax
+        Integer referenceMonthsMax,
+        Integer rateBpsMin,
+        Integer rateBpsMax,
+        Long minAmountMinCent,
+        Long minAmountMaxCent,
+        Long tierUpperMinCent,
+        Long tierUpperMaxCent
 ) {
     public TurnoverRentRuleRecord(String id, String contractId, String merchantId, String ruleName, int rateBps, Long minAmountCent,
             Long maxAmountCent, LocalDate effectiveFrom, LocalDate effectiveTo, String status, Instant createdAt) {
         this(id, contractId, merchantId, ruleName, rateBps, minAmountCent, maxAmountCent, effectiveFrom, effectiveTo, status, createdAt,
-                null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 }

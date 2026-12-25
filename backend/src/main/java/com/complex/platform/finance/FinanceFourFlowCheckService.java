@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -184,7 +184,6 @@ public class FinanceFourFlowCheckService {
                 UNION
                 SELECT CASE WHEN i.source_type = 'ticket_order' AND o.sales_channel IN (:official) THEN 'official_ticket'
                             WHEN i.source_type = 'ticket_order' THEN 'channel_ticket'
-                            WHEN i.source_type = 'contract_property_fee' THEN 'property_fee'
                             WHEN i.source_type = 'dividend_reserve_released' THEN 'dividend_reserve_withheld'
                             ELSE COALESCE(i.source_type, 'manual') END
                   FROM ar_ap_items i

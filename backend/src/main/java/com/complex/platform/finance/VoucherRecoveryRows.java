@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -24,6 +24,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
  * <p>五种追收：①追溯冲回（追溯台账 entry=reversal：被冲的那条差额行，全额；补差按执行时刻计入，冲的就是它自己、不找它的付款，第 1221 条）；②追溯追收（entry=adjust：按已执行的负影响逐笔找原应付——积分券、营销券取核销记录的往来，
  * 补偿取原补偿应付，游乐取该结算行的往来，指定店套餐取原月结算单同店专属直付明细的往来）；③月结撤销追收（按原月结算单拆分的金额，对原单同店专属直付明细）；
  * ④补偿已付追收（冲正行回指的原应付，全额）；⑤游乐跨月追收（撤销行对同一核销的 settled 行）。原应付另含回指它的重述行上的付款。
+ *
+ * <p>第 1246 条：追收没付清又补录或撤掉一部分的，店家付在重述行上，一律沿回指找回最早那条追收再取份额；②里后来撤掉的单据不再占份额。
  */
 final class VoucherRecoveryRows {
 
@@ -41,9 +43,11 @@ final class VoucherRecoveryRows {
     private record RecoveryPayment(String id, long cent, Instant at) {
     }
 
-    static List<TurnoverSourceRow> list(NamedParameterJdbcTemplate jdbc, String merchantId, Instant fromInclusive, Instant toExclusive) {
+    static List<TurnoverSourceRow> list(NamedParameterJdbcTemplate jdbc, String merchantId, String projectId, Instant fromInclusive,
+            Instant toExclusive) {
         List<RecoveryReceipt> receipts = jdbc.query(RECEIPTS, new MapSqlParameterSource()
                 .addValue("merchant_id", merchantId)
+                .addValue("project_id", projectId, java.sql.Types.VARCHAR)
                 .addValue("from_inclusive", timestampWithTimeZone(fromInclusive))
                 .addValue("to_exclusive", timestampWithTimeZone(toExclusive)), (rs, n) -> new RecoveryReceipt(rs.getString("id"),
                 rs.getString("ar_ap_item_id"), rs.getLong("amount_cent"), rs.getTimestamp("payment_time").toInstant()));
@@ -110,20 +114,28 @@ final class VoucherRecoveryRows {
         return out;
     }
 
+    /** ar_ap_item_id＝沿 origin_item_id 逐级往上找到的最早那条追收。 */
     private static final String RECEIPTS = """
-            SELECT p.id, p.ar_ap_item_id, p.amount_cent, p.payment_time
-              FROM ar_ap_payments p
-              JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
-             WHERE i.direction = 'receivable'
-               AND i.source_type IN ('ticket_distribution_recovery', 'compensation_fulfillment_recovery', 'amusement_domain_settlement',
-                                     'partner_voucher')
-               AND i.counterparty_id = :merchant_id
-               AND p.payment_time >= :from_inclusive
-               AND p.payment_time < :to_exclusive
-             ORDER BY p.payment_time, p.id
+            WITH RECURSIVE up(id, amount_cent, payment_time, ar_ap_item_id, origin_item_id) AS (
+                SELECT p.id, p.amount_cent, p.payment_time, i.id, i.origin_item_id
+                  FROM ar_ap_payments p
+                  JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
+                 WHERE i.direction = 'receivable'
+                   AND i.source_type IN ('ticket_distribution_recovery', 'compensation_fulfillment_recovery', 'amusement_domain_settlement',
+                                         'partner_voucher')
+                   AND i.counterparty_id = :merchant_id
+                   AND COALESCE(i.project_id, (SELECT project_id FROM merchants WHERE id = :merchant_id)) = :project_id
+                   AND p.payment_time >= :from_inclusive
+                   AND p.payment_time < :to_exclusive
+                UNION ALL
+                SELECT up.id, up.amount_cent, up.payment_time, i.id, i.origin_item_id FROM up JOIN ar_ap_items i ON i.id = up.origin_item_id)
+            SELECT id, ar_ap_item_id, amount_cent, payment_time FROM up WHERE origin_item_id IS NULL ORDER BY payment_time, id
             """;
 
-    /** 每条追收应收对应的原应付及份额（正数），五种取法见类注释。 */
+    /**
+     * 每条追收应收对应的原应付及份额（正数），五种取法见类注释。撤掉一张单据的数（InternalPriceRetroPosting#cancelCompensation）＝它的 arap_rtx_ 冲正行
+     * 取反，减同后缀 arap_rtc_ 重述行的金额。
+     */
     private static final String SHARES = """
             SELECT item, origin, SUM(cent) AS cent FROM (
                 SELECT l.ar_ap_item_id AS item, l.reverses_item_id AS origin, i.amount_cent AS cent
@@ -131,7 +143,7 @@ final class VoucherRecoveryRows {
                  WHERE l.ar_ap_item_id IN (:items) AND l.entry = 'reversal'
                 UNION ALL
                 SELECT t.adjustment_ref, COALESCE(vr.ar_ap_item_id, gr.ar_ap_item_id, cf.payable_item_id, al.ar_ap_item_id, si.ar_ap_item_id),
-                       -t.impact_cent
+                       -t.impact_cent + COALESCE(x.amount_cent + COALESCE(rest.amount_cent, 0), 0)
                   FROM settlement_config_retro_items t
                   JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = t.adjustment_ref AND l.entry = 'adjust'
                   LEFT JOIN voucher_redemption_records vr ON t.document_type = 'points_voucher' AND vr.voucher_instance_id = t.document_id
@@ -142,6 +154,10 @@ final class VoucherRecoveryRows {
                                                AND t.business_date BETWEEN ob.period_start AND ob.period_end
                                                AND (ob.project_id = t.project_id OR ob.project_id IS NULL)
                   LEFT JOIN settlement_items si ON si.bill_id = ob.id AND si.merchant_id = t.merchant_id AND si.distribution_method = 'exclusive_full'
+                  LEFT JOIN internal_price_retro_reversals v ON v.application_id = t.application_id AND v.document_type = t.document_type
+                                                            AND v.document_id = t.document_id
+                  LEFT JOIN ar_ap_items x ON x.id = v.ar_ap_item_id AND left(x.id, 9) = 'arap_rtx_'
+                  LEFT JOIN ar_ap_items rest ON rest.id = 'arap_rtc_' || substr(x.id, 10)
                  WHERE t.adjustment_ref IN (:items) AND t.phase = 'executed' AND t.impact_cent < 0
                 UNION ALL
                 SELECT i.id, si.ar_ap_item_id, -r.amount_cent

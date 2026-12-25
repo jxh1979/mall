@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -74,11 +74,11 @@ public interface FinanceRepository {
     }
 
     /**
-     * 回流营业额取数：只读 integration_order_syncs，该商户在 [from, to) 经营日窗口的餐饮、零售回流 order 与 refund，逐笔（155-R3）。
+     * 回流营业额取数：只读 integration_order_syncs，该商户在综合体 projectId 的店（第 1211 条）[from, to) 经营日窗口的餐饮、零售回流 order 与 refund，逐笔（155-R3）。
      * 第十八批 Q 段第 138 条 138-R2：渠道售出的门票回流已本地出票、计入门票；单店门票票款按 BSM:1347 不进抽成基数，通票不是商户成交。
      * default 返回空兼容既有测试双子。
      */
-    default List<TurnoverSourceRow> listMerchantReflowTurnoverRows(String merchantId, Instant fromInclusive, Instant toExclusive) {
+    default List<TurnoverSourceRow> listMerchantReflowTurnoverRows(String merchantId, String projectId, Instant fromInclusive, Instant toExclusive) {
         return List.of();
     }
 
@@ -142,9 +142,11 @@ public interface FinanceRepository {
      * 第十八批 DH 段第 395 条 E1P-R8（追-180）：追收的实际收回（另含游乐跨月追收、内部结算价追溯的追收与冲回）逐笔对回原付款，出 voucher_recovery 行；
      * 对不上原付款的照旧出 voucher_settlement 负额。
      * 第 1221 条：以上四种应付里追溯补得的差额不等付款，按执行时点全额计入；没付就撤销的出 voucher_recovery。
+     * 第 1211 条：只取综合体 projectId 的往来；没记综合体的（全平台一张的通票月结单）归商户主项目。
      * default 返回空兼容既有测试双子。
      */
-    default List<TurnoverSourceRow> listSettledVoucherSettlementRows(String merchantId, Instant fromInclusive, Instant toExclusive) {
+    default List<TurnoverSourceRow> listSettledVoucherSettlementRows(String merchantId, String projectId, Instant fromInclusive,
+            Instant toExclusive) {
         return List.of();
     }
 
