@@ -1,6 +1,6 @@
 package com.complex.platform.leasing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -127,14 +127,14 @@ public class LeasingBlacklistExceptionService {
         }
     }
 
-    /** 由线索新建意向：线索须存在，且在放行权限可触及的项目里（平台管理员不限）。 */
+    /** 由线索新建意向：线索须存在，且在放行权限可触及的项目里（平台管理员与最高权限本人不限）。 */
     private Map<String, Object> requireLeadInReach(String leadId) {
         Map<String, Object> lead = jdbc.queryForList("SELECT id, brand_id, project_id FROM leasing_leads WHERE id=?",
                 requireText(leadId, "lead_id")).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("LEASING_LEAD_NOT_FOUND", "招商线索不存在或已被删除"));
         String project = (String) lead.get("project_id");
         AccessActor actor = auth.currentActor();
-        if (!auth.isPlatformAdmin(actor) && (project == null || !auth.canReachProject(actor, project, PERM))) {
+        if (!auth.isPlatformAdmin(actor) && !auth.isMasterAuthority(actor) && (project == null || !auth.canReachProject(actor, project, PERM))) {
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "招商线索不在本权限可触及的项目范围内");
         }
         return lead;

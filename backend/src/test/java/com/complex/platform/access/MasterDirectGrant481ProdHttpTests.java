@@ -1,9 +1,10 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,6 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -87,5 +89,57 @@ class MasterDirectGrant481ProdHttpTests {
         assertThat(jdbc.queryForList("SELECT status || '|' || coalesce(review_id, '无单号') FROM access_grant_requests WHERE target_user_id = ?",
                 String.class, staff)).containsExactly("applied|无单号");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_permission_overrides WHERE user_id = ?", Integer.class, staff)).isZero();
+    }
+
+    /** 第 910 条：最高权限建的角色、权限模板、复制件是平台的（归属空），能直接分给综合体员工。改前归到平台公司：分配 403 CROSS_ORG_FORBIDDEN。 */
+    @Test
+    void masterCreatesPlatformRoleAndTemplatesUsableByProjectStaff() throws Exception {
+        String s = String.valueOf(System.nanoTime());
+        String project = project(s);
+        String staff = "usr_mdp_" + s;
+        jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, status, created_at) VALUES (?, ?, 'staff', ?, 'active', now())",
+                staff, staff, project);
+        RequestPostProcessor master = new WebLoginFixture(mockMvc, jdbc).master();
+
+        String role = create(master, "/roles", "\"role_name\":\"最高权限建的角色" + s + "\",\"permission_codes\":[\"finance.ar_ap.view\"],\"data_scope\":\"project\"");
+        send(master, "/role-assignments", "\"user_id\":\"" + staff + "\",\"role_id\":\"" + role + "\"").andExpect(status().isOk());
+        String template = create(master, "/permission-templates", "\"template_name\":\"最高权限建的模板" + s + "\",\"template_type\":\"base\","
+                + "\"permission_codes\":[\"contract.draft.manage\"],\"data_scope\":\"project\"");
+        String copy = create(master, "/permission-templates/" + template + "/copy", "\"template_name\":\"最高权限复制的模板" + s + "\"");
+        for (String id : List.of(template, copy)) {
+            send(master, "/permission-templates/" + id + "/apply", "\"target_user_ids\":[\"" + staff + "\"]").andExpect(status().isOk());
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM permission_template_applications WHERE target_id = ?", Integer.class, staff)).isEqualTo(2);
+        List<String> grants = JsonPath.read(mockMvc.perform(get("/api/v1/access/users/" + staff + "/effective-permissions").with(master))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.grants");
+        assertThat(grants).contains("finance.ar_ap.view", "contract.draft.manage");
+    }
+
+    /** 第 910 条同处：最高权限给综合体、给平台公司都能建外部协作机构账号。改前给综合体建 403 CROSS_ORG_FORBIDDEN。 */
+    @Test
+    void masterCreatesVendorAccountsForAProjectAndForThePlatformCompany() throws Exception {
+        String s = String.valueOf(System.nanoTime());
+        RequestPostProcessor master = new WebLoginFixture(mockMvc, jdbc).master();
+        for (String organization : List.of("platform-company", project(s))) {
+            String id = create(master, "/users", "\"username\":\"vendor_mdp_" + s + organization.length() + "\",\"password\":\"mdp-initial-password\","
+                    + "\"account_type\":\"outsourced_vendor\",\"organization_id\":\"" + organization + "\"");
+            assertThat(jdbc.queryForObject("SELECT organization_id FROM access_users WHERE id = ?", String.class, id)).isEqualTo(organization);
+        }
+    }
+
+    private String project(String s) {
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex',?,'active',now(),now())",
+                "mdp_p_" + s, "密钥登录直授综合体" + s);
+        return "mdp_p_" + s;
+    }
+
+    private String create(RequestPostProcessor who, String path, String fields) throws Exception {
+        return JsonPath.read(send(who, path, fields).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.id");
+    }
+
+    private ResultActions send(RequestPostProcessor who, String path, String fields) throws Exception {
+        return mockMvc.perform(post("/api/v1/access" + path).with(who).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\":\"mdp-" + System.nanoTime() + "\"," + fields + "}"));
     }
 }

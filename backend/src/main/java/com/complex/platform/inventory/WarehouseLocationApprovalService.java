@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
@@ -299,7 +299,7 @@ public class WarehouseLocationApprovalService {
         if (scope.project() == null || !auth.canReachProject(actor, scope.project(), source.permission())) {
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "不在可办理收货的项目范围内");
         }
-        if (!auth.isPlatformAdmin(actor)) {
+        if (!auth.isPlatformAdmin(actor) && !auth.isMasterAuthority(actor)) {
             var dispatch = staff.dispatchMerchantIdsAt(actor.id(), Instant.now());
             String merchant = dispatch.size() == 1 ? dispatch.get(0) : actor.merchantId();
             if ((merchant != null && !merchant.equals(scope.merchant())) || (merchant == null && "transfer".equals(source.type()))) {

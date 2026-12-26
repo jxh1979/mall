@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V2.21",
+    "version": "V2.22",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -748,7 +748,7 @@
         ],
         "operationId": "listAccessUsers",
         "summary": "查询权限用户",
-        "description": "用于查询权限用户。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DX 段第 628 条。当前可见账号可带 merchant_owner_source。profile 表示商户档案指定的老板，dividend_plan 表示酒吧生效分红方案的主理人，优先于档案。其他账号省略此字段。",
+        "description": "用于查询权限用户。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DX 段第 628 条。当前可见账号可带 merchant_owner_source。profile 表示商户档案指定的老板，dividend_plan 表示酒吧生效分红方案的主理人，优先于档案。其他账号省略此字段。员工档案里有姓名的账号带 staff_name（员工姓名），其他账号省略。",
         "x-permission": "access.user.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -78968,7 +78968,7 @@
         ],
         "operationId": "confirmMediaPerformanceFulfillment",
         "summary": "确认实际履约",
-        "description": "TK-29：到酒吧演出由该酒吧范围的现场责任人确认（否则 403）；自办场次由该传媒范围、非登记人本人的主管确认（本人 → 409 MEDIA_FULFILLMENT_SELF_CONFIRM）。第十八批 G 段 82b-R5：场次所在项目须在入口权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 PROJECT_SCOPE_MISMATCH；商户账号照旧只到本人项目。",
+        "description": "TK-29：到酒吧演出由该酒吧范围的现场责任人确认（否则 403）；自办场次由该传媒范围、非登记人本人的主管确认（本人 → 409 MEDIA_FULFILLMENT_SELF_CONFIRM，最高权限本人除外）。第十八批 G 段 82b-R5：场次所在项目须在入口权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 PROJECT_SCOPE_MISMATCH；商户账号照旧只到本人项目。",
         "x-auth-context": "staff-token",
         "x-permission": "media.performance.fulfillment.confirm",
         "x-data-scope": "project",

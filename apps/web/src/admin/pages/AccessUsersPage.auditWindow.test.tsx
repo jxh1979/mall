@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,7 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 // 员工账号页显示并划定外审数据时段。
 const USERS = [
   { id: "u-1", username: "外审甲", account_type: "outsourced_vendor", status: "active", organization_id: "org-1" },
-  { id: "u-2", username: "员工乙", account_type: "staff", status: "active", organization_id: "org-1" },
+  { id: "u-2", username: "yuangong-b", staff_name: "员工乙", account_type: "staff", status: "active", organization_id: "org-1" },
   { id: "u-3", username: "商户丙", account_type: "merchant_staff", status: "active", organization_id: "org-1" },
 ];
 const WINDOWS = [{ user_id: "u-1", data_from: "2026-01-01", data_to: "2026-12-31" }];
@@ -95,6 +95,7 @@ describe("AccessUsersPage 外审数据时段（372-R5）", () => {
     const optionValues = () => Array.from((screen.getByTestId("audit-window-user") as HTMLSelectElement).options).map((option) => option.value);
     await waitFor(() => expect(optionValues()).toContain("u-2"));
     expect(optionValues()).not.toContain("u-3");
+    expect(screen.getByTestId("audit-window-user").textContent).toBe("选择账号外审甲员工乙（yuangong-b）");
     expect(screen.getByTestId("audit-window-user").getAttribute("aria-label")).toBe("选择外部人员或员工账号");
     fireEvent.change(screen.getByTestId("audit-window-user"), { target: { value: "u-2" } });
     fireEvent.change(screen.getByTestId("audit-window-from"), { target: { value: "2026-03-01" } });

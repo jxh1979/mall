@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -478,7 +478,7 @@ describe("LeasingWorkbenchPage 纯提成签约押金", () => {
       }
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope(intents));
-      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
+      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", merchant_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
       return Promise.resolve(envelope([]));
     }));
@@ -579,7 +579,7 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1",
         rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } }]));
-      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
+      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", merchant_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
       return Promise.resolve(envelope([]));
     }));
@@ -616,7 +616,7 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1",
         rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } }]));
-      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
+      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", merchant_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
       return Promise.resolve(envelope([]));
     }));
@@ -740,7 +740,7 @@ describe("LeasingWorkbenchPage 非自营不能选平台自己的公司（规矩 
       }
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-1", lead_id: "l-1", stage: "pending_signing", intended_space_id: "sp-1" }]));
-      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
+      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", merchant_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) {
         return Promise.resolve(envelope([
           { id: "be_ent_platform", entity_name: "娱乐平台公司", entity_role: "management_company", status: "active" },

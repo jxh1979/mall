@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
@@ -91,7 +92,11 @@ class StaffPhoneLoginProdHttpTests {
                 .andExpect(jsonPath("$.data.user.username").value("staff_" + profile)));
         login(written).andExpect(status().isOk());
         login("staff_" + profile).andExpect(status().isOk()).andExpect(jsonPath("$.data.user.id").value("usr_" + profile));
-        assertThat(body(mockMvc.perform(get("/api/v1/access/users").with(hr)).andExpect(status().isOk()))).contains("staff_" + profile);
+        // 第 963、1025 条：账号列表带员工档案姓名（解密后的），没有档案的账号不带这一项
+        String users = body(mockMvc.perform(get("/api/v1/access/users").with(hr)).andExpect(status().isOk()));
+        assertThat(JsonPath.<List<String>>read(users, "$.data.items[?(@.username == 'staff_" + profile + "')].staff_name")).containsExactly("收银员甲");
+        assertThat(JsonPath.<List<Map<String, Object>>>read(users, "$.data.items[?(@.id == 'usr_phl_hr_" + s + "')]"))
+                .singleElement().satisfies(row -> assertThat(row).doesNotContainKey("staff_name"));
         String token = json.readTree(login).at("/data/access_token").asText();
         assertThat(body(mockMvc.perform(get("/api/v1/staff/notices").header("Authorization", "Bearer " + token)).andExpect(status().isOk())))
                 .contains("手机号登录");

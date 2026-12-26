@@ -49,11 +49,12 @@ describe("全链下钻 P1-A：源页引用字段成可点链接", () => {
       "/api/v1/contracts/expiry-color-rules": [],
       "/api/v1/contracts/eviction-line": [],
       "/api/v1/contracts/space-rental-status": [],
-      "/api/v1/platform/merchants": [{ id: "m-9", displayName: "海底捞" }],
+      "/api/v1/platform/merchants": [{ id: "m-9", merchantName: "海底捞" }],
       "/api/v1/contracts": [{ id: "c-1", merchantId: "m-9", lifecycleStatus: "effective" }],
     });
     render(<ContractWorkbenchPage {...baseProps(api, { navigateTo })} />);
     const link = await screen.findByTestId("trace-link-ADM-GOV-002-m-9");
+    expect(link.textContent).toBe("海底捞");
     fireEvent.click(link);
     expect(navigateTo).toHaveBeenCalledWith("ADM-GOV-002", "m-9");
   });

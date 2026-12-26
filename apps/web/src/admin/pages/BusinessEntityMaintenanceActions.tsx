@@ -1,12 +1,11 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AccessUserRow, AdminApiClient, AdminPageProps, BusinessEntityRow } from "../types";
 import { FormModal } from "../components/FormModal";
 import { RowActions } from "../components/RowActions";
 import { PermissionButton } from "../security/Can";
-import { shortId } from "../format/ids";
+import { accountText } from "../format/ids";
 import { isPlatformOwnCompany } from "./platformOwnCompany";
-import { person } from "./retro/PoolOverflowApply";
 
 // 第 775 条 775-R4（PGM:353「管理商户、运营主体、联系人、合作方式和业务范围。」；ENUM:238「暂停与列入黑名单由运营部门决定」；规矩 101）：经营主体行的改资料、改状态。
 // 改状态只给对方公司；暂停、黑名单只要运营审核线同意，其余目标状态由直接上级批，最高权限本人提交即生效（规矩 3）；待审批时写在等谁，申请人本人或最高权限可撤回（规矩 48）。
@@ -71,7 +70,7 @@ export function BusinessEntityMaintenanceActions({ api, effectivePermissions, us
   return (
     <>
       {request ? (
-        <span data-testid={`business-entity-pending-${entity.id}`}>申请改为{statusLabels[request.toStatus]}，待{person(request.pendingApproverName, request.pendingApproverId)}审批
+        <span data-testid={`business-entity-pending-${entity.id}`}>申请改为{statusLabels[request.toStatus]}，待{request.pendingApproverId ? accountText({ id: request.pendingApproverId, username: request.pendingApproverId, staffName: request.pendingApproverName }) : "—"}审批
           {request.requestedBy === user.id || isMaster ? <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} disabled={busy}
             data-testid={`business-entity-withdraw-${entity.id}`} onClick={() => void run("business_entity_status_withdrawn", () =>
               api.post(`/api/v1/platform/business-entities/status-requests/${encodeURIComponent(request.id)}/withdraw`, {}))}>撤回</PermissionButton> : null}
@@ -99,7 +98,7 @@ export function BusinessEntityMaintenanceActions({ api, effectivePermissions, us
           {["pending_admission", "active", "suspended", "terminated", "blacklisted"].filter((code) => code !== entity.status)
             .map((code) => <option key={code} value={code}>{statusLabels[code]}</option>)}</select></label>
         {operationOnly && !isMaster ? <label>运营审核线审批人<select data-testid="business-entity-status-approver" value={approver} onChange={(e) => setApprover(e.target.value)}>
-          <option value="">请选择</option>{users.filter((row) => row.id !== user.id).map((row) => <option key={row.id} value={row.id}>{row.username}（{shortId(row.id)}）</option>)}</select></label> : null}
+          <option value="">请选择</option>{users.filter((row) => row.id !== user.id).map((row) => <option key={row.id} value={row.id}>{accountText(row)}</option>)}</select></label> : null}
         <label>理由<input data-testid="business-entity-status-reason" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         {toStatus && toStatus !== "active" && shops && !inUseBlocked ? <p data-testid="business-entity-status-impact">{shops.inUse ? `名下在营店：${shops.shops}；这些店照常营业，` : "名下没有在营店；"}这家公司不能再用于新签约、新绑定</p> : null}
         {blocked ? <p className="admin-inline-error" data-testid="business-entity-status-blocked">{blocked}</p> : null}

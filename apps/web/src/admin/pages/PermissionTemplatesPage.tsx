@@ -7,6 +7,7 @@ import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { PermissionButton } from "../security/Can";
 import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
+import { accountText, accountTextById } from "../format/ids";
 import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow, PermissionTemplateRow } from "../types";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
@@ -122,15 +123,15 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
   // 第十八批 EK 段第 684 条 684-R2（rules-decided 第 36 条；PGM:682 外审只能查看）：所填目标里有外审账号而模板含修改类权限的必被拒，最高权限同样变灰。
   const targetIds = parseTargetUsers(targetUsersText);
   const auditTargets = auditWindows.filter((row) => row.externalAudit && targetIds.includes(row.userId))
-    .map((row) => users.find((item) => item.id === row.userId)?.username ?? row.userId);
+    .map((row) => accountTextById(users, row.userId));
   const auditBlocked = auditTargets.length ? editingNamesIn(selected, permissions) : [];
 
+  const canUserView = hasPermissions(effectivePermissions, ["access.user.view"]);
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 跨域副资源不请求（根因修）：权限清单需 access.permission.view、用户清单需 access.user.view，本页 gate 仅 access.permission_template.view——
       // 缺权限角色 403 会 reject 整个 Promise.all 致整页白屏；缺权限则不请求、对应下拉降级为空（模板主表照常）。
       const canPermissionView = hasPermissions(effectivePermissions, ["access.permission.view"]);
-      const canUserView = hasPermissions(effectivePermissions, ["access.user.view"]);
       const [templateRows, permissionRows, userRows, windows] = await Promise.all([
         api.get<PermissionTemplateRow[]>("/api/v1/access/permission-templates"),
         canPermissionView ? api.get<PermissionDefinitionRow[]>("/api/v1/access/permissions") : Promise.resolve([] as PermissionDefinitionRow[]),
@@ -326,7 +327,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
       return false;
     }
     if (parseTargetUsers(targetUsersText).length === 0) {
-      setFormError("至少输入一个目标员工编号。");
+      setFormError("至少选择一名目标员工。");
       return false;
     }
     setFormError("");
@@ -341,7 +342,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
         targetUserIds: parseTargetUsers(targetUsersText),
         mode: singleUse ? "single_use" : "append",
       });
-      setActionResult(`${singleUse ? "单次有效临时模板已应用" : "模板已应用"}：${selected.id}，目标账号 ${parseTargetUsers(targetUsersText).join("、")}`);
+      setActionResult(`${singleUse ? "单次有效临时模板已应用" : "模板已应用"}：${selected.templateName ?? selected.id}，目标账号 ${targetIds.map((id) => accountTextById(users, id)).join("、")}`);
       await reload();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : "应用模板失败";
@@ -444,8 +445,13 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
           >
             复制模板
           </PermissionButton>
-          <label>目标员工编号
-            <input data-testid="permission-template-target-users" value={targetUsersText} onChange={(event) => setTargetUsersText(event.target.value)} placeholder="多个用逗号分隔" />
+          {/* 没有账号查看权限的读不到清单，照旧填编号。 */}
+          <label>{canUserView ? "目标员工（按住 Ctrl 可多选）" : "目标员工编号"}
+            {canUserView ? (
+              <select multiple data-testid="permission-template-target-users" value={targetIds} onChange={(event) => setTargetUsersText(Array.from(event.target.selectedOptions, (option) => option.value).join(","))}>
+                {users.map((row) => <option key={row.id} value={row.id}>{accountText(row)}</option>)}
+              </select>
+            ) : <input data-testid="permission-template-target-users" value={targetUsersText} onChange={(event) => setTargetUsersText(event.target.value)} placeholder="多个用逗号分隔" />}
           </label>
           <HighRiskConfirm
             label="应用模板"

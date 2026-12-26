@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -12,6 +12,7 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.evidence.EvidenceEventService;
 import com.complex.platform.governance.review.SupervisorReviewApprovalRequest;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.support.StaffRequestFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -329,6 +330,22 @@ class InventoryTransferBorrowJdbcIntegrationTests {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("LENDER_SHIP_ONLY"));
         assertThat(orderStatus(id)).isEqualTo("created");
         assertThat(balance()).isEqualTo(5);
+    }
+
+    /** 第 910 条同类：最高权限本人能替任一方交货、收货、登记归还、登记处置完成（BSM:576），与平台管理员同一写法。改前四步都 403。 */
+    @Test
+    void masterHandlesEveryStepOfTheLendingOrder() throws Exception {
+        String id = createBorrow(2, List.of(codeA, codeB));
+        String scanned = "{\"scanned_trace_codes\":[\"" + codeA + "\",\"" + codeB + "\"]}";
+        step(StaffRequestFixture.master(), id, "ship", scanned, "shipped");
+        step(StaffRequestFixture.master(), id, "receive", scanned, "received");
+        step(StaffRequestFixture.master(), id, "return", "{\"lines\":[{\"line_id\":\"" + id + "_l0\",\"returned_quantity\":1,\"trace_codes\":[\"" + codeA + "\"]}]}", "received");
+        String disposition = registerUnreturnable(id, borrowerStaff, "borrower", 1, List.of(codeB), null);
+        call(lenderStaff, id, "dispositions/" + disposition + "/confirm", "{}").andExpect(status().isOk());
+        decide(jdbc.queryForObject("SELECT supervisor_review_id FROM inventory_transfer_dispositions WHERE id=?", String.class, disposition), "lender_boss", "approved");
+        call(admin, id, "dispositions/" + disposition + "/review", "{\"decision\":\"approved\",\"reason\":\"按内部结算价赔偿\"}").andExpect(status().isOk());
+        step(StaffRequestFixture.master(), id, "dispositions/" + disposition + "/disposal-completed", "{\"operator_note\":\"已拆解报废\"}", "disposal_completed");
+        assertThat(orderStatus(id)).isEqualTo("returned");
     }
 
     // R3：双方确认＝另一方商户确认，登记方同商户同事与第三方商户都不能确认。

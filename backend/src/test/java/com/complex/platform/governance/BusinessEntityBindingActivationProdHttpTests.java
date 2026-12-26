@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -109,7 +109,8 @@ class BusinessEntityBindingActivationProdHttpTests {
         job.activateDue(EFFECTIVE.minusDays(1));
         assertThat(bindingStatus(merchant)).as("到日前待生效").isEqualTo("inactive");
         isolated(() -> register(shop, merchant)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("REGISTRATION_COMPANY_UNRESOLVED"));
+                .andExpect(jsonPath("$.detail_code").value("REGISTRATION_COMPANY_UNRESOLVED"))
+                .andExpect(jsonPath("$.message").value("该商户尚未维护有效的经营主体公司归属，请到『组织与商户档案』，在该商户的『操作』里建主体绑定"));
 
         job.activateDue(EFFECTIVE);
         assertThat(bindingStatus(merchant)).as("到生效日自动启用").isEqualTo("active");

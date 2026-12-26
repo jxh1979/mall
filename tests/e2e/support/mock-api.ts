@@ -1,4 +1,4 @@
-// 文件版本：V0.42
+// 文件版本：V0.43
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -183,7 +183,7 @@ function createState(empty = false) {
     dynamicPricingRules: empty ? [] : [dynamicRule("rule-1", "ticket-1", "Weekend Boost", "draft")],
     groupBookings: empty ? [] : [{ id: "gb-1", projectId: "amuse-1", sessionId: "session-1", bookingType: "group", customerName: "Team A", partySize: 6, reservedCapacity: 6, bookingStatus: "approved", evidenceAttachmentIds: [], createdAt: now, updatedAt: now }],
     amusementSessions,
-    users: empty ? [] : [{ id: "user-1", username: "admin", accountType: "platform_admin", status: "active", organizationId: "org-1" }],
+    users: empty ? [] : [{ id: "user-1", username: "admin", staffName: "王运营", accountType: "platform_admin", status: "active", organizationId: "org-1" }],
     permissionTemplates: empty ? [] : [{ id: "template-basic", templateName: "普通员工", templateType: "base", status: "active", validUntil: null, singleUse: false, permissions: ["analytics.dashboard.view"] }],
     // 对齐后端 ArApItemRecord 真实字段：item_no/amount_cent/paid_amount_cent/unpaid_amount_cent/due_date。
     financeItems: empty ? [] : [{ id: "bill-1", itemNo: "BILL-1", sourceType: "merchant_bill", sourceId: "SO-1", counterparty: "Main Merchant", direction: "receivable", amountCent: 9900, paidAmountCent: 0, unpaidAmountCent: 9900, currency: "CNY", dueDate: "2026-07-15", status: "pending", createdAt: now }],
@@ -746,7 +746,7 @@ async function handleWrite(route: Route, pathname: string, state: MockState, opt
     // 客人账号按手机号精确查（POST body 传参，PII 不进 URL）；返回数组，页面取 rows[0]。
     return json(route, [{ id: "cust-1", maskedPhone: "139****1234", status: "active", suspendedUntil: null, createdAt: now }]);
   }
-  if (pathname === "/api/v1/platform/merchants") return json(route, { id: "merchant-created", organizationId: "org-created", displayName: "Created Merchant", companyName: "Created Company", mallBlockCode: "1F-A", areaSquareMeter: 128.5, leasedAreaSquareMeter: 120, secondaryContactName: "Jack", rentPerSquareMeter: 12.3, cooperationForm: "fixed_rent_plus_commission", status: "active", riskLevel: "normal" });
+  if (pathname === "/api/v1/platform/merchants") return json(route, { id: "merchant-created", organizationId: "org-created", merchantName: "Created Merchant", mallBlockCode: "1F-A", areaSquareMeter: 128.5, leasedAreaSquareMeter: 120, secondaryContactName: "Jack", rentPerSquareMeter: 12.3, cooperationForm: "fixed_rent_plus_commission", status: "active", riskLevel: "normal" });
   if (pathname === "/api/v1/platform/projects") return json(route, { id: "venue-created", merchantId: "merchant-created", name: "Created Venue", venueType: "complex", status: "active" });
   if (pathname === "/api/v1/finance/merchant-expenses") return json(route, { id: "mex_m_created", merchantId: String(bodyValue(body, "merchantId", "merchant_id") ?? "merchant-1"), period: String(bodyValue(body, "period") ?? "2026-07"), expenseType: String(bodyValue(body, "expenseType", "expense_type") ?? "labor"), amountCent: Number(bodyValue(body, "amountCent", "amount_cent") ?? 0), source: "manual", sourceRef: null, note: String(bodyValue(body, "note") ?? ""), operatorUserId: "usr_admin", createdAt: now });
   if (/^\/api\/v1\/finance\/merchant-expenses\/[^/]+\/reverse$/.test(pathname)) return json(route, { id: `mex_r_${pathname.split("/").at(-2)}`, merchantId: "merchant-1", period: "2026-07", expenseType: "labor", amountCent: -500000, source: "manual", sourceRef: pathname.split("/").at(-2), note: String(bodyValue(body, "note") ?? ""), operatorUserId: "usr_admin", createdAt: now });

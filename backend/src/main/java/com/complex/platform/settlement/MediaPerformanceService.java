@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -335,13 +335,13 @@ public class MediaPerformanceService {
         return f;
     }
 
-    /** 确认 / 争议的主体规则：bar_show → 酒吧范围；self_hosted → 传媒范围且非登记人本人。 */
+    /** 确认 / 争议的主体规则：bar_show → 酒吧范围；self_hosted → 传媒范围且非登记人本人（最高权限本人除外，BSM:576）。 */
     private AccessActor requireConfirmer(ShowRecord show, FulfillmentRecord f, AuthorizationService.ProjectReach reach) {
         AccessActor actor = authorizationService.currentActor();
         requireScope(show, reach);
         if (show.selfHosted()) {
             requireMerchant(actor, show.mediaMerchantId(), "自办场次须由该传媒公司指定主管确认");
-            if (actor.id().equals(f.recordedBy())) {
+            if (actor.id().equals(f.recordedBy()) && !authorizationService.isMasterAuthority(actor)) {
                 throw ApiException.conflict("MEDIA_FULFILLMENT_SELF_CONFIRM", "登记人本人不能确认自己登记的履约事实，须由传媒指定主管确认");
             }
         } else {
@@ -350,9 +350,9 @@ public class MediaPerformanceService {
         return actor;
     }
 
-    /** 商户范围：操作者带商户归属时必须就是该商户；平台管理员与无商户归属的平台员工不受约束（D-032）。 */
+    /** 商户范围：操作者带商户归属时必须就是该商户；平台管理员与最高权限本人不受约束（D-032、BSM:576）。 */
     private void requireMerchant(AccessActor actor, String merchantId, String message) {
-        if (authorizationService.isPlatformAdmin(actor)) {
+        if (authorizationService.isPlatformAdmin(actor) || authorizationService.isMasterAuthority(actor)) {
             return;
         }
         String own = actor.merchantId();

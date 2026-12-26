@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -206,7 +206,7 @@ public class StaffRegistrationService {
                 .map(b -> b.operationEntityId()).or(() -> Optional.ofNullable(merchant.businessEntityId()))
                 .flatMap(platform::findBusinessEntityById)
                 .filter(e -> COMPANY_ROLES.contains(e.entityRole())).stream().toList();
-        if (companies.isEmpty()) throw ApiException.conflict("REGISTRATION_COMPANY_UNRESOLVED", "该商户尚未维护有效的经营主体公司归属");
+        if (companies.isEmpty()) throw ApiException.conflict("REGISTRATION_COMPANY_UNRESOLVED", "该商户尚未维护有效的经营主体公司归属，请到『组织与商户档案』，在该商户的『操作』里建主体绑定");
         return companies;
     }
 }

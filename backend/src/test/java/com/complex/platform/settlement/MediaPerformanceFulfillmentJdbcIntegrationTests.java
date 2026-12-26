@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.MediaPerformanceTestFixtures.BASE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -89,6 +90,19 @@ class MediaPerformanceFulfillmentJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.status").value("confirmed"));
         assertThat(jdbc.queryForObject("SELECT confirmed_by FROM media_performance_fulfillments WHERE show_id = ?", String.class, showId))
                 .isEqualTo("mf_site_" + suffix);
+    }
+
+    // 第 910 条同类：最高权限本人能登记、确认任一方的履约（BSM:576），与平台管理员同一写法。改前 403；自办场次本人登记的也能本人确认，改前 409。
+    @Test
+    void master_recordsAndConfirms() throws Exception {
+        String selfHosted = create(MediaPerformanceTestFixtures.selfHostedBody(project, media, SHOW_DATE));
+        lock(selfHosted);
+        for (String showId : new String[] {lockedBarShow(), selfHosted}) {
+            record(showId, StaffRequestFixture.master(), null);
+            mockMvc.perform(post(BASE + "/" + showId + "/fulfillment/confirm").with(StaffRequestFixture.master()).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"idempotency_key\":\"cf-" + showId + "\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("confirmed"));
+        }
     }
 
     // 自办场次：由传媒指定主管确认，登记人本人不得自确认 → 409 MEDIA_FULFILLMENT_SELF_CONFIRM；另一位传媒主管可确认。

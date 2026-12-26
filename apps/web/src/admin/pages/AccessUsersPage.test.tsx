@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,12 +8,13 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 // 走真实 AdminApi（stub fetch）→ unwrap 转 camelCase → 组件。access 域 snake_case 响应。
 const USERS = [
-  { id: "u-1", username: "张三", account_type: "supervisor", status: "active", phone: "13800000001", organization_id: "org-1", merchant_id: "m-1" },
-  { id: "u-2", username: "李四", account_type: "sales", status: "disabled", organization_id: "org-1" },
+  { id: "u-1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staff_name: "张三", account_type: "supervisor", status: "active", phone: "13800000001", organization_id: "org-1", merchant_id: "m-1" },
+  { id: "u-2", username: "李四", account_type: "sales", status: "disabled", organization_id: "be-1" },
 ];
 const TEMPLATES = [{ id: "tpl-1", template_name: "基础员工", permission_codes: ["a.b"] }];
-const ENTITIES = [{ id: "org-1", name: "总部主体", code: "ORG-1" }];
-const MERCHANTS = [{ id: "m-1", display_name: "商户甲" }];
+const ENTITIES = [{ id: "be-1", entity_name: "总部主体" }];
+const MERCHANTS = [{ id: "m-1", merchant_name: "商户甲" }];
+const PROJECTS = [{ id: "org-1", name: "一号综合体" }];
 
 function envelope(items: unknown[]): Response {
   return new Response(
@@ -30,6 +31,7 @@ function makeApi(): AdminApi {
       if (url.includes("permission-templates")) return Promise.resolve(envelope(TEMPLATES));
       if (url.includes("business-entities")) return Promise.resolve(envelope(ENTITIES));
       if (url.includes("merchants")) return Promise.resolve(envelope(MERCHANTS));
+      if (url.includes("platform/projects")) return Promise.resolve(envelope(PROJECTS));
       if (url.includes("access/users")) return Promise.resolve(envelope(USERS));
       return Promise.resolve(envelope([]));
     }),
@@ -58,9 +60,9 @@ describe("AccessUsersPage 行明细抽屉 + 零英文", () => {
     await waitFor(() => expect(screen.getByTestId("access-user-row-u-1")).toBeTruthy());
     fireEvent.click(screen.getByTestId("access-user-row-u-1"));
     const drawer = screen.getByTestId("row-detail-drawer");
-    expect(drawer.textContent).toContain("张三");
+    expect(drawer.textContent).toContain("员工账号 · 张三（…7728950e）");
     expect(drawer.textContent).toContain("主管");
-    expect(drawer.textContent).toContain("总部主体");
+    expect(drawer.textContent).toContain("一号综合体");
     expect(drawer.textContent).toContain("商户甲");
     expect(drawer.textContent).not.toContain("13800000001");
   });
@@ -83,6 +85,7 @@ describe("AccessUsersPage 行明细抽屉 + 零英文", () => {
     const text = screen.getByTestId("access-users-table").textContent ?? "";
     expect(text).toContain("主管");
     expect(text).toContain("销售人员");
+    expect(text).toMatch(/张三（…7728950e）主管一号综合体商户甲.*李四销售人员总部主体/);
     expect(text).toContain("有效");
     expect(text).toContain("已禁用");
     expect(text).not.toContain("supervisor");
@@ -163,6 +166,7 @@ describe("M038-012 员工账号页创建后套模板失败", () => {
       if (url.includes("permission-templates")) return Promise.resolve(envelope(TEMPLATES));
       if (url.includes("business-entities")) return Promise.resolve(envelope(ENTITIES));
       if (url.includes("merchants")) return Promise.resolve(envelope(MERCHANTS));
+      if (url.includes("platform/projects")) return Promise.resolve(envelope(PROJECTS));
       if (url.includes("access/users")) return Promise.resolve(envelope(USERS));
       return Promise.resolve(envelope([]));
     }));
@@ -240,6 +244,7 @@ describe("员工账号页新建外部协作账号：须审批模板预先变灰�
       }
       if (url.includes("permission-templates")) return Promise.resolve(envelope(GATED_TEMPLATES));
       if (url.includes("access/permissions")) return Promise.resolve(envelope(DICTIONARY));
+      if (url.includes("platform/projects")) return Promise.resolve(envelope(PROJECTS));
       if (url.includes("access/users")) return Promise.resolve(envelope(USERS));
       return Promise.resolve(envelope([]));
     }));

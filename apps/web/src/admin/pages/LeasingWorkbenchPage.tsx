@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -14,7 +14,7 @@ import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { hasPermissions } from "../security/PermissionGate";
-import { shortId } from "../format/ids";
+import { accountText, accountTextById, shortId } from "../format/ids";
 import { statusOf, type SpaceRental } from "../components/SpaceFloorPlanBoard";
 import { ApiError } from "../../shared/apiError";
 import { isPlatformOwnCompany } from "./platformOwnCompany";
@@ -227,7 +227,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
   const pickProject = projects.some((x) => x.id !== user?.organizationId);
   const [leadProjectId, setLeadProjectId] = React.useState("");
   const [brandProjectId, setBrandProjectId] = React.useState("");
-  const [merchantList, setMerchantList] = React.useState<Array<{ id: string; displayName?: string; companyName?: string; merchantName?: string }>>([]);
+  const [merchantList, setMerchantList] = React.useState<Array<{ id: string; merchantName?: string }>>([]);
   const [entities, setEntities] = React.useState<BusinessEntityRow[]>([]);
   const [salesUsers, setSalesUsers] = React.useState<AccessUserRow[]>([]);
   const [optionNotices, setOptionNotices] = React.useState<Record<string, string | null>>({});
@@ -298,7 +298,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       // 1309-R1：四个下拉的数据各要各的权限，哪个读不到只影响哪个下拉，并在旁边写明。
       const [sp, mc, en, us] = await Promise.all([
         loadSecondary(() => api.get<GovernanceSpaceRow[]>("/api/v1/platform/spaces"), []),
-        loadSecondary(() => api.get<Array<{ id: string; displayName?: string; companyName?: string; merchantName?: string }>>("/api/v1/platform/merchants"), []),
+        loadSecondary(() => api.get<Array<{ id: string; merchantName?: string }>>("/api/v1/platform/merchants"), []),
         loadSecondary(() => api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities"), []),
         loadSecondary(() => api.get<AccessUserRow[]>("/api/v1/access/users"), []),
       ]);
@@ -392,7 +392,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       { label: "意向业态", value: label(BUSINESS_TYPE_LABELS, row.intendedBusinessType) },
       { label: "意向空间", value: <TraceLink navigateTo={navigateTo} pageId="ADM-GOV-007" objectId={row.intendedSpaceId}>{row.intendedSpaceId ?? "-"}</TraceLink> },
       { label: "关联品牌", value: row.brandId ?? "-" },
-      { label: "负责人", value: row.ownerUserId ?? "-" },
+      { label: "负责人", value: row.ownerUserId ? accountTextById(salesUsers, row.ownerUserId) : "-" },
       { label: "状态", value: label(LEAD_STATUS_LABELS, row.status) },
       { label: "最近跟进", value: cnDate(row.lastFollowUpAt) },
     ];
@@ -642,7 +642,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
                 <td>{label(SOURCE_LABELS, row.source)}</td>
                 <td>{label(BUSINESS_TYPE_LABELS, row.intendedBusinessType)}</td>
                 <td>{label(LEAD_STATUS_LABELS, row.status)}</td>
-                <td>{row.ownerUserId ?? "-"}</td>
+                <td>{row.ownerUserId ? accountTextById(salesUsers, row.ownerUserId) : "-"}</td>
               <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看线索详情" onClick={(event) => { event.stopPropagation(); openLeadDetail(row); }}>查看详情</button></td></tr>
             ))}
           </tbody>
@@ -708,9 +708,9 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
               <td>{row.brandName ?? row.brandId ?? "-"}</td>
               <td>{[row.leadId || row.usedLeadId ? `线索 ${row.leadId ?? row.usedLeadId}` : "", row.usedIntentId ? `意向 ${row.usedIntentId}` : ""].filter(Boolean).join("；") || "-"}</td>
               <td>{row.reason ?? "-"}</td>
-              <td>{row.requestedBy ?? "-"}</td>
+              <td>{row.requestedBy ? accountTextById(salesUsers, row.requestedBy) : "-"}</td>
               <td>{cnDate(row.requestedAt)}</td>
-              <td>{row.approvedBy ?? "-"}</td>
+              <td>{row.approvedBy ? accountTextById(salesUsers, row.approvedBy) : "-"}</td>
               <td>{cnDate(row.approvedAt)}</td>
               <td>{label(EXCEPTION_STATUS_LABELS, row.status)}</td>
               <td>{row.status === "approved" ? (
@@ -781,7 +781,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
 
             {/* 线索动作 */}
             <div className="admin-form-grid" data-testid="leasing-lead-action-form">
-              <label>负责人<select data-testid="leasing-lead-owner" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}><option value="">请选择负责人（可空）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("users")}</label>
+              <label>负责人<select data-testid="leasing-lead-owner" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}><option value="">请选择负责人（可空）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{accountText(x)}</option>)}</select>{optionNotice("users")}</label>
               <label>线索状态<select data-testid="leasing-lead-status" value={leadStatus} onChange={(e) => setLeadStatus(e.target.value)}><option value="following_up">跟进中</option><option value="converted_to_intent">已转意向</option><option value="negotiating">洽谈中</option><option value="lost">已流失</option><option value="on_hold">已搁置</option></select></label>
               <label>原因<input data-testid="leasing-lead-status-reason" value={leadStatusReason} placeholder="转为已流失或已搁置必填" onChange={(e) => setLeadStatusReason(e.target.value)} /></label>
               <label>跟进方式<select data-testid="leasing-follow-method" value={followMethod} onChange={(e) => setFollowMethod(e.target.value)}><option value="phone">电话</option><option value="visit">拜访</option><option value="wechat">微信</option></select></label>
@@ -797,12 +797,12 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
             <div className="admin-form-grid" data-testid="leasing-intent-form">
               <label>意向空间<select data-testid="leasing-intent-space" value={intentSpaceId} onChange={(e) => setIntentSpaceId(e.target.value)}><option value="">请选择空间</option>{spaces.map((x) => <option key={x.id} value={x.id}>{(x.spaceName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("spaces")}</label>
               <label>推进阶段<select data-testid="leasing-intent-stage" value={targetStage} onChange={(e) => setTargetStage(e.target.value)}><option value="requirement_confirmed">需求确认</option><option value="proposal_quoted">方案报价</option><option value="negotiation">商务谈判</option><option value="pending_signing">待签约</option></select></label>
-              {KEY_STAGES.includes(targetStage) ? <label>最终审批人<select data-testid="leasing-intent-final-approver" value={intentApprover} onChange={(e) => setIntentApprover(e.target.value)}><option value="">不指定（直接上级确认）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select></label> : null}
+              {KEY_STAGES.includes(targetStage) ? <label>最终审批人<select data-testid="leasing-intent-final-approver" value={intentApprover} onChange={(e) => setIntentApprover(e.target.value)}><option value="">不指定（直接上级确认）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{accountText(x)}</option>)}</select></label> : null}
               {signIntentId ? <label>签约铺位{intent.selected?.intendedSpaceId
                 ? <span data-testid="leasing-sign-space-name">{signSpaceLabel(intent.selected.intendedSpaceId) || "已选定意向铺位"}</span>
                 : <select data-testid="leasing-sign-space" value={signSpaceId} onChange={(e) => setSignSpaceId(e.target.value)}><option value="">请选择签约铺位</option>{signSpaces.map((x) => <option key={x.spaceId} value={x.spaceId}>{signSpaceLabel(x.spaceId)}（{statusOf(x)}）</option>)}</select>}
                 {signSpacesError ? <span className="admin-inline-error" data-testid="leasing-sign-space-error">{signSpacesError}</span> : null}</label> : null}
-              <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.merchantName ?? x.id)}（{shortId(x.id)}）</option>)}</select>{optionNotice("merchants")}</label>
+              <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{x.merchantName ?? x.id}</option>)}</select>{optionNotice("merchants")}</label>
               {signMerchantId ? null : <label>合作方式<select data-testid="leasing-sign-cooperation-form" value={signCooperationForm} onChange={(e) => setSignCooperationForm(e.target.value)}><option value="">未定</option>{Object.entries(COOPERATION_FORM_LABELS).map(([code, text]) => <option key={code} value={code}>{text}</option>)}</select></label>}
               <label>合同主体<select data-testid="leasing-sign-subject" value={signSubjectId} onChange={(e) => setSignSubjectId(e.target.value)}><option value="">请选择经营主体</option>{entities.map((x) => {
                 const own = !signMerchantId && signCooperationForm !== "self_operated" && isPlatformOwnCompany(x);
@@ -837,7 +837,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
               <div className="admin-form-grid" data-testid="leasing-blacklist-exception-form">
                 <span className="admin-muted-action">申请黑名单例外放行：{exceptionDraft.label}。须持单独授予的黑名单例外放行权限，按层级经主管审批，本人不能审批；批准后由本人按批准办理一次。</span>
                 <label>理由<input data-testid="leasing-blacklist-exception-reason" value={exceptionReason} onChange={(e) => setExceptionReason(e.target.value)} placeholder="必填" /></label>
-                <label>最终审批人<select data-testid="leasing-blacklist-exception-approver" value={exceptionApprover} onChange={(e) => setExceptionApprover(e.target.value)}><option value="">不指定（直接上级审批）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
+                <label>最终审批人<select data-testid="leasing-blacklist-exception-approver" value={exceptionApprover} onChange={(e) => setExceptionApprover(e.target.value)}><option value="">不指定（直接上级审批）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{accountText(x)}</option>)}</select></label>
                 <div className="admin-form-row">
                   <button type="button" data-testid="leasing-blacklist-exception-submit" disabled={busyAction !== ""} onClick={() => void requestBlacklistException()}>提交例外放行申请</button>
                   <button type="button" data-testid="leasing-blacklist-exception-cancel" onClick={() => setExceptionDraft(null)}>取消</button>

@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -734,7 +734,7 @@ describe("OrganizationMerchantPage 商户加经营项目（第十八批 E 段第
         return ok({ merchant_id: "m-1", primary_project_id: "p-1", primary_project_name: "项目一", operating_projects: [{ project_id: "p-3", project_name: "项目三" }],
           requests, project_options: [{ project_id: "p-2", project_name: "项目二" }] });
       }
-      if (url.includes("/api/v1/access/users")) return envelope([{ id: "usr-boss", username: "总经理", account_type: "staff" }]);
+      if (url.includes("/api/v1/access/users")) return envelope([{ id: "usr-boss", username: "boss", account_type: "staff", staff_name: "总经理" }]);
       return undefined;
     };
   }
@@ -746,7 +746,7 @@ describe("OrganizationMerchantPage 商户加经营项目（第十八批 E 段第
     fireEvent.click(screen.getByTestId("merchant-operating-projects-m-1"));
     await waitFor(() => expect(screen.getByTestId("merchant-operating-projects-panel").textContent).toContain("项目一"));
     expect(screen.getByTestId("merchant-operating-projects-panel").textContent).toContain("项目三");
-    await waitFor(() => expect(screen.getByTestId("merchant-operating-project-approver").textContent).toContain("总经理"));
+    await waitFor(() => expect(screen.getByTestId("merchant-operating-project-approver").textContent).toContain("总经理（boss）"));
     fireEvent.change(screen.getByTestId("merchant-operating-project-select"), { target: { value: "p-2" } });
     fireEvent.change(screen.getByTestId("merchant-operating-project-reason"), { target: { value: "在项目二开店" } });
     fireEvent.change(screen.getByTestId("merchant-operating-project-approver"), { target: { value: "usr-boss" } });
@@ -992,7 +992,7 @@ describe("商户档案指定老板账号", () => {
     const writes: Record<string, unknown>[] = [];
     renderPage((url, init) => {
       if (url.includes("/access/users")) return envelope([
-        { id: "u1", username: "店长甲", merchant_id: "m-1", account_type: "staff", status: "active" },
+        { id: "u1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", merchant_id: "m-1", account_type: "staff", status: "active", staff_name: "店长甲" },
         { id: "u2", username: "店长乙", merchant_id: "m-2", account_type: "staff", status: "active" },
         { id: "u3", username: "停用员工", merchant_id: "m-1", account_type: "staff", status: "disabled" },
         { id: "u4", username: "外包人员", merchant_id: "m-1", account_type: "outsourced_vendor", status: "active" },
@@ -1006,6 +1006,7 @@ describe("商户档案指定老板账号", () => {
     await waitFor(() => expect(screen.queryByTestId("merchant-owner-user")).not.toBeNull());
     const box = screen.getByTestId("merchant-owner-user") as HTMLSelectElement;
     expect(Array.from(box.options).map((opt) => opt.value)).toEqual(["", "u1"]);
+    expect(box.options[1]!.text).toBe("店长甲（…7728950e）");
     expect((screen.getByTestId("merchant-owner-save") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(box, { target: { value: "u1" } });
     fireEvent.click(screen.getByTestId("merchant-owner-save"));
@@ -1054,11 +1055,11 @@ describe("商户档案指定老板账号", () => {
     renderPage((url) => {
       if (url.includes("/platform/merchants")) return envelope([{ ...MERCHANTS[0], id: "m-bar", merchant_type: "bar" }]);
       if (url.includes("/access/users")) return envelope([
-        { id: "u1", username: "甲", merchant_id: "m-bar", account_type: "staff", status: "active", merchant_owner_source: "dividend_plan" },
+        { id: "u1", username: "jia", merchant_id: "m-bar", account_type: "staff", status: "active", merchant_owner_source: "dividend_plan", staff_name: "甲" },
       ]);
     });
     await clickRowAction("m-bar", "merchant-owner-m-bar");
-    await waitFor(() => expect(screen.queryByText(/生效分红方案的主理人/)).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText(/生效分红方案的主理人.*当前主理人：甲（jia）/)).not.toBeNull());
     expect(screen.queryByTestId("merchant-owner-save")).toBeNull();
   });
 });

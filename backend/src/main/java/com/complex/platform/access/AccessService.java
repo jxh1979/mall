@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.56
+// 文件版本：V0.57
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -104,6 +104,8 @@ public class AccessService {
     private com.complex.platform.governance.PlatformRepository platformRepository;
     @Autowired
     private com.complex.platform.governance.MerchantOwnerAccounts merchantOwners;
+    @Autowired
+    private com.complex.platform.evidence.AuditDisplayNames displayNames;
     // 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：开外审权限四处入口先判须划定；
     // 可选注入，手工构造的单测不传即不判（同 AuthorizationService.setStaffRepository）。
     private AuditDataWindowService auditDataWindows;
@@ -207,7 +209,7 @@ public class AccessService {
 
     public PermissionTemplate createPermissionTemplate(PermissionTemplateRequest request) {
         AccessActor actor = authorizationService.currentActor();
-        String ownerScopeId = authorizationService.isPlatformAdmin(actor) ? null : authorizationService.requireProjectScope(actor);
+        String ownerScopeId = authorizationService.isPlatformAdmin(actor) || authorizationService.isMasterAuthority(actor) ? null : authorizationService.requireProjectScope(actor);
         return executeTemplateWrite(
                 "createPermissionTemplate",
                 "permission_template.changed",
@@ -357,7 +359,7 @@ public class AccessService {
                 request,
                 () -> {
                     // M006-036：先取项目范围（无组织主体在此得到 PROJECT_SCOPE_REQUIRED），再比较归属，不再对 null 调用 equals。
-                    String ownerScopeId = authorizationService.isPlatformAdmin(actor) ? null : authorizationService.requireProjectScope(actor);
+                    String ownerScopeId = authorizationService.isPlatformAdmin(actor) || authorizationService.isMasterAuthority(actor) ? null : authorizationService.requireProjectScope(actor);
                     // M736：可触及项目在取源模板锁之前算好
                     ProjectReach reach = authorizationService.projectReach(actor, "access.permission_template.manage");
                     // M001-F19：所有操作人（含平台管理员）都先读真实源模板，不存在一律 404、不建行。先取源模板共享锁（与修改入口的
@@ -566,7 +568,7 @@ public class AccessService {
 
     public RoleRecord createRole(RoleRequest request) {
         AccessActor actor = authorizationService.currentActor();
-        String orgId = authorizationService.isPlatformAdmin(actor) ? null : authorizationService.requireProjectScope(actor);
+        String orgId = authorizationService.isPlatformAdmin(actor) || authorizationService.isMasterAuthority(actor) ? null : authorizationService.requireProjectScope(actor);
         try {
             return idempotencyService.execute(
                     "createRole",
@@ -1859,7 +1861,9 @@ public class AccessService {
                 null,
                 Map.of("count", users.size())
         );
-        return page(merchantOwners == null ? users : merchantOwners.withSources(users));
+        if (merchantOwners == null) return page(users); // 手工构造的单测没有这两个只读查询
+        Map<String, String> names = displayNames.staffNames(users.stream().map(AccessUser::id).toList());
+        return page(merchantOwners.withSources(users).stream().map(user -> user.withStaffName(names.get(user.id()))).toList());
     }
 
     public AccessUser createAccessUser(AccessUserRequest request) {
@@ -1877,7 +1881,7 @@ public class AccessService {
                                     "账号类型不允许，请重新选择");
                         }
                         String organizationId = requireText(request.organizationId(), "organization_id");
-                        if (!authorizationService.isPlatformAdmin(actor)
+                        if (!authorizationService.isPlatformAdmin(actor) && !authorizationService.isMasterAuthority(actor)
                                 && !authorizationService.requireProjectScope(actor).equals(organizationId)) {
                             throw ApiException.forbidden("CROSS_ORG_FORBIDDEN",
                                     "不能在其他组织下创建用户：" + organizationId);

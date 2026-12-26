@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -708,7 +708,7 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         LeasingLeadRecord lead = repository.findLeadByIdForUpdate(requireText(leadId, "lead_id"))
                 .orElseThrow(() -> ApiException.notFound("LEASING_LEAD_NOT_FOUND", "招商线索不存在或已被删除"));
         var actor = authorizationService.currentActor();
-        if (!authorizationService.isPlatformAdmin(actor)
+        if (!authorizationService.isPlatformAdmin(actor) && !authorizationService.isMasterAuthority(actor)
                 && (lead.projectId() == null || !authorizationService.canReachProject(actor, lead.projectId(), permission))) {
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "招商线索不在本权限可触及的项目范围内");
         }
@@ -717,11 +717,11 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
 
     /**
      * 第十八批 G 段第 82 条 82a-R1（治理地图第 528 行「在该角色所含权限内」、第 659 行「逐个勾选的只能查看被选中的项目」）：
-     * 既有对象所在项目须在该入口权限码可触及的范围内，否则 403 CROSS_PROJECT_FORBIDDEN；平台管理员不受此限。
+     * 既有对象所在项目须在该入口权限码可触及的范围内，否则 403 CROSS_PROJECT_FORBIDDEN；平台管理员与最高权限本人不受此限。
      */
     private void requireInReach(String projectId, String permission, String message) {
         var actor = authorizationService.currentActor();
-        if (!authorizationService.isPlatformAdmin(actor)
+        if (!authorizationService.isPlatformAdmin(actor) && !authorizationService.isMasterAuthority(actor)
                 && (projectId == null || !authorizationService.canReachProject(actor, projectId, permission))) {
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", message);
         }

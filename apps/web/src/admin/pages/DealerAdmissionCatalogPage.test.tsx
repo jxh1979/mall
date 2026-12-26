@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,8 +21,8 @@ describe("DealerAdmissionCatalogPage 经销商准入与价格目录（ADM-DLR-00
         if (url.endsWith("/admission")) return { dealerId: "dlr_1", companyAttachmentIds: ["company-1"], contractAttachmentIds: ["contract-1"], invoiceAttachmentIds: ["invoice-1"], bankAttachmentIds: ["bank-1"], submittedBy: "other-user" };
         if (url.endsWith("/contracts")) return [{ id: "dct_1", contractNo: "DC-2026-001", salesEntityId: "be_1", centralWarehouseId: "wh_main", validFrom: "2026-01-01", validTo: "2026-12-31", status: "active" }];
         if (url.endsWith("/portal-accounts")) return [{ userId: "usr_dlr_1", username: "dealer_north", status: "active", createdAt: "2026-10-17T00:00:00Z" }, { userId: "usr_dlr_disabled", username: "dealer_prebuilt", status: "disabled" }, { userId: "usr_dlr_2", username: "dealer_old", status: "revoked", createdAt: "2026-10-01T00:00:00Z", revokedAt: "2026-10-10T00:00:00Z" }];
-        if (url.endsWith("/inquiries")) return [{ id: "dqi_1", itemId: "item_x", spec: "箱", quantity: 5, status: "quote_approval", quotedPriceCent: 8800, quotedBy: "usr_a", quoteValidUntil: "2026-11-01" }];
-        if (url.endsWith("/price-catalogs")) return [{ id: "dpc_1", version: 1, status: "pending_approval", editedBy: "usr_a", submittedBy: "usr_a" }];
+        if (url.endsWith("/inquiries")) return [{ id: "dqi_1", itemId: "item_x", spec: "箱", quantity: 5, status: "quote_approval", quotedPriceCent: 8800, quotedBy: "usr_8f3a21", quoteValidUntil: "2026-11-01" }];
+        if (url.endsWith("/price-catalogs")) return [{ id: "dpc_1", version: 1, status: "pending_approval", editedBy: "usr_8f3a21", submittedBy: "usr_8f3a21" }];
         if (url.endsWith("/external-stock")) return [
           { itemId: "item_a", itemName: "威士忌", spec: "箱", unitPriceCent: 120000, availability: "in_stock" },
           { itemId: "item_b", itemName: "伏特加", spec: "箱", unitPriceCent: 90000, availability: "low" },
@@ -163,11 +163,13 @@ describe("DealerAdmissionCatalogPage 经销商准入与价格目录（ADM-DLR-00
   // 第十八批第 31 条复核（BSM:1247「合同销售主体指定经办人」）：经办人从员工列表选，提交内部用户编号（后端按 AccessActor.id 比对），不提交登录名。
   it("第十八批第 31 条：指定经办人从员工列表选择，提交用户编号而不是登录名", async () => {
     const api = makeApi(); const oldGet = api.get;
-    api.get = vi.fn(async (url: string) => url === "/api/v1/access/users" ? [{ id: "usr_8f3a21", username: "zhangsan", accountType: "staff" }] : oldGet(url)) as AdminApiClient["get"];
+    api.get = vi.fn(async (url: string) => url === "/api/v1/access/users" ? [{ id: "usr_8f3a21", username: "zhangsan", staffName: "张三", accountType: "staff" }] : oldGet(url)) as AdminApiClient["get"];
     renderPage(api);
     await waitFor(() => expect(screen.queryByTestId("dealer-select-dlr_2")).not.toBeNull());
     fireEvent.click(screen.getByTestId("dealer-select-dlr_2"));
-    await waitFor(() => expect(screen.queryByTestId("contract-handler-user")?.textContent ?? "").toContain("zhangsan"));
+    await waitFor(() => expect(screen.queryByTestId("contract-handler-user")?.textContent ?? "").toBe("请选择员工张三（zhangsan）"));
+    fireEvent.click(screen.getByTestId("contract-select-dct_1"));
+    await waitFor(() => expect(screen.queryAllByRole("cell", { name: "张三（zhangsan）" })).toHaveLength(3)); // 价目编辑人、提交人与询价报价人
     fireEvent.change(screen.getByTestId("contract-handler-user"), { target: { value: "usr_8f3a21" } });
     fireEvent.click(screen.getByTestId("contract-handler-designate-dct_1"));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/dealers/contracts/dct_1/designated-handler", expect.objectContaining({ handlerUserId: "usr_8f3a21" })));

@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +22,7 @@ const SETTLEMENTS = [
   { id: "settle-eeee5555", contract_id: "contract-aaaa1111", trigger_type: "expiry", status: "pending_settlement", documents_checked_by: "u1", documents_checked_at: "2026-10-18T00:00:00Z" },
   { id: "settle-ffff6666", contract_id: "contract-aaaa1111", trigger_type: "expiry", status: "pending_settlement" },
 ];
-const MERCHANTS = [{ id: "m-1", display_name: "夜猫酒吧" }];
+const MERCHANTS = [{ id: "m-1", merchant_name: "夜猫酒吧" }];
 
 function envelope(data: unknown): Response {
   return new Response(
@@ -170,7 +170,7 @@ describe("ContractWorkbenchPage 行明细抽屉", () => {
   it("点商户下钻 TraceLink 触发下钻、不弹抽屉（stopPropagation）", async () => {
     const navigateTo = vi.fn();
     render(<ContractWorkbenchPage {...baseProps({ navigateTo })} />);
-    await waitFor(() => expect(screen.getByTestId("trace-link-ADM-GOV-002-m-1")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("trace-link-ADM-GOV-002-m-1").textContent).toBe("夜猫酒吧"));
     fireEvent.click(screen.getByTestId("trace-link-ADM-GOV-002-m-1"));
     expect(navigateTo).toHaveBeenCalled();
     expect(screen.queryByTestId("row-detail-drawer")).toBeNull();

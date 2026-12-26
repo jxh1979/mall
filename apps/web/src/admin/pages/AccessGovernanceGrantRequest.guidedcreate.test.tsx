@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,8 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 // 引导式流程 phase-11：新建授权申请(grant-requests)改分步引导弹窗（入口→步进→提交带正确 body + 步内校验拦截不提交）。
 // 只覆盖「授权申请」主创建流；岗位角色模板弹窗(phase-9)/审批/定岗/装配角色不在本期改造范围。
-const USERS = [{ id: "u-1", username: "张三", account_type: "staff", status: "active" }];
+const USERS = [{ id: "u-1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staff_name: "张三", account_type: "staff", status: "active" },
+  { id: "u-2", username: "lead", staff_name: "李四", account_type: "staff", status: "active" }, { id: "u-3", username: "boss", staff_name: "王五", account_type: "staff", status: "active" }];
 const ROLES = [{ id: "role-1", role_name: "运营经理", role_code: "ops", status: "active" }];
 
 function envelope(items: unknown[]): Response {
@@ -106,12 +107,12 @@ describe("AccessGovernancePage 引导式新建授权申请(phase-11)", () => {
     await waitFor(() => expect(screen.getByTestId("access-grant-review-form")).toBeTruthy());
     const open = () => fireEvent.click(screen.getByTestId("access-grant-request-create-open"));
     const confirm = () => fireEvent.click(screen.getByTestId("access-grant-request-guided-next"));
-    const approver = () => screen.getByLabelText("最终审批人") as HTMLInputElement;
+    const approver = () => screen.getByLabelText("最终审批人") as HTMLSelectElement;
     open();
     fireEvent.change(screen.getByLabelText("申请类型"), { target: { value: "user_role" } });
     fireEvent.change(approver(), { target: { value: "u-2" } });
     confirm();
-    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("u-2"));
+    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("最终审批人李四（lead）"));
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
       success: false, code: "FINAL_APPROVER_NOT_IN_CHAIN", message: "指定的最终审批人不在发起人的直接上级链上",
     }), { status: 400, headers: { "content-type": "application/json" } }));
@@ -119,15 +120,14 @@ describe("AccessGovernancePage 引导式新建授权申请(phase-11)", () => {
     await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-error").textContent).toContain("最终审批人"));
     fireEvent.click(screen.getByTestId("access-grant-request-guided-prev"));
     expect(approver().value).toBe("u-2");
-    fireEvent.change(approver(), { target: { value: "  u-3  " } });
+    fireEvent.change(approver(), { target: { value: "u-3" } });
     confirm();
-    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("u-3"));
+    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("最终审批人王五（boss）"));
     fireEvent.click(screen.getByTestId("access-grant-request-create"));
     await waitFor(() => expect(screen.queryByTestId("access-grant-request-guided")).toBeNull());
     expect(lastPostBody).toMatchObject({ request_type: "user_role", final_approver_id: "u-3" });
     open();
     await waitFor(() => expect(approver().value).toBe(""));
-    fireEvent.change(approver(), { target: { value: "   " } });
     confirm();
     await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("按授权政策审批"));
     fireEvent.click(screen.getByTestId("access-grant-request-create"));

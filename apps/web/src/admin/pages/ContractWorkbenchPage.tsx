@@ -1,4 +1,4 @@
-// 文件版本：V0.36
+// 文件版本：V0.37
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AiPrefillPaste, AiPrefillReview, type AiPrefillReport, type AiPrefillRow } from "../components/AiPrefillReview";
@@ -260,7 +260,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [settleTrigger, setSettleTrigger] = React.useState("move_out");
   // 商户显名字典（页面级拉取，失败降级回 ID）。
   const [merchantNames, setMerchantNames] = React.useState<Record<string, string>>({});
-  const [merchants, setMerchants] = React.useState<Array<{ id: string; displayName?: string; companyName?: string; merchantType?: string }>>([]);
+  const [merchants, setMerchants] = React.useState<Array<{ id: string; merchantName?: string; merchantType?: string }>>([]);
   const [periodBillsFor, setPeriodBillsFor] = React.useState<ContractRow | null>(null);
   const [entities, setEntities] = React.useState<BusinessEntityRow[]>([]);
   // 行明细抽屉：整行可点 → 该行完整字段（枚举中文·日期中文·引用 TraceLink）。合同/变更/退租结算三张业务表接入。
@@ -297,8 +297,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       setConfigNotice(stepsRes.notice ?? rulesRes.notice ?? spacesRes.notice ?? depositRes.notice);
       // 显名字典拉取失败不阻断主流程，表格降级显示 ID。
       try {
-        const merchants = await api.get<Array<{ id: string; displayName?: string; companyName?: string; merchantType?: string }>>("/api/v1/platform/merchants");
-        setMerchantNames(Object.fromEntries((merchants ?? []).filter((m) => m.displayName || m.companyName).map((m) => [m.id, (m.displayName ?? m.companyName) as string])));
+        const merchants = await api.get<Array<{ id: string; merchantName?: string; merchantType?: string }>>("/api/v1/platform/merchants");
+        setMerchantNames(Object.fromEntries((merchants ?? []).map((m) => [m.id, m.merchantName ?? shortId(m.id)])));
         setMerchants(merchants ?? []);
         const ents = await api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities");
         setEntities((ents ?? []).filter((row) => row.status === "active"));   // 775-R4：不在用的公司不能新签
@@ -1001,7 +1001,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                 <>
                   <label>商户<select aria-label="商户编号" value={draft.merchantId} onChange={(e) => setDraft({ ...draft, merchantId: e.target.value })}>
                     <option value="">请选择商户</option>
-                    {merchants.map((m) => <option key={m.id} value={m.id}>{(m.displayName ?? m.companyName ?? m.id)}（{shortId(m.id)}）</option>)}
+                    {merchants.map((m) => <option key={m.id} value={m.id}>{m.merchantName ?? m.id}</option>)}
                   </select></label>
                   <label>合同主体<select aria-label="合同主体编号" value={draft.contractSubjectId} onChange={(e) => setDraft({ ...draft, contractSubjectId: e.target.value })}>
                     <option value="">请选择合同主体</option>

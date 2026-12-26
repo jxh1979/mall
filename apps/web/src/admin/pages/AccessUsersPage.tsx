@@ -1,10 +1,11 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
-import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondary, loadSecondaryIfPermitted, useAdminResource, type SecondaryResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
-import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow, PermissionTemplateRow } from "../types";
+import { accountText, accountTextById, shortId } from "../format/ids";
+import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, BusinessEntityRow, GovernanceProjectRow, PermissionDefinitionRow, PermissionTemplateRow } from "../types";
 import { PermissionButton } from "../security/Can";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
@@ -23,11 +24,9 @@ function createdViaLabel(code: string): string {
   return CREATED_VIA_LABELS[code] ?? formatBusinessStatus(code);
 }
 
-// ponytail: ID 展示统一截尾 8 位 + title 全量；等宽由 admin-id-cell 类保证。
-function shortId(id: string | null | undefined): string {
-  if (!id) return "-";
-  return id.length > 8 ? `…${id.slice(-8)}` : id;
-}
+// 不挂综合体的外部协作账号归平台公司（后端 access_users.organization_id 的固定值）。
+const PLATFORM_COMPANY = "platform-company";
+type MerchantOption = { id: string; merchantName?: string };
 
 export function AccessUsersPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId, navigateTo }: AdminPageProps) {
   const [rows, setRows] = React.useState<AccessUserRow[]>([]);
@@ -42,7 +41,9 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
   const [evidenceAttachmentIds, setEvidenceAttachmentIds] = React.useState("");
   const [organizationId, setOrganizationId] = React.useState("");
   const [merchantId, setMerchantId] = React.useState("");
-  const [merchants, setMerchants] = React.useState<Array<{ id: string; displayName?: string; companyName?: string }>>([]);
+  // 归属下拉：清单读不到时只剩本人的综合体、本店可选，notice 写明为什么。
+  const [projects, setProjects] = React.useState<SecondaryResource<GovernanceProjectRow[]>>({ data: [], notice: null });
+  const [merchants, setMerchants] = React.useState<SecondaryResource<MerchantOption[]>>({ data: [], notice: null });
   // AUD-033: 账号绑外部协作机构(此前 partner_org_id 无任何后台入口,顶层外包账号绑不到机构)。
   const [partnerOrgs, setPartnerOrgs] = React.useState<Array<{ id: string; orgName?: string; orgCategory?: string; status?: string }>>([]);
   const [bindUserId, setBindUserId] = React.useState("");
@@ -99,19 +100,20 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
       setTemplates(templatesRes.data);
       setTemplateNotice(templatesRes.notice);
       setPermissionDictionary(dictionaryRes.data); // 606-R1：模板下拉默认「暂不赋权」，不再取第一项（可能落在变灰项上）
-      // 显名字典拉取失败不阻断主流程，直接降级显示 ID。
-      try {
-        const [entities, merchants] = await Promise.all([
-          api.get<Array<{ id: string; name?: string; code?: string }>>("/api/v1/platform/business-entities"),
-          api.get<Array<{ id: string; displayName?: string; companyName?: string }>>("/api/v1/platform/merchants"),
-          api.get<Array<{ id: string; orgName?: string; orgCategory?: string; status?: string }>>("/api/v1/partner/orgs").then(setPartnerOrgs).catch(() => setPartnerOrgs([])),
-        ]);
-        setOrgNames(Object.fromEntries((entities ?? []).filter((e) => e.name || e.code).map((e) => [e.id, (e.name ?? e.code) as string])));
-        setMerchantNames(Object.fromEntries((merchants ?? []).filter((m) => m.displayName || m.companyName).map((m) => [m.id, (m.displayName ?? m.companyName) as string])));
-        setMerchants(merchants ?? []);
-      } catch {
-        /* 无权限或接口失败 → 保持空字典，表格回退 ID */
-      }
+      // 四份清单各要各的权限，一份读不到不影响其余；读不到名称的归属显示编号尾 8 位。
+      const [entityRes, merchantRes, projectRes, partnerRes] = await Promise.all([
+        loadSecondary(() => api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities"), []),
+        loadSecondary(() => api.get<MerchantOption[]>("/api/v1/platform/merchants"), user.merchantId ? [{ id: user.merchantId, merchantName: "本店" }] : []),
+        loadSecondary(() => api.get<GovernanceProjectRow[]>("/api/v1/platform/projects"),
+          user.organizationId && user.organizationId !== PLATFORM_COMPANY ? [{ id: user.organizationId, name: "本人所属组织" }] : []),
+        loadSecondary(() => api.get<Array<{ id: string; orgName?: string; orgCategory?: string; status?: string }>>("/api/v1/partner/orgs"), []),
+      ]);
+      setOrgNames(Object.fromEntries([[user.organizationId ?? "", "本人所属组织"], [PLATFORM_COMPANY, "平台公司"], ...projectRes.data.map((row) => [row.id, row.name ?? shortId(row.id)]),
+        ...entityRes.data.map((row) => [row.id, row.entityName ?? shortId(row.id)])]));
+      setMerchantNames(Object.fromEntries(merchantRes.data.map((row) => [row.id, row.merchantName ?? shortId(row.id)])));
+      setMerchants(merchantRes);
+      setProjects(projectRes);
+      setPartnerOrgs(partnerRes.data);
     },
     { onError: setGlobalError, fallbackMessage: "账号数据读取失败", onStart: () => setGlobalError(null) },
   );
@@ -124,6 +126,15 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
   // 606-R1（规矩 55）：选外审模板（含直接复制件）时弹窗一并填可查看数据起止日期。
   const needsWindow = accountType === "outsourced_vendor" && isAuditTemplate(selectedTemplate);
 
+  // 公司员工的归属是公司编号，不在综合体清单里；后端只准他在本人组织下建外部协作账号，另列一项。
+  const ownCompanyId = projects.data.some((row) => row.id === user.organizationId) || user.organizationId === PLATFORM_COMPANY ? null : user.organizationId;
+
+  // 员工注册由商户代交，后端必须有商户；公司员工走员工 App 自助注册。外部协作账号可以不挂商户。
+  function ownershipError() {
+    if (!organizationId) return "所属组织不能为空，用于数据范围和留痕。";
+    return accountType !== "outsourced_vendor" && !merchantId ? "请选择所属商户。" : null;
+  }
+
   function validateForm() {
     if (!username.trim()) {
       setFormError("员工账号不能为空。");
@@ -133,8 +144,9 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
       setFormError("初始密码不能为空；后台手动建号必须能完成登录闭环。 ");
       return false;
     }
-    if (!organizationId.trim()) {
-      setFormError("所属组织不能为空，用于数据范围和留痕。 ");
+    const ownership = ownershipError();
+    if (ownership) {
+      setFormError(ownership);
       return false;
     }
     setFormError("");
@@ -246,9 +258,9 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
 
   function openUserDetail(row: AccessUserRow) {
     setDetail({
-      title: `员工账号 · ${row.username}`,
+      title: `员工账号 · ${accountText(row)}`,
       fields: [
-        { label: "员工账号", value: row.username },
+        { label: "员工账号", value: accountText(row) },
         { label: "账号类型", value: formatBusinessStatus(row.accountType) },
         { label: "组织", value: orgDisplay(row.organizationId) },
         { label: "商户", value: merchantDisplay(row.merchantId) },
@@ -273,7 +285,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
         idempotency_key: crypto.randomUUID(),
         user_id: bindUserId,
       });
-      setActionResult(`已绑定外部协作机构：账号 ${bindUserId}，机构 ${bindOrgId}`);
+      setActionResult(`已绑定外部协作机构：账号 ${accountTextById(rows, bindUserId)}，机构 ${partnerOrgs.find((org) => org.id === bindOrgId)?.orgName ?? bindOrgId}`);
       setBindUserId("");
       setBindOrgId("");
     } catch (bindError) {
@@ -296,7 +308,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
         idempotency_key: crypto.randomUUID(),
         user_id: bindUserId,
       });
-      setActionResult(`已解绑外部协作机构：账号 ${bindUserId}，机构 ${bindOrgId}`);
+      setActionResult(`已解绑外部协作机构：账号 ${accountTextById(rows, bindUserId)}，机构 ${partnerOrgs.find((org) => org.id === bindOrgId)?.orgName ?? bindOrgId}`);
       setBindUserId("");
       setBindOrgId("");
     } catch (unbindError) {
@@ -319,7 +331,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
         dataTo: windowTo,
       });
       setAuditWindows((current) => ({ ...current, [saved.userId]: saved }));
-      setActionResult(`已划定外审数据时段：${rows.find((row) => row.id === saved.userId)?.username ?? saved.userId}，${saved.dataFrom}～${saved.dataTo}`);
+      setActionResult(`已划定外审数据时段：${accountTextById(rows, saved.userId)}，${saved.dataFrom}～${saved.dataTo}`);
     } catch (windowError) {
       setFormError(windowError instanceof Error ? windowError.message : "划定外审数据时段失败");
     } finally {
@@ -332,7 +344,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
     setResetBusy(true);
     try {
       await api.post(`/api/v1/access/users/${encodeURIComponent(target.id)}/password-reset`, { newPassword: resetPassword });
-      setActionResult(`已重置密码：${target.username}。该账号已在所有设备上退出，请把新密码告诉本人，由本人登录后在右上角修改。`);
+      setActionResult(`已重置密码：${accountText(target)}。该账号已在所有设备上退出，请把新密码告诉本人，由本人登录后在右上角修改。`);
       setResetTarget(null);
     } catch (resetFailure) {
       setResetError(resetFailure instanceof Error ? resetFailure.message : "重置密码失败");
@@ -362,7 +374,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
           <p className="admin-preview">外包/审计等机构的顶层账号须绑定所属机构后,外包工作台才能按机构过滤其工单/巡检数据;换机构=重新绑定覆盖。</p>
           <select aria-label="选择账号" data-testid="partner-bind-user" value={bindUserId} onChange={(event) => setBindUserId(event.target.value)}>
             <option value="">选择账号</option>
-            {rows.filter((u) => u.accountType === "outsourced_vendor").map((u) => (<option key={u.id} value={u.id}>{u.username}（{shortId(u.id)}）</option>))}
+            {rows.filter((u) => u.accountType === "outsourced_vendor").map((u) => (<option key={u.id} value={u.id}>{accountText(u)}</option>))}
           </select>
           <select aria-label="选择外部协作机构" data-testid="partner-bind-org" value={bindOrgId} onChange={(event) => setBindOrgId(event.target.value)}>
             <option value="">选择机构</option>
@@ -383,7 +395,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
           {/* 第十八批 DK 段第 613 条 613-R2（判-3 选②「全部加时段」）：员工账号挂外审期间同样按时段受限，所以员工账号也能划定；商户账号不能。 */}
           <select aria-label="选择外部人员或员工账号" data-testid="audit-window-user" value={windowUserId} onChange={(event) => setWindowUserId(event.target.value)}>
             <option value="">选择账号</option>
-            {rows.filter((u) => u.accountType === "outsourced_vendor" || u.accountType === "staff").map((u) => (<option key={u.id} value={u.id}>{u.username}（{shortId(u.id)}）</option>))}
+            {rows.filter((u) => u.accountType === "outsourced_vendor" || u.accountType === "staff").map((u) => (<option key={u.id} value={u.id}>{accountText(u)}</option>))}
           </select>
           <label>数据起始日期<input type="date" data-testid="audit-window-from" value={windowFrom} onChange={(event) => setWindowFrom(event.target.value)} /></label>
           <label>数据截止日期<input type="date" data-testid="audit-window-to" value={windowTo} onChange={(event) => setWindowTo(event.target.value)} /></label>
@@ -403,7 +415,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
                 tabIndex={0}
                 onClick={() => openUserDetail(row)}
                 onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openUserDetail(row); } }}>
-                <td>{row.username}</td>
+                <td title={row.username}>{accountText(row)}</td>
                 <td>{formatBusinessStatus(row.accountType)}</td>
                 <td>{row.organizationId ? (orgNames[row.organizationId] ?? <span className="admin-id-cell" title={row.organizationId}>{shortId(row.organizationId)}</span>) : "-"}</td>
                 <td>{row.merchantId ? (merchantNames[row.merchantId] ?? <span className="admin-id-cell" title={row.merchantId}>{shortId(row.merchantId)}</span>) : "-"}</td>
@@ -422,7 +434,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
       </AdminDataState>
       <FormModal
         open={resetTarget !== null}
-        title={`重置密码：${resetTarget?.username ?? ""}`}
+        title={`重置密码：${resetTarget ? accountText(resetTarget) : ""}`}
         description="重置后该账号在所有设备上的登录都会退出，须用新密码重新登录。"
         testId="access-user-reset"
         submitTestId="access-user-reset-submit"
@@ -459,7 +471,10 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
                 <label>{accountType === "outsourced_vendor" ? "登录账号" : "员工姓名"}<input data-testid="access-user-name" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
                 {accountType === "outsourced_vendor" ? <label>初始密码（不少于 8 位）<input data-testid="access-user-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="首次登录使用" /></label>
                   : <label>手机号（员工用它登录）<input data-testid="access-user-phone" inputMode="tel" value={staffPhone} onChange={(event) => setStaffPhone(event.target.value)} /></label>}
-                <label>账号类型<select data-testid="access-user-account-type" value={accountType} onChange={(event) => setAccountType(event.target.value)}>
+                <label>账号类型<select data-testid="access-user-account-type" value={accountType} onChange={(event) => {
+                  setAccountType(event.target.value);
+                  if (event.target.value === "staff" && !projects.data.some((row) => row.id === organizationId)) setOrganizationId("");
+                }}>
                   <option value="staff">员工注册申请</option>
                   <option value="outsourced_vendor">外部协作机构账号</option>
                 </select></label>
@@ -469,11 +484,22 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
           {
             title: "归属与授权",
             description: accountType === "outsourced_vendor" ? "指定账号归属的组织/商户，并留存授权凭据。" : "指定员工归属的组织与商户。",
-            validate: () => (organizationId.trim() ? null : "所属组织不能为空，用于数据范围和留痕。"),
+            validate: ownershipError,
             content: (
               <>
-                <label>所属组织<input data-testid="access-user-org" value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} placeholder="组织编号" /></label>
-                <label>所属商户<select data-testid="access-user-merchant" value={merchantId} onChange={(event) => setMerchantId(event.target.value)}><option value="">不绑定 / 平台账号</option>{merchants.map((m) => <option key={m.id} value={m.id}>{(m.displayName ?? m.companyName ?? m.id)}（{shortId(m.id)}）</option>)}</select></label>
+                <label>所属组织<select data-testid="access-user-org" value={organizationId} onChange={(event) => setOrganizationId(event.target.value)}>
+                  <option value="">请选择综合体</option>
+                  {projects.data.map((row) => <option key={row.id} value={row.id}>{row.name ?? shortId(row.id)}</option>)}
+                  {accountType === "outsourced_vendor" && ownCompanyId ? <option value={ownCompanyId}>{orgNames[ownCompanyId]}</option> : null}
+                  {accountType === "outsourced_vendor" ? <option value={PLATFORM_COMPANY}>平台公司</option> : null}
+                </select></label>
+                {projects.notice || projects.data.length === 0 ? <p className="admin-preview" data-testid="access-user-org-notice">{projects.notice ? `综合体清单：${projects.notice}` : "没有可选的综合体"}</p> : null}
+                <label>所属商户<select data-testid="access-user-merchant" value={merchantId} onChange={(event) => setMerchantId(event.target.value)}>
+                  <option value="">{accountType === "outsourced_vendor" ? "不绑定 / 平台账号" : "请选择商户"}</option>
+                  {merchants.data.map((row) => <option key={row.id} value={row.id}>{row.merchantName ?? shortId(row.id)}</option>)}
+                </select></label>
+                {merchants.notice ? <p className="admin-preview" data-testid="access-user-merchant-notice">商户清单：{merchants.notice}</p> : null}
+                {accountType === "outsourced_vendor" ? null : <p className="admin-preview">公司员工请在自己手机的员工 App 里点『公司员工自助注册』</p>}
                 {accountType === "outsourced_vendor" ? <>
                 <label>授权凭据<input data-testid="access-user-consent" value={consentReference} onChange={(event) => setConsentReference(event.target.value)} placeholder="同意/授权凭据编号（可选）" /></label>
                 <label>证据附件<input data-testid="access-user-evidence" value={evidenceAttachmentIds} onChange={(event) => setEvidenceAttachmentIds(event.target.value)} placeholder="附件编号，逗号分隔（可选）" /></label>

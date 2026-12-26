@@ -1,10 +1,10 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { PermissionButton, useCan } from "../security/Can";
-import { shortId } from "../format/ids";
+import { accountText, accountTextById } from "../format/ids";
 import type { AccessUserRow, AdminPageProps, GovernanceProjectRow } from "../types";
 
 /**
@@ -250,7 +250,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
   });
 
   // 第十八批第 31 条（BSM:1247「合同销售主体指定经办人」）：经办人从员工列表选、提交用户编号（后端按用户编号认经办人本人）；改派直接覆盖。
-  const userLabel = (id: string) => { const u = staffUsers.find((x) => x.id === id); return u ? `${u.username}（${shortId(u.id)}）` : id; };
+  const userLabel = (id: string) => accountTextById(staffUsers, id);
   const designateHandler = (contract: ContractRow) => run("dealer_contract_handler_designated", async () => {
     if (!selected) throw new Error("请先选择经销商");
     if (!handlerUserId) throw new Error("请先在「指定经办人」下拉中选择员工");
@@ -430,7 +430,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
             <PermissionButton permissionsState={effectivePermissions} permissions={["dealer.manage"]} data-testid="contract-create" onClick={() => void createContract()}>登记合同</PermissionButton>
           </div>
           <div className="admin-form-grid" data-testid="dealer-contract-handler-form">
-            <label>指定经办人<select data-testid="contract-handler-user" value={handlerUserId} onChange={(e) => setHandlerUserId(e.target.value)}><option value="">请选择员工</option>{staffUsers.map((x) => <option key={x.id} value={x.id}>{x.username}（{shortId(x.id)}）</option>)}</select></label>
+            <label>指定经办人<select data-testid="contract-handler-user" value={handlerUserId} onChange={(e) => setHandlerUserId(e.target.value)}><option value="">请选择员工</option>{staffUsers.map((x) => <option key={x.id} value={x.id}>{accountText(x)}</option>)}</select></label>
             <span className="admin-muted-action">选好员工后在合同行点「指定经办人」。</span>
             {staffNotice ? <span className="admin-inline-error" data-testid="dealer-staff-notice">{staffNotice}</span> : null}
           </div>
@@ -468,7 +468,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
                     {catalogs.map((c) => (
                       <tr key={c.id} data-testid={`catalog-row-${c.id}`}>
                         <td>V{c.version}</td><td data-testid={`catalog-status-${c.id}`}>{label(CATALOG_STATUS, c.status)}</td>
-                        <td>{c.editedBy ?? "—"}</td><td>{c.submittedBy ?? "—"}</td><td>{c.approvedBy ?? "—"}</td><td>{c.note ?? "—"}</td>
+                        <td>{c.editedBy ? userLabel(c.editedBy) : "—"}</td><td>{c.submittedBy ? userLabel(c.submittedBy) : "—"}</td><td>{c.approvedBy ? userLabel(c.approvedBy) : "—"}</td><td>{c.note ?? "—"}</td>
                         <td>
                           <button type="button" data-testid={`catalog-lines-${c.id}`} onClick={() => void loadLines(c)}>明细</button>
                           {c.status === "draft" ? <PermissionButton permissionsState={effectivePermissions} permissions={["dealer.price_catalog.edit"]} data-testid={`catalog-submit-${c.id}`} onClick={() => void submitCatalog(c)}>提交审批</PermissionButton> : null}
@@ -532,7 +532,7 @@ export function DealerAdmissionCatalogPage({ api, user, setGlobalError, setActio
                   <tr key={q.id} data-testid={`inquiry-row-${q.id}`}>
                     <td>{q.id}</td><td>{q.itemId}</td><td>{q.spec || "—"}</td><td>{q.quantity ?? "—"}</td>
                     <td data-testid={`inquiry-status-${q.id}`}>{label(INQUIRY_STATUS, q.status)}</td>
-                    <td>{money(q.quotedPriceCent)}</td><td>{q.quotedBy ?? "—"}</td><td>{cnDate(q.quoteValidUntil)}</td>
+                    <td>{money(q.quotedPriceCent)}</td><td>{q.quotedBy ? userLabel(q.quotedBy) : "—"}</td><td>{cnDate(q.quoteValidUntil)}</td>
                     <td>
                       {q.status === "pending_quote" ? <PermissionButton permissionsState={effectivePermissions} permissions={["dealer.inquiry.quote"]} data-testid={`inquiry-quote-${q.id}`} onClick={() => void quoteInquiry(q)}>报价</PermissionButton> : null}
                       {q.status === "quote_approval" ? (

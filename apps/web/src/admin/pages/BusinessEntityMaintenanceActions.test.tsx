@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ function setup(shops = { in_use: false, shops: "" }, props: { entity?: BusinessE
       return Promise.resolve(write(url));
     }
     if (url.includes("/shops-in-use")) return Promise.resolve(ok(shops));
-    if (url.includes("/access/users")) return Promise.resolve(ok([{ id: "usr_ops", username: "yunying", account_type: "staff" }]));
+    if (url.includes("/access/users")) return Promise.resolve(ok([{ id: "usr_ops", username: "yunying", account_type: "staff", staff_name: "王运营" }]));
     return Promise.resolve(ok([]));
   }));
   const onDone = vi.fn();
@@ -75,6 +75,7 @@ describe("BusinessEntityMaintenanceActions 公司改资料、改状态", () => {
     expect(screen.getByTestId("business-entity-status-blocked").textContent).toContain("须由运营部门同意");
     fireEvent.change(screen.getByTestId("business-entity-status-reason"), { target: { value: "多次违规" } });
     await waitFor(() => expect(screen.queryByRole("option", { name: /yunying/ })).not.toBeNull());
+    await waitFor(() => expect(screen.getByTestId("business-entity-status-approver").textContent).toBe("请选择王运营（yunying）"));
     fireEvent.change(screen.getByTestId("business-entity-status-approver"), { target: { value: "usr_ops" } });
     await waitFor(() => expect(submit().disabled).toBe(false));
     fireEvent.click(submit());
@@ -95,9 +96,9 @@ describe("BusinessEntityMaintenanceActions 公司改资料、改状态", () => {
 
   it("待审批时写等谁审批（姓名（账号））；申请人本人能撤回，别人看不到撤回", async () => {
     const request = { id: "besr_1", businessEntityId: "be_cp", toStatus: "blacklisted", status: "pending_approval", requestedBy: "u1",
-      pendingApproverId: "usr_ops", pendingApproverName: "王运营" };
+      pendingApproverId: "usr_staff_0f8fad5b-d9cb-469f-a165-70867728950e", pendingApproverName: "王运营" };
     const { writes, onDone } = setup(undefined, { request });
-    await waitFor(() => expect(screen.queryByTestId("business-entity-pending-be_cp")?.textContent).toContain("申请改为黑名单，待王运营（usr_ops）审批"));
+    await waitFor(() => expect(screen.queryByTestId("business-entity-pending-be_cp")?.textContent).toContain("申请改为黑名单，待王运营（…7728950e）审批"));
     fireEvent.click(screen.getByTestId("business-entity-withdraw-be_cp"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("business_entity_status_withdrawn", expect.anything()));
     expect(writes[0]!.url).toContain("/api/v1/platform/business-entities/status-requests/besr_1/withdraw");
@@ -105,8 +106,9 @@ describe("BusinessEntityMaintenanceActions 公司改资料、改状态", () => {
 
   it("别人提交的待审申请不给撤回；平台自己的公司只有改资料", async () => {
     setup(undefined, { userId: "u2", entity: { id: "be_media", entityName: "传媒公司", entityRole: "management_company", status: "active" },
-      request: { id: "besr_2", businessEntityId: "be_media", toStatus: "suspended", status: "pending_approval", requestedBy: "u1", pendingApproverId: "usr_ops" } });
+      request: { id: "besr_2", businessEntityId: "be_media", toStatus: "suspended", status: "pending_approval", requestedBy: "u1", pendingApproverId: "usr_staff_0f8fad5b-d9cb-469f-a165-70867728950e" } });
     await waitFor(() => expect(screen.queryByTestId("business-entity-edit-be_media")).not.toBeNull());
+    expect(screen.getByTestId("business-entity-pending-be_media").textContent).toBe("申请改为暂停，待…7728950e审批"); // 取不到姓名也不露整串编号
     expect(screen.queryByTestId("business-entity-withdraw-be_media")).toBeNull();
     expect(screen.queryByTestId("business-entity-actions-be_media")).toBeNull();
     expect(screen.queryByTestId("business-entity-status-be_media")).toBeNull();
