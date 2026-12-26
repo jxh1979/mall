@@ -1,14 +1,17 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.AccessActor;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.customer.CustomerRepository;
 import com.complex.platform.integration.ChannelTicketIssuePort;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
@@ -17,6 +20,7 @@ import com.complex.platform.support.TestSecurityActors;
 import com.complex.platform.ticketing.TicketCodeFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -103,6 +108,27 @@ class SensitiveLocationGuardJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("SENSITIVE_OPERATION_LOCATION_REQUIRED"));
         assertThat(voucherStatus(voucher)).isEqualTo("issued");
         assertThat(rejections("redeemVoucher", "location_missing")).isEqualTo(1);
+    }
+
+    // BSM:1631「财务中心在后台办理的和最高权限本人办理的不查位置」：最高权限不带位置、在范围外都照常核销，不留拒绝痕迹。
+    @Test
+    void masterAuthorityIsNotLocationChecked() throws Exception {
+        String noLocation = discountVoucher(f.merchantId);
+        redeem(master(), "r123g-m1-" + s, redeemCode(noLocation, f.token), null).andExpect(status().isOk());
+        String far = discountVoucher(f.merchantId);
+        redeem(master(), "r123g-m2-" + s, redeemCode(far, f.token), FAR).andExpect(status().isOk());
+        assertThat(voucherStatus(noLocation)).isEqualTo("redeemed");
+        assertThat(voucherStatus(far)).isEqualTo("redeemed");
+        assertThat(rejections("redeemVoucher", "location_missing") + rejections("redeemVoucher", "out_of_range")).isZero();
+    }
+
+    private static RequestPostProcessor master() {
+        AccessActor actor = new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME, SessionIssuer.MASTER_ACCOUNT_TYPE,
+                "platform-company", null, "active");
+        return request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(actor, null, List.of())).postProcessRequest(request);
+        };
     }
 
     // ④ 闸在幂等之前：已成功的幂等键换成范围外坐标重放仍 403。

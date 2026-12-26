@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { apiErrorFromResponse, explainNetworkFailure } from "../../shared/apiError";
 import { announceReplayed, beginWriteOperation } from "../../shared/operationKey";
 import type { DownloadedFile } from "../types";
@@ -171,6 +171,9 @@ export class AdminApi {
   /** 商户专区（3.18 方案A）：merchant 归属账号按 merchant_portal 终端上报，受 V197 商户门户总开关约束；员工/平台账号仍为 web。商户手机应用里一律 merchant_app（第 25 条 25-R3）。 */
   terminalType: string = merchantApp ? "merchant_app" : "web";
 
+  /** BSM:1877「最高权限本人凭授权 U 盘登录的不查位置」：为真时敏感操作不取位置，浏览器也就不弹授权。 */
+  locationExempt = false;
+
   /** 会话失效回调（AdminApp 清会话回登录页，提示「登录已过期」）。 */
   onSessionExpired: (() => void) | null = null;
 
@@ -325,7 +328,7 @@ export class AdminApi {
     try {
       // 第 123 条 123-R3（BSM:1876「Web 端同样适用」）：现场动作闭集带上当下位置，不论终端（后端定位闸不按终端分支）；
       // 取不到照常发出，由后端拒绝并给中文提示。
-      const position = isSensitiveOperation(method, path) ? await currentPosition() : null;
+      const position = !this.locationExempt && isSensitiveOperation(method, path) ? await currentPosition() : null;
       const send = () => explainNetworkFailure(() => fetch(`${this.apiBaseUrl}${path}`, this.buildInit(method, stableBody, position)), write);
       response = await send();
       if (response.status === 401 && !isAuthEndpoint) {

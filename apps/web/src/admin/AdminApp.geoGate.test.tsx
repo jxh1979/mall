@@ -1,5 +1,5 @@
-// 文件版本：V0.01
-import { act, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.02
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminApp from "./AdminApp";
 
@@ -48,6 +48,40 @@ describe("AdminApp 网页端地理识别准入（第 123 条 123-R3）", () => {
     await waitFor(() => expect(screen.queryByTestId("overview-stub")).not.toBeNull());
     expect(screen.queryByTestId("admin-nav")).not.toBeNull();
     expect(screen.queryByTestId("geo-required")).toBeNull();
+  });
+
+  const master = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
+
+  // BSM:1877「最高权限本人凭授权 U 盘登录的不查位置：不打开地理识别也能使用」。
+  it("最高权限本人不查位置：没打开地理识别也照常进入，也不去问浏览器", async () => {
+    stubServer();
+    permissionState("denied");
+    mountSignedIn(master);
+
+    await waitFor(() => expect(screen.queryByTestId("admin-nav")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("geo-required")).toBeNull();
+    expect(navigator.permissions.query).not.toHaveBeenCalled();
+  });
+
+  // BSM:1967「登录后一直有操作就不退出」：长时间填表不发请求，也算在操作。
+  it("最高权限在页面上动鼠标键盘就报一次，每分钟最多一次；普通账号不报", async () => {
+    stubServer();
+    permissionState("granted");
+    const now = vi.spyOn(Date, "now");
+    const start = Date.now();
+    const calls = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/api/v1/access/effective-permissions")).length;
+    mountSignedIn(master);
+    await waitFor(() => expect(screen.queryByTestId("admin-nav")).not.toBeNull());
+    const before = calls();
+
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(calls()).toBe(before);
+    now.mockReturnValue(start + 10 * 60_000);
+    fireEvent.keyDown(document.body, { key: "a" });
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(calls()).toBe(before + 1));
+    now.mockRestore();
   });
 
   it("商户门户（merchant_portal）不加整页准入：没打开地理识别也照常进入", async () => {

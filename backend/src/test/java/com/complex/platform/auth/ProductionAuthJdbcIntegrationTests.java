@@ -469,6 +469,41 @@ class ProductionAuthJdbcIntegrationTests {
                 .andExpect(status().isUnauthorized()); // 预占者的口令不再能以保留用户名登录
     }
 
+    // BSM:1967「登录后一直有操作就不退出，超过 30 分钟没有操作的自动退出，重新插盘登录。」：快到点时有请求就从头算；已经过期的不能靠请求救回来；
+    // 只有最高权限这样，普通账号的访问令牌照旧到点续期。
+    @Test
+    void masterSessionStaysWhileActiveAndEndsAfterThirtyIdleMinutes() throws Exception {
+        JsonNode master = breakGlassLogin();
+        setAccessExpiry(master, "+ interval '1 minute'");
+        assertThat(callWith(master)).isEqualTo(200);
+        assertThat(accessMinutesLeft(master)).isBetween(30.0, 31.1);
+
+        setAccessExpiry(master, "- interval '1 second'");
+        assertThat(callWith(master)).isIn(401, 403);
+        assertThat(accessMinutesLeft(master)).isNegative();
+        assertThat(callWith(master)).isIn(401, 403);
+
+        JsonNode admin = login("p0_prod_test_admin", "p0_prod_test_password");
+        setAccessExpiry(admin, "+ interval '1 minute'");
+        assertThat(callWith(admin)).isEqualTo(200);
+        assertThat(accessMinutesLeft(admin)).isLessThan(1.1);
+    }
+
+    private void setAccessExpiry(JsonNode login, String offset) {
+        jdbcTemplate.update("UPDATE auth_sessions SET access_expires_at = now() " + offset + " WHERE id = ?", login.at("/data/session_id").asText());
+    }
+
+    private double accessMinutesLeft(JsonNode login) {
+        return jdbcTemplate.queryForObject("SELECT extract(epoch FROM access_expires_at - now()) / 60 FROM auth_sessions WHERE id = ?",
+                Double.class, login.at("/data/session_id").asText());
+    }
+
+    private int callWith(JsonNode login) throws Exception {
+        return mockMvc.perform(get("/api/v1/ops/production-readiness/items")
+                        .cookie(new jakarta.servlet.http.Cookie("admin_access_token", login.at("/data/access_token").asText())))
+                .andReturn().getResponse().getStatus();
+    }
+
     private JsonNode breakGlassLogin() throws Exception {
         MvcResult challengeResult = mockMvc.perform(post("/api/v1/auth/master/challenge"))
                 .andExpect(status().isOk())
