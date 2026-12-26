@@ -1,4 +1,4 @@
-// 文件版本：V0.33
+// 文件版本：V0.34
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -532,8 +532,12 @@ export default function AdminApp() {
     window.localStorage.setItem("adm-theme", themeMode);
   }, [themeMode]);
 
+  // M002-F34（依据 M002-F08 裁决「本人可以直接解除，不会卡死」）：最高权限本人给自己设了拒绝（含 access.role.assign）后，
+  // 导航与直链仍能进访问治理工作台去解除；页内只放行「移除本人显式拒绝」，其余路由门禁不变。
+  const isMasterSession = user?.id === "usr_master_authority" && user?.username === "master-authority";
   const api = React.useMemo(() => {
     const instance = new AdminApi();
+    instance.locationExempt = isMasterSession;
     // 商户专区(3.18 方案A):merchant 归属账号整个后台会话按 merchant_portal 终端上报(V197 总开关+V199 模块开关约束)；商户手机应用里报 merchant_app（第 25 条 25-R3）。
     instance.terminalType = isMerchantAppMode() ? "merchant_app" : user?.merchantId ? "merchant_portal" : "web";
     // 会话续期：401 → /auth/refresh（Cookie 自动携带刷新令牌）→ 重放原请求一次；刷新失败清会话回登录视图。
@@ -547,11 +551,25 @@ export default function AdminApp() {
       setGlobalError("登录已过期，请重新登录");
     };
     return instance;
-  }, [user]);
+  }, [user, isMasterSession]);
+
+  // BSM:1967「登录后一直有操作就不退出，超过 30 分钟没有操作的自动退出」：后端按请求算操作，长时间填表不发请求，动鼠标键盘时每分钟最多报一次。
+  React.useEffect(() => {
+    if (!isMasterSession) return;
+    let last = Date.now();
+    const report = () => {
+      if (Date.now() - last < 60_000) return;
+      last = Date.now();
+      void api.get("/api/v1/access/effective-permissions").catch(() => undefined);
+    };
+    const events = ["keydown", "pointerdown", "wheel"];
+    events.forEach((name) => window.addEventListener(name, report));
+    return () => events.forEach((name) => window.removeEventListener(name, report));
+  }, [api, isMasterSession]);
 
   // 第 123 条 123-R3（BSM:1876「使用 Web 端必须打开地理识别，没有打开地理识别的无法正常使用。」）：只对网页端（web）整页准入，
-  // 商户门户与商户手机应用是商户侧页面、不加；浏览器里改了位置授权就重新判定。不轮询位置（平台治理 PRD §15.3）。
-  const geoRequired = !!user && api.terminalType === "web";
+  // 商户门户与商户手机应用是商户侧页面、不加；最高权限本人不查位置（BSM:1877）；浏览器里改了位置授权就重新判定。不轮询位置（平台治理 PRD §15.3）。
+  const geoRequired = !!user && api.terminalType === "web" && !api.locationExempt;
   const [geoEnabled, setGeoEnabled] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     if (!geoRequired) return;
@@ -681,9 +699,6 @@ export default function AdminApp() {
     return routeAllowsAccountForm(target, accountForm) && !(inMerchantApp && merchantAppExcluded(target));
   }
 
-  // M002-F34（依据 M002-F08 裁决「本人可以直接解除，不会卡死」）：最高权限本人给自己设了拒绝（含 access.role.assign）后，
-  // 导航与直链仍能进访问治理工作台去解除；页内只放行「移除本人显式拒绝」，其余路由门禁不变。
-  const isMasterSession = user?.id === "usr_master_authority" && user?.username === "master-authority";
   // 小费与服务费为敏感工资信息，入口与后端一致要求逐码查看授权。
   function routePermissionState(target: AdminRoute): EffectivePermissionsState {
     return target.pageId === "ADM-BAR-007" && effectivePermissions.status === "ready"

@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminApi } from "./adminClient";
@@ -80,6 +80,18 @@ describe("AdminApi 敏感操作带位置（第 123 条 123-R3）", () => {
     await api.post("/api/v1/parking/manual-releases", { projectId: "p-1", plateNumber: "沪A12345" });
 
     expect(geoHeaders(fetchMock, 0)).toEqual(["31.1", "121.5"]);
+  });
+
+  // BSM:1877「最高权限本人……办理上述敏感操作也不受授权位置范围限制」：不取位置，浏览器也就不弹授权。
+  it("最高权限办理敏感操作不取位置", async () => {
+    const fetchMock = stubFetch();
+    const api = new AdminApi();
+    api.locationExempt = true;
+
+    await api.post("/api/v1/bar/bills/b-1/settle", { paymentMethod: "cash" });
+
+    expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+    expect(geoHeaders(fetchMock, 0)).toEqual([null, null]);
   });
 
   it("取不到位置照常发出、不带位置头，由后端拒绝", async () => {

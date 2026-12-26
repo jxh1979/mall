@@ -1,6 +1,6 @@
 package com.complex.platform.auth;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -340,6 +340,16 @@ public class ProductionAuthService implements SessionIssuer {
             request.setAttribute("auth.deviceId", session.deviceId());
             // 第 25 条 25-R1：会话锁定的登录端，设备凭证拦截器据此认商户手机应用（不看自报 X-Terminal-Type）。
             request.setAttribute("auth.terminalType", session.terminalType());
+            // BSM:1967「登录后一直有操作就不退出，超过 30 分钟没有操作的自动退出」：最高权限每次请求从头算，已过期的不救回；
+            // 网页端填表时每分钟才报一次操作，多留一分钟，不提前退出。
+            if (SessionIssuer.MASTER_USER_ID.equals(session.userId())) {
+                Instant now = Instant.now();
+                jdbcTemplate.update("UPDATE auth_sessions SET access_expires_at = :expires WHERE id = :id AND access_expires_at > :now",
+                        new MapSqlParameterSource()
+                                .addValue("expires", timestampWithTimeZone(now.plus(accessTokenTtl).plusSeconds(60)))
+                                .addValue("id", session.id())
+                                .addValue("now", timestampWithTimeZone(now)));
+            }
         });
     }
 

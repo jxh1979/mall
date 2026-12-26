@@ -1,7 +1,8 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
+import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
@@ -24,6 +25,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * <ul>
  *   <li>只接现场动作闭集 13 个接口（第十八批裁决 31：财务中心后台办理不查位置；第十八批 Q 段第 151 条删去按人数登记的 check-in-guest；第十八批 CT 段 424-R3 加柜台开卡充值 counterTopupStoredValue；第十八批 ED 段第 641 条加当场退现金定金的确认 confirmBarReservationDepositCashRefund），各服务在进入幂等执行之前调用，重放不能绕过；</li>
  *   <li>项目没配授权范围不查位置（裁决 32）；对象查不到（项目为空或取项目时抛业务异常）跳过本闸，交给业务原有的报错；</li>
+ *   <li>最高权限本人办理的不查位置（BSM:1631、BSM:1877，2026-12-26）；</li>
  *   <li>位置取请求头 X-Geo-Latitude、X-Geo-Longitude（十进制度，WGS-84）；没有或解析不了按范围外处理（裁决 30），
  *       403 SENSITIVE_OPERATION_LOCATION_REQUIRED；到圆心距离大于授权半径 403 SENSITIVE_OPERATION_OUT_OF_RANGE；</li>
  *   <li>拒绝在独立事务里留痕 sensitive_operation.location_rejected（业务回滚不丢，留痕失败不掩盖拒绝）；
@@ -41,12 +43,14 @@ public class SensitiveLocationGuard {
     private final JdbcSensitiveOperationRangeRepository ranges;
     private final BusinessDayResolver businessDays;
     private final AuditEventService auditEventService;
+    private final AuthorizationService authorization;
 
     public SensitiveLocationGuard(JdbcSensitiveOperationRangeRepository ranges, BusinessDayResolver businessDays,
-            AuditEventService auditEventService) {
+            AuditEventService auditEventService, AuthorizationService authorization) {
         this.ranges = ranges;
         this.businessDays = businessDays;
         this.auditEventService = auditEventService;
+        this.authorization = authorization;
     }
 
     /** 商户（含酒吧）所属项目，供按商户归属的对象取项目；查不到为 null。 */
@@ -84,7 +88,7 @@ public class SensitiveLocationGuard {
             }
             configured.add(range);
         }
-        if (configured.isEmpty()) {
+        if (configured.isEmpty() || authorization.isMasterAuthority(authorization.currentActor())) {
             return;
         }
         Double latitude = coordinate("X-Geo-Latitude", 90);
