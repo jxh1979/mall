@@ -1,10 +1,9 @@
-// 文件版本：V0.02
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.03
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminApp from "./AdminApp";
 
-// 第十八批 N 段第 123 条 123-R3（BSM:1876「使用 Web 端必须打开地理识别，没有打开地理识别的无法正常使用。」）：
-// 网页端（web）登录后整页准入，浏览器授权变化时重新判定；商户门户是商户侧页面，不加准入。
+// BSM:1877「使用 Web 端不需要打开地理识别，也不查位置。」：谁登录网页端都直接进，不去问浏览器位置。
 vi.mock("./pages/OverviewPage", () => ({ OverviewPage: () => <section data-testid="overview-stub">总控</section> }));
 
 afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); window.history.replaceState({}, "", "/"); });
@@ -19,11 +18,9 @@ function stubServer() {
   }));
 }
 
-/** 浏览器里「位置」授权状态；改 state 后调 onchange 模拟用户在网站设置里改了授权。 */
+/** 浏览器里「位置」授权状态。 */
 function permissionState(state: PermissionState) {
-  const status = { state, onchange: null as (() => void) | null };
-  vi.spyOn(navigator.permissions, "query").mockImplementation(async () => status as unknown as PermissionStatus);
-  return status;
+  vi.spyOn(navigator.permissions, "query").mockImplementation(async () => ({ state, onchange: null }) as unknown as PermissionStatus);
 }
 
 function mountSignedIn(user: Record<string, unknown>) {
@@ -33,34 +30,21 @@ function mountSignedIn(user: Record<string, unknown>) {
   render(<AdminApp />);
 }
 
-describe("AdminApp 网页端地理识别准入（第 123 条 123-R3）", () => {
-  it("网页端没打开地理识别：整页拦截提示，不渲染菜单与页面；在浏览器里允许位置后恢复", async () => {
-    stubServer();
-    const status = permissionState("denied");
-    mountSignedIn({ id: "u-1", username: "运营甲", accountType: "platform_admin" });
-
-    await waitFor(() => expect(screen.queryByTestId("geo-required")?.textContent ?? "").toContain("使用网页端须打开地理识别"));
-    expect(screen.queryByTestId("admin-nav")).toBeNull();
-    expect(screen.queryByTestId("overview-stub")).toBeNull();
-
-    status.state = "granted";
-    act(() => status.onchange?.());
-    await waitFor(() => expect(screen.queryByTestId("overview-stub")).not.toBeNull());
-    expect(screen.queryByTestId("admin-nav")).not.toBeNull();
-    expect(screen.queryByTestId("geo-required")).toBeNull();
-  });
-
+describe("AdminApp 网页端不查位置", () => {
   const master = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
 
-  // BSM:1877「最高权限本人凭授权 U 盘登录的不查位置：不打开地理识别也能使用」。
-  it("最高权限本人不查位置：没打开地理识别也照常进入，也不去问浏览器", async () => {
+  it.each([
+    ["员工", { id: "u-1", username: "运营甲", accountType: "platform_admin" }],
+    ["商户", { id: "mu-1", username: "商户甲账号", accountType: "merchant", merchantId: "m-1" }],
+    ["最高权限", master],
+  ])("%s没打开地理识别也照常进入，不去问浏览器", async (_who, user) => {
     stubServer();
     permissionState("denied");
-    mountSignedIn(master);
+    mountSignedIn(user);
 
     await waitFor(() => expect(screen.queryByTestId("admin-nav")).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByTestId("geo-required")).toBeNull();
+    expect(screen.queryByTestId("admin-nav")).not.toBeNull();
     expect(navigator.permissions.query).not.toHaveBeenCalled();
   });
 
@@ -82,16 +66,5 @@ describe("AdminApp 网页端地理识别准入（第 123 条 123-R3）", () => {
     fireEvent.pointerDown(document.body);
     await waitFor(() => expect(calls()).toBe(before + 1));
     now.mockRestore();
-  });
-
-  it("商户门户（merchant_portal）不加整页准入：没打开地理识别也照常进入", async () => {
-    stubServer();
-    permissionState("denied");
-    mountSignedIn({ id: "mu-1", username: "商户甲账号", accountType: "merchant", merchantId: "m-1" });
-
-    await waitFor(() => expect(screen.queryByTestId("admin-nav")).not.toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByTestId("geo-required")).toBeNull();
-    expect(screen.queryByTestId("admin-nav")).not.toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,7 @@ import { VoucherLedgerPage } from "./VoucherLedgerPage";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps } from "../types";
 
-// 第十八批 N 段第 123 条 123-R3（BSM:1876「Web 端同样适用：核销、收款、退款、放行等敏感操作在授权位置范围之外一律拒绝并留痕。」）：
+// 第十八批 N 段第 123 条 123-R3（BSM:1631「核销、收款、退款、放行等敏感操作……一律拒绝并留痕」；商户手机应用同一页面）：
 // 后端定位闸拒绝时页面原样显示后端的中文提示，不套「无权」。
 const DEFINITIONS = [
   { id: "vdef_c", name: "餐饮满减券", voucher_kind: "merchant_discount", redeem_method: "in_store_staff", settlement_mode: "none", merchant_id: "merchant-c", merchant_type: "catering", face_value_cent: 3000, valid_days: 30, status: "active" },

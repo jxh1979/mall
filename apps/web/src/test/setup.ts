@@ -17,8 +17,7 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
     }) as MediaQueryList;
 }
 
-// 第十八批 N 段第 123 条 123-R3（BSM:1876「使用 Web 端必须打开地理识别」）：jsdom 没有定位接口，默认按已授权、能取到位置模拟，
-// 既有用例不受网页端整页准入影响；个别用例用 vi.spyOn 改授权状态或位置。
+// 第十八批 N 段第 123 条 123-R3：jsdom 没有定位接口，默认按已授权、能取到位置模拟；个别用例用 vi.spyOn 改授权状态或位置。
 if (typeof navigator !== "undefined" && !navigator.geolocation) {
   Object.defineProperty(navigator, "geolocation", {
     configurable: true,

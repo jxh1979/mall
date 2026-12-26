@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -77,9 +77,23 @@ class StoredValueCounterRefundLocationProdHttpTests {
         clerk = new WebLoginFixture(mockMvc, jdbc).staff("usr_crl_" + f.suffix, "staff", f.projectId, f.merchantId, "customer.stored_value.refund");
     }
 
+    /** 真实网页登录的会话不查位置（BSM:1877「使用 Web 端不需要打开地理识别，也不查位置。」）：不带坐标照退，不留定位失败痕迹。 */
+    @Test
+    void aRealWebLoginIsNotLocationChecked() throws Exception {
+        refund("k0", f.merchantId, dynamicCode(), null).andExpect(status().isOk());
+        assertThat(principal()).isEqualTo(4000L);
+        assertThat(rejections(f.projectId)).isZero();
+    }
+
+    /** 网页端不查位置，要查位置的用例把会话的登录端改成工作手机（请求仍报 web，改报也绕不过）。 */
+    private void onWorkPhone() {
+        jdbc.update("UPDATE auth_sessions SET terminal_type = 'staff_work_phone' WHERE user_id = ?", "usr_crl_" + f.suffix);
+    }
+
     /** 设备在范围外 403，余额不变，定位失败留痕 1 条。修复前 200。 */
     @Test
     void outOfRangeIsRejectedAndRecorded() throws Exception {
+        onWorkPhone();
         refund("k1", f.merchantId, dynamicCode(), FAR).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("SENSITIVE_OPERATION_OUT_OF_RANGE"));
         assertThat(principal()).isEqualTo(5000L);
@@ -89,6 +103,7 @@ class StoredValueCounterRefundLocationProdHttpTests {
     /** 不带坐标 403。修复前 200。 */
     @Test
     void missingLocationIsRejected() throws Exception {
+        onWorkPhone();
         refund("k2", f.merchantId, dynamicCode(), null).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("SENSITIVE_OPERATION_LOCATION_REQUIRED"));
         assertThat(principal()).isEqualTo(5000L);
@@ -97,6 +112,7 @@ class StoredValueCounterRefundLocationProdHttpTests {
     /** 设备在本商户已批准经营的第二个综合体内（主综合体范围外）可以退。护栏：只按主综合体判即变红。 */
     @Test
     void anotherOperatingProjectOfTheMerchantIsAccepted() throws Exception {
+        onWorkPhone();
         String second = project("第二综合体", "p2");
         jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", f.merchantId, second);
         range(second, FAR[0], FAR[1]);
@@ -107,6 +123,7 @@ class StoredValueCounterRefundLocationProdHttpTests {
     /** 办成后同编号在范围外重提仍 403：闸在幂等之前。修复前 200。 */
     @Test
     void aReplayOutOfRangeIsStillRejected() throws Exception {
+        onWorkPhone();
         String code = dynamicCode();
         refund("k4", f.merchantId, code, IN_RANGE).andExpect(status().isOk());
         refund("k4", f.merchantId, code, FAR).andExpect(status().isForbidden())
@@ -117,6 +134,7 @@ class StoredValueCounterRefundLocationProdHttpTests {
     /** 填别家商户编号：403 CROSS_MERCHANT_FORBIDDEN，别家综合体名下没有定位失败留痕。护栏：按请求里填的商户取综合体即变红。 */
     @Test
     void anotherMerchantInTheRequestDoesNotTouchItsProjects() throws Exception {
+        onWorkPhone();
         String otherProject = project("别家综合体", "po");
         String other = "merchant_crl_o_" + f.suffix;
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id)"

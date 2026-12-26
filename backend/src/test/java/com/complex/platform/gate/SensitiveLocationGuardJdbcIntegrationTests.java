@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -39,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕……」；
- * BSM:1876「Web 端同样适用」；第十八批裁决 30「拿不到位置按范围外处理」、裁决 32「没配就不查位置」）：敏感操作定位闸真库回归。
+ * BSM:1877「使用 Web 端不需要打开地理识别，也不查位置」；第十八批裁决 30「拿不到位置按范围外处理」、裁决 32「没配就不查位置」）：敏感操作定位闸真库回归。
  * 先用 123-R1 接口给项目配圆心与 500 米半径，再按前端真实形状（蛇形键、终端头、X-Geo-Latitude/X-Geo-Longitude）走真实入口与授权链。
  */
 @SpringBootTest(properties = {
@@ -120,6 +120,35 @@ class SensitiveLocationGuardJdbcIntegrationTests {
         assertThat(voucherStatus(noLocation)).isEqualTo("redeemed");
         assertThat(voucherStatus(far)).isEqualTo("redeemed");
         assertThat(rejections("redeemVoucher", "location_missing") + rejections("redeemVoucher", "out_of_range")).isZero();
+    }
+
+    // BSM:1631「在 Web 端办理的……不查位置」：登录端与当前端都是网页端才放行；商户在浏览器里由服务端定为 merchant_portal，也放行；工作手机会话改报 web、以 web 登录但在公司设备上办的都照查。
+    @Test
+    void onlyRealWebSessionsAreNotLocationChecked() throws Exception {
+        for (String browser : new String[] {"web", "merchant_portal"}) {
+            String voucher = discountVoucher(f.merchantId);
+            redeem(session("web", browser), "r123g-b-" + browser + s, redeemCode(voucher, f.token), null).andExpect(status().isOk());
+            assertThat(voucherStatus(voucher)).isEqualTo("redeemed");
+        }
+        assertThat(rejections("redeemVoucher", "location_missing")).isZero();
+
+        for (String[] phone : new String[][] {{"staff_work_phone", "web"}, {"web", "staff_work_phone"}}) {
+            String voucher = discountVoucher(f.merchantId);
+            redeem(session(phone[0], phone[1]), "r123g-w-" + phone[0] + s, redeemCode(voucher, f.token), null).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.detail_code").value("SENSITIVE_OPERATION_LOCATION_REQUIRED"));
+            assertThat(voucherStatus(voucher)).isEqualTo("issued");
+        }
+    }
+
+    /** 收银员带着登录时锁定的端（auth.terminalType，令牌过滤器放的）和当前请求报的端。 */
+    private RequestPostProcessor session(String loginTerminal, String terminal) {
+        return request -> {
+            var prepared = cashier.postProcessRequest(request);
+            prepared.setAttribute("auth.terminalType", loginTerminal);
+            prepared.removeHeader("X-Terminal-Type");
+            prepared.addHeader("X-Terminal-Type", terminal);
+            return prepared;
+        };
     }
 
     private static RequestPostProcessor master() {

@@ -1,4 +1,4 @@
-// 文件版本：V0.34
+// 文件版本：V0.35
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -19,7 +19,6 @@ import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { PageWatermark } from "./components/PageWatermark";
 import { PermissionGate, hasPermissions } from "./security/PermissionGate";
 import { hiddenGroupKeys, type DisabledSwitchRow } from "./security/terminalGate";
-import { geolocationEnabled } from "./security/geoGate";
 import type { AdminPageProps, AdminRoute, AdminUser, EffectivePermissions, EffectivePermissionsState, ViewedRow } from "./types";
 
 // antd 组件（日期选择器等）中文化；dayjs 同步切中文（周一开头/中文月份）。
@@ -537,7 +536,6 @@ export default function AdminApp() {
   const isMasterSession = user?.id === "usr_master_authority" && user?.username === "master-authority";
   const api = React.useMemo(() => {
     const instance = new AdminApi();
-    instance.locationExempt = isMasterSession;
     // 商户专区(3.18 方案A):merchant 归属账号整个后台会话按 merchant_portal 终端上报(V197 总开关+V199 模块开关约束)；商户手机应用里报 merchant_app（第 25 条 25-R3）。
     instance.terminalType = isMerchantAppMode() ? "merchant_app" : user?.merchantId ? "merchant_portal" : "web";
     // 会话续期：401 → /auth/refresh（Cookie 自动携带刷新令牌）→ 重放原请求一次；刷新失败清会话回登录视图。
@@ -551,7 +549,7 @@ export default function AdminApp() {
       setGlobalError("登录已过期，请重新登录");
     };
     return instance;
-  }, [user, isMasterSession]);
+  }, [user]);
 
   // BSM:1967「登录后一直有操作就不退出，超过 30 分钟没有操作的自动退出」：后端按请求算操作，长时间填表不发请求，动鼠标键盘时每分钟最多报一次。
   React.useEffect(() => {
@@ -566,30 +564,6 @@ export default function AdminApp() {
     events.forEach((name) => window.addEventListener(name, report));
     return () => events.forEach((name) => window.removeEventListener(name, report));
   }, [api, isMasterSession]);
-
-  // 第 123 条 123-R3（BSM:1876「使用 Web 端必须打开地理识别，没有打开地理识别的无法正常使用。」）：只对网页端（web）整页准入，
-  // 商户门户与商户手机应用是商户侧页面、不加；最高权限本人不查位置（BSM:1877）；浏览器里改了位置授权就重新判定。不轮询位置（平台治理 PRD §15.3）。
-  const geoRequired = !!user && api.terminalType === "web" && !api.locationExempt;
-  const [geoEnabled, setGeoEnabled] = React.useState<boolean | null>(null);
-  React.useEffect(() => {
-    if (!geoRequired) return;
-    let cancelled = false;
-    let status: PermissionStatus | undefined;
-    const check = () => void geolocationEnabled().then((enabled) => {
-      if (!cancelled) setGeoEnabled(enabled);
-    });
-    check();
-    void navigator.permissions?.query({ name: "geolocation" }).then((current) => {
-      if (cancelled) return;
-      status = current;
-      status.onchange = check;
-    }, () => undefined);
-    return () => {
-      cancelled = true;
-      if (status) status.onchange = null;
-    };
-  }, [geoRequired]);
-  const geoBlocked = geoRequired && geoEnabled === false;
 
   React.useEffect(() => {
     const onPopState = () => {
@@ -735,7 +709,7 @@ export default function AdminApp() {
   const [watermarkCode, setWatermarkCode] = React.useState<string | null>(null);
   const [openedPageId, setOpenedPageId] = React.useState<string | null>(null);
   const sensitivePage = SENSITIVE_PAGE_IDS.has(route.pageId);
-  const routeOpen = !!user && !geoBlocked && routeAllowedHere(route)
+  const routeOpen = !!user && routeAllowedHere(route)
     && hasPermissions(routePermissionState(route), routePermissions(route));
   React.useEffect(() => {
     if (!user) {
@@ -908,10 +882,6 @@ export default function AdminApp() {
           {isMerchantAppMode() ? null : <MasterKeyAccessPanel onLogin={enterSession} />}
         </div>
       </div>
-    </main>
-  ) : geoBlocked ? (
-    <main className="admin-auth-shell" data-testid="geo-required">
-      <div className="admin-denied" role="alert">使用网页端须打开地理识别：请在浏览器网站设置里允许“位置”，然后刷新本页</div>
     </main>
   ) : (
     <div className="admin-shell" data-testid="admin-shell">
