@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -645,7 +645,7 @@ public class InventoryTransferFlowService {
                     InventoryTransferOrderRecord o = lockBorrow(orderId);
                     Map<String, Object> d = unreturnable(o, dispositionId, "approved");
                     String merchant = auth.currentMerchantIdQuietly().orElse(null);
-                    if (merchant == null ? !auth.isPlatformAdmin(auth.currentActor()) : !merchant.equals(o.fromOwnerId())) {
+                    if (merchant == null ? !auth.isPlatformAdmin(auth.currentActor()) && !auth.isMasterAuthority(auth.currentActor()) : !merchant.equals(o.fromOwnerId())) {
                         throw ApiException.forbidden("LENDER_DISPOSAL_ONLY", "实物处置完成须由借出方（所有权方）登记");
                     }
                     Instant now = Instant.now();
@@ -972,10 +972,10 @@ public class InventoryTransferFlowService {
         requireStoreProject(o, permission);
     }
 
-    /** 签收转移货权、计入门店库存并形成门店应付供货主体的货款：只由门店本商户账号办理（平台管理员除外），供货侧不得代签。 */
+    /** 签收转移货权、计入门店库存并形成门店应付供货主体的货款：只由门店本商户账号办理（平台管理员、最高权限本人除外），供货侧不得代签。 */
     private void requireStoreMerchant(InventoryTransferOrderRecord o) {
         String merchant = auth.currentMerchantIdQuietly().orElse(null);
-        if (merchant == null ? !auth.isPlatformAdmin(auth.currentActor()) : !merchant.equals(o.toOwnerId())) {
+        if (merchant == null ? !auth.isPlatformAdmin(auth.currentActor()) && !auth.isMasterAuthority(auth.currentActor()) : !merchant.equals(o.toOwnerId())) {
             throw ApiException.forbidden("STORE_RECEIPT_ONLY", "签收须由门店本商户账号办理");
         }
     }

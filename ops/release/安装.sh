@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文件版本：V0.02
+# 文件版本：V0.03
 # 综合体管理系统安装向导（ROOT-06；BSM:1973「安装时自己识别当前是测试环境还是生产环境，并自动完成相应的配置」）。
 # 环境识别（第十三批操作员裁决第 6 条「插了授权 U 盘即生产」）：检测到授权 U 盘就装生产，否则装测试；已装环境与本次识别不一致即停止。
 # 生产首装从授权 U 盘换上强密钥（BSM:1965、1966，运行时不依赖 U 盘）；测试首装在本机生成测试密钥。升级沿用本机现有密钥。
@@ -220,7 +220,7 @@ mkdir -p "$OPT/docs" && cp "$PKG/教程/使用教程.html" "$OPT/docs/使用教�
 COPIED=""
 if [ -f "$ETC/backup.env" ] && { [ -n "$BACKUP" ] || bash "$PKG/config/complex-backup.sh" >/dev/null; }; then COPIED=1; fi
 echo "$( [ -n "$COPIED" ] && echo 安装完成 || echo 系统已启动，但备份没有配好 )：$(label "$ENV")，版本 $REL"
-echo "后台网址：https://$PUBLIC_HOST/"
+echo "后台网址：https://$PUBLIC_HOST/admin"
 if [ -n "$ADMIN_PW" ]; then
     echo "初始管理员账号：admin"
     echo "初始管理员口令：$ADMIN_PW（只显示这一次，请立即登录后台修改并为各岗位建账号）"

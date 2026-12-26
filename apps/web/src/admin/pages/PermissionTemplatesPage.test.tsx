@@ -13,7 +13,7 @@ const PERMISSIONS = [
   { permission_code: "access.user.manage", permission_name: "管理员工", domain: "access" },
   { permission_code: "finance.view", permission_name: "查看财务", domain: "finance" },
 ];
-const USERS = [{ id: "u-1", username: "张三", account_type: "staff", status: "active" }];
+const USERS = [{ id: "u-1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staff_name: "张三", account_type: "staff", status: "active" }];
 
 function envelope(items: unknown[]): Response {
   return new Response(
@@ -216,7 +216,7 @@ describe("M038-011 权限模板页复制/应用防连点", () => {
     render(<PermissionTemplatesPage {...props} />);
     const ok = () => release(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data: { id: "tpl-copy" } }),
       { status: 200, headers: { "content-type": "application/json" } }));
-    return { posts, bodies, ok };
+    return { posts, bodies, ok, props };
   }
 
   it("连点两次「复制模板」只发一笔，提交中按钮禁用，完成后恢复；复制请求不带模板类型（M001-F19/F20：复制出的是新模板，未填项沿用源模板）", async () => {
@@ -252,7 +252,7 @@ describe("M038-011 权限模板页复制/应用防连点", () => {
   // M001-F21：套用方式只用契约闭集里的取值——不勾单次发 append，勾选单次发 single_use。
   it("应用模板发出的套用方式在契约闭集内：默认 append，勾选单次为 single_use（M001-F21）；不发写死备注（198-R5）", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { bodies, ok } = renderPending();
+    const { bodies, ok, props } = renderPending();
     // 第 125 条：表单回填在被动 effect 里，等回填值出现（或复位）后再操作，否则补跑的 effect 会把勾选冲掉。
     // 先等首次回填（模板名回填为「基础员工」）再勾「单次有效」。
     await waitFor(() => {
@@ -266,6 +266,7 @@ describe("M038-011 权限模板页复制/应用防连点", () => {
     expect(JSON.parse(bodies[0]!).mode).toBe("single_use");
     expect(JSON.parse(bodies[0]!)).not.toHaveProperty("operator_note");
     ok();
+    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith("单次有效临时模板已应用：基础员工，目标账号 张三（…7728950e）"));
     // 应用后重读，回填 effect 按模板 tpl-1（非单次）把勾选复位；复位即说明重读后的回填已执行，再点第二笔。
     await waitFor(() => {
       expect((screen.getByTestId("permission-template-edit-single-use") as HTMLInputElement).checked).toBe(false);
@@ -294,7 +295,7 @@ describe("PermissionTemplatesPage 套模板目标员工不预填（第 229 条�
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("access/users"))).toBe(true));
     expect((screen.getByTestId("permission-template-target-users") as HTMLInputElement).value).toBe("");
     fireEvent.click(screen.getByTestId("permission-template-apply"));
-    expect(screen.getByTestId("permission-templates-error").textContent).toBe("至少输入一个目标员工编号。");
+    expect(screen.getByTestId("permission-templates-error").textContent).toBe("至少选择一名目标员工。");
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toBe(false);
   });
 });
@@ -417,7 +418,7 @@ describe("PermissionTemplatesPage 外审目标预先变灰、最高权限改模�
     { id: "tpl-view", template_name: "财务查看", template_type: "base", status: "active", permission_codes: ["finance.view"] },
   ];
   const AUDIT_PERMISSIONS = [...PERMISSIONS, { permission_code: "contract.draft.manage", permission_name: "起草合同条款", domain: "contract" }];
-  const AUDIT_USERS = [...USERS, { id: "u-audit", username: "外审甲", account_type: "outsourced_vendor", status: "active" }];
+  const AUDIT_USERS = [...USERS, { id: "u-audit", username: "waishen-a", staff_name: "外审甲", account_type: "outsourced_vendor", status: "active" }];
   const PLATFORM_ADMIN = { id: "u1", username: "admin", accountType: "platform_admin" };
   const MASTER = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
   const FOLLOW_UP = "改动权限后，同岗原来待审批、被驳回的须审批权限会随之生效；只改名称不影响。";
@@ -439,14 +440,19 @@ describe("PermissionTemplatesPage 外审目标预先变灰、最高权限改模�
   }
   const applyButton = () => screen.getByTestId("permission-template-apply") as HTMLButtonElement;
   const auditHint = () => screen.queryByTestId("permission-template-apply-audit-hint")?.textContent ?? "";
-  const targets = (value: string) => fireEvent.change(screen.getByTestId("permission-template-target-users"), { target: { value } });
+  const targets = (...ids: string[]) => {
+    const box = screen.getByTestId("permission-template-target-users") as HTMLSelectElement;
+    for (const option of Array.from(box.options)) option.selected = ids.includes(option.value);
+    fireEvent.change(box);
+  };
 
   it.each([PLATFORM_ADMIN, MASTER])("$username：目标里有外审账号、模板含修改类权限，「应用模板」变灰并写出账号与权限中文名；换成纯查看模板可点", async (user: AdminPageProps["user"]) => {
     await openPage(user);
-    targets("u-1，u-audit");
+    expect(Array.from((screen.getByTestId("permission-template-target-users") as HTMLSelectElement).options).map((option) => option.text)).toEqual(["张三（…7728950e）", "外审甲（waishen-a）"]);
+    targets("u-1", "u-audit");
     await waitFor(() => expect(applyButton().disabled).toBe(true));
     expect(auditHint()).toContain("外审账号只能查看");
-    expect(auditHint()).toContain("外审甲（起草合同条款）");
+    expect(auditHint()).toContain("外审甲（waishen-a）（起草合同条款）");
     expect(auditHint()).not.toContain("张三");
     fireEvent.click(screen.getByTestId("permission-template-select-tpl-view"));
     await waitFor(() => expect(applyButton().disabled).toBe(false));

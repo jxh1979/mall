@@ -5,7 +5,8 @@ import { AccessGovernancePage } from "./AccessGovernancePage";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
-const USERS = [{ id: "u-1", username: "张三", account_type: "staff", status: "active" }];
+const USERS = [{ id: "u-1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staff_name: "张三", account_type: "staff", status: "active" },
+  { id: "usr_boss", username: "boss", staff_name: "李四", account_type: "staff", status: "active" }];
 const ROLES = [{ id: "role-1", role_name: "运营经理", role_code: "ops", status: "active" }];
 
 function envelope(items: unknown[]): Response {
@@ -56,6 +57,7 @@ describe("AccessGovernancePage 人员范围变更入口", () => {
     fireEvent.change(screen.getByTestId("access-user-scope-position"), { target: { value: "ops_clerk" } });
     fireEvent.change(screen.getByTestId("access-user-scope-level"), { target: { value: "lvl_m1_lower" } });
     fireEvent.change(screen.getByTestId("access-user-scope-reason"), { target: { value: "调往 B 商户" } });
+    expect(Array.from((screen.getByTestId("access-user-scope-final-approver") as HTMLSelectElement).options ?? []).map((x) => x.text)).toEqual(["主线最终审批人（可空）", "张三（…7728950e）", "李四（boss）", "最高权限"]);
     fireEvent.change(screen.getByTestId("access-user-scope-final-approver"), { target: { value: "usr_boss" } });
     fireEvent.click(screen.getByTestId("access-user-scope-change"));
     const fetchMock = vi.mocked(globalThis.fetch);
@@ -67,7 +69,7 @@ describe("AccessGovernancePage 人员范围变更入口", () => {
     expect(body.staff_level_id).toBe("lvl_m1_lower");
     expect(body.final_approver_id).toBe("usr_boss");
     expect(body.reason).toBe("调往 B 商户");
-    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.stringMatching(/^已提交用户 u-1 的范围变更：旧派生权限已失效，新范围待审批（复核单 review_scope_1）/)));
+    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.stringMatching(/^已提交用户 张三（…7728950e） 的范围变更：旧派生权限已失效，新范围待审批（复核单 review_scope_1）/)));
   });
 
   it("未填写理由时页面即拒绝，不发请求", async () => {

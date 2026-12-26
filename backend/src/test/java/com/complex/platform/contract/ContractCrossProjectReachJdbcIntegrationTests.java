@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -13,6 +13,7 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.RoleRecord;
+import com.complex.platform.support.StaffRequestFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -95,6 +96,26 @@ class ContractCrossProjectReachJdbcIntegrationTests {
 
         assertThat(listedIds(plain)).contains(inA).doesNotContain(inB);
         assertThat(listedIds(ticked)).contains(inB).doesNotContain(inA);
+    }
+
+    // 第 910 条同类：没带综合体的合同与招商线索，最高权限本人照样看得到、办得了（BSM:576），与平台管理员同一写法。改前合同不在列表、三个动作 403。
+    @Test
+    void masterReachesContractsAndLeadsWithoutProject() throws Exception {
+        String none = contract("mn", null, "pending_confirmation");
+        RequestPostProcessor master = StaffRequestFixture.master();
+        assertThat(listedIds(master)).contains(none);
+        send(master, "/api/v1/contracts/" + none + "/submit", "{\"reason\":\"提交审批\",\"idempotency_key\":\"m1-" + suffix + "\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("CONTRACT_NOT_DRAFTING"));
+
+        String brand = "brand_g82r3_" + suffix;
+        String lead = "lead_g82r3_" + suffix;
+        jdbc.update("INSERT INTO leasing_brands (id, brand_name, brand_type, created_at, updated_at) VALUES (?, ?, 'blacklist', now(), now())", brand, "无综合体品牌" + suffix);
+        jdbc.update("INSERT INTO leasing_leads (id, contact_name, source, intended_business_type, brand_id, status, created_at, updated_at)"
+                + " VALUES (?, '无综合体联系人', 'referral', 'retail', ?, 'following_up', now(), now())", lead, brand);
+        send(master, "/api/v1/leasing/leads/" + lead + "/status", "{\"status\":\"negotiating\",\"idempotency_key\":\"m2-" + suffix + "\"}")
+                .andExpect(status().isOk());
+        send(master, "/api/v1/leasing/blacklist-exceptions", "{\"target_type\":\"intent_create\",\"lead_id\":\"" + lead
+                + "\",\"reason\":\"整改到位\",\"idempotency_key\":\"m3-" + suffix + "\"}").andExpect(status().isOk());
     }
 
     // ④ 既有合同写：普通员工提交 B 的合同 403；持有人过范围闸（到状态校验 409）；撤掉角色后同一幂等键重放 403。

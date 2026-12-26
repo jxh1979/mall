@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -3558,7 +3558,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     }
                     // 第十八批第 18 条（BSM:1201「借出时间取借出方交货扫码的时刻」）：本步起扣出让方库存，交货须由出让方办理。
                     String merchant = authorizationService.currentMerchantIdQuietly().orElse(null);
-                    if (merchant == null ? !authorizationService.isPlatformAdmin(authorizationService.currentActor()) : !merchant.equals(o.fromOwnerId())) {
+                    if (merchant == null ? !authorizationService.isPlatformAdmin(authorizationService.currentActor())
+                            && !authorizationService.isMasterAuthority(authorizationService.currentActor()) : !merchant.equals(o.fromOwnerId())) {
                         throw ApiException.forbidden("LENDER_SHIP_ONLY", "交货须由借出方扫码办理");
                     }
                     Instant now = Instant.now();
@@ -3704,7 +3705,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                         throw ApiException.conflict("TRANSFER_ORDER_NOT_RECEIVED", "只有已收货的调拨单才能退回");
                     }
                     String merchant = authorizationService.currentMerchantIdQuietly().orElse(null);
-                    if (merchant == null ? !authorizationService.isPlatformAdmin(authorizationService.currentActor()) : !merchant.equals(o.fromOwnerId())) {
+                    if (merchant == null ? !authorizationService.isPlatformAdmin(authorizationService.currentActor())
+                            && !authorizationService.isMasterAuthority(authorizationService.currentActor()) : !merchant.equals(o.fromOwnerId())) {
                         throw ApiException.forbidden("LENDER_RETURN_ONLY", "归还须由借出方实际收货扫码登记");
                     }
                     com.complex.platform.inventory.dto.ReturnTransferRequest actual = requireRequest(request);

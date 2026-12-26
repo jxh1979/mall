@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -27,7 +27,7 @@ function mount(contracts: unknown[], refusal?: string) {
       posts.push({ url, body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown> });
       return Promise.resolve(refusal ? reply({ code: "CONFLICT", message: refusal }, 409) : reply({ data: {} }));
     }
-    if (url.includes("/platform/merchants")) return Promise.resolve(reply({ data: [{ id: "merchant-1", displayName: "测试商户1" }] }));
+    if (url.includes("/platform/merchants")) return Promise.resolve(reply({ data: [{ id: "merchant-1", merchantName: "测试商户1" }] }));
     if (url.includes("/platform/business-entities")) return Promise.resolve(reply({ data: [{ id: "subject-1", entityName: "测试主体1", status: "active" }] }));
     if (url.includes("/contracts/space-rental-status")) return Promise.resolve(reply({ data: [{ spaceId: "sp_a", spaceName: "A-101", rentalStatus: "vacant", projectId: "proj-1" }] }));
     if (url.endsWith("/changes")) return Promise.resolve(reply({ data: CHANGES }));

@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 
@@ -44,7 +44,8 @@ test.describe("full admin MVP acceptance", () => {
     await page.getByTestId("access-user-create-open").click();
     await page.getByTestId("access-user-name").fill("张三");
     await page.getByTestId("access-user-phone").fill("13900000852");
-    await page.getByTestId("access-user-org").fill("org-1");
+    await page.getByTestId("access-user-org").selectOption("venue-1");
+    await page.getByTestId("access-user-merchant").selectOption("merchant-1");
     await page.getByTestId("access-user-flow-next").click();
     await page.getByTestId("access-user-create").click();
     await expect(page.getByTestId("admin-action-result")).toContainText("员工注册申请已提交");
@@ -53,7 +54,7 @@ test.describe("full admin MVP acceptance", () => {
     await page.getByTestId("access-user-account-type").selectOption("outsourced_vendor");
     await page.getByTestId("access-user-name").fill("new-staff");
     await page.getByTestId("access-user-password").fill("ChangeMe@123");
-    await page.getByTestId("access-user-org").fill("org-1");
+    await page.getByTestId("access-user-org").selectOption("venue-1");
     await page.getByTestId("access-user-merchant").selectOption("merchant-1");
     await page.getByTestId("access-user-consent").fill("consent-staff-001");
     await page.getByTestId("access-user-evidence").fill("ev-staff-001,ev-hr-001");
@@ -87,7 +88,7 @@ test.describe("full admin MVP acceptance", () => {
     await expect(page.getByTestId("admin-action-result")).toContainText("复制模板");
     // 应用动作按内联「选中编辑」表单的单次有效开关决定 append/single_use；勾上以单次有效方式应用。
     await page.getByTestId("permission-template-edit-single-use").check();
-    await page.getByTestId("permission-template-target-users").fill("user-1,user-2");
+    await page.getByTestId("permission-template-target-users").selectOption(["user-1", "user-2"]);
     await page.getByTestId("permission-template-apply").click();
     await expect(page.getByTestId("admin-action-result")).toContainText("单次有效");
   });

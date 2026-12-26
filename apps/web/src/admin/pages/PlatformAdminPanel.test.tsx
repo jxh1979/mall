@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApi } from "../client/adminClient";
@@ -11,7 +11,7 @@ const VIEW = {
   limit_value: 3 as number | null, min_value: 1 as number | null, max_value: 5 as number | null, active_count: 2,
   items: [
     { user_id: "u-seed", username: "ops-admin", display_name: null, has_staff_profile: false },
-    { user_id: "u-wang", username: "staff_2", display_name: "王五", has_staff_profile: true },
+    { user_id: "u-wang", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728951f", display_name: "王五", has_staff_profile: true },
   ],
 };
 const UNSET = { ...VIEW, limit_value: null, min_value: null, max_value: null };
@@ -21,7 +21,7 @@ const PROFILES = [
   profile("u-zhang", "张三"), profile("u-wang", "王五"), profile("u-left", "离职员工", { employment_status: "departed" }),
   profile("u-shop", "商户员工", { merchant_id: "m-1" }), profile("u-wait", "待审员工", { registration_status: "submitted" }),
 ];
-const USERS: AccessUserRow[] = [["u-zhang", "staff_1"], ["u-wang", "staff_2"]].map(([id, username]) => ({ id: id!, username: username!, accountType: "staff" }));
+const USERS: AccessUserRow[] = [["u-zhang", "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e"], ["u-wang", "staff_2"]].map(([id, username]) => ({ id: id!, username: username!, accountType: "staff" }));
 
 type Call = { method: string; path: string; body: Record<string, unknown> };
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -55,9 +55,10 @@ describe("平台管理员", () => {
     expect(appoint().disabled).toBe(true);
     expect(screen.queryByText("先填人数上限")).not.toBeNull();
     const options = Array.from((screen.getByLabelText("员工") as HTMLSelectElement).options).map((option) => option.text);
-    expect(options).toEqual(["请选择员工", "张三（staff_1）"]);
+    expect(options).toEqual(["请选择员工", "张三（…7728950e）"]);
+    expect(screen.queryByText("只列在职或试岗的公司员工；待入职的请先到员工档案改成在职")).not.toBeNull();
     const rows = Array.from(screen.getByTestId("platform-admin-list").querySelectorAll("tbody tr")).map((row) => row.textContent);
-    expect(rows).toEqual([expect.stringContaining("ops-admin部署时建的账号"), expect.stringContaining("王五（staff_2）员工")]);
+    expect(rows).toEqual([expect.stringContaining("ops-admin部署时建的账号"), expect.stringContaining("王五（…7728951f）员工")]);
   });
 
   it("保存上限带三个数和缘由", async () => {

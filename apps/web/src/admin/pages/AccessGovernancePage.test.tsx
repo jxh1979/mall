@@ -6,7 +6,7 @@ import AdminApp from "../AdminApp";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, AdminUser, EffectivePermissions, EffectivePermissionsState } from "../types";
 
-const USERS = [{ id: "u-1", username: "张三", account_type: "staff", status: "active" }];
+const USERS = [{ id: "u-1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staff_name: "张三", account_type: "staff", status: "active" }];
 const ROLES = [{ id: "role-1", role_name: "运营经理", role_code: "ops", status: "active" }];
 const TEMPLATES = [
   { id: "prt-1", position_code: "ops_manager", staff_level_id: "lvl_m1", role_id: "role-1", template_id: "tpl-1", organization_id: "org-1", status: "active" },
@@ -122,7 +122,7 @@ describe("AccessGovernancePage 行明细抽屉 + 零英文", () => {
     const body = JSON.parse(String((call?.[1] as RequestInit | undefined)?.body));
     expect(body.effect).toBe("deny");
     expect(body.permission_codes).toEqual(["access.role.assign"]);
-    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.stringMatching(/^已设置用户 u-1 的显式拒绝/)));
+    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.stringMatching(/^已设置用户 张三（…7728950e） 的显式拒绝/)));
   });
 
   it("点岗位模板行 → 抽屉出现且含岗位/角色（角色中文名）", async () => {
@@ -179,7 +179,7 @@ describe("AccessGovernancePage 行明细抽屉 + 零英文", () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("access-grant-requests-table")).toBeTruthy());
     const text = screen.getByTestId("access-grant-requests-table").textContent ?? "";
-    expect(text).toContain("临时权限");
+    expect(text).toContain("临时权限张三（…7728950e）");
     expect(text).toContain("待处理");
     fireEvent.click(screen.getByTestId("access-grant-actions-gr-1"));
     await waitFor(() => expect(screen.getByTestId("access-grant-approve-gr-1")).toBeTruthy());
@@ -194,6 +194,8 @@ describe("AccessGovernancePage 行明细抽屉 + 零英文", () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("access-grant-summary-table")).toBeTruthy());
     const text = screen.getByTestId("access-grant-summary-table").textContent ?? "";
+    expect(text).toContain("张三（…7728950e）");
+    for (const box of ["用户", "变更用户", "装配用户", "覆盖用户"]) expect(screen.getByLabelText(box).textContent).toMatch(/张三（…7728950e）$/);
     expect(text).toContain("岗位");
     expect(text).toContain("用户");
     expect(text).not.toContain("position");

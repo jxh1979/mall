@@ -1,4 +1,4 @@
-// 文件版本：V0.68
+// 文件版本：V0.69
 export type AdminUser = {
   id: string;
   username: string;
@@ -149,6 +149,8 @@ export type AccessUserRow = {
   merchantOwnerSource?: "profile" | "dividend_plan" | null;
   id: string;
   username: string;
+  /** 员工档案里的姓名；没有档案或没有姓名的账号不带。 */
+  staffName?: string | null;
   accountType: string;
   status?: string;
   phone?: string | null;

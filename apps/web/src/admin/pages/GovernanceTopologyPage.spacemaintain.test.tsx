@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ const SPACE_TYPES = [
   { type_code: "old", type_name: "旧种类", status: "archived" },
 ];
 const USERS = [
-  { id: "usr_owner", username: "王店长", account_type: "staff" },
+  { id: "usr_owner", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", account_type: "staff", staff_name: "王店长" },
   { id: "usr_2", username: "李主管", account_type: "staff" },
 ];
 
@@ -87,7 +87,7 @@ describe("GovernanceTopologyPage 空间点位新建与修改（第 388 条）", 
     await waitFor(() => expect((screen.getByTestId("governance-space-create-open") as HTMLButtonElement).disabled).toBe(false));
     await waitFor(() => expect(screen.getByTestId("governance-space-row-sp_1")).toBeTruthy());
     fireEvent.click(screen.getByTestId("governance-space-create-open"));
-    await waitFor(() => expect(optionTexts("owner")).toContain("李主管（usr_2）"));
+    await waitFor(() => expect(optionTexts("owner")).toEqual(expect.arrayContaining(["王店长（…7728950e）", "李主管"])));
     expect(optionTexts("type")).toEqual(["请选择空间类型", "商铺/铺位", "区块/区域"]);
     fireEvent.change(field("project"), { target: { value: "p-1" } });
     fireEvent.change(field("name"), { target: { value: "新卡座区" } });
@@ -164,7 +164,7 @@ describe("GovernanceTopologyPage 空间点位新建与修改（第 388 条）", 
     expect(drawer).toContain("所属商户");
     expect(drawer).toContain("商户甲");
     const owner = screen.getByTestId("trace-link-ADM-ACC-001-usr_owner");
-    expect(owner.textContent).toBe("usr_owner");
+    expect(owner.textContent).toBe("王店长（…7728950e）");
     fireEvent.click(owner);
     expect(props.navigateTo).toHaveBeenCalledWith("ADM-ACC-001", "usr_owner");
   });

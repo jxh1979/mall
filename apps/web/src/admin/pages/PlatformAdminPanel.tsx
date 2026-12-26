@@ -1,8 +1,9 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { useAdminResource } from "../hooks/useAdminResource";
+import { accountText } from "../format/ids";
 import type { AccessUserRow, AdminPageProps } from "../types";
 
 const BASE = "/api/v1/access/platform-admins";
@@ -14,8 +15,6 @@ type Limit = Record<keyof typeof LIMIT_LABELS, number | null>;
 type View = Limit & { activeCount: number; items: { userId: string; username: string; displayName: string | null; hasStaffProfile: boolean }[] };
 type Disabled = { remainingHighRiskPermissions?: { permissionName: string }[] };
 type Profile = { userId?: string | null; name?: string | null; merchantId?: string | null; registrationStatus?: string; employmentStatus?: string };
-
-const person = (name: string | null | undefined, username: string) => (name ? `${name}（${username}）` : username);
 
 /** 第 1103 条 1103-R4（BSM:588、BSM:576）：访问治理工作台里只给最高权限本人的「平台管理员」标签，填人数上限、看在用名单、停用、把在职员工设为平台管理员。 */
 export function PlatformAdminPanel({ api, users }: Pick<AdminPageProps, "api"> & { users: AccessUserRow[] }) {
@@ -85,7 +84,7 @@ export function PlatformAdminPanel({ api, users }: Pick<AdminPageProps, "api"> &
               <thead><tr><th>平台管理员</th><th>来源</th><th>操作</th></tr></thead>
               <tbody>{view.items.map((row) => (
                 <tr key={row.userId}>
-                  <td>{person(row.displayName, row.username)}</td>
+                  <td>{accountText({ id: row.userId, username: row.username, staffName: row.displayName })}</td>
                   <td>{row.hasStaffProfile ? "员工" : "部署时建的账号"}</td>
                   <td>
                     <HighRiskConfirm label="停用" irreversible={false} data-testid={`platform-admin-disable-${row.userId}`}
@@ -103,11 +102,12 @@ export function PlatformAdminPanel({ api, users }: Pick<AdminPageProps, "api"> &
           </div>
 
           <h3>设为平台管理员</h3>
+          <p>只列在职或试岗的公司员工；待入职的请先到员工档案改成在职</p>
           <div className="admin-form-grid">
             <label><span>员工</span>
               <select value={chosen} onChange={(event) => setChosen(event.target.value)}>
                 <option value="">请选择员工</option>
-                {candidates.map((row) => <option key={row.userId} value={row.userId!}>{person(row.name, usernames.get(row.userId!) ?? row.userId!)}</option>)}
+                {candidates.map((row) => <option key={row.userId} value={row.userId!}>{accountText({ id: row.userId!, username: usernames.get(row.userId!) ?? row.userId!, staffName: row.name })}</option>)}
               </select>
             </label>
             {reasonField("appoint", "设为缘由")}

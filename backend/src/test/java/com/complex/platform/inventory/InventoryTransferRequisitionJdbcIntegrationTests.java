@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -13,6 +13,7 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.evidence.EvidenceEventService;
 import com.complex.platform.governance.review.SupervisorReviewApprovalRequest;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.support.StaffRequestFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -317,6 +318,16 @@ class InventoryTransferRequisitionJdbcIntegrationTests {
             call(store, order, "receive", receipt.replace(location, shelf)).andExpect(status().isOk());
             assertThat(count("SELECT count(*) FROM inventory_stock_balances WHERE item_id=? AND location_id=?", item, shelf)).isOne();
         }
+    }
+
+    /** 第 910 条同类：最高权限本人能为门店收货查库位（BSM:576）。改前 403 CROSS_MERCHANT_FORBIDDEN。 */
+    @Test
+    void masterSeesReceiptShelvesOfTheStore() throws Exception {
+        String id = createSupply(2, 1000L, List.of());
+        walkToPendingReceipt(id);
+        mockMvc.perform(get("/api/v1/inventory/warehouse-locations/receipt-options").with(StaffRequestFixture.master())
+                        .param("source_type", "transfer").param("source_id", id))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.locations[?(@.id == '" + location + "')]").isNotEmpty());
     }
 
     /**

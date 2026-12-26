@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
@@ -7,6 +7,7 @@ import { AdminPageHeader } from "../components/AdminPageHeader";
 import { Tabs } from "antd";
 import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
+import { accountText, accountTextById } from "../format/ids";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { PermissionButton } from "../security/Can";
 import { RowActions, type RowAction } from "../components/RowActions";
@@ -50,6 +51,7 @@ type AccessGrantSummary = {
 };
 
 const ASSIGN = ["access.role.assign"];
+const MASTER_ID = "usr_master_authority";
 
 // 岗位/职级码中文化（对抗审计 #4：访问治理表原显英文机读码）。岗位码有限、职级码按 lvl_m<N>_<lower/upper> 规则解析。
 const POSITION_LABELS: Record<string, string> = {
@@ -280,7 +282,16 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const canRoleAssign = hasPermissions(effectivePermissions, ASSIGN);
   // M002-F34（依据 M002-F08 裁决「本人可以直接解除，不会卡死」）：最高权限本人拒绝了自己的 access.role.assign 时仍能进本页，
   // 同码的 position-role-templates 此时会 403，一并按 canRoleAssign 门控，免得整页报错、盖住解除入口。
-  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
+  const isMaster = user.id === MASTER_ID && user.username === "master-authority";
+  const who = (id: string) => accountTextById(users, id);
+  // 最终审批人按姓名选、提交账号编号；没有账号查看权限的人读不到名单，保留手填。
+  const approverField = (label: string, blank: string, value: string, onChange: (value: string) => void, testId?: string) => users.length > 0 ? (
+    <select aria-label={label} data-testid={testId} value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{blank}</option>
+      {users.filter((row) => row.id !== user.id && row.id !== MASTER_ID).map((row) => <option key={row.id} value={row.id}>{accountText(row)}</option>)}
+      <option value={MASTER_ID}>{who(MASTER_ID)}</option>
+    </select>
+  ) : <input aria-label={label} data-testid={testId} maxLength={64} placeholder={blank} value={value} onChange={(event) => onChange(event.target.value)} />;
   const { loading, error, reload } = useAdminResource(
     async () => {
       const [userRows, roleRows, templateRows, requestRows, grantSummary, dictionary, windows] = await Promise.all([
@@ -448,7 +459,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       staffLevelId: positionForm.staffLevelId.trim(),
       operatorNote: positionForm.operatorNote.trim() || "后台定岗并按模板自动装配",
     });
-    setActionResult(`已为用户 ${positionForm.userId.trim()} 定岗并按岗位模板自动适配权限`);
+    setActionResult(`已为用户 ${who(positionForm.userId.trim())} 定岗并按岗位模板自动适配权限`);
     await reload();
   }
 
@@ -477,7 +488,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       finalApproverId: scopeForm.finalApproverId.trim() || undefined,
       operatorNote: "后台人员范围变更",
     });
-    setActionResult(`已提交用户 ${userId} 的范围变更：旧派生权限已失效，${result?.status === "applied" ? "新范围已生效" : `新范围待审批（复核单 ${result?.reviewId ?? "未生成"}）`}`);
+    setActionResult(`已提交用户 ${who(userId)} 的范围变更：旧派生权限已失效，${result?.status === "applied" ? "新范围已生效" : `新范围待审批（复核单 ${result?.reviewId ?? "未生成"}）`}`);
     await reload();
   }
 
@@ -492,7 +503,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       roleId: roleForm.roleId.trim(),
       operatorNote: roleForm.operatorNote.trim() || `后台${kind === "assign" ? "装配" : "卸载"}角色`,
     });
-    setActionResult(`已为用户 ${roleForm.userId.trim()} ${kind === "assign" ? "装配" : "卸载"}角色 ${roleForm.roleId.trim()}`);
+    setActionResult(`已为用户 ${who(roleForm.userId.trim())} ${kind === "assign" ? "装配" : "卸载"}角色 ${roleForm.roleId.trim()}`);
     await reload();
   }
 
@@ -511,7 +522,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       reason: overrideForm.reason.trim() || (overrideForm.effect === "deny" ? "后台显式拒绝" : "后台单独授予"),
       operatorNote: overrideForm.reason.trim() || "后台员工级覆盖",
     });
-    setActionResult(`已${kind === "set" ? "设置" : "移除"}用户 ${overrideForm.userId.trim()} 的${overrideForm.effect === "deny" ? "显式拒绝" : "单独授予"}：${codes.join("、")}`);
+    setActionResult(`已${kind === "set" ? "设置" : "移除"}用户 ${who(overrideForm.userId.trim())} 的${overrideForm.effect === "deny" ? "显式拒绝" : "单独授予"}：${codes.join("、")}`);
     if (overrideForm.userId.trim() === user.id && refreshEffectivePermissions) {
       await refreshEffectivePermissions(); // M002-F49
       setReloadAfterOwnChange(true);
@@ -747,7 +758,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       fields: [
         { label: "申请编号", value: row.id },
         { label: "类型", value: grantTypeLabel(row.requestType) },
-        { label: "目标用户", value: row.targetUserId },
+        { label: "目标用户", value: who(row.targetUserId) },
         { label: "角色", value: row.targetRoleId ?? "—" },
         { label: "岗位", value: row.positionCode ? `${zhPosition(row.positionCode)} / ${zhLevel(row.staffLevelId)}` : "—" },
         { label: "权限码", value: row.permissionCodes?.length ? row.permissionCodes.join("、") : "—" },
@@ -755,8 +766,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         { label: "单次有效", value: row.singleUse ? "是" : "否" },
         { label: "过期时间", value: cnDate(row.expiresAt) },
         { label: "申请原因", value: row.reason ?? "—" },
-        { label: "申请人", value: row.requestedBy ?? "—" },
-        { label: "审批人", value: row.decidedBy ?? "—" },
+        { label: "申请人", value: row.requestedBy ? who(row.requestedBy) : "—" },
+        { label: "审批人", value: row.decidedBy ? who(row.decidedBy) : "—" },
         { label: "审批时间", value: cnDate(row.decidedAt) },
         { label: "申请时间", value: cnDate(row.createdAt) },
       ],
@@ -778,10 +789,10 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
 
   function openSummaryUserDetail(row: AccessGrantUserSummaryRow) {
     setDetail({
-      title: `用户授权异常 · ${row.userId}`,
+      title: `用户授权异常 · ${who(row.userId)}`,
       fields: [
         { label: "类型", value: "用户" },
-        { label: "用户", value: row.userId },
+        { label: "用户", value: who(row.userId) },
         { label: "次数", value: row.requestCount },
         { label: "说明", value: row.summary ?? "—" },
       ],
@@ -834,7 +845,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
 
         <h3>给用户定职位自动适配</h3>
         <div className="admin-inline-form" data-testid="access-user-position-form">
-          <select aria-label="用户" value={positionForm.userId} onChange={(event) => setPositionForm({ ...positionForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}</select>
+          <select aria-label="用户" value={positionForm.userId} onChange={(event) => setPositionForm({ ...positionForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}</select>
           <datalist id="access-position-codes">{Object.entries(POSITION_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</datalist>
           <p>工作手机故障换机限夜班值班经理；须有生效的岗位模板、对应范围与换机权限。撤销岗位后不能继续换机。</p>
           <input aria-label="岗位编码" placeholder="岗位编码" list="access-position-codes" value={positionForm.positionCode} onChange={(event) => setPositionForm({ ...positionForm, positionCode: event.target.value })} />
@@ -846,21 +857,21 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
 
         <h3>人员范围变更（所属商户 / 跨项目）</h3>
         <div className="admin-inline-form" data-testid="access-user-scope-form">
-          <select aria-label="变更用户" data-testid="access-user-scope-user" value={scopeForm.userId || positionForm.userId} onChange={(event) => setScopeForm({ ...scopeForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}</select>
+          <select aria-label="变更用户" data-testid="access-user-scope-user" value={scopeForm.userId || positionForm.userId} onChange={(event) => setScopeForm({ ...scopeForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}</select>
           <input aria-label="新所属项目编号" data-testid="access-user-scope-org" placeholder="新所属项目编号（不变可空）" value={scopeForm.organizationId} onChange={(event) => setScopeForm({ ...scopeForm, organizationId: event.target.value })} />
           <input aria-label="新所属商户编号" data-testid="access-user-scope-merchant" placeholder="新所属商户编号（平台员工留空）" value={scopeForm.merchantId} onChange={(event) => setScopeForm({ ...scopeForm, merchantId: event.target.value })} />
           <input aria-label="新范围岗位编码" data-testid="access-user-scope-position" placeholder="新范围岗位编码（沿用可空）" value={scopeForm.positionCode} onChange={(event) => setScopeForm({ ...scopeForm, positionCode: event.target.value })} />
           <select aria-label="新范围职级" data-testid="access-user-scope-level" value={scopeForm.staffLevelId} onChange={(event) => setScopeForm({ ...scopeForm, staffLevelId: event.target.value })}><option value="">沿用原职级</option>{staffLevelOptions()}</select>
           <input aria-label="变更理由" data-testid="access-user-scope-reason" placeholder="变更理由" value={scopeForm.reason} onChange={(event) => setScopeForm({ ...scopeForm, reason: event.target.value })} />
           {/* 481-R7（BSM:576）：最高权限本人提交即生效，不填最终审批人。 */}
-          {isMaster ? null : <input aria-label="主线最终审批人" data-testid="access-user-scope-final-approver" placeholder="主线最终审批人账号（可空）" value={scopeForm.finalApproverId} onChange={(event) => setScopeForm({ ...scopeForm, finalApproverId: event.target.value })} />}
+          {isMaster ? null : approverField("主线最终审批人", "主线最终审批人（可空）", scopeForm.finalApproverId, (finalApproverId) => setScopeForm({ ...scopeForm, finalApproverId }), "access-user-scope-final-approver")}
           <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-user-scope-change" disabled={writeBusy} onClick={() => void runWrite(changeUserScope, "范围变更提交失败")}>{isMaster ? "提交范围变更（最高权限本人提交即生效）" : "提交范围变更（先审批后生效）"}</PermissionButton>
         </div>
         <div className="admin-muted-action" data-testid="access-user-scope-boundary">保存所属商户或跨项目变更时，旧岗位或旧范围派生权限立即失效；新范围权限每次均须先审批，审批通过后方可生效；模板内既有高危权限不因在模板内而免审（最高权限本人提交的即时生效）。</div>
 
         <h3>直接装配角色</h3>
         <div className="admin-inline-form" data-testid="access-role-assignment-form">
-          <select aria-label="装配用户" value={roleForm.userId} onChange={(event) => setRoleForm({ ...roleForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}</select>
+          <select aria-label="装配用户" value={roleForm.userId} onChange={(event) => setRoleForm({ ...roleForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}</select>
           <select aria-label="装配角色" value={roleForm.roleId} onChange={(event) => setRoleForm({ ...roleForm, roleId: event.target.value })}>{roles.map((role) => <option key={role.id} value={role.id}>{roleLabel(role)}</option>)}</select>
           <input aria-label="装配备注" placeholder="操作备注" value={roleForm.operatorNote} onChange={(event) => setRoleForm({ ...roleForm, operatorNote: event.target.value })} />
           <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-role-assign" disabled={writeBusy || Boolean(roleAssignBlock)} onClick={() => void runWrite(() => roleAssignment("assign"), "装配角色失败")}>装配角色</PermissionButton>
@@ -871,7 +882,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         <h3>员工单独授予 / 显式拒绝</h3>
         <div className="admin-inline-form" data-testid="access-user-override-form">
           {/* M002-F34：最高权限本人总能选中自己（拒绝了 access.user.view 时用户清单为空）。 */}
-          <select aria-label="覆盖用户" value={overrideForm.userId} onChange={(event) => setOverrideForm({ ...overrideForm, userId: event.target.value })}><option value="">请选择用户</option>{(isMaster && !users.some((row) => row.id === user.id) ? [...users, { id: user.id, username: user.username, accountType: user.accountType }] : users).map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}</select>
+          <select aria-label="覆盖用户" value={overrideForm.userId} onChange={(event) => setOverrideForm({ ...overrideForm, userId: event.target.value })}><option value="">请选择用户</option>{(isMaster && !users.some((row) => row.id === user.id) ? [...users, { id: user.id, username: user.username, accountType: user.accountType }] : users).map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}</select>
           <input aria-label="覆盖权限码" placeholder="权限码，逗号分隔" value={overrideForm.permissionCodes} onChange={(event) => setOverrideForm({ ...overrideForm, permissionCodes: event.target.value })} />
           <select aria-label="覆盖效果" value={overrideForm.effect} onChange={(event) => setOverrideForm({ ...overrideForm, effect: event.target.value })}>
             <option value="deny">显式拒绝</option>
@@ -907,7 +918,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
             <thead><tr><th>申请</th><th>类型</th><th>目标</th><th>角色/岗位</th><th>权限码</th><th>状态</th><th>过期</th><th>操作</th><th>详情</th></tr></thead>
             <tbody>{grantRequests.map((row) => (
               <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`access-grant-request-${row.id}`} onClick={() => openGrantDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openGrantDetail(row); } }}>
-                <td>{row.id}</td><td>{grantTypeLabel(row.requestType)}</td><td>{row.targetUserId}</td><td>{row.targetRoleId ?? "-"} / {zhPosition(row.positionCode)}</td><td>{row.permissionCodes?.join(", ") || "-"}</td><td>{statusBadge(row.status, grantStatusLabel)}</td><td>{cnDate(row.expiresAt)}</td>
+                <td>{row.id}</td><td>{grantTypeLabel(row.requestType)}</td><td>{who(row.targetUserId)}</td><td>{row.targetRoleId ?? "-"} / {zhPosition(row.positionCode)}</td><td>{row.permissionCodes?.join(", ") || "-"}</td><td>{statusBadge(row.status, grantStatusLabel)}</td><td>{cnDate(row.expiresAt)}</td>
                 <td onClick={(event) => event.stopPropagation()}>{(() => {
                   const acts: RowAction[] = [];
                   if (row.status === "pending") {
@@ -958,7 +969,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
             <thead><tr><th>类型</th><th>对象</th><th>权限</th><th>次数</th><th>建议</th><th>详情</th></tr></thead>
             <tbody>
               {(summary?.positionRecommendations ?? []).map((row) => <tr key={`position-${row.positionCode}-${row.permissionCode}`} className="admin-row-clickable" tabIndex={0} data-testid={`access-grant-summary-position-${row.positionCode}`} onClick={() => openSummaryPositionDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSummaryPositionDetail(row); } }}><td>岗位</td><td>{zhPosition(row.positionCode)} / {zhLevel(row.staffLevelId)}</td><td>{row.permissionCode ?? "-"}</td><td>{row.requestCount}</td><td>{row.recommendation ?? "-"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看岗位授权建议详情" onClick={(event) => { event.stopPropagation(); openSummaryPositionDetail(row); }}>查看详情</button></td></tr>)}
-              {(summary?.userAnomalies ?? []).map((row) => <tr key={`user-${row.userId}`} className="admin-row-clickable" tabIndex={0} data-testid={`access-grant-summary-user-${row.userId}`} onClick={() => openSummaryUserDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSummaryUserDetail(row); } }}><td>用户</td><td>{row.userId}</td><td>-</td><td>{row.requestCount}</td><td>{row.summary ?? "-"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看用户授权异常详情" onClick={(event) => { event.stopPropagation(); openSummaryUserDetail(row); }}>查看详情</button></td></tr>)}
+              {(summary?.userAnomalies ?? []).map((row) => <tr key={`user-${row.userId}`} className="admin-row-clickable" tabIndex={0} data-testid={`access-grant-summary-user-${row.userId}`} onClick={() => openSummaryUserDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSummaryUserDetail(row); } }}><td>用户</td><td>{who(row.userId)}</td><td>-</td><td>{row.requestCount}</td><td>{row.summary ?? "-"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看用户授权异常详情" onClick={(event) => { event.stopPropagation(); openSummaryUserDetail(row); }}>查看详情</button></td></tr>)}
             </tbody>
           </table>
         </div>
@@ -1084,7 +1095,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                     </> : null}
                   </select>
                 </label>
-                <label>目标用户<select aria-label="目标用户" value={grantForm.targetUserId} onChange={(event) => setGrantForm({ ...grantForm, targetUserId: event.target.value })}><option value="">请选择目标用户</option>{users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}</select></label>
+                <label>目标用户<select aria-label="目标用户" value={grantForm.targetUserId} onChange={(event) => setGrantForm({ ...grantForm, targetUserId: event.target.value })}><option value="">请选择目标用户</option>{users.map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}</select></label>
               </>
             ),
           },
@@ -1100,7 +1111,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                 <label>{grantForm.requestType === "temporary_permission" ? "临时权限码" : "权限码"}<input aria-label={grantForm.requestType === "temporary_permission" ? "临时权限码" : "权限码"} placeholder="权限码，逗号分隔" value={grantForm.permissionCodes} onChange={(event) => setGrantForm({ ...grantForm, permissionCodes: event.target.value })} /></label>
                 <label>过期时间<input aria-label="过期时间" type="datetime-local" value={grantForm.expiresAt} onChange={(event) => setGrantForm({ ...grantForm, expiresAt: event.target.value })} /></label>
                 <label><input type="checkbox" checked={grantForm.singleUse} onChange={(event) => setGrantForm({ ...grantForm, singleUse: event.target.checked })} />单次有效</label>
-                {isMaster ? null : <label>最终审批人<input aria-label="最终审批人" maxLength={64} placeholder="上级账号，留空按授权政策审批" value={grantForm.finalApproverId} onChange={(event) => setGrantForm({ ...grantForm, finalApproverId: event.target.value })} /></label>}
+                {isMaster ? null : <label>最终审批人{approverField("最终审批人", "不指定（按授权政策审批）", grantForm.finalApproverId, (finalApproverId) => setGrantForm({ ...grantForm, finalApproverId }))}</label>}
                 <label>申请原因<input aria-label="申请原因" placeholder="申请原因" value={grantForm.reason} onChange={(event) => setGrantForm({ ...grantForm, reason: event.target.value })} /></label>
               </>
             ),
@@ -1108,13 +1119,13 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         ]}
         summary={[
           { label: "申请类型", value: grantTypeLabel(grantForm.requestType) },
-          { label: "目标用户", value: grantForm.targetUserId.trim() || "未选择" },
+          { label: "目标用户", value: grantForm.targetUserId ? who(grantForm.targetUserId) : "未选择" },
           { label: "角色", value: grantForm.requestType === "user_role" ? (grantForm.roleId ? roleLabel(roles.find((r) => r.id === grantForm.roleId)) : "未选择") : "—" },
           { label: "岗位/职级", value: grantForm.requestType === "user_position" ? `${grantForm.positionCode.trim() || "—"} / ${grantForm.staffLevelId.trim() || "—"}` : "—" },
           { label: "权限码", value: grantNeedsCodes(grantForm.requestType) ? (splitTokens(grantForm.permissionCodes).join("、") || "未填写") : "—" },
           { label: "过期时间", value: grantForm.requestType === "temporary_permission" ? (grantForm.expiresAt ? cnDate(grantForm.expiresAt) : "未填写") : "—" },
           { label: "单次有效", value: grantForm.requestType === "temporary_permission" ? (grantForm.singleUse ? "是" : "否") : "—" },
-          ...(isMaster ? [] : [{ label: "最终审批人", value: grantForm.finalApproverId.trim() || "按授权政策审批" }]),
+          ...(isMaster ? [] : [{ label: "最终审批人", value: grantForm.finalApproverId.trim() ? who(grantForm.finalApproverId.trim()) : "按授权政策审批" }]),
           { label: "申请原因", value: grantForm.reason.trim() || "后台高危授权申请" },
         ]}
       />
@@ -1218,7 +1229,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                       </tbody>
                     </table>
                     {firstPick ? <p className="admin-muted-action">逐个勾选后，持有人只能查看被选中的项目；要继续看本人所在项目，请一并勾上。</p> : null}
-                    {reduces && !isMaster ? <input aria-label="主线最终审批人" data-testid="access-role-edit-final-approver" placeholder="主线最终审批人账号（可空）" value={roleEdit.finalApproverId} onChange={(event) => setRoleEdit({ ...roleEdit, finalApproverId: event.target.value })} /> : null}
+                    {reduces && !isMaster ? approverField("主线最终审批人", "主线最终审批人（可空）", roleEdit.finalApproverId, (finalApproverId) => setRoleEdit({ ...roleEdit, finalApproverId }), "access-role-edit-final-approver") : null}
                   </>
                 ),
               },
@@ -1229,7 +1240,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                     <thead><tr><th>账号</th><th>待重新审批的项目</th><th>操作</th></tr></thead>
                     <tbody>{holders.map((holder) => (
                       <tr key={holder.userId}>
-                        <td>{holder.username ?? holder.userId}</td><td>{projectNames(holder.viewableIds ?? [])}</td>
+                        <td>{accountText({ id: holder.userId, username: holder.username ?? holder.userId, staffName: users.find((row) => row.id === holder.userId)?.staffName })}</td><td>{projectNames(holder.viewableIds ?? [])}</td>
                         <td>{holder.reapprovalPending ? "已发起，待审批" : canGrantApply ? <PermissionButton permissionsState={effectivePermissions} permissions={GRANT_APPLY} data-testid={`access-role-edit-reapprove-${holder.userId}`} disabled={writeBusy} onClick={() => void runWrite(() => requestRoleProjectReapproval(holder.userId), "发起重新审批失败")}>发起重新审批</PermissionButton> : null}</td>
                       </tr>
                     ))}</tbody>
@@ -1240,7 +1251,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
             summary={[
               { label: "增加", value: projectNames([...(delta.addAll ? [ALL_PROJECTS] : []), ...delta.add]) || "—" },
               { label: isMaster ? "减少（当场生效）" : "减少（须审批）", value: projectNames([...(delta.removeAll ? [ALL_PROJECTS] : []), ...delta.remove]) || "—" },
-              ...(isMaster ? [] : [{ label: "主线最终审批人", value: (reduces && roleEdit.finalApproverId.trim()) || "—" }]),
+              ...(isMaster ? [] : [{ label: "主线最终审批人", value: reduces && roleEdit.finalApproverId.trim() ? who(roleEdit.finalApproverId.trim()) : "—" }]),
             ]}
           />
         );

@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // 统一发布包构建器（ROOT-06；BSM:1973「最终要提供一个能自动检测运行环境的安装包」、BSM:1974「安装包里附带一份简单的使用教程」）。
 // 产出 <out>/complex-<版本>-<提交>/ 及同名 .tar.gz：安装向导、U 盘首次制钥、keyvault 脚本、服务端与网页产物、按环境的员工 App
 // 与客人安卓 App（ROOT-03，不在服务器上安装，教程写包内位置）、教程、manifest.json 与 SHA256SUMS。环境识别在安装时做（插了授权 U 盘即生产，第十三批操作员裁决第 6 条），出包只决定包支持哪些环境。
@@ -91,7 +91,7 @@ function guideEntries(registry, supported, guestApks) {
   const rows = registry.filter((e) => supported.includes(e.env)).map((e) => {
     const entryOf = (v) => (v ? html(v) : "尚未发布");
     const guestAndroid = guestApks[e.env] ? `安装包内 <code>clients/guest-android/${html(guestApks[e.env])}</code>（未上架应用商店）` : "尚未发布";
-    return `<tr><td>${LABEL[e.env]}</td><td><code>https://${html(e.public_host)}/</code></td>`
+    return `<tr><td>${LABEL[e.env]}</td><td><code>https://${html(e.public_host)}/admin</code></td>`
       + `<td><code>https://${html(e.public_host)}/complex-terminal.apk</code></td><td>${guestAndroid}</td>`
       + `<td>${entryOf(e.guest_entries?.ios)}</td><td>${entryOf(e.guest_entries?.wechat)}</td></tr>`;
   });

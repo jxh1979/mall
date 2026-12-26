@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -9,7 +9,7 @@ import { TablePager } from "../components/TablePager";
 import { hasPermissions } from "../security/PermissionGate";
 import type { AccessUserRow, AdminPageProps, BusinessEntityRow, GovernanceProjectRow, MerchantAdmissionRow } from "../types";
 import { Can, PermissionButton } from "../security/Can";
-import { shortId } from "../format/ids";
+import { accountText } from "../format/ids";
 import { RowActions, type RowAction } from "../components/RowActions";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
@@ -706,13 +706,13 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
             <span>酒吧按生效分红方案的主理人认定，有生效主理人时不能在此覆盖。自营店填娱乐平台公司指定的门店负责人，租赁店填承租老板；这个账号能改本店门票价格。</span>
           ) : null}
           {planOwner ? (
-            <span>本店老板按生效分红方案的主理人认定，不能在商户档案中覆盖。当前主理人：{planOwner.username}</span>
+            <span>本店老板按生效分红方案的主理人认定，不能在商户档案中覆盖。当前主理人：{accountText(planOwner)}</span>
           ) : ownerForm.users.length === 0 ? <span>暂无可选的本商户有效账号。</span> : (
             <>
               <label>本商户账号<select aria-label="老板账号" data-testid="merchant-owner-user" value={ownerForm.selected}
                 disabled={ownerBusy} onChange={(e) => setOwnerForm({ ...ownerForm, selected: e.target.value })}>
                 <option value="">请选择本商户的老板账号</option>
-                {ownerForm.users.map((u) => <option key={u.id} value={u.id}>{u.username}（{u.id}）</option>)}
+                {ownerForm.users.map((u) => <option key={u.id} value={u.id}>{accountText(u)}</option>)}
               </select></label>
               <span>老板不设直接上级，换人后请核对原老板的汇报关系。</span>
               <PermissionButton permissionsState={effectivePermissions} permissions={["merchant.profile.manage", "access.role.assign", "access.user.view"]}
@@ -737,7 +737,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
                 <div className="admin-form-grid" data-testid="merchant-operating-project-form">
                   <label>加经营项目<select data-testid="merchant-operating-project-select" value={operatingProjectId} onChange={(event) => setOperatingProjectId(event.target.value)}><option value="">请选择项目</option>{(operating.view.projectOptions ?? []).map((row) => <option key={row.projectId} value={row.projectId}>{display(row.projectName ?? row.projectId)}</option>)}</select></label>
                   <label>理由<input data-testid="merchant-operating-project-reason" value={operatingReason} onChange={(event) => setOperatingReason(event.target.value)} placeholder="必填" /></label>
-                  <label>最终审批人<select data-testid="merchant-operating-project-approver" value={operatingApprover} onChange={(event) => setOperatingApprover(event.target.value)}><option value="">不指定（直接上级审批）</option>{approverUsers.map((user) => <option key={user.id} value={user.id}>{user.username ?? user.id}（{shortId(user.id)}）</option>)}</select></label>
+                  <label>最终审批人<select data-testid="merchant-operating-project-approver" value={operatingApprover} onChange={(event) => setOperatingApprover(event.target.value)}><option value="">不指定（直接上级审批）</option>{approverUsers.map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}</select></label>
                   <div className="admin-form-row"><button type="button" data-testid="merchant-operating-project-submit" onClick={() => void requestOperatingProject()}>提交加经营项目申请</button></div>
                 </div>
               </Can>

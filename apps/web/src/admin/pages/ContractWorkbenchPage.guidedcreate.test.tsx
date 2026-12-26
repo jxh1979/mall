@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -31,7 +31,7 @@ function makeApi(posts?: CapturedPost[], contracts?: unknown[], projects?: unkno
     if (url.includes("/contracts/expiry-color-rules")) return Promise.resolve(envelope([]));
     if (url.includes("/contracts/space-rental-status")) return Promise.resolve(envelope(spaces));
     if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "subject-1", entityName: "测试主体1", status: "active" }, { id: "subject-2", entityName: "已暂停主体", status: "suspended" }]));
-    if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "merchant-1", displayName: "测试商户1" }]));
+    if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "merchant-1", merchantName: "测试商户1" }]));
     if (url.includes("/platform/projects")) return Promise.resolve(envelope(projects ?? []));
     if (url.includes("/changes") || url.includes("/settlements")) return Promise.resolve(envelope([]));
     if (url.endsWith("/api/v1/contracts")) return Promise.resolve(envelope(contracts ?? []));

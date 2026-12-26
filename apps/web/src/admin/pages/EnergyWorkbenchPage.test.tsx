@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -130,6 +130,15 @@ describe("EnergyWorkbenchPage 行明细抽屉 + 零英文", () => {
     await waitFor(()=>expect(screen.getByText("已上传1张")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("读数表计编号"),{target:{value:"m-2"}});
     expect(screen.getByText("已上传0张")).toBeTruthy();
+  });
+
+  it("商户下拉显示店名（第 1143 条）", async () => {
+    const api = makeApi();
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/platform/merchants") ? Promise.resolve(envelope([{ id: "mch-1", merchant_name: "夜猫酒吧" }])) : base(input, init)));
+    render(<EnergyWorkbenchPage api={api} user={{ id: "u1", username: "admin", accountType: "platform_admin" }} effectivePermissions={ADMIN_PERMS} setActionResult={vi.fn()} setGlobalError={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByLabelText("商户编号")?.textContent ?? "").toBe("商户（可空）夜猫酒吧"));
   });
 
   // 第十八批 GZ 段 1309-R1 同根：三个归属下拉各要各的权限，看不了商户清单只影响商户下拉，新增表计必填的项目照常可选。

@@ -7,7 +7,7 @@ import type { AdminPageProps, AdminUser, EffectivePermissionsState } from "../ty
 
 // 第十八批 EK 段第 481 条 481-R7（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；rules-decided 第 3、36 条）：
 // 访问治理工作台对最高权限本人写「提交即生效」、不显示最终审批人，待审中的减少也能直接去掉勾；其他人照旧。
-const USERS = [{ id: "u-1", username: "张三", account_type: "staff", status: "active" }];
+const USERS = [{ id: "u-1", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staff_name: "张三", account_type: "staff", status: "active" }];
 const ROLES = [
   { id: "role-two", role_name: "区域财务督导", status: "active", permission_codes: ["access.user.view"], view_all_projects: false, viewable_project_ids: ["org_b", "be_city"] },
   { id: "role-reducing", role_name: "集团运营督导", status: "active", permission_codes: ["access.user.view"], view_all_projects: true, viewable_project_ids: [] },
@@ -79,7 +79,7 @@ describe("AccessGovernancePage 最高权限本人直接生效（481-R7）", () =
     fireEvent.change(screen.getByTestId("access-user-scope-merchant"), { target: { value: "merchant_b" } });
     fireEvent.change(screen.getByTestId("access-user-scope-reason"), { target: { value: "调往乙商户" } });
     fireEvent.click(screen.getByTestId("access-user-scope-change"));
-    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith("已提交用户 u-1 的范围变更：旧派生权限已失效，新范围已生效"));
+    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith("已提交用户 张三（…7728950e） 的范围变更：旧派生权限已失效，新范围已生效"));
     expect(writes[0]!.body).not.toHaveProperty("final_approver_id");
   });
 
@@ -171,9 +171,9 @@ describe("AccessGovernancePage 最高权限本人直接生效（481-R7）", () =
     await openRole("role-two");
     expect(box("access-role-edit-project-be_city").disabled).toBe(true);
     fireEvent.click(box("access-role-edit-project-org_b"));
-    expect(screen.getByTestId("access-role-edit-final-approver")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("access-role-edit-final-approver"), { target: { value: "u-1" } });
     fireEvent.click(screen.getByTestId("access-role-edit-guided-next"));
-    expect(screen.getByTestId("access-role-edit-guided-summary").textContent).toContain("减少（须审批）二号综合体");
+    expect(screen.getByTestId("access-role-edit-guided-summary").textContent).toContain("减少（须审批）二号综合体主线最终审批人张三（…7728950e）");
     fireEvent.click(screen.getByTestId("access-role-edit-save"));
     await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith("减少的 1 个可查看项目已提交审批：审批通过后才生效，审批期间持有人仍能查看。"));
   });

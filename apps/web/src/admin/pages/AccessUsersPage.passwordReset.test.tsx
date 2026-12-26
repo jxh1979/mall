@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,7 @@ import type { AdminPageProps } from "../types";
 
 // 第十八批 FJ 段第 852 条：员工忘了密码，持 access.user.manage 的人在员工账号页重置。
 const USERS = [
-  { id: "u-1", username: "收银员甲", account_type: "staff", status: "active", organization_id: "org-1" },
+  { id: "u-1", username: "cashier-a", staff_name: "收银员甲", account_type: "staff", status: "active", organization_id: "org-1" },
   { id: "usr_master_authority", username: "master-authority", account_type: "master_authority", status: "active", organization_id: "org-1" },
 ];
 
@@ -43,7 +43,7 @@ describe("AccessUsersPage 重置密码", () => {
 
     fireEvent.change(screen.getByTestId("access-user-reset-password"), { target: { value: "new-password" } });
     fireEvent.click(screen.getByTestId("access-user-reset-submit"));
-    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.stringContaining("已重置密码：收银员甲")));
+    await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.stringContaining("已重置密码：收银员甲（cashier-a）")));
     expect(resets).toHaveLength(1);
     expect(resets[0]!.url).toContain("/api/v1/access/users/u-1/password-reset");
     expect(resets[0]!.body).toMatchObject({ new_password: "new-password" });

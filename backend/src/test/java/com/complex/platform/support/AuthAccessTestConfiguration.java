@@ -1,7 +1,8 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.support;
 
 import com.complex.platform.access.AccessRepository;
+import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.governance.MerchantOwnerAccounts;
 import org.mockito.Mockito;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -18,5 +19,10 @@ public class AuthAccessTestConfiguration {
     @Bean
     MerchantOwnerAccounts merchantOwnerAccounts() {
         return Mockito.mock(MerchantOwnerAccounts.class);
+    }
+
+    @Bean
+    AuditDisplayNames auditDisplayNames() {
+        return Mockito.mock(AuditDisplayNames.class);
     }
 }

@@ -1,12 +1,13 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
 import { useAdminAction } from "../hooks/useAdminAction";
 import { useAdminResource } from "../hooks/useAdminResource";
-import type { AdminPageProps } from "../types";
+import type { AccessUserRow, AdminPageProps } from "../types";
 import { cnDate } from "../components/RowDetailDrawer";
+import { accountText, accountTextById } from "../format/ids";
 
 // M087-A-01 / A-03（PGM-1.7.1「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点」
 // 「每个部门或业务线须预先设定其平行审批的最低起点层级」；PGM-1.10.1「HR 部门定每个人的层级/职位」）：
@@ -14,10 +15,10 @@ import { cnDate } from "../components/RowDetailDrawer";
 
 type OrgSuperiorRow = { userId: string; superiorId?: string | null; lineCode?: string | null; updatedBy?: string | null; updatedAt?: string | null };
 type ApprovalLineRow = { lineCode: string; lineName: string; minStartRank: number; entryUserId?: string | null; hrFinalApproverId?: string | null; status: string };
-type UserRow = { id: string; username: string; accountType?: string; merchantOwnerSource?: string | null };
 type PaymentFlowRow = { paymentType: string; paymentTypeLabel: string; lineCodes: string[] };
 
 const MANAGE = ["access.role.assign"];
+const MASTER_ID = "usr_master_authority";
 // 第十八批 AM 段第 241 条 241-R8（第十八批裁决 66「每类必带财务、法务两线」）：付款确认固定带的两线，流程表只设这两线之外的线。
 const FIXED_PAYMENT_LINES = ["finance_review", "legal_review"];
 
@@ -49,6 +50,9 @@ const TEXT = {
   saveFlow: "保存付款确认流程",
 };
 
+// 能当上级、起点人、会签负责人的：员工与商户老板、主理人（BSM:1465「由老板直接管理的员工」）；最高权限另列一项。
+const canLead = (row: AccessUserRow) => row.id !== MASTER_ID && row.accountType !== "outsourced_vendor" && row.accountType !== "dealer";
+
 function nextKey(prefix: string) {
   return `${prefix}-${Date.now()}`;
 }
@@ -63,10 +67,6 @@ function makeResult(action: string, request: Record<string, unknown>, result: un
     const extra = Array.isArray(request.lineCodes) ? request.lineCodes.length : 0;
     return `已保存付款确认流程「${label || String(request.paymentType ?? "")}」：${extra ? `财务、法务两线之外另需 ${extra} 条线` : "只带财务、法务两线"}`;
   }
-  if (action === "org_superior_set") {
-    const superior = String(request.superiorId ?? "").trim();
-    return `已把 ${String(request.userId ?? "")} 的直接上级设为 ${superior}`;
-  }
   const line = result && typeof result === "object" && "lineCode" in result ? String((result as { lineCode?: unknown }).lineCode ?? "") : String(request.lineCode ?? "");
   return `已保存平行审批线 ${line}（最低起点层级 ${String(request.minStartRank ?? "")}）`;
 }
@@ -74,7 +74,8 @@ function makeResult(action: string, request: Record<string, unknown>, result: un
 export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rows, setRows] = React.useState<OrgSuperiorRow[]>([]);
   const [lines, setLines] = React.useState<ApprovalLineRow[]>([]);
-  const [users, setUsers] = React.useState<UserRow[]>([]);
+  const [accounts, setAccounts] = React.useState<AccessUserRow[]>([]);
+  const [users, setUsers] = React.useState<AccessUserRow[]>([]);
   const [superiorForm, setSuperiorForm] = React.useState({ userId: "", superiorId: "", lineCode: "", operatorNote: "" });
   const [lineForm, setLineForm] = React.useState({ lineCode: "", lineName: "", minStartRank: "1", entryUserId: "", hrFinalApproverId: "", status: "active" });
   const [flows, setFlows] = React.useState<PaymentFlowRow[]>([]);
@@ -85,14 +86,14 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
       const [hierarchy, approvalLines, userRows, flowRows] = await Promise.all([
         api.get<OrgSuperiorRow[]>("/api/v1/access/org-hierarchy?limit=500"),
         api.get<ApprovalLineRow[]>("/api/v1/access/approval-lines"),
-        api.get<UserRow[]>("/api/v1/access/users"),
+        api.get<AccessUserRow[]>("/api/v1/access/users"),
         api.get<PaymentFlowRow[]>("/api/v1/access/payment-confirmation-flows"),
       ]);
       setRows(hierarchy ?? []);
       setLines(approvalLines ?? []);
       setFlows(flowRows ?? []);
-      const employees = (userRows ?? []).filter((user) => !user.merchantOwnerSource && user.accountType !== "outsourced_vendor" && user.accountType !== "dealer"
-        && !(user.accountType === "master_authority" && user.id === "usr_master_authority" && user.username === "master-authority"));
+      setAccounts(userRows ?? []);
+      const employees = (userRows ?? []).filter((user) => canLead(user) && !user.merchantOwnerSource);
       setUsers(employees);
       setSuperiorForm((current) => employees.some((user) => user.id === current.userId) ? current
         : { userId: employees[0]?.id ?? "", superiorId: "", lineCode: "", operatorNote: "" });
@@ -100,11 +101,23 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
     { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
   );
 
+  const who = (id?: string | null) => (id ? accountTextById(accounts, id) : "-");
+  // 正在用的人不在候选里（如已停用）时原样留着，免得一保存就被清掉。
+  const personOptions = (current = "", exclude = "") => (
+    <>
+      {accounts.filter((row) => canLead(row) && row.id !== exclude).map((row) => <option key={row.id} value={row.id}>{accountText(row)}</option>)}
+      <option value={MASTER_ID}>{who(MASTER_ID)}</option>
+      {current && current !== MASTER_ID && !accounts.some((row) => row.id === current && canLead(row)) ? <option value={current}>{who(current)}</option> : null}
+    </>
+  );
+
   const { busyAction, formError, setFormError, runAction } = useAdminAction({
     reload,
     setGlobalError,
     setActionResult,
-    makeResult,
+    makeResult: (action, request, result) => action === "org_superior_set"
+      ? `已把 ${who(String(request.userId))} 的直接上级设为 ${who(String(request.superiorId))}`
+      : makeResult(action, request, result),
     fallbackMessage: TEXT.actionFailed,
   });
 
@@ -115,7 +128,7 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
       return;
     }
     if (!superiorForm.superiorId.trim()) {
-      setFormError("请填写直接上级");
+      setFormError("请选择直接上级");
       return;
     }
     if (superiorForm.superiorId.trim() === userId) {
@@ -193,7 +206,7 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
               <thead><tr><th>{TEXT.user}</th><th>{TEXT.hierarchy}</th><th>审批线</th><th>{TEXT.updatedBy}</th><th>{TEXT.updatedAt}</th></tr></thead>
               <tbody>{rows.map((row) => (
                 <tr key={row.userId} data-testid={`org-hierarchy-row-${row.userId}`}>
-                  <td>{row.userId}</td><td>{row.superiorId ?? "-"}</td><td>{row.lineCode ?? "-"}</td><td>{row.updatedBy ?? "-"}</td><td>{row.updatedAt ? cnDate(row.updatedAt) : "-"}</td>
+                  <td>{who(row.userId)}</td><td>{who(row.superiorId)}</td><td>{row.lineCode ?? "-"}</td><td>{who(row.updatedBy)}</td><td>{row.updatedAt ? cnDate(row.updatedAt) : "-"}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -201,9 +214,12 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
         )}
         <div className="admin-inline-form" data-testid="org-hierarchy-form">
           <select aria-label={TEXT.user} data-testid="org-hierarchy-user" value={superiorForm.userId} onChange={(event) => setSuperiorForm({ userId: event.target.value, superiorId: "", lineCode: "", operatorNote: "" })}>
-            {users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}
+            {users.map((user) => <option key={user.id} value={user.id}>{accountText(user)}</option>)}
           </select>
-          <input required aria-label={TEXT.superior} data-testid="org-hierarchy-superior" placeholder={TEXT.superior} value={superiorForm.superiorId} onChange={(event) => setSuperiorForm({ ...superiorForm, superiorId: event.target.value })} />
+          <select required aria-label={TEXT.superior} data-testid="org-hierarchy-superior" value={superiorForm.superiorId} onChange={(event) => setSuperiorForm({ ...superiorForm, superiorId: event.target.value })}>
+            <option value="">{TEXT.superior}</option>
+            {personOptions(superiorForm.superiorId, superiorForm.userId)}
+          </select>
           <input aria-label={TEXT.lineCode} data-testid="org-hierarchy-line" placeholder={TEXT.lineCode} value={superiorForm.lineCode} onChange={(event) => setSuperiorForm({ ...superiorForm, lineCode: event.target.value })} />
           <input aria-label="操作备注" placeholder="操作备注" value={superiorForm.operatorNote} onChange={(event) => setSuperiorForm({ ...superiorForm, operatorNote: event.target.value })} />
           <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} disabled={busyAction !== ""} data-testid="org-hierarchy-save" onClick={() => void saveSuperior()}>{TEXT.setSuperior}</PermissionButton>
@@ -217,7 +233,7 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
               <thead><tr><th>{TEXT.lineCodeInput}</th><th>{TEXT.lineName}</th><th>{TEXT.minStartRank}</th><th>{TEXT.entryUser}</th><th>{TEXT.hrApprover}</th><th>{TEXT.status}</th><th></th></tr></thead>
               <tbody>{lines.map((row) => (
                 <tr key={row.lineCode} data-testid={`approval-line-row-${row.lineCode}`}>
-                  <td>{row.lineCode}</td><td>{row.lineName}</td><td>{row.minStartRank}</td><td>{row.entryUserId ?? "-"}</td><td>{row.hrFinalApproverId ?? "待配置"}</td><td>{zhStatus(row.status)}</td>
+                  <td>{row.lineCode}</td><td>{row.lineName}</td><td>{row.minStartRank}</td><td>{who(row.entryUserId)}</td><td>{row.hrFinalApproverId ? who(row.hrFinalApproverId) : "待配置"}</td><td>{zhStatus(row.status)}</td>
                   <td><button type="button" data-testid={`approval-line-select-${row.lineCode}`} onClick={() => selectLine(row)}>编辑</button></td>
                 </tr>
               ))}</tbody>
@@ -228,8 +244,14 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
           <input aria-label={TEXT.lineCodeInput} data-testid="approval-line-code" placeholder={TEXT.lineCodeInput} value={lineForm.lineCode} onChange={(event) => setLineForm({ ...lineForm, lineCode: event.target.value })} />
           <input aria-label={TEXT.lineName} data-testid="approval-line-name" placeholder={TEXT.lineName} value={lineForm.lineName} onChange={(event) => setLineForm({ ...lineForm, lineName: event.target.value })} />
           <input aria-label={TEXT.minStartRank} data-testid="approval-line-rank" type="number" min="1" max="30" value={lineForm.minStartRank} onChange={(event) => setLineForm({ ...lineForm, minStartRank: event.target.value })} />
-          <input aria-label={TEXT.entryUser} data-testid="approval-line-entry" placeholder={TEXT.entryUser} value={lineForm.entryUserId} onChange={(event) => setLineForm({ ...lineForm, entryUserId: event.target.value })} />
-          <input aria-label={TEXT.hrApprover} data-testid="approval-line-hr" placeholder={TEXT.hrApprover} value={lineForm.hrFinalApproverId} onChange={(event) => setLineForm({ ...lineForm, hrFinalApproverId: event.target.value })} />
+          <select aria-label={TEXT.entryUser} data-testid="approval-line-entry" value={lineForm.entryUserId} onChange={(event) => setLineForm({ ...lineForm, entryUserId: event.target.value })}>
+            <option value="">{TEXT.entryUser}</option>
+            {personOptions(lineForm.entryUserId)}
+          </select>
+          <select aria-label={TEXT.hrApprover} data-testid="approval-line-hr" value={lineForm.hrFinalApproverId} onChange={(event) => setLineForm({ ...lineForm, hrFinalApproverId: event.target.value })}>
+            <option value="">{TEXT.hrApprover}</option>
+            {personOptions(lineForm.hrFinalApproverId)}
+          </select>
           <select aria-label={TEXT.status} data-testid="approval-line-status" value={lineForm.status} onChange={(event) => setLineForm({ ...lineForm, status: event.target.value })}><option value="active">启用</option><option value="inactive">停用</option></select>
           <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} disabled={busyAction !== ""} data-testid="approval-line-save" onClick={() => void saveLine()}>{TEXT.saveLine}</PermissionButton>
         </div>

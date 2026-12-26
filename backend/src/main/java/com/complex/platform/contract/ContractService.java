@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.47
+// 文件版本：V0.48
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -253,11 +253,11 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     // AUD-005 真分页: SQL COUNT + LIMIT/OFFSET, total 取真值; 500 默认保留既有前端一次拉取契约。
-    // 第十八批 G 段 82b-R3（PGM 第 659 行「普通岗位没有跨项目查看权」「逐个勾选的只能查看被选中的项目」）：平台管理员照旧全量，
+    // 第十八批 G 段 82b-R3（PGM 第 659 行「普通岗位没有跨项目查看权」「逐个勾选的只能查看被选中的项目」）：平台管理员与最高权限本人全量，
     // 其余只列 contract.draft.manage 可触及项目的合同（total 同口径）。
     public PageResponse<ContractRecord> listContracts(int page, int size) {
         var actor = authorizationService.currentActor();
-        if (authorizationService.isPlatformAdmin(actor)) {
+        if (authorizationService.isPlatformAdmin(actor) || authorizationService.isMasterAuthority(actor)) {
             return repository.listContractsPaged(page, size);
         }
         return repository.listContractsPaged(page, size,
@@ -2697,12 +2697,12 @@ public class ContractService implements com.complex.platform.finance.Termination
     /**
      * 第十八批 G 段 82b-R3（PGM 第 659 行「在所分配的权限内可以查看、处理该角色可查看项目的数据」「逐个勾选的只能查看被选中的项目」）：
      * 既有合同的读写入口取到合同后、进幂等执行与行锁之前核合同所属项目在该入口权限码可触及范围内（含可跨项目角色勾选的项目）；
-     * 平台管理员不限，其余账号对未带项目的合同一律 403。
+     * 平台管理员与最高权限本人不限，其余账号对未带项目的合同一律 403。
      */
     private ContractRecord requireContractInReach(String contractId, String code) {
         ContractRecord c = requireContract(contractId);
         var actor = authorizationService.currentActor();
-        if (!authorizationService.isPlatformAdmin(actor)
+        if (!authorizationService.isPlatformAdmin(actor) && !authorizationService.isMasterAuthority(actor)
                 && (c.projectId() == null || !authorizationService.canReachProject(actor, c.projectId(), code))) {
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "合同不在本权限可触及的项目范围内");
         }

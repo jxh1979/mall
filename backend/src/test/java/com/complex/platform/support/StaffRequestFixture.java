@@ -1,10 +1,11 @@
 package com.complex.platform.support;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
 import com.complex.platform.access.AccessActor;
+import com.complex.platform.auth.SessionIssuer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -40,7 +41,16 @@ public final class StaffRequestFixture {
                     + " VALUES (?, ?, ?, ?, ?, 'active', now())", userId, userId, accountType, projectId, merchantId);
             jdbc.update("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", userId, role);
         }
-        AccessActor actor = new AccessActor(userId, userId, accountType, projectId, merchantId, "active");
+        return web(new AccessActor(userId, userId, accountType, projectId, merchantId, "active"));
+    }
+
+    /** 最高权限本人（保留账号，组织 platform-company、无商户），经后台网页。 */
+    public static RequestPostProcessor master() {
+        return web(new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active"));
+    }
+
+    private static RequestPostProcessor web(AccessActor actor) {
         return request -> {
             request.addHeader("X-Terminal-Type", "web");
             return authentication(new UsernamePasswordAuthenticationToken(actor, null,

@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,7 @@ const contract = (id: string, merchantId: string, mode: string) => ({ id, mercha
   expiry_date: "2027-12-31", commission_mode: "fixed_ratio", project_id: "proj-1", rent_terms: { rent_billing_mode: mode } });
 const CONTRACTS = [contract("contract-food1111", "m-food", "turnover_only"), contract("contract-bar22222", "m-bar", "turnover_only"),
   contract("contract-fix33333", "m-food", "fixed_only"), contract("contract-new44444", "m-unlisted", "sum")];
-const MERCHANTS = [{ id: "m-food", display_name: "测试餐厅", merchant_type: "catering" }, { id: "m-bar", display_name: "测试酒吧", merchant_type: "bar" }];
+const MERCHANTS = [{ id: "m-food", merchant_name: "测试餐厅", merchant_type: "catering" }, { id: "m-bar", merchant_name: "测试酒吧", merchant_type: "bar" }];
 
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify({ success: status === 200, code: "OK", message: "success", ...(data as object) }),
   { status, headers: { "content-type": "application/json" } });

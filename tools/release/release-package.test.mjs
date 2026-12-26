@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 // ROOT-06 R6：统一发布包构建器与安装向导的沙箱演练（BSM「能自动识别环境的安装包 + 内附教程」条，BSM:1973、1974、1966、1967）。
 // ROOT-03 R16：包里登记客人安卓 App（有则带上、教程写包内位置），客人 iPhone App 与微信小程序未登记入口即写「尚未发布」。
 // 只在临时目录里跑：COMPLEX_INSTALL_ROOT 指向沙箱根，systemctl/nginx/psql 等系统命令全部换成 PATH 前置的假命令；
@@ -151,6 +151,9 @@ test("构建器：包内容、哈希、迁移清单、登记表白名单与教�
   assert.doesNotMatch(guide, /(src|href)\s*=\s*["']?https?:|url\(\s*["']?https?:|@import/i, "教程不得引用外链资源");
   assert.doesNotMatch(guide, /@[^@\s<>"']+@/, "教程还有未替换的占位");
   assert.ok(guide.includes("test.example.internal") && guide.includes("prod.example.internal"), "教程未渲染各环境地址");
+  // 根路径只给客人提示页、没有登录入口，后台网址须带 /admin。
+  assert.ok(guide.includes("<code>https://prod.example.internal/admin</code>"), "教程的后台网址应带 /admin");
+  assert.ok(read(path.join(pkg, "安装.sh")).includes('echo "后台网址：https://$PUBLIC_HOST/admin"'), "安装完成时显示的后台网址应带 /admin");
   assert.ok(guide.includes("尚未发布"), "客人端入口缺失时应写尚未发布");
   const rowOf = (label) => guide.match(new RegExp(`<tr><td>${label}</td>.*?</tr>`))?.[0] ?? "";
   assert.match(rowOf("测试环境"), /clients\/guest-android\/complex-customer-test\.apk/, "教程测试环境行应写客人安卓 App 在包内的位置");

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -90,7 +90,7 @@ describe("LeasingWorkbenchPage 黑名单例外放行与意向关键阶段", () =
     api.get = vi.fn(async (url: string) => {
       if (url === "/api/v1/access/users") throw apiErrorFromResponse(url, 403, JSON.stringify({ success: false, code: "FORBIDDEN", message: "无权限" }));
       if (url === "/api/v1/platform/spaces") return [{ id: "sp-1", spaceName: "一层甲铺" }];
-      if (url === "/api/v1/platform/merchants") return [{ id: "mer-1", displayName: "商户甲" }];
+      if (url === "/api/v1/platform/merchants") return [{ id: "mer-1", merchantName: "商户甲" }];
       if (url === "/api/v1/platform/business-entities") return [{ id: "be-1", entityName: "主体甲", status: "active" }];
       return base(url);
     }) as AdminApiClient["get"];
@@ -101,6 +101,21 @@ describe("LeasingWorkbenchPage 黑名单例外放行与意向关键阶段", () =
     expect(screen.getByTestId("leasing-sign-subject").textContent).toContain("主体甲");
     expect(screen.queryByTestId("leasing-users-notice")?.textContent ?? "").toBe("当前账号无权查看该数据");
     expect(screen.queryByTestId("leasing-spaces-notice")).toBeNull();
+  });
+
+  it("线索负责人、负责人下拉、例外放行清单的申请人和审批人写姓名（账号）", async () => {
+    const api = makeApi(vi.fn(), [{ ...APPROVED, requestedBy: "usr_sales", approvedBy: "usr_staff_0f8fad5b-d9cb-469f-a165-708677281234" }]);
+    const base = api.get;
+    api.get = vi.fn(async (url: string) => {
+      if (url === "/api/v1/access/users") return [{ id: "usr_sales", username: "staff_staff_0f8fad5b-d9cb-469f-a165-70867728950e", staffName: "张三", accountType: "staff" }];
+      if (url === "/api/v1/leasing/leads") return [{ ...LEAD, ownerUserId: "usr_sales" }];
+      return base(url);
+    }) as AdminApiClient["get"];
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-owner")?.textContent ?? "").toBe("请选择负责人（可空）张三（…7728950e）"));
+    expect(screen.queryAllByRole("cell", { name: "张三（…7728950e）" })).toHaveLength(2);
+    expect(screen.getByTestId("leasing-blacklist-exception-row-lbe-1").textContent).toContain("品牌整改完毕张三（…7728950e）");
+    expect(screen.queryAllByRole("cell", { name: "…77281234" })).toHaveLength(1); // 清单里没有的人只露尾 8 位
   });
 
   it("已批准的例外放行单「按批准转意向」提交带放行单号", async () => {

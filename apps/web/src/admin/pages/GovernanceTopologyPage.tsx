@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -7,6 +7,7 @@ import { useAdminResource } from "../hooks/useAdminResource";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
 import { TablePager } from "../components/TablePager";
 import { hasPermissions } from "../security/PermissionGate";
+import { accountText, accountTextById } from "../format/ids";
 import type { AccessUserRow, AdminPageProps, BusinessEntityRow, GovernanceProjectRow, GovernanceSpaceRow, MerchantAdmissionRow } from "../types";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { TraceLink } from "../components/TraceLink";
@@ -121,6 +122,11 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
   const [spaceSaving, setSpaceSaving] = React.useState(false);
   const [spaceFormError, setSpaceFormError] = React.useState("");
   const [owners, setOwners] = React.useState<AccessUserRow[]>([]);
+  // 负责人在空间详情和表单里都写姓名，进页就读账号清单；没有账号查看权限的不请求，详情只露编号尾 8 位。
+  const canUserView = hasPermissions(effectivePermissions, ["access.user.view"]);
+  React.useEffect(() => {
+    if (canUserView) api.get<AccessUserRow[]>("/api/v1/access/users").then((rows) => setOwners(Array.isArray(rows) ? rows : []), () => setOwners([]));
+  }, [api, canUserView]);
   // PGM:442「建立综合体项目档案。」、PGM:443「记录项目状态、负责人、地址和经营范围。」：新建综合体弹窗。
   const [projectOpen, setProjectOpen] = React.useState(false);
   const [projectForm, setProjectForm] = React.useState(EMPTY_PROJECT_FORM);
@@ -208,7 +214,7 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
         { label: "上级空间", value: space.parentSpaceId ? display(spaces.find((item) => item.id === space.parentSpaceId)?.spaceName ?? space.parentSpaceId) : "-" },
         { label: "所属商户", value: space.merchantId ? <TraceLink navigateTo={navigateTo} pageId="ADM-GOV-002" objectId={space.merchantId}>{display(merchants.find((item) => item.id === space.merchantId)?.merchantName ?? space.merchantId)}</TraceLink> : "-" },
         { label: "用途", value: display(space.purpose) },
-        { label: "负责人", value: space.ownerUserId ? <TraceLink navigateTo={navigateTo} pageId="ADM-ACC-001" objectId={space.ownerUserId}>{space.ownerUserId}</TraceLink> : "-" },
+        { label: "负责人", value: space.ownerUserId ? <TraceLink navigateTo={navigateTo} pageId="ADM-ACC-001" objectId={space.ownerUserId}>{accountTextById(owners, space.ownerUserId)}</TraceLink> : "-" },
       ],
     });
   }
@@ -222,7 +228,6 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
     } : EMPTY_SPACE_FORM);
     setSpaceFormError("");
     setSpaceEdit({ editing });
-    api.get<AccessUserRow[]>("/api/v1/access/users").then((rows) => setOwners(Array.isArray(rows) ? rows : []), () => setOwners([]));
   }
 
   function setSpaceField(key: keyof SpaceForm, value: string) {
@@ -281,8 +286,8 @@ export function GovernanceTopologyPage({ api, setGlobalError, focusObjectId, nav
   const editingSpace = spaceEdit?.editing ?? null;
   const spaceTypeOptions = spaceTypes.filter((type) => type.status === "active" || type.typeCode === editingSpace?.spaceType);
   const ownerOptions = [
-    ...owners.map((owner) => ({ id: owner.id, label: `${owner.username || owner.id}（${owner.id}）` })),
-    ...(editingSpace?.ownerUserId && !owners.some((owner) => owner.id === editingSpace.ownerUserId) ? [{ id: editingSpace.ownerUserId, label: editingSpace.ownerUserId }] : []),
+    ...owners.map((owner) => ({ id: owner.id, label: accountText(owner) })),
+    ...(editingSpace?.ownerUserId && !owners.some((owner) => owner.id === editingSpace.ownerUserId) ? [{ id: editingSpace.ownerUserId, label: accountTextById(owners, editingSpace.ownerUserId) }] : []),
   ];
   const merchantOptions = [
     ...merchants.map((merchant) => ({ id: merchant.id, label: display(merchant.merchantName ?? merchant.id) })),
