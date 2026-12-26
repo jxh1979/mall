@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { signerFromKeyFile, type MasterSigner } from "../security/masterKeyDrive";
 
@@ -13,7 +13,7 @@ type Props = { label: string; fileLabel?: string; disabled: boolean; onReady: (r
  */
 export function MasterKeySource({ label, fileLabel = "盘插在这台电脑上：选择 U 盘 complex-keys 文件夹里的 master_authority.key", disabled, onReady }: Props) {
   const ready = (sign?: () => Promise<MasterSigner>) => onReady(async () => {
-    // 浏览器只在 https 下给定位和签名；用 http 打开的，登录成功了也会卡在地理识别那一页（BSM:1876）。
+    // 浏览器只在 https 下给签名。
     if (window.isSecureContext === false) throw new Error("请用 https 开头的网址打开后台");
     return sign?.();
   });

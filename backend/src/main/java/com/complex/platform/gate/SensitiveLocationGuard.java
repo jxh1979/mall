@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -20,17 +21,16 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * 第十八批 N 段第 123 条 123-R2 敏感操作定位闸。BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时
- * 一律拒绝并留痕；绑定点位的工作手机、平板、一体机离开授权范围后同样只保留查看，不得执行上述操作。」；BSM:1876「Web 端同样适用」。
+ * 一律拒绝并留痕；绑定点位的工作手机、平板、一体机离开授权范围后同样只保留查看，不得执行上述操作。」
  *
  * <ul>
  *   <li>只接现场动作闭集 13 个接口（第十八批裁决 31：财务中心后台办理不查位置；第十八批 Q 段第 151 条删去按人数登记的 check-in-guest；第十八批 CT 段 424-R3 加柜台开卡充值 counterTopupStoredValue；第十八批 ED 段第 641 条加当场退现金定金的确认 confirmBarReservationDepositCashRefund），各服务在进入幂等执行之前调用，重放不能绕过；</li>
  *   <li>项目没配授权范围不查位置（裁决 32）；对象查不到（项目为空或取项目时抛业务异常）跳过本闸，交给业务原有的报错；</li>
- *   <li>最高权限本人办理的不查位置（BSM:1631、BSM:1877，2026-12-26）；</li>
+ *   <li>网页端办理的和最高权限本人办理的不查位置（BSM:1631、BSM:1877，2026-12-26）；网页端见 {@link #onWeb}；</li>
  *   <li>位置取请求头 X-Geo-Latitude、X-Geo-Longitude（十进制度，WGS-84）；没有或解析不了按范围外处理（裁决 30），
  *       403 SENSITIVE_OPERATION_LOCATION_REQUIRED；到圆心距离大于授权半径 403 SENSITIVE_OPERATION_OUT_OF_RANGE；</li>
  *   <li>拒绝在独立事务里留痕 sensitive_operation.location_rejected（业务回滚不丢，留痕失败不掩盖拒绝）；
- *       通过时不存位置（平台治理 PRD §15.3 只在执行动作时判定）；</li>
- *   <li>不按终端分支：网页端与商户门户的终端头是自报的，换个头就能绕过。</li>
+ *       通过时不存位置（平台治理 PRD §15.3 只在执行动作时判定）。</li>
  * </ul>
  */
 @Component
@@ -88,7 +88,7 @@ public class SensitiveLocationGuard {
             }
             configured.add(range);
         }
-        if (configured.isEmpty() || authorization.isMasterAuthority(authorization.currentActor())) {
+        if (configured.isEmpty() || onWeb() || authorization.isMasterAuthority(authorization.currentActor())) {
             return;
         }
         Double latitude = coordinate("X-Geo-Latitude", 90);
@@ -139,6 +139,16 @@ public class SensitiveLocationGuard {
         double a = Math.pow(Math.sin(dLat / 2), 2)
                 + Math.cos(Math.toRadians(latitude1)) * Math.cos(Math.toRadians(latitude2)) * Math.pow(Math.sin(dLng / 2), 2);
         return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
+    /**
+     * 浏览器里办理的（员工后台与商户网页门户）。登录时锁定的端和服务端派生的端都得是网页端：只看前者，一体机上授权员工临时登录的会话记的也是 web；
+     * 只看后者，工作手机、平板、一体机的会话去掉设备号改报 web 就绕过了。
+     */
+    private static boolean onWeb() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && "web".equals(attributes.getRequest().getAttribute("auth.terminalType"))
+                && Set.of("web", "merchant_portal").contains(GateRequestContext.terminalType());
     }
 
     private void audit(String operationCode, String projectId, String reason, Double latitude, Double longitude,
