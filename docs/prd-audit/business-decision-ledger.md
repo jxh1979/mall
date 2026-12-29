@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V2.76
+文档版本：V2.77
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -21285,3 +21285,23 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - **自营商户**：不列入黑名单（BSM:1839）。
 - **检票没有预检**：删掉“核销预检”（PGM:662）。
 - 生效版本与 SHA-256：`docs/business-system-map-for-operations-v0.1.html` V0.68→V0.69（`6d36c9b654b8ce07bcfb8ebd25b28af08debfd1b6189dea4a9d314dbec5d688c`）；`docs/business-enum-quick-reference-v0.1.html` V0.57→V0.58（`a4018c3ba9616da291897cab947a20160a4e69c37dd7372577b4b0f0f003830d`）；`docs/platform-governance-map-for-operations-v0.1.html` V0.51→V0.52（`a6a41f264b69e28d8d925027096ed8917e461bcbfc71a51cd4e95a1439b864e7`）；配套同步 `entry-registry.csv`、`authority-rule-ledger.csv` 与本台账（V2.75→V2.76）。
+
+2026-12-29 第十一次正式发版——三册整合定版 V0.24（BSM V0.97 / PGM V0.79 / ENUM V0.87）整体替换上线：经多轮逐题原生弹窗用户裁决（累计覆盖 V0.08 至 V0.24 全部已确认业务规则）与双路 × 三角度（共 6 场物理隔离独立只读审计会话，含 Antigravity 双真实浏览器离线 CDP 实测与 Codex gpt-6.3-astra ultra 沙箱审计）核验后，由操作员明确拍板冻结 V0.24 并采用方案 C 直接替换 `docs/` 下三份英文正式文件名 HTML、同步改写三册内部跨册链接与 `#settings.files` 映射，按完整发版流程合入 `main` 并发布 GitHub Release。
+
+- **整合架构与内容摘要**：
+  - 三册统一升级为带离线检索阅读器（`CSS V0.09` / `JS V0.11` / 三册共享压缩 `#lookup` 1,567 条记录 / `1,634` 条 100% 对称跨条关联边 / `2,961` 处静态零死链）的整合正式版（`B01`–`B28`、`G01`–`G18`、`E001`–`E198`、`N01`–`N19`），全层严守零 SQL 铁律（V0.02）。
+  - 覆盖此前 V0.08 至 V0.24 全部经用户原生弹窗或直接指令确认的核心业务与资金闭环：包厢挂单坏账定向结清前置成套剥离与过错责任总池向下截断保护、通票整票双上限取小通路费封顶与售票收款主体尾差承担、同单并用现场打折与优惠券两步锁定调平、营业额抽成月结出账定格按单按档锁定原计收额与跨期累计差额冲正、通用储值卡多批次顺延与永久无法原路退回实名双审改退及纯现金现场退现、大门三道入场与多次票手机端首次留验脸及一体机全入口只核销门票、酒吧出品票内部六态与四瓶出库前复扫及已制成未上桌鸡尾酒单次耗料防二扣、最高权限本人例外与法定红线边界、改期连续 168 小时双轨计时、以及策略参数分层四要素治理纠偏与补齐。
+  - **跨册英文文件名零语义改写映射**：将冻结源件中文跨册文件名精确映射为 `business-system-map-for-operations-v0.1.html`、`platform-governance-map-for-operations-v0.1.html`、`business-enum-quick-reference-v0.1.html`（业务正文、共享压缩索引 `#lookup` 与内嵌 `CSS/JS` 零改动，无「整合候选」或中文 HTML 文件名残留）。
+- **门禁与注册表同步升级**：
+  - 归档旧版 V0.69 条目注册表至 `docs/prd-audit/legacy-v069-entry-registry.csv`（保留历史可追溯性与存量 PRD 过渡映射）；
+  - 重建现行 `docs/prd-audit/entry-registry.csv`（1,567 行，全量覆盖整合三册全部叶级条文与章节并逐字锁死现文）；
+  - 升级 `tools/verify-entry-anchors.mjs`（V0.03→V0.04）与 `tools/verify-html-param-tier.mjs`（V0.02→V0.03），在 100% 保留原有回归测试与旧格式兼容的基础上，新增整合三册跨册零死链、关联边对称性、共享压缩索引一致性与原子条文参数分层校验。
+- **冻结源件 SHA-256（`三册整合候选_V0.24/HTML`）**：
+  - `业务说明地图_整合候选_V0.97.html`（`1,364,008` B）：`33b6871f95412a1bd06eea3ef20986902cc9196a7b2e1a72078165999e0218a0`
+  - `平台治理地图_整合候选_V0.79.html`（`776,979` B）：`a7c7ccb5a1c731378e3ffbabfd48a7e02552dd5ad4b8a299f828ae8c1f38e043`
+  - `业务枚举速查表_整合候选_V0.87.html`（`755,142` B）：`5956f01615e646cab18301e24a1f27377d51bad1c3304553dfba2c3c8cf489a0`
+- **正式入库生效版本与 SHA-256（英文正式文件名）**：
+  - `docs/business-system-map-for-operations-v0.1.html` V0.69→V0.97（`1,364,042` B，`f36ef2c85c3b3da110dfd41281aca2667e78d54ec52d2db0c95bb52ecb26b0de`）
+  - `docs/platform-governance-map-for-operations-v0.1.html` V0.52→V0.79（`777,123` B，`866d23da3c5b293c4b7e9d90757db5a58a49f9c813a717868257ba8d5dceb6d8`）
+  - `docs/business-enum-quick-reference-v0.1.html` V0.58→V0.87（`755,764` B，`9088a3fd3f26c65390676f9a8aa57bc8dd802854ba10531f5dd82cc54a4ccde0`）
+  - 配套同步：`docs/prd-audit/entry-registry.csv`、`docs/prd-audit/legacy-v069-entry-registry.csv`、`tools/verify-entry-anchors.mjs`、`tools/verify-html-param-tier.mjs` 与本台账（V2.76→V2.77）。
